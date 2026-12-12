@@ -4,9 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
 
 const packageRoot = process.argv[2];
 const manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
@@ -14,14 +12,13 @@ assert.deepEqual(
   [manifest.name, manifest.version, manifest.exports.import.default],
   ["@humanwhocodes/retry", "0.4.3", "./dist/retrier.js"]
 );
-const code = readFileSync(path.join(packageRoot, manifest.exports.import.default), "utf8");
+const { body, sourceText: code } = parseModule(path.join(packageRoot, manifest.exports.import.default));
 assert.equal(
   createHash("sha256").update(code).digest("hex"),
   "86a1ccc63d7cce261886d404d4e3aa38dd40bbf802d9c3e9340ca047e5e86e66"
 );
 
-const parse = (text) => parseModule(text, acorn.parse, eslintScope);
-const cls = parse(code).ast.body.find((row) => row.type === "ClassDeclaration" && row.id.name === "Retrier");
+const cls = body.find((row) => row.type === "ClassDeclaration" && row.id.name === "Retrier");
 assert(cls);
 const member = (name, type, kind) => {
   const found = cls.body.body.find((row) => row.key?.name === name && row.type === type && row.kind === kind);
@@ -33,7 +30,24 @@ const processPending = member("processPending", "MethodDefinition", "method");
 assert.equal(processPending.key.type, "PrivateIdentifier");
 const call = member("call", "MethodDefinition", "method");
 const workingUpdate = call.value.body.body.find(({ expression }) => expression?.type === "UpdateExpression");
-assert.equal(text(workingUpdate), "this.#working++;");
+assert.equal(workingUpdate.expression.argument.property.name, "working");
+assert.equal(workingUpdate.expression.operator, "++");
+
+// Lean exposes class and method spans. These fields and the update each occupy
+// one complete line in the pinned file.
+function uniqueLine(node, matches) {
+  const lines = text(node)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(matches);
+  assert.equal(lines.length, 1);
+  return lines[0];
+}
+function field(name) {
+  assert.equal(member(name, "PropertyDefinition").key.type, "PrivateIdentifier");
+  return uniqueLine(cls, (line) => line.startsWith("#" + name + " ") || line === "#" + name + ";");
+}
+const increment = uniqueLine(call, (line) => line === "this.#working++;");
 
 const shared = `
 let debugCalls = 0;
@@ -42,8 +56,8 @@ const Math = { min(a, b) { return a < b ? a : b; } };
 
 class Retrier {
   #pending;
-  ${text(member("working", "PropertyDefinition"))}
-  ${text(member("concurrency", "PropertyDefinition"))}
+  ${field("working")}
+  ${field("concurrency")}
   constructor(queue, concurrency) {
     this.#pending = queue;
     this.#concurrency = concurrency;
@@ -54,7 +68,7 @@ class Retrier {
   start() { return this.#processPending(); }
   bind(callback) { return () => this.#startJob(callback); }
   #startJob(callback) {
-    ${text(workingUpdate)}
+    ${increment}
     return callback(this);
   }
 }
@@ -112,10 +126,6 @@ export const observations = [
 ];
 `;
 assert(source.includes(text(processPending)));
-assert.deepEqual(
-  parse(source).scopes.globalScope.through.map(({ identifier }) => identifier.name),
-  ["undefined", "undefined", "undefined"]
-);
 function fixture(name, source) {
   const file = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, name + ".mjs");
   writeFileSync(file, source);
@@ -125,6 +135,7 @@ function runModel(file) {
   return JSON.parse(execFileSync(process.env.RETRIER_PENDING, [file], { encoding: "utf8" }));
 }
 const file = fixture("retrier-pending", source);
+assert.deepEqual(globalReferences(parseModule(file)), ["undefined", "undefined", "undefined"]);
 const expected = [true, 1, 1, 0, 2, true, 1, 1, 1, false, 1];
 const { observations } = await import(pathToFileURL(file).href);
 assert.deepEqual(observations, expected);

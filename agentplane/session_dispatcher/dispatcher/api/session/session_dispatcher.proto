@@ -631,9 +631,12 @@ message MailboxEvent {
 message MailboxMessage {
   // Assigned by the Dispatcher; ignored in an append request.
   string message_id = 1;
-  // The verified sender Identity and the Sandbox its credential is controlled by.
+  // The verified sender Identity. Sandbox provenance is separate from the sender.
   agentplane.proto.Identity sender = 2;
   string sender_sandbox = 3;
+  // Optional credential owner UID at append time. Never resolve a missing UID by name.
+  // Identity callers must leave both Sandbox fields unset.
+  string sender_sandbox_uid = 7;
   // Unique per sender and Session mailbox.
   string idempotency_key = 4;
   // 1 to 32768 UTF-8 bytes.

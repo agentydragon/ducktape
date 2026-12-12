@@ -233,7 +233,7 @@ func TestCreateSubscriptionFollowsAGitHubSubjectUnderTheAccessItWasAuthorizedWit
 	}
 	subscription := response.GetSubscription()
 	// The store keeps event filters in a canonical order, filters by event name and actions alphabetically.
-	canonical := proto.Clone(request.GetSource()).(*notificationspb.Source)
+	canonical := proto.CloneOf(request.GetSource())
 	events := canonical.GetGithub().GetEvents()
 	events[0], events[1] = events[1], events[0]
 	slices.Sort(events[1].Actions)
@@ -437,13 +437,13 @@ func TestSameIdentityInRecreatedSandboxStillOwnsItsSessionSubscriptions(t *testi
 	server := newServer(t)
 	subscription := server.subscribe(t, "predecessor")
 	server.record(t, subscription, 1)
-	server.recreateSandbox(t)
+	successor := server.recreateSandbox(t)
 
-	subscriptions, err := server.client.ListSubscriptions(bearing(t, identityCaller), &notificationspb.ListSubscriptionsRequest{})
+	subscriptions, err := successor.ListSubscriptions(bearing(t, ""), &notificationspb.ListSubscriptionsRequest{})
 	if err != nil || len(subscriptions.GetSubscriptions()) != 1 || subscriptions.GetSubscriptions()[0].GetId() != subscription.GetId() {
 		t.Errorf("listed %v, %v; want the Session subscription", subscriptions, err)
 	}
-	if _, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil {
+	if _, err := successor.GetSubscription(bearing(t, ""), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil {
 		t.Fatalf("get subscription = %v", err)
 	}
 }

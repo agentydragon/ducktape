@@ -105,32 +105,33 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
 	var groups catalog.Settings
 	if err := yaml.Unmarshal([]byte(`
-test-group:
+sessions:
   title: Session controls
   description: Queued Session changes
-  executor: {kind: session_delegation, description: Session Dispatcher}
+  executor: {kind: session_dispatcher, description: Session Dispatcher}
   actions:
     change: {description: Choose an authority, allowed_profiles: [caller, service]}
     single: {description: Use the configured authority, allowed_profiles: [caller]}
 `), &groups); err != nil {
 		t.Fatal(err)
 	}
+	const serviceDescription = "Use service\x00authority."
 	configured, err := catalog.New(groups, catalog.ExecutionProfiles{
 		"caller":  {Mode: "caller_identity", Description: "Use the submitting Identity."},
-		"service": {Mode: "action_service", Description: "Use service authority."},
+		"service": {Mode: "action_service", Description: serviceDescription},
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := serveWith(t, configured)
-	callerRule := exactActions("test-group", "change", "single")
+	callerRule := exactActions("sessions", "change", "single")
 	callerRule.Policy.ExecutionProfileID = new("caller")
 	serviceRule := policyapi.Rule{Type: policyapi.ActionAutoApproveRuleType, Policy: &policyapi.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-group": {"change"}},
+		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"sessions": {"change"}},
 		ExecutionProfileID: new("service"),
 		Schema:             &runtime.RawExtension{Raw: []byte(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},
 	}}
-	s.bind(t, exactActions("test-group", "change"), callerRule, serviceRule)
+	s.bind(t, exactActions("sessions", "change"), callerRule, serviceRule)
 
 	effective, err := s.client.GetActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})
 	if err != nil {
@@ -140,7 +141,7 @@ test-group:
 	if len(rules) != 3 || rules[0].GetPolicy().ExecutionProfileId != nil || rules[1].GetPolicy().GetExecutionProfileId() != "caller" || rules[2].GetPolicy().GetExecutionProfileId() != "service" {
 		t.Fatalf("effective rules lost their profile selectors: %v", rules)
 	}
-	request := envelope(t, "profile", "test-group", "change", map[string]any{})
+	request := envelope(t, "profile", "sessions", "change", map[string]any{})
 	_, err = s.submitAs(t, callerCertificate, request)
 	wantCode(t, "ambiguous profile", err, codes.InvalidArgument)
 	request.ExecutionProfileId = new("other")
@@ -154,7 +155,8 @@ test-group:
 	got, err := s.submitAs(t, callerCertificate, request)
 	profile := got.GetExecutionProfile()
 	if err != nil || got.GetState() != pending ||
-		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
+		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
+		profile.GetDescription() != serviceDescription {
 		t.Fatalf("service profile submission = %v, %v", got, err)
 	}
 	discovered, err := s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{ProfileId: "service"})
@@ -178,11 +180,11 @@ test-group:
 	if err != nil || got.GetState() != allowed || got.GetExecutionProfile().GetId() != "caller" {
 		t.Fatalf("caller profile submission = %v, %v", got, err)
 	}
-	stale := envelope(t, "stale-unprofiled-tool", "test-group", "single", map[string]any{})
+	stale := envelope(t, "stale-unprofiled-tool", "sessions", "single", map[string]any{})
 	stale.RequireUnprofiled = true
 	_, err = s.submitAs(t, callerCertificate, stale)
 	wantCode(t, "a direct tool discovered before its Action acquired a profile", err, codes.InvalidArgument)
-	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "test-group", "single", map[string]any{}))
+	implicit, err := s.submitAs(t, callerCertificate, envelope(t, "sole-profile", "sessions", "single", map[string]any{}))
 	if err != nil || implicit.GetState() != allowed || implicit.GetExecutionProfile().GetId() != "caller" {
 		t.Fatalf("single profile submission = %v, %v", implicit, err)
 	}

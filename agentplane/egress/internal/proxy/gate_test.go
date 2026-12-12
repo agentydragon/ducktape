@@ -177,7 +177,7 @@ func TestAdmittedRequestIsSubstitutedAndLosesItsHopHeaders(t *testing.T) {
 	record := l.records.all()[0]
 	if response.StatusCode != 200 || record.Outcome != decision.Allow || !record.Substituted ||
 		*record.Address != "127.0.0.1" || *record.Binding != "runner" || *record.Policy != "egress" || *record.Rule != 0 ||
-		*record.SourcePodUID != string(runnerPod.UID) || record.Subject != (decision.Identity{Name: l.workload.Identity.Name}) || record.Host != fixtureHost {
+		*record.SourcePodUID != string(runnerPod.UID) || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || record.Host != fixtureHost {
 		t.Errorf("status %d, record %+v", response.StatusCode, record)
 	}
 }
@@ -414,7 +414,7 @@ func TestAConnectTheRulesAdmitIsAcknowledgedWithoutDialingAndRecorded(t *testing
 		t.Errorf("status %d, %d upstream TCP connections", response.StatusCode, counted.accepts.Load())
 	}
 	if admitted.Outcome != decision.Allow || admitted.Phase != decision.Connect || admitted.Method != http.MethodConnect ||
-		admitted.Reason != nil || admitted.Subject != (decision.Identity{Name: l.workload.Identity.Name}) ||
+		admitted.Reason != nil || admitted.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) ||
 		valueOf(admitted.Binding) != "runner" || valueOf(admitted.Address) != "127.0.0.1" || admitted.Host != fixtureHost {
 		t.Errorf("record %+v", admitted)
 	}
@@ -515,7 +515,7 @@ func TestSVIDAuthenticatesProxyRequestsWithoutHopBearerHeaders(t *testing.T) {
 	connections := map[string]bool{}
 	for _, record := range records {
 		connections[record.ConnectionID] = true
-		if record.Outcome != decision.Allow || record.Subject != (decision.Identity{Name: l.workload.Identity.Name}) {
+		if record.Outcome != decision.Allow || record.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) {
 			t.Errorf("record %+v", record)
 		}
 	}
@@ -864,7 +864,7 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	}
 	records := l.records.all()
 	for _, record := range records {
-		if record.Subject != (decision.Identity{Name: agent.Identity.Name}) || valueOf(record.SourcePodUID) != agent.Subject.PodUID {
+		if record.Subject != (decision.Identity{Name: agent.Identity.Name, UID: string(agent.Identity.UID)}) || valueOf(record.SourcePodUID) != agent.Subject.PodUID {
 			t.Errorf("record %+v, want the Identity by name and its Pod as provenance", record)
 		}
 	}
@@ -929,7 +929,7 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 		}
 		last[record.Subject] = record.Outcome
 	}
-	if last[decision.Identity{Name: first.Identity.Name}] != decision.Deny || last[decision.Identity{Name: second.Identity.Name}] != decision.Allow {
+	if last[decision.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)}] != decision.Deny || last[decision.Identity{Name: second.Identity.Name, UID: string(second.Identity.UID)}] != decision.Allow {
 		t.Errorf("last outcome by subject %v", last)
 	}
 }

@@ -35,7 +35,7 @@ in a notification.
 
 ## Sandbox status
 
-Hover over a Sandbox status icon to preview its conditions. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
+Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
 
 ## Environment identity
 
@@ -59,12 +59,12 @@ its inventory and in-memory resume token across reconnects, advancing the token 
 a frame. `INVALID_ARGUMENT` clears the token and starts a fresh snapshot. A page reload starts empty;
 no token crosses a browser login lifetime. Disconnection retains the last view with stale health.
 
-Titles and archived state remain App metadata. Current activity comes from Dispatcher Session
+Titles remain App metadata. Archive state and current activity come from Dispatcher Session
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
 A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
-show the closure. A stale Dispatcher watch does not assert closure.
+show the closure. Last-seen closure is display-only.
 Running marks and active-turn controls follow those observations independently of History and
-Environment inventory health. A disconnected Dispatcher watch immediately shows Unknown, and a
+Environment inventory health. A disconnected Dispatcher watch dims and labels the last observed activity and closure; before the first observation the mark is neutral. A
 reconnected watch must reach `CaughtUp` before its observations become current. Unknown and
 EnvironmentDown never imply idle. History supplies conversation content and the last completed
 turn's outcome. Materialization never establishes that a harness is running. A Session with no
@@ -118,10 +118,17 @@ acknowledgements and their retained History evidence, including earlier dismissa
 is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
 In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.
 
-Archiving refuses active turns, pending commands, running setup, harness startup and Unknown.
-The App mutation handler reads Dispatcher `GetSession` on each request before writing the archive
-flag, so browser state cannot bypass the refusal. Confirmed suspended or deleted Environments can
-be archived. This check does not prevent new work admitted after the read by another service.
+The UI disables archive while it observes unfinished work or unknown activity. Archive calls
+Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
+not authorize that transition. Unarchive leaves the Session closed. The retained History stays
+readable. An archive response does not prove that in-flight execution has stopped.
+
+The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
+for retained History IDs that have no live Session. These rows appear by default, contribute to the
+archived count and filter, and can be archived or unarchived through the historical catalog API.
+They open as explicitly read-only history: the App does not infer a current Sandbox, Identity,
+harness, or Session from the record. If a live Session later appears for the same ID, its Dispatcher
+row takes precedence.
 
 ## Thread creation
 
@@ -142,14 +149,18 @@ policy-watch loading and failures visible. A draft survives switching tabs on th
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
-that Identity and its grants unchanged, including when the launch fails.
+that Identity and its grants unchanged, including when the launch fails. Launch and rebind requests
+carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
+replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 
 ## Sandbox deletion and identity cleanup
 
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
-selected Sandbox names an Identity. The choice starts off and is unavailable for a Flux-owned Identity,
-an incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or any other Sandbox,
-Session, or unowned PolicyBinding still naming that Identity. Deleting the Sandbox alone remains
+selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
+recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
+incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
+still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
+Identity's UID or reports the same name without a UID. Deleting the Sandbox alone remains
 available. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
@@ -159,6 +170,11 @@ currently does not enforce Sandbox or Session references at DeleteIdentity admis
 new Sandbox or Session reference can race cleanup; launch and delivery must fail closed if the named
 Identity no longer exists. Default-on cleanup requires an agreed app-minted origin marker, which is
 not yet present on Identities.
+
+## Sandbox egress log
+
+The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
+Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
 
 ## Thread names
 
@@ -181,16 +197,22 @@ Check status and retain their original input.
   chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
   never the text in an open editor. Tabs that have verified the same account share pending edits
   for the Thread through the picker even while server sync is unavailable.
-  The button counts the drafts this tab can switch to, excluding the one open in the editor.
+  Returning to a Thread already verified for this operator in this tab restores its selected draft
+  immediately, even while the next server read is pending. The picker stays open when History finishes loading.
+  The button counts nonblank drafts this tab can switch to, excluding the revision in the editor.
+  A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
+  open Session excludes the draft currently visible in its composer, just like the button.
 - Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
-  edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,
-  the edit is saved as a separate draft.
+  edits retry sync on reconnect. The browser saves each change locally and can sync several edits
+  together. A stale tab that edits a changed or discarded revision gets a separate draft, including
+  when the tab selected that revision midway through a burst of typing.
 - A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
   label, and menu explain the status without moving the composer. The dot clears when the App confirms
   the last pending change and there are no save problems.
-- Emptying the editor discards its revision and offers Undo. Send transfers the text to the durable
-  command outbox and retires only the sent revision; the composer stays blank until the next edit
-  or draft selection. The Dispatcher still owns delivery.
+- Emptying the editor discards its revision and offers Undo. Send clears the editor once the browser
+  saves the command. The picker keeps that draft until Dispatcher confirms the same Session, command
+  ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
+  Dispatcher owns delivery.
 
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
 effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
@@ -223,7 +245,7 @@ about expired deletion coverage remains after recovery.
 The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
 Notification counts are colored, outlined digits with no background.
-Hover or open the icon to see which resources are affected and a table of current usage. Memory, disk space, and inodes all show the percentage used.
+Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Sandbox without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
 The Sandbox list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
 expired sample has no gauge or warning. Without a container memory limit the row shows usage

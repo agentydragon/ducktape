@@ -1018,6 +1018,29 @@ export const cases = [
     `,
   },
   {
+    name: "String.codePointAt combines pairs and preserves lone surrogates",
+    source: `
+      const pair = String.fromCharCode(0xd83d, 0xde00);
+      const isolated = String.fromCharCode(0xd83d, 65, 0xdc00);
+      console.log(pair.codePointAt(0), pair.codePointAt(1), pair.codePointAt(2));
+      console.log(isolated.codePointAt(0), isolated.codePointAt(1), isolated.codePointAt(2));
+      console.log("a".codePointAt(-0.5), "a".codePointAt(1));
+    `,
+  },
+  {
+    name: "String.codePointAt keeps object index coercion unknown",
+    source: `
+      console.log("before");
+      "a".codePointAt({ valueOf() { return 0; } });
+    `,
+    end: "unknown",
+    expectedStop: {
+      detail: "host function String.prototype.codePointAt is called",
+      left: 0,
+      out: ["before"],
+    },
+  },
+  {
     name: "the world: numbers, Math and the parsing functions",
     source: `
       const n = 1234.5678;

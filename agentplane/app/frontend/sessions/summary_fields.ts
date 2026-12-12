@@ -1,34 +1,43 @@
-import type { SessionSummary, SessionSummaryUpdate } from "../../../history_service/api/history/history_service_pb";
+import {
+  type SessionSummary,
+  SessionSummarySchema,
+  type SessionSummaryUpdate,
+} from "../../../history_service/api/history/history_service_pb";
 
-/**
- * Fields needed by navigation and status indicators, shared by all visible Threads.
- */
-export const THREAD_SUMMARY_FIELDS = [
-  "last_turn_status",
-  "projection_epoch",
-  "sandbox",
-  "attached.spec.model",
-  "attached.spec.reasoning_effort",
-  "attached.spec.placement",
-  "attached.historical_harness",
-] as const;
+// The same keys determine what the client requests, reads and accepts in updates.
+const groups = {
+  common: ["lastTurnStatus", "projectionEpoch", "sandbox", "attached"],
+  detailed: ["lastEventAt"],
+  open: ["lastModelActivityAt", "idleSince"],
+} as const;
+type SummaryKey = (typeof groups)[keyof typeof groups][number];
 
-/** Extra fields used by a detailed list or by the open conversation. */
-export const THREAD_LIST_ACTIVITY_FIELDS = ["last_event_at"] as const;
-export const OPEN_THREAD_ACTIVITY_FIELDS = ["last_model_activity_at", "idle_since"] as const;
+export type ThreadSummary = Pick<SessionSummary, "sessionId" | SummaryKey>;
 
-/** A summary as the Thread views see it: reading a top-level field outside the set above is a type error. */
-export type ThreadSummary = Pick<
-  SessionSummary,
-  | "sessionId"
-  | "lastEventAt"
-  | "lastModelActivityAt"
-  | "idleSince"
-  | "lastTurnStatus"
-  | "projectionEpoch"
-  | "sandbox"
-  | "attached"
->;
+function protoName(key: SummaryKey): string {
+  return SessionSummarySchema.field[key].name;
+}
+
+// History replaces the selected parts of attached together. Requesting the whole
+// field would also subscribe every visible Thread to changes in its live cursor.
+export const THREAD_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((key) =>
+  key === "attached"
+    ? [
+        "attached.spec.model",
+        "attached.spec.reasoning_effort",
+        "attached.spec.placement",
+        "attached.historical_harness",
+      ]
+    : [protoName(key)]
+);
+export const THREAD_LIST_ACTIVITY_FIELDS: readonly string[] = groups.detailed.map(protoName);
+export const OPEN_THREAD_ACTIVITY_FIELDS: readonly string[] = groups.open.map(protoName);
+
+const updateKeys = new Map(
+  Object.values(groups)
+    .flat()
+    .map((key) => [protoName(key), key] as const)
+);
 
 /** Apply the server's top-level replacement mask, including fields cleared to absence. */
 export function applySummaryUpdate(previous: ThreadSummary, update: SessionSummaryUpdate): ThreadSummary {
@@ -37,31 +46,9 @@ export function applySummaryUpdate(previous: ThreadSummary, update: SessionSumma
     throw new Error("History returned an invalid summary update.");
   const next = { ...previous };
   for (const field of update.changedFields) {
-    switch (field) {
-      case "last_event_at":
-        next.lastEventAt = value.lastEventAt;
-        break;
-      case "last_model_activity_at":
-        next.lastModelActivityAt = value.lastModelActivityAt;
-        break;
-      case "idle_since":
-        next.idleSince = value.idleSince;
-        break;
-      case "last_turn_status":
-        next.lastTurnStatus = value.lastTurnStatus;
-        break;
-      case "projection_epoch":
-        next.projectionEpoch = value.projectionEpoch;
-        break;
-      case "sandbox":
-        next.sandbox = value.sandbox;
-        break;
-      case "attached":
-        next.attached = value.attached;
-        break;
-      default:
-        throw new Error(`History returned an unexpected summary field: ${field}`);
-    }
+    const key = updateKeys.get(field);
+    if (!key) throw new Error(`History returned an unexpected summary field: ${field}`);
+    Object.assign(next, { [key]: value[key] });
   }
   return next;
 }

@@ -114,17 +114,22 @@ func (r Requests) requestCredential(ctx context.Context, sandbox *sandboxapi.San
 
 // Identity returns the live subject the Sandbox names, or a gate preventing the next start.
 func Identity(sandbox *sandboxapi.Sandbox, lookup IdentityLookup) (requester.Identity, *Gate) {
-	if sandbox.Spec.Identity == nil {
+	ref := sandbox.Spec.Identity
+	if ref == nil {
 		return requester.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: "spec.identity names no Identity"}
+	}
+	if ref.UID == "" {
+		return requester.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("the binding to Identity %s could not be verified; rebind while stopped", ref.Name)}
 	}
 	switch lookup := lookup.(type) {
 	case LiveIdentity:
-		return lookup.Identity, nil
+		if ref.Matches(lookup.Identity.Name, string(lookup.Identity.UID)) {
+			return lookup.Identity, nil
+		}
 	case UnknownIdentity:
-		return requester.Identity{}, &Gate{Reason: ReasonIdentityUnknown, Message: fmt.Sprintf("the Identity view is not current; Identity %s cannot be confirmed", sandbox.Spec.Identity.Name)}
-	default:
-		return requester.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("Identity %s does not exist", sandbox.Spec.Identity.Name)}
+		return requester.Identity{}, &Gate{Reason: ReasonIdentityUnknown, Message: fmt.Sprintf("the Identity view is not current; Identity %s cannot be confirmed", ref.Name)}
 	}
+	return requester.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("the bound incarnation of Identity %s is unavailable", ref.Name)}
 }
 
 // credentialSubject is who the Sandbox's WorkloadCredential is requested for. An incarnation keeps
@@ -146,6 +151,9 @@ func (r Requests) credentialSubject(sandbox *sandboxapi.Sandbox, incarnation boo
 	unknown = unknown && sandbox.Spec.Identity != nil
 	switch {
 	case incarnation && recordExists:
+		if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+			return recorded, !ref.Matches(recorded.Name, string(recorded.UID)), nil
+		}
 		return recorded, gate == nil && recorded != desired, nil
 	case incarnation && unknown:
 		// Whether the incarnation's credential record is gone for good cannot be told without the

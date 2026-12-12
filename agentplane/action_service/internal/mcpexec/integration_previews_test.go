@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,7 +25,10 @@ func previewExecutor(t *testing.T, group string, server *mcp.Server) *Executor {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connected.Close() })
-	return &Executor{key: group, available: true, current: &session{client: connected}}
+	return &Executor{
+		key: group, available: true, current: &session{client: connected},
+		timing: DefaultTiming(), discovered: time.Now(), patternBudget: time.Second,
+	}
 }
 
 func TestGmailThreadSummary(t *testing.T) {

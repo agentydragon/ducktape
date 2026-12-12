@@ -104,6 +104,7 @@ js_test(
 test_runner(
     name = "apply_array_like_test_runner",
     src = "ApplyArrayLikeTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -197,6 +198,7 @@ executable_test(
 test_runner(
     name = "editor_bound_functions_test_runner",
     src = "EditorBoundFunctionsTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -318,6 +320,7 @@ executable_test(
 test_runner(
     name = "own_enumeration_test_runner",
     src = "OwnEnumerationTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -338,6 +341,23 @@ js_test(
 )
 
 test_runner(
+    name = "primitive_math_test_runner",
+    src = "PrimitiveMathTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+js_test(
+    name = "primitive_math_differential_test",
+    data = [":primitive_math_test_runner"],
+    entry_point = "primitive_math_differential_test.mjs",
+    env = {"PRIMITIVE_MATH": "$(rootpath :primitive_math_test_runner)"},
+)
+
+test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
     module_system = True,
@@ -353,7 +373,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
 
@@ -515,6 +535,7 @@ js_test(
 test_runner(
     name = "object_assign_test_runner",
     src = "ObjectAssignTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -613,6 +634,7 @@ js_test(
 test_runner(
     name = "linked_async_test_runner",
     src = "LinkedAsyncTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",

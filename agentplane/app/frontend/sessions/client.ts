@@ -1,13 +1,12 @@
 import { create, fromJson, toJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { displayableError, fetchJson, fetchText, fetchWithLogin, HttpError } from "../transport/client";
+import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
 import {
   ListThreadMetadataResponseSchema,
   RenameThreadRequestSchema,
-  ThreadMetadataTargetSchema,
   ThreadMetadataSchema,
   type ThreadMetadata,
 } from "../../app_service_pb";
@@ -53,15 +52,21 @@ import {
   SubmitInputResponseSchema,
   type Dispatch,
   type Session,
+  ListHistoricalThreadsResponseSchema,
+  ArchiveHistoricalThreadResponseSchema,
+  UnarchiveHistoricalThreadResponseSchema,
+  type HistoricalThread,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { facadeBody } from "./facade_body";
 import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
 export interface ThreadView {
-  metadata: ThreadMetadata;
+  metadata: ThreadMetadata & { archived: boolean };
   summary: ThreadSummary;
   session?: Session;
+  /** This row is retained history without a Dispatcher Session and has no runtime controls. */
+  historical?: boolean;
 }
 export interface ThreadListing {
   limit: number;
@@ -553,7 +558,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
   ]);
   if (!metadata || !summary || !summary.sandbox?.name) return null;
   validateThread(metadata, summary);
-  return { metadata, summary };
+  return { metadata: { ...metadata, archived: false }, summary };
 }
 
 async function fetchProto<T>(
@@ -588,17 +593,7 @@ function assertKnownEnum(
 
 function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void {
   if (!metadata.createdAt) throw new Error("App returned Thread metadata without created_at");
-  const attachment = summary.attached;
-  const spec = attachment?.spec;
-  if (spec?.placement?.kind.case === "environmentHosted") {
-    const harness = spec.placement.kind.value.harness;
-    assertKnownEnum(harness, HarnessSchema, "Harness");
-    if (harness === Harness.UNSPECIFIED) throw new Error("History Service returned an unspecified Harness");
-  } else if (attachment && attachment.historicalHarness !== Harness.UNSPECIFIED) {
-    // Archived snapshots may have no reconstructible environment or harness provenance.
-    assertKnownEnum(attachment.historicalHarness, HarnessSchema, "historical Harness");
-  }
-  if (summary.lastTurnStatus !== undefined) assertKnownEnum(summary.lastTurnStatus, TurnStatusSchema, "TurnStatus");
+  validateSummary(summary);
 }
 
 /** Read all App-owned metadata pages. */
@@ -607,7 +602,7 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
   const tokens = new Set<string>();
   let token = "";
   for (;;) {
-    const query = new URLSearchParams({ include_archived: "true", limit: "200" });
+    const query = new URLSearchParams({ limit: "200" });
     if (token) query.set("page_token", token);
     const page = await fetchProto(
       `/upstream/app/v1/threads?${query}`,
@@ -625,47 +620,110 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
   return metadata;
 }
 
+/** Read the historical Thread catalog, including unarchived entries. */
+export async function listHistoricalThreads(signal?: AbortSignal): Promise<Map<string, HistoricalThread>> {
+  const historical = new Map<string, HistoricalThread>();
+  const tokens = new Set<string>();
+  let token = "";
+  for (;;) {
+    const query = new URLSearchParams({ limit: "100" });
+    if (token) query.set("page_token", token);
+    const page = await fetchProto(
+      `/upstream/dispatcher/v1/historicalThreads?${query}`,
+      (json) => fromJson(ListHistoricalThreadsResponseSchema, json),
+      "Historical Thread list",
+      signal
+    );
+    if (!page) throw new Error("Historical Thread list was not found");
+    for (const row of page.threads) historical.set(row.sessionId, row);
+    if (!page.nextPageToken) break;
+    if (tokens.has(page.nextPageToken)) throw new Error("Historical Thread page token did not advance");
+    token = page.nextPageToken;
+    tokens.add(token);
+  }
+  return historical;
+}
+
 export function selectThreadWindow(
   listing: ThreadListing,
   openThreadId: string | null,
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, ThreadMetadata>,
-  summaries: ReadonlyMap<string, ThreadSummary>
+  summaries: ReadonlyMap<string, ThreadSummary>,
+  historical: ReadonlyMap<string, HistoricalThread> = new Map(),
+  historicalOverrides: ReadonlyMap<string, boolean> = new Map()
 ): ThreadWindow {
   const search = listing.search?.toLowerCase() ?? null;
-  const candidates = sessions
-    .filter((session) => {
-      const environment = sessionEnvironment(session);
-      return (
-        (!listing.sandboxUID || environment?.uid === listing.sandboxUID) &&
-        (search === null ||
-          session.sessionId.toLowerCase().startsWith(search) ||
-          metadata.get(session.sessionId)?.name?.toLowerCase().includes(search) ||
-          environment?.name.toLowerCase().includes(search))
-      );
-    })
-    .sort((left, right) => {
-      const l = left.createdAt,
-        r = right.createdAt;
-      if (l?.seconds !== r?.seconds) return (l?.seconds ?? 0n) > (r?.seconds ?? 0n) ? -1 : 1;
-      return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.sessionId.localeCompare(left.sessionId);
-    });
-  const archivedCount = candidates.filter((session) => metadata.get(session.sessionId)?.archived).length;
-  const filtered = candidates.filter(
-    (session) => listing.includeArchived || !metadata.get(session.sessionId)?.archived
-  );
-  const visible = filtered.slice(0, listing.limit);
-  const opened = sessions.find((session) => session.sessionId === openThreadId);
-  if (opened && !visible.some((session) => session.sessionId === opened.sessionId)) visible.push(opened);
-  const threads = visible.map((session) => {
-    const row =
-      metadata.get(session.sessionId) ??
-      create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt });
+  const sessionIds = new Set(sessions.map((session) => session.sessionId));
+  const liveCandidates: ThreadView[] = sessions.map((session) => {
+    const row = {
+      ...(metadata.get(session.sessionId) ??
+        create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
+      archived: session.status?.archived ?? false,
+    };
     const summary = summaries.get(session.sessionId) ?? create(SessionSummarySchema, { sessionId: session.sessionId });
     validateThread(row, summary);
-    return { metadata: row, summary, session };
+    return { metadata: row, summary, session } satisfies ThreadView;
+  });
+  const historicalCandidates: ThreadView[] = [...historical.values()]
+    .filter((record) => !sessionIds.has(record.sessionId))
+    .map((record) => {
+      const row = {
+        ...(metadata.get(record.sessionId) ?? create(ThreadMetadataSchema, { threadId: record.sessionId })),
+        archived: historicalOverrides.get(record.sessionId) ?? record.archived,
+      };
+      const summary = summaries.get(record.sessionId) ?? create(SessionSummarySchema, { sessionId: record.sessionId });
+      if (row.createdAt) validateThread(row, summary);
+      else validateSummary(summary);
+      return { metadata: row, summary, historical: true } satisfies ThreadView;
+    });
+  const candidates = [...liveCandidates, ...historicalCandidates].filter((thread) => {
+    const id = thread.metadata.threadId;
+    const environment = sessionEnvironment(thread.session);
+    if (listing.sandboxUID && environment?.uid !== listing.sandboxUID) return false;
+    return (
+      search === null ||
+      id.toLowerCase().startsWith(search) ||
+      thread.metadata.name?.toLowerCase().includes(search) ||
+      environment?.name.toLowerCase().includes(search)
+    );
+  });
+  candidates.sort((left, right) => {
+    const l = left.session?.createdAt ?? left.metadata.createdAt,
+      r = right.session?.createdAt ?? right.metadata.createdAt;
+    if (l?.seconds !== r?.seconds) return (l?.seconds ?? 0n) > (r?.seconds ?? 0n) ? -1 : 1;
+    return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.metadata.threadId.localeCompare(left.metadata.threadId);
+  });
+  const archivedCount = candidates.filter((thread) => thread.metadata.archived).length;
+  const filtered = candidates.filter((thread) => listing.includeArchived || !thread.metadata.archived);
+  const visible = filtered.slice(0, listing.limit);
+  const opened = [...liveCandidates, ...historicalCandidates].find(
+    (thread) => thread.metadata.threadId === openThreadId
+  );
+  if (opened && !visible.some((thread) => thread.metadata.threadId === opened.metadata.threadId)) visible.push(opened);
+  const threads = visible.map((thread) => {
+    if (thread.historical) return thread;
+    const session = thread.session!;
+    const row = {
+      ...thread.metadata,
+    };
+    validateThread(row, thread.summary);
+    return { metadata: row, summary: thread.summary, session };
   });
   return { threads, more: filtered.length > listing.limit, archived_count: archivedCount };
+}
+
+function validateSummary(summary: ThreadSummary): void {
+  const attachment = summary.attached;
+  const spec = attachment?.spec;
+  if (spec?.placement?.kind.case === "environmentHosted") {
+    const harness = spec.placement.kind.value.harness;
+    assertKnownEnum(harness, HarnessSchema, "Harness");
+    if (harness === Harness.UNSPECIFIED) throw new Error("History Service returned an unspecified Harness");
+  } else if (attachment && attachment.historicalHarness !== Harness.UNSPECIFIED) {
+    assertKnownEnum(attachment.historicalHarness, HarnessSchema, "historical Harness");
+  }
+  if (summary.lastTurnStatus !== undefined) assertKnownEnum(summary.lastTurnStatus, TurnStatusSchema, "TurnStatus");
 }
 
 export function sessionEnvironment(session: Session | undefined): ExactEnvironment | undefined {
@@ -693,19 +751,26 @@ export async function renameThread(threadId: string, name: string | null): Promi
   return fromJson(ThreadMetadataSchema, metadata);
 }
 
-export async function archiveThread(threadId: string, archived: boolean): Promise<void> {
-  const request = create(ThreadMetadataTargetSchema, { threadId });
-  await fetchText(
-    new Request(
-      new URL(
-        `/upstream/app/v1/threads/${encodeURIComponent(threadId)}/${archived ? "archive" : "unarchive"}`,
-        window.location.href
-      ),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: toJsonString(ThreadMetadataTargetSchema, request),
-      }
-    )
-  );
+export async function archiveThread(
+  threadId: string,
+  archived: boolean,
+  historical = false
+): Promise<HistoricalThread | undefined> {
+  const action = archived ? "archive" : "unarchive";
+  const route = historical ? "historicalThreads" : "sessions";
+  const response = await sessionDispatcherClient.post(`/${route}/${encodeURIComponent(threadId)}:${action}`, "{}");
+  if (!response.ok) {
+    const value = (await response.json().catch(() => null)) as JsonValue;
+    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  }
+  if (!historical) return undefined;
+  const value = (await response.json().catch(() => null)) as JsonValue;
+  if (value === null) throw new Error(`Dispatcher returned no historical Thread after ${action}`);
+  const thread = archived
+    ? fromJson(ArchiveHistoricalThreadResponseSchema, value).thread
+    : fromJson(UnarchiveHistoricalThreadResponseSchema, value).thread;
+  if (!thread || thread.sessionId !== threadId || thread.archived !== archived) {
+    throw new Error(`Dispatcher returned an invalid historical Thread after ${action}`);
+  }
+  return thread;
 }

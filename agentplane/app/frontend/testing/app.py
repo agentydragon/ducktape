@@ -5,7 +5,7 @@ the route before mounting React; subsequent interactions use ordinary Playwright
 """
 
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 from playwright.async_api import Page, expect
 
@@ -78,8 +78,8 @@ class Scene(StrEnum):
     WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
     MID_THREAD_COMMAND_HISTORY = "midThreadCommandHistory"
-    MARKDOWN_CODE_FENCE = "markdownCodeFence"
     STREAMING_INTERLEAVED = "streamingInterleaved"
+    LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
     COMMAND_PROGRESS = "commandProgress"
     PENDING_COMMANDS = "pendingCommands"
@@ -94,6 +94,12 @@ class Scene(StrEnum):
     REMEMBER_SETTLED_COMMANDS = "rememberSettledCommands"
     COMPLETED_ROLLOUT = "completedRollout"
     REPORTED_ROLLOUT = "reportedRollout"
+
+
+class ToolCall(TypedDict):
+    tool: str
+    arguments: dict[str, str]
+    output: NotRequired[str]
 
 
 class AgentplaneFixture:
@@ -133,12 +139,15 @@ class AgentplaneFixture:
             [sandbox, identity],
         )
 
-    async def environment_identity(self, name: str | None) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.environmentIdentity(name)", name)
-
     async def set_thread_archived(self, thread_id: str, archived: bool) -> None:
         await self.page.evaluate(
             "([threadId, archived]) => window.agentplaneVisual.setThreadArchived(threadId, archived)",
+            [thread_id, archived],
+        )
+
+    async def set_historical_thread(self, thread_id: str, archived: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, archived]) => window.agentplaneVisual.setHistoricalThread(threadId, archived)",
             [thread_id, archived],
         )
 
@@ -148,9 +157,16 @@ class AgentplaneFixture:
             [thread_id, deleted],
         )
 
-    async def set_mailbox_status(self, session_id: str, status: dict[str, object]) -> None:
+    async def set_retained_mailbox(self, session_id: str, state: str, reason: str | None) -> None:
         await self.page.evaluate(
-            "([sessionId, status]) => window.agentplaneVisual.setMailboxStatus(sessionId, status)", [session_id, status]
+            "([sessionId, state, reason]) => window.agentplaneVisual.setRetainedMailbox(sessionId, state, reason)",
+            [session_id, state, reason],
+        )
+
+    async def mount_notification_status(self, thread_id: str, *, deleted: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, deleted]) => window.agentplaneVisual.mountNotificationStatus(threadId, deleted)",
+            [thread_id, deleted],
         )
 
     async def name_thread(self, thread_id: str, name: str) -> None:
@@ -164,6 +180,11 @@ class AgentplaneFixture:
     async def mount_thread(self, thread_id: str) -> None:
         await self.mount_app(f"/threads/{thread_id}")
 
+    async def mount_environment_identity(self, name: str | None, *, width: int) -> None:
+        await self.page.evaluate(
+            "([name, width]) => window.agentplaneVisual.mountEnvironmentIdentity(name, width)", [name, width]
+        )
+
     async def mount_sandbox_status_trigger(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.mountSandboxStatusTrigger(name)", name)
 
@@ -172,6 +193,33 @@ class AgentplaneFixture:
             "([name, width]) => window.agentplaneVisual.mountSandboxStatus(name, width)", [name, width]
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
+
+    async def mount_debug_history(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
+
+    async def mount_message(
+        self, *, width: int, author: Literal["user", "assistant"], text: str, streaming: bool = True
+    ) -> None:
+        await self.page.evaluate(
+            "props => window.agentplaneVisual.mountMessage(props)",
+            {"width": width, "author": author, "text": text, "streaming": streaming},
+        )
+
+    async def mount_reasoning(self, *, width: int, steps: list[str | ToolCall]) -> None:
+        """Render reasoning Markdown and any adjacent tool calls as one history row."""
+        await self.page.evaluate(
+            "props => window.agentplaneVisual.mountReasoning(props)", {"width": width, "steps": steps}
+        )
+
+    async def mount_tool_run(self, *, width: int) -> None:
+        await self.page.evaluate("width => window.agentplaneVisual.mountToolRun(width)", width)
+
+    async def mount_shell_call(
+        self, *, width: int, steps: list[Literal["containerList", "holdings", "failedScript", "streaming", "reasoning"]]
+    ) -> None:
+        await self.page.evaluate(
+            "props => window.agentplaneVisual.mountShellCall(props)", {"width": width, "steps": steps}
+        )
 
     async def mount_disclosure(
         self,
@@ -221,22 +269,6 @@ class AgentplaneFixture:
 
     async def failed_turn(self, *, after_content: bool = False) -> None:
         await self.page.evaluate("after => window.agentplaneVisual.failedTurn(after)", after_content)
-
-    async def standalone_reasoning(
-        self, *, long_preview: bool = False, code_fence: bool = False, long_body: bool = False
-    ) -> None:
-        await self.page.evaluate(
-            "([preview, code, body]) => window.agentplaneVisual.standaloneReasoning(preview, code, body)",
-            [long_preview, code_fence, long_body],
-        )
-
-    async def standard_history(self, *, long_preview: bool = False, long_body: bool = False) -> None:
-        await self.page.evaluate(
-            "([preview, body]) => window.agentplaneVisual.standardHistory(preview, body)", [long_preview, long_body]
-        )
-
-    async def consecutive_reasoning_history(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.consecutiveReasoningHistory()")
 
     async def show_action_preview(
         self,

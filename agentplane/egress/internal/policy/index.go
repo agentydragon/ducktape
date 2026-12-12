@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
@@ -59,6 +60,14 @@ func NewIndex() *Index {
 		secretsChanged:    make(chan struct{}),
 		secrets:           map[string]resources.Secret{},
 	}
+}
+
+// credentialFor requires the caller to hold mu. Empty UID is a legacy reference until the
+// PolicyService backfill and writer rollout finish. The zero UUID is explicitly unresolved.
+func (i *Index) credentialFor(ref *policyapi.CredentialRef) (resources.Credential, bool) {
+	credential, found := i.credentials[ref.Name]
+	return credential, found && ref.UID != policyapi.UnresolvedCredentialUID &&
+		(ref.UID == "" || ref.UID == credential.UID)
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {

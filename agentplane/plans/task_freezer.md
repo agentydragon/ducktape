@@ -470,6 +470,20 @@ Hosted Agent/Thread capstone only if that product is selected; lifecycle, surfac
 
 Promote on operator selection, not because a prerequisite happens to have landed.
 
+### `SESSION_SETUP_FAILURE_CAUSE` — show why a Session's setup failed
+
+**Deferred at the operator's request.** Starting a new Session is usually easy. Revisit if
+repeated setup failures make that workaround costly or prevent work from starting.
+
+On 2026-11-17, five Codex Sessions on one Sandbox failed during `git clone`. Runtime journals
+showed exit 128 and `ENOSPC`, while the launcher only reported that setup failed or was interrupted.
+Five-minute PVC samples peaked near 94% byte usage and 92% inode usage. The evidence could not
+distinguish which ran out.
+
+If revisited, surface the exit status or interruption error and a bounded tail of setup output
+in `get_session`, the App and command refusals. Whether to warn or refuse launches near capacity
+is a separate decision.
+
 ### `THREAD_TITLE_GENERATION` — revisit automatic Thread titles
 
 Operator-requested deferral, 2026-10-26. Automatic Thread title generation was removed from the app.
@@ -585,6 +599,23 @@ background work ([child evidence](../native/docs/child_sessions.md),
 [background work](../docs/background_work.md)), which the current busy signal does not track.
 
 ## Frontend
+
+### `SESSION_SUMMARY_WATCH_503` — summary watch failures at page load
+
+**Revisit only if the failure recurs on the current implementation.** During one
+[staging investigation on November 26, 2026](https://github.com/agentydragon/ducktape/pull/20511),
+the unfiltered `session-summaries:watch` returned HTTP 503 on three page loads. No retry
+was visible within about eight seconds. A manual request later streamed normally.
+The cause was never established, and the watch implementation has since changed.
+
+### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show compaction in the agent’s context history
+
+**Deferred at the operator’s request.** Revisit when History separates the
+[user-facing conversation](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
+from the sequence of changes to the agent’s context. Compaction belongs in the latter view.
+Show when it started, how it ended and, when available, the actual readable summary passed to
+the model. Keep it distinct from model-issued tool calls. Check success and failure both live
+and after reloading History.
 
 ### `FRONTEND_QUERY_CACHE` — a query cache for ad-hoc fetches
 

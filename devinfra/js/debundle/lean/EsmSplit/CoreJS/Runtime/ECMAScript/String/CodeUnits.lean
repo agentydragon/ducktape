@@ -6,6 +6,25 @@ public import EsmSplit.CoreJS.Runtime.Coercion
 
 namespace CoreJS
 
+/-! String operations that work directly on the ECMAScript UTF-16 code units. -/
+
+/-- Return the Unicode code point at the ToIntegerOrInfinity index, or none when it is out of bounds.
+An unpaired surrogate is returned as its code unit. -/
+def stringCodePointAt (text : JSString) (args : List Primitive) : Except Abort (Option Nat) := do
+  let n ← toNumber (args.headD .undef).val
+  if n.isInf then return none
+  let index := Num.truncInt n
+  if index < 0 || index ≥ Int.ofNat text.units.length then return none
+  let i := index.toNat
+  let some first := text.units[i]? | return none
+  let firstCode := first.toNat
+  if 0xd800 ≤ firstCode && firstCode ≤ 0xdbff then
+    if let some second := text.units[i + 1]? then
+      let secondCode := second.toNat
+      if 0xdc00 ≤ secondCode && secondCode ≤ 0xdfff then
+        return some (0x10000 + (firstCode - 0xd800) * 0x400 + secondCode - 0xdc00)
+  return some firstCode
+
 /-- Slice the original code units, including boundaries inside surrogate pairs. -/
 def stringSlice (text : JSString) (args : List Primitive) : Except Abort JSString := do
   let units := text.units

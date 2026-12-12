@@ -44,7 +44,7 @@ vi.mock("../sessions/client", async (importOriginal) => ({
 }));
 
 const fetchMock = vi.hoisted(() => {
-  const fetch = vi.fn<(request: Request) => Promise<Response>>();
+  const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
   return fetch;
 });
@@ -226,6 +226,7 @@ async function render(
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
+        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
         url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
@@ -238,6 +239,8 @@ async function render(
                 watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
             }
             watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
           } else if (url.pathname === "/upstream/app/v1/threads:watch") {
             watch.send({ changed: {}, updatesConnected: true });
           } else {
@@ -259,7 +262,8 @@ async function render(
   vi.mocked(listThreadMetadata).mockImplementation(
     async () => new Map(listedThreads.map((row) => [row.metadata.threadId, row.metadata]))
   );
-  fetchMock.mockImplementation((request: Request) => {
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
     if (url.pathname === "/upstream/app-config/v1/models") {
       return Promise.resolve(
@@ -272,7 +276,7 @@ async function render(
         })
       );
     }
-    if (/^\/upstream\/app\/v1\/threads\/[^/]+\/(un)?archive$/.test(url.pathname)) {
+    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
@@ -661,10 +665,15 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
-    ([request]) => new URL((request as Request).url).pathname === "/upstream/app/v1/threads/t-1/archive"
+    ([input, init]) =>
+      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
+      "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
-  expect((archiveCall?.[0] as Request).method).toBe("POST");
+  if (!archiveCall) throw new Error("missing archive request");
+  expect(
+    (archiveCall[0] instanceof Request ? archiveCall[0] : new Request(archiveCall[0], archiveCall[1])).method
+  ).toBe("POST");
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -772,7 +781,9 @@ it.each([
   expect(archiveButton.disabled).toBe(false);
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
-    ([request]) => new URL((request as Request).url).pathname === "/upstream/app/v1/threads/t-1/archive"
+    ([input, init]) =>
+      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
+      "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
 });
@@ -1030,5 +1041,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Delivery-failed thread")).toEqual(["error", "1"]);
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
-  expect(fetchMock.mock.calls.map(([request]) => request.method)).not.toContain("POST");
+  expect(
+    fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)).method)
+  ).not.toContain("POST");
 });

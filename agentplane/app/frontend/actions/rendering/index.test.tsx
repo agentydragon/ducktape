@@ -71,7 +71,7 @@ describe("Action presentation slots", () => {
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
     const action = identity("environments", "list");
-    const preview = await mount(appActionRendering.renderPaneOpened(action, { limit: 10, page_token: "cursor-1" }));
+    const preview = await mount(appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" }));
     expect(preview.textContent).toContain("next page");
     expect(preview.textContent).not.toContain("cursor");
 
@@ -1720,6 +1720,8 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
+    ["environments", "list", { limit: 10 }],
+    ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }],
     ["sessions", "get_session", { session_id: "session-1" }],
     ["sessions", "list_sessions", { limit: 0 }],
     ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],

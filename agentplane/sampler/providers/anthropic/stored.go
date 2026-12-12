@@ -102,7 +102,10 @@ func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.Raw
 	if err := json.Unmarshal(stored.Payload, &content); err != nil {
 		return nil, fmt.Errorf("decode stored Anthropic message %s: %w", id, err)
 	}
-	fields := cloneFields(content.Fields)
+	fields := content.Fields
+	if fields == nil {
+		fields = make(map[string]json.RawMessage)
+	}
 	switch content.ContentMode {
 	case contentModeAbsent:
 	case contentModeInline:
@@ -208,51 +211,38 @@ func RestoreRequest(reader content.ContentReader, profile content.ContentID, rec
 // ContentReferences returns the provider-owned children of one stored Anthropic row.
 // The typed payloads keep context hydration bounded to a small number of batched reads.
 func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {
-	var refs []content.ContentID
-	appendRef := func(id content.ContentID, field string) error {
-		if id == "" {
-			return fmt.Errorf("stored Anthropic %s has no %s reference: %w", kind, field, protocol.ErrInvalid)
-		}
-		refs = append(refs, id)
-		return nil
-	}
-	appendRefs := func(ids []content.ContentID, field string) error {
-		for index, id := range ids {
-			if err := appendRef(id, fmt.Sprintf("%s[%d]", field, index)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
 	switch kind {
 	case ContentAnthropicMessage:
-		var content messageContent
-		if err := json.Unmarshal(payload, &content); err != nil {
+		var message messageContent
+		if err := json.Unmarshal(payload, &message); err != nil {
 			return nil, fmt.Errorf("decode stored Anthropic message references: %w", err)
 		}
-		switch content.ContentMode {
+		switch message.ContentMode {
 		case contentModeAbsent, contentModeInline:
+			return nil, nil
 		case contentModeArray:
-			if err := appendRefs(content.Blocks, "blocks"); err != nil {
-				return nil, err
+			if i := slices.Index(message.Blocks, ""); i >= 0 {
+				return nil, fmt.Errorf("stored Anthropic %s has no blocks[%d] reference: %w", kind, i, protocol.ErrInvalid)
 			}
+			return message.Blocks, nil
 		default:
-			return nil, fmt.Errorf("stored Anthropic message has unknown content mode %q: %w", content.ContentMode, protocol.ErrInvalid)
+			return nil, fmt.Errorf("stored Anthropic message has unknown content mode %q: %w", message.ContentMode, protocol.ErrInvalid)
 		}
 	case ContentAnthropicRequest:
-		var content requestContent
-		if err := json.Unmarshal(payload, &content); err != nil {
+		var request requestContent
+		if err := json.Unmarshal(payload, &request); err != nil {
 			return nil, fmt.Errorf("decode stored Anthropic request references: %w", err)
 		}
-		if err := appendRef(content.SystemID, "system"); err != nil {
-			return nil, err
+		if request.SystemID == "" {
+			return nil, fmt.Errorf("stored Anthropic %s has no system reference: %w", kind, protocol.ErrInvalid)
 		}
-		if err := appendRefs(content.Tools, "tools"); err != nil {
-			return nil, err
+		if i := slices.Index(request.Tools, ""); i >= 0 {
+			return nil, fmt.Errorf("stored Anthropic %s has no tools[%d] reference: %w", kind, i, protocol.ErrInvalid)
 		}
+		return append([]content.ContentID{request.SystemID}, request.Tools...), nil
+	default:
+		return nil, nil
 	}
-	return refs, nil
 }
 
 // A native block is atomic: text, signatures, images and nested tool results stay
@@ -286,7 +276,7 @@ func restoreBlock(reader content.ContentReader, id content.ContentID) (json.RawM
 	if kind == "" || stored.Kind != kind {
 		return nil, fmt.Errorf("stored Anthropic block %s has type %q in kind %q", id, blockType, stored.Kind)
 	}
-	return slices.Clone(stored.Payload), nil
+	return stored.Payload, nil
 }
 
 func blockStorageKind(blockType BlockType) content.ContentKind {
@@ -336,7 +326,7 @@ func loadString(reader content.ContentReader, id content.ContentID, kind content
 	if err := json.Unmarshal(content.Payload, &value); err != nil {
 		return nil, fmt.Errorf("content %s is not a JSON string: %w", id, err)
 	}
-	return append(json.RawMessage(nil), content.Payload...), nil
+	return content.Payload, nil
 }
 
 func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
@@ -348,14 +338,6 @@ func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("expected JSON object")
 	}
 	return fields, nil
-}
-
-func cloneFields(fields map[string]json.RawMessage) map[string]json.RawMessage {
-	copyOfFields := make(map[string]json.RawMessage, len(fields)+2)
-	for name, raw := range fields {
-		copyOfFields[name] = append(json.RawMessage(nil), raw...)
-	}
-	return copyOfFields
 }
 
 func isJSONArray(raw json.RawMessage) bool {

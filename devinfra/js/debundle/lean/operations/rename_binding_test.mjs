@@ -8,10 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
 
 function operations(entry, ops, out) {
-  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], {
-    encoding: "utf8",
-    env: { ...process.env, DEBUNDLE_LEAN_OUTPUT_AUDIT: "1" },
-  });
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   return run;
 }
@@ -42,6 +39,39 @@ test("renamed functions and classes show the new name", () => {
     output: "twice Box makeBox readBox 4 4 6\n",
     exports: {},
   });
+});
+
+test("a startup branch can observe a renamed function through its name", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-name-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(
+    entry,
+    `function handler() { return 7; }
+const enabled = handler.name === "handler";
+export { handler as run, enabled };
+`
+  );
+  const observe = async (file) => {
+    const api = await import(file);
+    assert.deepEqual(Object.keys(api), ["enabled", "run"]);
+    assert.equal(api.run(), 7);
+    return [api.run.name, api.enabled];
+  };
+  const split = async (name, requests) => {
+    const out = path.join(tmp, name);
+    writeFileSync(ops, JSON.stringify(requests));
+    const result = operations(entry, ops, out);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return observe(path.join(out, "entry.mjs"));
+  };
+  const move = { source: "entry.mjs", target: "worker.mjs", units: [0] };
+  const rename = { op: "rename", module: "worker.mjs", binding: "handler", to: "processItem" };
+  // The proof compares both programs under one display table. Node uses
+  // each file's actual spelling, while the string literal stays unchanged.
+  assert.deepEqual(await observe(entry), ["handler", true]);
+  assert.deepEqual(await split("moved", [move]), ["handler", true]);
+  assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
 });
 
 test("a renamed class respells the references its body makes to itself", async () => {

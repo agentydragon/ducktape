@@ -54,7 +54,7 @@ func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 sessions:
   title: Sessions
   description: Control a Session
-  executor: {kind: session_delegation, description: Dispatcher}
+  executor: {kind: session_dispatcher, description: Dispatcher}
   direct_tools: [change_model]
 `), &settings); err != nil {
 		t.Fatal(err)
@@ -82,9 +82,9 @@ sessions:
 	}
 }
 
-func TestSessionDelegationBindingIsStrictAndTyped(t *testing.T) {
+func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity"},
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity"},
 		"actions": {"create": {"description": "create a Session"}}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -93,12 +93,16 @@ func TestSessionDelegationBindingIsStrictAndTyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding, ok := group.Executor.(SessionDelegationBinding); !ok || binding.Description != "forward caller identity" {
-		t.Fatalf("executor = %#v, want a typed session delegation binding", group.Executor)
+	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != SessionDispatcher || binding.Description != "forward caller identity" {
+		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
-		t.Fatal("accepted an unsupported session_delegation executor field")
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
+		t.Fatal("accepted an unsupported service executor field")
+	}
+	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
+		"executor": {"kind": "session_delegation", "description": "forward caller identity"}}}`); err == nil {
+		t.Fatal("accepted the retired shared executor kind")
 	}
 }
 
@@ -177,5 +181,11 @@ second:
 `)
 	if err == nil || !strings.Contains(err.Error(), "presentation_binding_id already used") {
 		t.Fatalf("expected duplicate binding to be refused, got %v", err)
+	}
+}
+
+func TestServiceExecutorCannotExposeAnotherGroupsActions(t *testing.T) {
+	if _, err := parse(`{"sessions":{"title":"Sessions","description":"Session operations","executor":{"kind":"history","description":"History"}}}`); err == nil {
+		t.Fatal("accepted history executor for sessions")
 	}
 }

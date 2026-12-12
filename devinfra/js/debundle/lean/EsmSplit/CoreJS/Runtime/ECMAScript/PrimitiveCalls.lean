@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.String.CodeUnits
+public import EsmSplit.CoreJS.Runtime.Operators
 
 public section
 
@@ -9,21 +10,18 @@ object coercion or deployment input stay in the embedding. -/
 
 namespace CoreJS.NativePrimitiveCalls
 
-/-- Min/max over numeric arguments. ECMAScript breaks ties at zero by sign.
-A NaN result or a coercion requires behavior beyond the pinned numeric calls. -/
-private def mathExtremum (maximum : Bool) (args : List Primitive) : HostResult :=
-  let bound := Float.ofBits (if maximum then 0xfff0000000000000 else 0x7ff0000000000000)
-  let result := args.foldlM (m := Option) (fun current arg => do
-    let .num x := arg | none
-    guard (!x.isNaN)
+/-- Coerce every argument, even after NaN: a later conversion can still fail.
+For equal zeros max prefers +0 and min prefers -0. -/
+private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort Float :=
+  args.foldlM (fun current arg => do
+    let x ← toNumber arg.val
+    if x.isNaN then return x
     let preferZero := x == 0 && current == 0 && ((x.toBits == 0) == maximum)
-    return if preferZero || (if maximum then current < x else x < current) then x else current) bound
-  match result with
-  | some n => .ret (.num n)
-  | none => .unknown "Math.min/max requires numeric arguments without NaN"
+    return if preferZero || (if maximum then current < x else x < current) then x else current)
+    (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | floor | number | clz32
+  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
@@ -31,36 +29,49 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
   | "%Math.abs%" => some .abs
+  | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
+  | "%Math.trunc%" => some .trunc
+  | "%Math.imul%" => some .imul
   | "Number" => some .number
   | "%Math.clz32%" => some .clz32
   | _ => none
 
+private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except Abort Float := do
+  let first := args.headD .undef
+  match op with
+  | .max => mathExtremum true args
+  | .min => mathExtremum false args
+  | .parseFloat =>
+    let text ← toStr first.val
+    return Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))
+  | .abs => return (← toNumber first.val).abs
+  | .sign =>
+    let n ← toNumber first.val
+    -- Math.sign preserves both zero signs, unlike a comparison-based result.
+    return if n.isNaN || n == 0 then n else if n < 0 then -1 else 1
+  | .floor => return (← toNumber first.val).floor
+  | .trunc =>
+    let n ← toNumber first.val
+    -- Stay in binary64 to preserve negative zero and infinities.
+    return if n < 0 then n.ceil else n.floor
+  | .imul =>
+    let x ← toNumber first.val
+    let y ← toNumber (args[1]?.getD Primitive.undef).val
+    -- The product can require all 64 bits before reduction to signed int32.
+    return Float.ofInt (int32Of (Num.toUint32 x * Num.toUint32 y))
+  | .number => toNumber (args.headD (.num 0)).val
+  | .clz32 =>
+    let word := Num.toUint32 (← toNumber first.val)
+    return Float.ofNat (if word == 0 then 32 else 31 - word.log2)
+
 /-- Supported native numeric calls on primitive inputs. -/
 def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   let op ← numericOperation? fn
-  match op with
-  | .max => return mathExtremum true args
-  | .min => return mathExtremum false args
-  | .parseFloat =>
-    match toStr (args.headD .undef).val with
-    | .ok text => return .ret (.num (Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))))
-    | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
-  | .abs | .floor =>
-    match toNumber (args.headD .undef).val with
-    | .ok n => return .ret (.num (if op == .abs then n.abs else n.floor))
-    | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
-  | .number | .clz32 =>
-    let first := args.headD (.num 0)
-    match toNumber first.val with
-    | .ok n =>
-      if op == .number then return .ret (.num n)
-      let word := Num.toUint32 n
-      return .ret (.num (Float.ofNat (if word == 0 then 32 else 31 - word.log2)))
-    | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
+  match evalNumeric op args with
+  | .ok n => return .ret (.num n)
+  | .error (.error kind message) => return .error kind message
+  | .error (.unknown reason) => return .unknown reason
 
 /-- Dispatch by intrinsic identity. With primitive string receiver and query, ToString
 is the identity and IsRegExp is false without a property lookup. Only
@@ -131,6 +142,12 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
       some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
+    | .error (.unknown why) => some (.unknown why)
+  | "String.prototype.codePointAt", .str text, args =>
+    match stringCodePointAt text args with
+    | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
+    | .ok none => some (.ret .undef)
+    | .error (.error kind message) => some (.error kind message)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))

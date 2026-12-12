@@ -65,7 +65,7 @@ type ToolAnnotations struct {
 }
 
 // Binding is where a group's Actions run: an MCPBinding, a PodBinding, an OrchestrationBinding or a
-// SessionDelegationBinding.
+// ServiceBinding.
 type Binding interface{ isBinding() }
 
 // MCPBinding reaches a reviewed upstream MCP server.
@@ -112,16 +112,22 @@ type OrchestrationBinding struct {
 	Presets json.RawMessage
 }
 
-// SessionDelegationBinding runs same-principal Session operations in this service, forwarding the verified caller
-// identity to the owning Discovery, Session Dispatcher and History APIs on each RPC.
-type SessionDelegationBinding struct {
+// ServiceBinding selects the executor for one native service.
+type ServiceBinding struct {
+	Kind        string
 	Description string
 }
 
-func (MCPBinding) isBinding()               {}
-func (PodBinding) isBinding()               {}
-func (OrchestrationBinding) isBinding()     {}
-func (SessionDelegationBinding) isBinding() {}
+const (
+	Environments      = "environments"
+	SessionDispatcher = "session_dispatcher"
+	History           = "history"
+)
+
+func (MCPBinding) isBinding()           {}
+func (PodBinding) isBinding()           {}
+func (OrchestrationBinding) isBinding() {}
+func (ServiceBinding) isBinding()       {}
 
 // Group is the unit of discovery and ownership: one executor binding, many Actions.
 type Group struct {
@@ -321,15 +327,16 @@ type orchestrationExecutorSettings struct {
 	Unknown     map[string]yaml.Node `yaml:",inline"`
 }
 
-type sessionDelegationExecutorSettings struct {
+type serviceExecutorSettings struct {
+	Kind        string               `yaml:"kind"`
 	Description string               `yaml:"description"`
 	Unknown     map[string]yaml.Node `yaml:",inline"`
 }
 
-func (s *mcpExecutorSettings) unknownKeys() map[string]yaml.Node               { return s.Unknown }
-func (s *podExecutorSettings) unknownKeys() map[string]yaml.Node               { return s.Unknown }
-func (s *orchestrationExecutorSettings) unknownKeys() map[string]yaml.Node     { return s.Unknown }
-func (s *sessionDelegationExecutorSettings) unknownKeys() map[string]yaml.Node { return s.Unknown }
+func (s *mcpExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
+func (s *podExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
+func (s *orchestrationExecutorSettings) unknownKeys() map[string]yaml.Node { return s.Unknown }
+func (s *serviceExecutorSettings) unknownKeys() map[string]yaml.Node       { return s.Unknown }
 
 // UnmarshalYAML decodes node as the executor kind its `kind` names, refusing a key that kind has no field for. Its
 // errors are yaml.TypeErrors, which the decoder reports with its own.
@@ -347,11 +354,11 @@ func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
 		s.kind = &podExecutorSettings{}
 	case "orchestration_v1":
 		s.kind = &orchestrationExecutorSettings{}
-	case "session_delegation":
-		s.kind = &sessionDelegationExecutorSettings{}
+	case Environments, SessionDispatcher, History:
+		s.kind = &serviceExecutorSettings{}
 	default:
 		return &yaml.TypeError{Errors: []string{
-			fmt.Sprintf("line %d: executor kind must be mcp, pod, orchestration_v1 or session_delegation", node.Line),
+			fmt.Sprintf("line %d: executor kind must be mcp, pod, orchestration_v1, environments, session_dispatcher or history", node.Line),
 		}}
 	}
 	if err := node.Decode(s.kind); err != nil {
@@ -452,6 +459,12 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 	executor, err := s.Executor.kind.binding()
 	if err != nil {
 		return nil, fmt.Errorf("executor: %w", err)
+	}
+	if binding, ok := executor.(ServiceBinding); ok {
+		expected := map[string]string{"environments": Environments, "sessions": SessionDispatcher, "history": History}[key]
+		if binding.Kind != expected {
+			return nil, fmt.Errorf("executor %q cannot serve group %q", binding.Kind, key)
+		}
 	}
 	// The operator settings page joins a group to its MCP server's linkage by this key.
 	if mcp, ok := s.Executor.kind.(*mcpExecutorSettings); ok {
@@ -599,11 +612,11 @@ func (s *orchestrationExecutorSettings) binding() (Binding, error) {
 	}, nil
 }
 
-func (s *sessionDelegationExecutorSettings) binding() (Binding, error) {
+func (s *serviceExecutorSettings) binding() (Binding, error) {
 	if err := checkLength("description", s.Description, 1, 2000); err != nil {
 		return nil, err
 	}
-	return SessionDelegationBinding{Description: s.Description}, nil
+	return ServiceBinding{Kind: s.Kind, Description: s.Description}, nil
 }
 
 func newAction(s actionSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (ActionDefinition, error) {

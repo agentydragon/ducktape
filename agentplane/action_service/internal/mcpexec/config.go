@@ -3,6 +3,7 @@ package mcpexec
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,8 +24,8 @@ import (
 // server is the stdio or streamable-HTTP transport configured by a catalog MCP binding.
 type server interface {
 	// transport reaches the server for one session. A credential it needs is read here, so that one mounted after
-	// the service started is used by the next attempt; lifecycle bounds each read of a linkage.
-	transport(linkages Linkages, lifecycle time.Duration) (mcp.Transport, error)
+	// the service started is used by the next attempt; linked binds an OAuth session to its discovery credential.
+	transport(linked *linkedToken) (mcp.Transport, error)
 }
 
 // stdioServer is a command this service runs, speaking MCP on its standard input and output.
@@ -184,7 +185,7 @@ func checkEndpoint(endpoint string) error {
 // secrets.
 var defaultEnvironment = []string{"HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"}
 
-func (s stdioServer) transport(Linkages, time.Duration) (mcp.Transport, error) {
+func (s stdioServer) transport(*linkedToken) (mcp.Transport, error) {
 	command := exec.Command(s.Command, s.Args...)
 	for _, name := range defaultEnvironment {
 		// A value starting with "()" is an exported shell function, which is left out.
@@ -206,14 +207,14 @@ func (s stdioServer) transport(Linkages, time.Duration) (mcp.Transport, error) {
 	return &mcp.CommandTransport{Command: command}, nil
 }
 
-func (s httpServer) transport(linkages Linkages, lifecycle time.Duration) (mcp.Transport, error) {
+func (s httpServer) transport(linked *linkedToken) (mcp.Transport, error) {
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:   s.URL,
 		HTTPClient: &http.Client{Transport: headers{values: s.Headers, next: observability.HTTPTransport(http.DefaultTransport)}},
 	}
 	switch credential := s.credential.(type) {
 	case linkedAccount:
-		transport.OAuthHandler = linkedToken{linkages: linkages, serverID: credential.serverID, bound: lifecycle}
+		transport.OAuthHandler = linked
 	case mountedBearer:
 		token, err := os.ReadFile(credential.path)
 		if err != nil {
@@ -255,19 +256,29 @@ func (staticToken) Authorize(_ context.Context, _ *http.Request, response *http.
 	return refused(response)
 }
 
-// linkedToken authorizes each request with the token the server's linkage holds when the request is sent, so a
-// refreshed token is used from the next request on.
+// linkedToken checks the live linkage on every request, including each page of tools/list.
+// A rotated bearer needs its own session and discovery before it can authorize a call.
 type linkedToken struct {
-	linkages Linkages
-	serverID string
+	linkages    Linkages
+	serverID    string
+	fingerprint [sha256.Size]byte
 	// bound bounds the read: go-sdk asks with the session's context, which has no deadline.
 	bound time.Duration
 }
 
-func (l linkedToken) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+func (l linkedToken) read(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, l.bound)
 	defer cancel()
 	token, err := requestToken(ctx, l.linkages, l.serverID)
+	if err != nil || sha256.Sum256([]byte(token)) != l.fingerprint {
+		// Linkage read errors can carry sensitive request material.
+		return "", errors.New("MCP OAuth linkage unavailable or changed")
+	}
+	return token, nil
+}
+
+func (l linkedToken) TokenSource(ctx context.Context) (oauth2.TokenSource, error) {
+	token, err := l.read(ctx)
 	if err != nil {
 		return nil, err
 	}

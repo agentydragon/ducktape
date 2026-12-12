@@ -696,6 +696,11 @@ spec:
       name: haku-ci
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/haku-gitlab-ci/**"
+          to: "@artifact/cluster/generated/haku-gitlab-ci/"
+      name: haku-gitlab-ci
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/headlamp/**"
           to: "@artifact/cluster/generated/headlamp/"
       name: headlamp-app

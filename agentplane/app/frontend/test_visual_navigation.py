@@ -296,7 +296,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
     assert len(starts) > 1
     assert max(starts) - min(starts) < 1
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=group.locator(".."))
 
 
 async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -329,7 +329,7 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
     await view.check(context="Pod Sandbox opened without the VM console")
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_role("tablist"))
 
 
 async def test_waiting_session_follows_live_projection_and_survives_return(
@@ -378,7 +378,7 @@ async def test_thread_view_recorder_in_sidebar_footer(view: VisualPage, app: Age
 
 
 async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     history = page.get_by_role("region", name="Thread history", exact=True)
@@ -513,7 +513,7 @@ async def test_mobile_navigation_drawer_threads_disconnected_phone(view: VisualP
 
 @MOBILE_ONLY
 async def test_mobile_drawer_covers_thread_controls(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -610,6 +610,7 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     page = view.page
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Debug history")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
     await expect(page.get_by_role("menu")).to_be_visible()
     await expect(page.locator('[data-thread-anchor="34"]')).to_be_attached()
     await view.capture()

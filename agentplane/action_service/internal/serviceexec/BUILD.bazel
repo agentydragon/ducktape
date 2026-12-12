@@ -1,0 +1,32 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_library(
+    name = "serviceexec",
+    srcs = [
+        "executor.go",
+        "result.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec",
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/executionprofile",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/internal/worker",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/identity/auth/grpc",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/proto:delegation_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

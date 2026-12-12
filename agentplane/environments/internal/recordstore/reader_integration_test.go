@@ -17,7 +17,7 @@ import (
 )
 
 func TestReaderServesSandboxesFromRowsAndOtherKindsFromObjects(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	for _, sandbox := range []*sandboxapi.Sandbox{
 		testSandbox("test-box-c", firstUID, "test-template", "5"),
 		testSandbox("test-box-a", secondUID, "test-template", "6"),
@@ -82,7 +82,7 @@ func received[T any](t *testing.T, ctx context.Context, values <-chan T, what st
 func TestRowChangesWakeTheirSubscribers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	if err := store.Ready(); err == nil {
 		t.Fatal("ready before listening")
 	}

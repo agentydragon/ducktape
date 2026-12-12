@@ -96,9 +96,9 @@ ServiceAccount requests keep their recorded `caller_uid`; never reconstruct it f
 ServiceAccount lookup. Caller-delegating executors refuse requests whose required stored incarnation
 proof is absent.
 
-The `session_delegation` executor is the first caller-delegating Action surface. Its approved
+The Environment, Session Dispatcher and History executors share caller delegation. Their approved
 schemas, direct MCP name mapping, typed result shapes and unknown-outcome behavior are documented
-in [`session_delegation/README.md`](session_delegation/README.md); the shared backend trust contract
+in [Service Actions](session_delegation/README.md). The shared backend trust contract
 is [delegated authorization](../docs/delegated_authorization.md).
 
 Ownership reads, PolicySet matching, and request idempotency continue using caller namespace and name.
@@ -411,14 +411,13 @@ attempt from being replayed.
 
 `cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
 `sandbox.Executor` for each `catalog.PodBinding`, an `orchestrationv1.Executor` for each
-`catalog.OrchestrationBinding` and a `sessiondelegation.Executor` for each
-`catalog.SessionDelegationBinding`. The MCP executor discovers upstream tools through
+`catalog.OrchestrationBinding` and the owning service executor for each
+`catalog.ServiceBinding`. The MCP executor discovers upstream tools through
 its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
 startup validation ([sandbox Actions](sandbox/README.md)). The orchestration Actions launch Session
 Sandboxes and drive their Sessions through the Session Dispatcher, a stopgap that acts with this
 service's own authority on each request's Decision ([orchestration Actions](orchestration_v1/README.md)).
-The session delegation Actions forward each request's Identity incarnation to the Environment Service,
-Session Dispatcher and History Service ([session delegation Actions](session_delegation/README.md)).
+[Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
 An empty catalog starts with no offered actions. An explicitly configured missing/non-file YAML
@@ -471,19 +470,26 @@ binding maxima; execution uses stable hard ceilings and clips requests to curren
 inventory. Preserve that distinction when changing the builder: a previously admitted request must
 survive a settings change. Other input constraints agree across advertisement and typed decoding.
 
-### Execution schema-check diagnostics
+### MCP discovery and execution
 
-A failed execution-time `tools/list` fails as `EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` and adds the
-elapsed schema-check time and connection age (since client initialization) to the execution error's
-`McpUnavailable` diagnostics and a warning log; only the log names the error's Go type. SDK-wrapped errors remain opaque; use
-the HTTP client's existing status log for correlation rather than traversing arbitrary error graphs. No exception text, headers, URLs, response bodies
-or raw MCP session IDs are copied into these diagnostics.
+The supervisor publishes one complete, compiled catalog per group and replica. Execution checks the
+arguments against that snapshot without a separate `tools/list`. Before `tools/call`, it renews the
+lease and checks that the session and schema are still current. A notification invalidates the
+snapshot immediately, including a discovery already in flight. The supervisor lists again before
+dispatch resumes. A late notification from a retired session has no effect.
 
-This is observability, not a retry or network-policy change. For an operator-authorized reproduction,
-compare read-only `tools/list` immediately after connection, after an idle interval on that connection,
-and on a fresh connection after failure. Correlate with backend/proxy evidence; do not automatically
-retry `tools/call` or report recovery merely because catalog refresh succeeds. Deployment and live
-reproduction require separate authorization; unit/HTTP-peer tests do not establish the live cause.
+Every group also polls, including servers that send no notifications. With the default timings,
+the supervisor starts a refresh 15 seconds before the five-minute snapshot expires. A slow refresh
+can leave a gap in availability. A silent change can go undetected until the next refresh, so the
+backend must still enforce its own schema and permissions. The SDK's list cache cannot extend this
+window. Operator previews perform their own read-only discovery.
+
+Discovery never grants authority. Dispatch still checks grants under the claim locks. OAuth
+requests check the live linkage and reject a changed bearer until a new session discovers its
+tools. If availability changes after the claim, execution can fail with
+`EXECUTION_ERROR_KIND_MCP_UNAVAILABLE` before sending the call. Check the group's last discovery
+and lifecycle diagnostics for the cause. No request timings are attached to a local refusal.
+A transport failure during the call leaves the outcome unknown. Never replay the call automatically.
 
 Operators follow linkage through the app's generated HTTP/JSON facade at
 `GET /v1/operator/mcp-servers:watch`: newline-delimited ProtoJSON frames contain bounded snapshot
@@ -527,6 +533,10 @@ repository. A set has no deny form: no match leaves the request for a human. The
 The Go admission implementation lives under `internal/admission`; the Python `policies/`
 authoring package and its `resources` target remain at their existing path for cdk8s and
 system-test consumers.
+
+Use `GetActionPolicy` or `WatchActionPolicy` with `identity.name` and `identity.uid` to inspect an exact
+Identity incarnation. Both methods also accept `subject.namespace` and `subject.name` for a
+ServiceAccount. See the [policy read and watch contract](SPEC.md#action-policies).
 
 The Go integration app obtains PolicySet names from the Policy Controller's
 `ListPolicySetNames` gRPC API through [`AppService.GetSandboxForm`](../app/internal/httpapi/appconfigapi.go).

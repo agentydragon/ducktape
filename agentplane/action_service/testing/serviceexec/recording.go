@@ -1,0 +1,320 @@
+// Package serviceexectest contains test-only recording peers for Action Service executors.
+package serviceexectest
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	serviceexec "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+)
+
+type Peers = serviceexec.Peers
+
+type ExecutorConstructor func(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error)
+
+const (
+	CallerNamespace = "test-namespace"
+	CallerName      = "sandbox-one"
+	CallerUID       = "caller-uid-1"
+	SessionID       = "11111111-1111-4111-8111-111111111111"
+	CommandID       = "22222222-2222-4222-8222-222222222222"
+)
+
+type RecordingBackend struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+	dispatcherpb.UnimplementedSessionDispatcherServer
+	historypb.UnimplementedHistoryServiceServer
+	T      *testing.T
+	Direct bool
+	// identity, when set, is the Identity every call must be delegated for instead of the
+	// test ServiceAccount.
+	Identity       *identitypb.Identity
+	GotOpen        *dispatcherpb.CreateSessionRequest
+	OpenErr        error
+	OpenCalls      int
+	GotSubmit      *dispatcherpb.SubmitInputRequest
+	SubmitCalls    int
+	InterruptCalls int
+	GotList        *environmentpb.ListEnvironmentsRequest
+	GotGet         *environmentpb.GetEnvironmentRequest
+	GotResume      *environmentpb.ResumeEnvironmentRequest
+	ResumeResponse *environmentpb.ResumeEnvironmentResponse
+	ResumeErr      error
+	ResumeCalls    int
+	Lookup         *dispatcherpb.Dispatch
+	LookupErr      error
+	Cancels        int
+	Opening        *dispatcherpb.Session
+	Summary        *historypb.SessionSummary
+	SummaryErr     error
+	ReadEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
+	GotSummary     *historypb.GetSessionSummaryRequest
+	GotReadEvents  *historypb.ReadSessionEventsRequest
+	Follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
+}
+
+func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {
+	b.assertCaller(ctx)
+	b.GotList = proto.CloneOf(request)
+	return &environmentpb.ListEnvironmentsResponse{
+		Items:         []*environmentpb.EnvironmentDescriptor{{Target: &identitypb.EnvironmentTarget{Namespace: CallerNamespace, Name: "sandbox-one", Uid: "sandbox-uid-1"}}},
+		NextPageToken: "next-page",
+	}, nil
+}
+
+func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	b.assertCaller(ctx)
+	b.GotGet = proto.CloneOf(request)
+	// The Sandbox acts as the delegating Identity.
+	descriptor := &environmentpb.EnvironmentDescriptor{
+		Target: proto.CloneOf(request.GetTarget()), IdentityName: proto.String("test-identity"),
+	}
+	if b.Identity != nil || !b.Direct {
+		identity := b.recordedIdentity()
+		descriptor.IdentityName = proto.String(identity.GetName())
+		if uid := identity.GetUid(); uid != "" {
+			descriptor.IdentityUid = proto.String(uid)
+		}
+	}
+	return descriptor, nil
+}
+
+func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {
+	if b.Identity != nil {
+		return b.Identity
+	}
+	return &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
+}
+
+func (b *RecordingBackend) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
+	b.assertCaller(ctx)
+	b.ResumeCalls++
+	b.GotResume = proto.CloneOf(request)
+	if b.ResumeErr != nil {
+		return nil, b.ResumeErr
+	}
+	if b.ResumeResponse != nil {
+		return proto.CloneOf(b.ResumeResponse), nil
+	}
+	return &environmentpb.ResumeEnvironmentResponse{
+		Target:  proto.CloneOf(request.GetTarget()),
+		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
+	}, nil
+}
+
+func (b *RecordingBackend) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
+	b.assertCaller(ctx)
+	if b.Opening == nil {
+		return nil, status.Error(codes.NotFound, "opening not found")
+	}
+	return &dispatcherpb.GetSessionResponse{Session: proto.CloneOf(b.Opening)}, nil
+}
+
+func (b *RecordingBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
+	b.assertCaller(ctx)
+	b.GotSummary = proto.CloneOf(request)
+	if b.SummaryErr != nil {
+		return nil, b.SummaryErr
+	}
+	if b.Summary == nil {
+		return nil, status.Error(codes.NotFound, "summary not found")
+	}
+	return proto.CloneOf(b.Summary), nil
+}
+
+func (b *RecordingBackend) FollowSession(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
+	if b.Follow == nil {
+		return status.Error(codes.Unavailable, "private history detail")
+	}
+	return b.Follow(request, stream)
+}
+
+func (b *RecordingBackend) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+	b.assertCaller(ctx)
+	b.GotReadEvents = proto.CloneOf(request)
+	if b.ReadEvents == nil {
+		return nil, status.Error(codes.NotFound, "history not found")
+	}
+	return b.ReadEvents(request)
+}
+
+func (b *RecordingBackend) assertCaller(ctx context.Context) {
+	b.T.Helper()
+	metadata, ok := metadata.FromIncomingContext(ctx)
+	if b.Direct {
+		if len(metadata.Get("authorization")) != 0 || len(metadata.Get(auth.DelegationMetadataKey)) != 0 {
+			b.T.Error("direct service profile attached delegation metadata")
+		}
+		return
+	}
+	if !ok || len(metadata.Get("authorization")) != 1 || metadata.Get("authorization")[0] != "Agentplane-Delegated delegated-test-token" {
+		b.T.Fatalf("authorization metadata = %v", metadata.Get("authorization"))
+	}
+	values := metadata.Get(auth.DelegationMetadataKey)
+	if len(values) != 1 {
+		b.T.Fatalf("delegation metadata values = %d", len(values))
+	}
+	var envelope delegationpb.Delegation
+	if err := proto.Unmarshal([]byte(values[0]), &envelope); err != nil {
+		b.T.Fatalf("unmarshal delegation envelope: %v", err)
+	}
+	if envelope.GetAction().GetRequestId() != requestID.String() || envelope.GetAction().GetExecutionId() != executionID.String() {
+		b.T.Fatalf("delegation envelope = %v", &envelope)
+	}
+	wantIdentity := b.recordedIdentity()
+	if !proto.Equal(envelope.GetIdentity(), wantIdentity) {
+		b.T.Fatalf("delegation envelope = %v, want it for Identity %v", &envelope, wantIdentity)
+	}
+}
+
+func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
+	b.assertCaller(ctx)
+	b.OpenCalls++
+	if b.OpenErr != nil {
+		return nil, b.OpenErr
+	}
+	b.GotOpen = proto.CloneOf(request)
+	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
+		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
+		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+	}}, nil
+}
+
+func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
+	b.assertCaller(ctx)
+	b.SubmitCalls++
+	b.GotSubmit = proto.CloneOf(request)
+	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
+		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), Sandbox: "sandbox-one",
+		SandboxUid: request.GetExpectedSandboxUid(), Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
+		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+	}}, nil
+}
+
+func (b *RecordingBackend) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {
+	b.assertCaller(ctx)
+	if b.LookupErr != nil {
+		return nil, b.LookupErr
+	}
+	if b.Lookup == nil || b.Lookup.GetCommandId() != request.GetCommandId() {
+		return nil, status.Error(codes.NotFound, "dispatch not found")
+	}
+	return &dispatcherpb.GetDispatchResponse{Dispatch: proto.CloneOf(b.Lookup)}, nil
+}
+
+func (b *RecordingBackend) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
+	b.assertCaller(ctx)
+	b.Cancels++
+	if request.GetCommandId() != CommandID {
+		return nil, status.Error(codes.InvalidArgument, "wrong command")
+	}
+	return &dispatcherpb.CancelDispatchResponse{Dispatch: &dispatcherpb.Dispatch{
+		CommandId: request.GetCommandId(), SessionId: SessionID,
+		Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
+		State:     dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER,
+	}}, nil
+}
+
+func (b *RecordingBackend) InterruptTurn(ctx context.Context, request *dispatcherpb.InterruptTurnRequest) (*dispatcherpb.InterruptTurnResponse, error) {
+	b.assertCaller(ctx)
+	b.InterruptCalls++
+	return &dispatcherpb.InterruptTurnResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), Operation: commandpb.Operation_OPERATION_INTERRUPT_TURN, State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER}}, nil
+}
+
+var (
+	requestID   = uuid.MustParse("33333333-3333-4333-8333-333333333333")
+	executionID = uuid.MustParse("44444444-4444-4444-8444-444444444444")
+)
+
+func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, omitDispatcher bool) *serviceexec.Executor {
+	t.Helper()
+	if backend.T == nil {
+		backend.T = t
+	}
+	server := grpc.NewServer()
+	environmentpb.RegisterEnvironmentServiceServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	historypb.RegisterHistoryServiceServer(server, backend)
+	serverAddr := grpcserver.Serve(t, server)
+	tokenFile := filepath.Join(t.TempDir(), "dispatcher-token")
+	if err := os.WriteFile(tokenFile, []byte("delegated-test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	connection, err := workloadgrpc.DialDelegated(serverAddr, tokenFile, 2_000_000_000, nil, workloadgrpc.ClientInterceptors{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	delegated := Peers{
+		Environment: environmentpb.NewEnvironmentServiceClient(connection),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(connection),
+		History:     historypb.NewHistoryServiceClient(connection),
+	}
+	if omitDispatcher {
+		delegated.Dispatcher = nil
+	}
+	executor, err := constructor(delegated, Peers{}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return executor
+}
+
+func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, identities serviceexec.IdentityReader, omitDispatcher bool) *serviceexec.Executor {
+	t.Helper()
+	if backend.T == nil {
+		backend.T = t
+	}
+	backend.Direct = true
+	server := grpc.NewServer()
+	environmentpb.RegisterEnvironmentServiceServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	historypb.RegisterHistoryServiceServer(server, backend)
+	conn := grpcserver.ConnectInMemory(t, server)
+	service := Peers{
+		Environment: environmentpb.NewEnvironmentServiceClient(conn),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(conn),
+		History:     historypb.NewHistoryServiceClient(conn),
+		Identities:  identities,
+	}
+	if omitDispatcher {
+		service.Dispatcher = nil
+	}
+	executor, err := constructor(Peers{}, service, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return executor
+}
+
+func RequestForGroup(group, action string, args any) store.ExecutionRequest {
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		panic(err)
+	}
+	return store.ExecutionRequest{
+		RequestID: requestID, ExecutionID: executionID,
+		Action: store.ActionIdentity{Group: group, Name: action}, Arguments: encoded,
+		Caller: store.IdentityCaller{Identity: store.Identity{Name: "test-identity", UID: "test-identity-uid"}},
+	}
+}

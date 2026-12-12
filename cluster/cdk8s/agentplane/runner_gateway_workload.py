@@ -47,7 +47,6 @@ from cluster.cdk8s.agentplane import (
     notifications,
     policy_controller,
     runner_gateway,
-    sandbox_controller,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -310,15 +309,20 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods,
     }
     orchestration = actions.orchestration_callers(env)
-    session_delegation = actions.session_delegation_callers(env)
+    dispatcher_delegation = actions.session_dispatcher_callers(env)
+    delegation_actor = (
+        ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
+        if actions.session_dispatcher_delegation_enabled(env)
+        else None
+    )
     RunnerGateway(
         chart,
         "runner-gateway",
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=_SESSIONS_IMAGE,
-        dispatcher_callers=callers | orchestration | session_delegation,
+        dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
-        delegation_actor=sandbox_controller.action_delegation_actor(env),
+        delegation_actor=delegation_actor,
     ).add_platform_resources()
     return chart

@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from collections import defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -102,6 +103,7 @@ def collect_visual_tests(
 ) -> list[CollectedVisualTest]:
     """Collect screenshot variants selected from exact test results by the collector."""
     collected = collect_outputs(invocations, repository, bbapi=bbapi, run=run)
+    sizes: dict[str, int | None] = {}
     by_target: dict[str, list[OutputObservation]] = defaultdict(list)
     for observation in collected.selected:
         if observation.key.role == "screenshot":
@@ -160,11 +162,12 @@ def collect_visual_tests(
                 if item.digest is None:
                     issues.append(ReviewIssue(message=f"{case_id}: the screenshot has no verified CAS digest."))
                     continue
+                if sizes.setdefault(item.digest, item.size) != item.size:
+                    raise ValueError(f"inconsistent BuildBuddy CAS sizes for screenshot {item.digest}")
                 variants_by_digest[item.digest].append(item)
             variants: list[CollectedVariant] = []
             for digest, items in sorted(variants_by_digest.items()):
-                item = items[0]
-                image_path = destination / target_slug(target, repository=repository) / f"{digest}.png"
+                image_path = destination / f"{digest}.png"
                 variants.append(
                     CollectedVariant(
                         image_path,
@@ -182,7 +185,7 @@ def collect_visual_tests(
                             )
                             for source in items
                         ],
-                        item.size,
+                        sizes[digest],
                     )
                 )
             if variants:
@@ -241,41 +244,34 @@ def materialize_visual_tests(
     run: Runner = subprocess.run,
 ) -> ImageMaterialization:
     """Stage required candidate pixels; leave other CAS blobs for the image barrier."""
-    variants_by_digest: dict[str, list[CollectedVariant]] = defaultdict(list)
+    candidates: dict[str, CollectedVariant] = {}
     for test in tests:
         for asset in test.assets:
             for variant in asset.variants:
-                variants_by_digest[variant.sha256].append(variant)
+                candidates.setdefault(variant.sha256, variant)
 
-    unknown = required_pixel_digests - variants_by_digest.keys()
+    unknown = required_pixel_digests - candidates.keys()
     if unknown:
         raise ValueError(f"required pixel digests are absent from collected screenshots: {sorted(unknown)}")
 
     downloads: list[Download] = []
     deferred: set[str] = set()
-    for digest, variants in sorted(variants_by_digest.items()):
-        sizes = {variant.size for variant in variants}
-        if len(sizes) != 1:
-            raise ValueError(f"inconsistent BuildBuddy CAS sizes for screenshot {digest}")
-        size = next(iter(sizes))
-        if digest not in required_pixel_digests and size is not None and not variants[0].local_path.is_file():
+    sources: dict[str, ImageSource] = {}
+    for digest, variant in sorted(candidates.items()):
+        source = variant.cas_source
+        if source is not None:
+            sources[digest] = source
+        if variant.local_path.is_file():
+            continue
+        if source is None:
+            raise ValueError(f"screenshot {digest} has no BuildBuddy CAS URI")
+        if digest not in required_pixel_digests and variant.size is not None:
             deferred.add(digest)
-            continue
-        if variants[0].local_path.is_file():
-            continue
-        candidate_source = variants[0].cas_source
-        downloads.append(Download(candidate_source.uri, candidate_source.invocation, variants[0].local_path))
+        else:
+            downloads.append(Download(source.uri, source.invocation, variant.local_path))
     logger.info("Downloading %d screenshot blobs from %d targets", len(downloads), len(tests))
     download_all(downloads, bbapi=bbapi, run=run)
-    for digest, variants in variants_by_digest.items():
-        if digest in deferred:
-            continue
-        source_path = variants[0].local_path
-        for variant in variants[1:]:
-            if variant.local_path != source_path:
-                variant.local_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source_path, variant.local_path)
-    return ImageMaterialization(frozenset(deferred))
+    return ImageMaterialization(frozenset(deferred), sources)
 
 
 def _asset_identity(asset: CollectedAsset | ReviewAsset) -> tuple[str, str | None, str]:
@@ -381,6 +377,24 @@ def _stage_shared_png(output_root: Path, body: bytes, *, digest: str | None = No
     return digest
 
 
+@dataclass(frozen=True)
+class BuiltBundle:
+    site: Path
+    metadata: ReviewBundleMetadata
+    images: ImageMaterialization | None
+
+    def metadata_json(self) -> str:
+        return self.metadata.model_dump_json(indent=2, exclude_none=True) + "\n"
+
+    @property
+    def key(self) -> str:
+        return f"{REVIEW_PREFIX}/{self.metadata.commit_sha}"
+
+    @property
+    def directory(self) -> Path:
+        return self.site / self.key
+
+
 def build_bundle(
     tests: list[CollectedVisualTest],
     output_root: Path,
@@ -391,20 +405,21 @@ def build_bundle(
     baseline_source: BaselineSource | None = None,
     resolved_baselines: dict[str, ResolvedBaseline | None] | None = None,
     image_materialization: ImageMaterialization | None = None,
-) -> Path:
+) -> BuiltBundle:
     if not FULL_SHA.fullmatch(commit_sha):
         raise ValueError("commit SHA must be the full 40-character lowercase SHA-1")
     if not tests:
         raise ValueError("cannot build a visual-review bundle without tests")
 
-    bundle = output_root / REVIEW_PREFIX / commit_sha
+    metadata = ReviewBundleMetadata(repository=repository, commit_sha=commit_sha, tests=[])
+    review = BuiltBundle(output_root, metadata, image_materialization)
+    bundle = review.directory
     environment = templates()
     bundle.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(Path(__file__).with_name("gallery.css"), bundle / "gallery.css")
     shutil.copyfile(Path(__file__).with_name("gallery_sort.js"), bundle / "gallery_sort.js")
     shutil.copyfile(Path(__file__).with_name("gallery_slider.css"), bundle / "gallery_slider.css")
     shutil.copyfile(Path(__file__).with_name("gallery_slider.js"), bundle / "gallery_slider.js")
-    review_tests: list[ReviewTest] = []
     for test in tests:
         target_dir = bundle / "tests" / test.slug
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -483,53 +498,37 @@ def build_bundle(
                 **page,
             )
         )
-        review_tests.append(review_test)
+        metadata.tests.append(review_test)
 
-    metadata = ReviewBundleMetadata(repository=repository, commit_sha=commit_sha, tests=review_tests)
-    (bundle / "metadata.json").write_text(metadata.model_dump_json(indent=2, exclude_none=True) + "\n")
+    (bundle / "metadata.json").write_text(review.metadata_json())
     page_tests = [
         review_test_page_data(
             test, asset_base=f"tests/{test.slug}/", page_url=f"tests/{test.slug}/index.html", shared_asset_base="../../"
         )
-        for test in sorted(review_tests, key=test_impact_key)
+        for test in sorted(metadata.tests, key=test_impact_key)
     ]
     (bundle / "index.html").write_text(
         environment.get_template("pr_visuals.html.j2").render(
             repository=repository, commit_sha=commit_sha, gallery_stylesheet="gallery.css", tests=page_tests
         )
     )
-    return bundle
+    return review
 
 
 def upload_bundle(
-    bundle: Path,
-    *,
-    staged_image_root: Path,
-    bucket: str,
-    key: str,
-    client: S3Client,
-    candidates: list[CollectedVisualTest] | None = None,
-    bbapi: Path = Path("bbapi"),
-    run: Runner = subprocess.run,
+    review: BuiltBundle, *, bucket: str, client: S3Client, bbapi: Path = Path("bbapi"), run: Runner = subprocess.run
 ) -> None:
-    prefix = key.strip("/")
+    bundle = review.directory
+    if (bundle / "metadata.json").read_text() != review.metadata_json():
+        raise ValueError("staged review metadata changed before publication")
     cache_control = "public,max-age=31536000,immutable"
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    digests = {digest for test in metadata.tests for digest in test.image_digests()}
-    sources: dict[str, ImageSource] = {}
-    for test in candidates or []:
-        for asset in test.assets:
-            for variant in asset.variants:
-                source = variant.cas_source
-                previous = sources.setdefault(variant.sha256, source)
-                if previous.size != variant.size:
-                    raise ValueError(f"inconsistent BuildBuddy CAS sizes for screenshot {variant.sha256}")
+    digests = {digest for test in review.metadata.tests for digest in test.image_digests()}
     publish_shared_images(
         client,
         bucket=bucket,
-        staged_image_root=staged_image_root,
+        staged_image_root=review.site,
         digests=digests,
-        sources=sources,
+        sources=review.images.sources if review.images else {},
         bbapi=bbapi,
         run=run,
         cache_control=cache_control,
@@ -546,6 +545,6 @@ def upload_bundle(
         client.upload_file(
             str(path),
             bucket,
-            f"{prefix}/{relative}",
+            f"{review.key}/{relative}",
             ExtraArgs={"CacheControl": cache_control, "ContentType": content_type},
         )

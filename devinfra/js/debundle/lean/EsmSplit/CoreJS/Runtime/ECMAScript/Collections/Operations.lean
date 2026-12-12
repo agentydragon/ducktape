@@ -119,6 +119,36 @@ def mapSet (receiver key value : Val) : M W Val :=
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
+/-- Synchronous methods of the modeled collections, identified by the function
+value read from the heap, independent of the property used to reach it. -/
+inductive CollectionCall where
+  | setAdd | setHas | setSize | mapHas | mapGet | mapSet
+
+/-- Opaque host receivers and object-valued Set additions go to the world.
+The operations themselves check collection brands and supported keys. -/
+def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : Option CollectionCall := do
+  if receiver matches .host _ then none
+  else
+    match name with
+    | "Set.prototype.add" =>
+      guard (args.headD .undef).primitive?.isSome
+      return .setAdd
+    | "Set.prototype.has" => return .setHas
+    | "get Set.prototype.size" => return .setSize
+    | "Map.prototype.has" => return .mapHas
+    | "Map.prototype.get" => return .mapGet
+    | "Map.prototype.set" => return .mapSet
+    | _ => none
+
+def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
+  match op with
+  | .setAdd => CoreJS.setAdd receiver (args.headD .undef)
+  | .setHas => CoreJS.setHas receiver (args.headD .undef)
+  | .setSize => CoreJS.setSize receiver
+  | .mapHas => CoreJS.mapHas receiver (args.headD .undef)
+  | .mapGet => CoreJS.mapGet receiver (args.headD .undef)
+  | .mapSet => CoreJS.mapSet receiver (args.headD .undef) (args[1]?.getD .undef)
+
 /-- A nullish input skips the adder lookup. Otherwise validate it before reading the iterable. -/
 def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : Val)
     (empty : α) (read : M W α) : M W α := do

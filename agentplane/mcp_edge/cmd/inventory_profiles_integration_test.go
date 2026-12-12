@@ -40,12 +40,11 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	policy.GrantIdentityPolicy(t, caller, "inventory")
 
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
-	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), actionAddress, "",
+	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), "",
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
-				"executor": map[string]string{"kind": "session_delegation", "description": "Read inventory with the selected authority"},
+				"executor": map[string]string{"kind": "environments", "description": "Read inventory with the selected authority"},
 				"actions":  map[string]any{"list": map[string]any{"allowed_profiles": []string{callerProfile, serviceProfile}}},
 			}}
 			settings["execution_profiles"] = map[string]any{
@@ -57,23 +56,20 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				"cert_file": leaf.CertFile, "key_file": leaf.KeyFile, "client_uri": peertls.ActionsURI,
 			}}
 			settings["environment_service"] = peer
-			// The executor requires both peers at startup, but environments/list calls neither API.
-			settings["session_delegation_dispatcher"] = peer
-			settings["session_delegation_history"] = peer
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",
 				"token_profile": "authentik",
 			}
 		})
-	reader := actionpb.NewActionServiceClient(dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	reader := actionpb.NewActionServiceClient(dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
 	waitActionGroupAvailable(t, actions, reader, "environments", "list")
-	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actionAddress, ca, peertls.AppURI, peertls.ActionsURI))
+	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actions.address, ca, peertls.AppURI, peertls.ActionsURI))
 	edgeDB := integrationDatabase.Clone(t)
 	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
 	session, _, token := connectExternal(t, ca, edgeURL, rpcAddress, upstream, caller)
 	t.Cleanup(func() {
 		if t.Failed() {

@@ -126,7 +126,12 @@ def environment_chart(
     sandbox_pod.add_tool_config(chart, env)
     app_caller = {app_account: app_component.service(env.namespace).pods}
     orchestration_callers = actions.orchestration_callers(env)
-    delegation_actor = sandbox_controller.action_delegation_actor(env)
+    environment_delegation_actor = sandbox_controller.environment_service_delegation_actor(env)
+    history_delegation_actor = (
+        ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
+        if actions.history_service_delegation_enabled(env)
+        else None
+    )
     notifications_caller = {
         ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods
     }
@@ -136,10 +141,10 @@ def environment_chart(
         "history-service",
         env,
         database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-        # The app reads Threads; the Notification Service reads command receipts; orchestration_v1
-        # and session_delegation use the explicitly configured Action delegation actor.
-        callers=app_caller | notifications_caller | orchestration_callers | actions.session_delegation_callers(env),
-        delegation_actor=delegation_actor,
+        # The app reads Threads; notifications reads command receipts; orchestration keeps its direct grant and
+        # History groups use the explicitly configured Action delegation actor.
+        callers=app_caller | notifications_caller | orchestration_callers | actions.history_service_callers(env),
+        delegation_actor=history_delegation_actor,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
@@ -228,7 +233,7 @@ def environment_chart(
             launchers=orchestration_callers,
             operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
             wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=delegation_actor is not None,
+            delegate_to_actions=environment_delegation_actor is not None,
         ),
         runtime_proxy_readers=(),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
@@ -245,7 +250,9 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         environment_service_endpoint=(
-            environment_service.environments_service(env.namespace) if delegation_actor is not None else None
+            environment_service.environments_service(env.namespace)
+            if actions.environment_service_required(env)
+            else None
         ),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,

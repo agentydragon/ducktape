@@ -43,7 +43,7 @@ def answering : World where
 
 /-- Read the entry and its static dependencies. `lowered`: the modules besides
 the entry to lower, the rest are stand-ins; `none` lowers every module. -/
-def discoverAll (root work : System.FilePath) (entry : GraphModule) (lowered : Option (List String)) :
+def discoverAll (root : System.FilePath) (entry : GraphModule) (lowered : Option (List String)) :
     IO GraphInput := do
   let mut result : GraphInput := {}
   let mut seen : Std.HashSet String := ({} : Std.HashSet String).insert entry.name
@@ -63,15 +63,14 @@ def discoverAll (root work : System.FilePath) (entry : GraphModule) (lowered : O
     layer := #[]
     pending := []
     if !standIns.isEmpty then
-      let summaries ← (← startSummarizeModules root work standIns).finishSummaries
+      let summaries ← IO.ofExcept (← startSummarizeModules root standIns).get
       for name in standIns do
         let some summary := summaries[name]? | throw (IO.userError s!"missing summarized module {name}")
-        let summary ← IO.ofExcept (summary.mapError fun why => s!"{name}: {why}")
         let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
         result := next
         pending := dependencies ++ pending
     if parsedNames.isEmpty then continue
-    let files ← (← startReadModules root work parsedNames).finish
+    let files ← IO.ofExcept (← startReadModules root parsedNames).get
     for name in parsedNames do
       let some parsed := files.get? name | throw (IO.userError s!"missing parsed module {name}")
       let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
@@ -99,11 +98,11 @@ def describe {W : World} (state : GraphState) (r : Res W Unit) : Json :=
   | .fuel => Json.mkObj [("end", .str "fuel")]
   | .violated promise => Json.mkObj [("end", .str "violated"), ("promise", .str promise)]
 
-def run (path : System.FilePath) (fuel : Nat) (lowered : Option (List String)) : IO Json := IO.FS.withTempDir fun work => do
+def run (path : System.FilePath) (fuel : Nat) (lowered : Option (List String)) : IO Json := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let parsed ← loadModule path work true
+  let parsed ← loadModule path
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let input ← discoverAll (path.parent.getD ".") work entry lowered
+  let input ← discoverAll (path.parent.getD ".") entry lowered
   let state ← IO.ofExcept (GraphState.init [] name input)
   let program := state.installed
   return Json.mkObj [

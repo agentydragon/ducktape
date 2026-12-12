@@ -21,16 +21,5 @@ func (r *Reader) ReadSessionObservations(ctx context.Context, request *historypb
 	if err != nil {
 		return nil, err
 	}
-	page, err := r.History.ReadObservations(ctx, sessionID, request.BeforeCursor, request.AfterCursor, int(request.GetLimit()))
-	if err != nil {
-		return nil, err
-	}
-	response := &historypb.ReadSessionObservationsResponse{LastCursor: page.LastCursor}
-	for _, observation := range page.Observations {
-		response.Observations = append(response.Observations, &historypb.SessionObservation{Cursor: observation.Cursor, Kind: observation.Kind})
-	}
-	for _, settled := range page.Settled {
-		response.Settled = append(response.Settled, &historypb.CursorRange{First: settled.First, Last: settled.Last})
-	}
-	return response, nil
+	return r.History.ReadObservations(ctx, sessionID, request.BeforeCursor, request.AfterCursor, int(request.GetLimit()))
 }

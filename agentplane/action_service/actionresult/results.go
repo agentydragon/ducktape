@@ -160,7 +160,8 @@ func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.Cal
 		}
 		return &result, nil
 	case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1,
-		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION:
+		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION, pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER, pb.ExecutorKind_EXECUTOR_KIND_HISTORY:
 		fields := stored.GetStructValue()
 		if fields == nil {
 			return nil, fmt.Errorf("stored %v result is not an object: %v", executor, stored)

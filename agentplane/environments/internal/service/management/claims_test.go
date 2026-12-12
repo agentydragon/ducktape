@@ -57,8 +57,38 @@ func TestCreateClaimsTheIdentityUnderTheNewSandboxKey(t *testing.T) {
 	if err := fake.DeleteIdentity(identities["agent"]); err == nil {
 		t.Fatal("the Identity of a created Sandbox was deletable")
 	}
-	if !rows.exists(t, "claimed") {
-		t.Fatal("the Sandbox is missing")
+	if ref := rows.read(t, "claimed").Spec.Identity; !ref.Matches("agent", identities["agent"].UID) {
+		t.Fatalf("the Sandbox did not pin the claimed Identity: %+v", ref)
+	}
+}
+
+func TestSetIdentityCanExplicitlyRebindToASameNameSuccessor(t *testing.T) {
+	access, rows, fake, identities := claimingAccess(t, "agent")
+	resource := rebindable(t, rows, "agent")
+	resource.Spec.Identity.UID = sandboxUID
+	rows.record(t, resource)
+	current := identities["agent"]
+	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: current.Name, Uid: current.UID}); err != nil {
+		t.Fatal(err)
+	}
+	if ref := rows.read(t, resource.Name).Spec.Identity; !ref.Matches(current.Name, current.UID) {
+		t.Fatalf("explicit same-name rebind did not set the new UID: %+v", ref)
+	}
+	if claims := fake.Claims(); len(claims) != 1 || claims[0].Identity != current {
+		t.Fatalf("claims = %+v, want the successor's", claims)
+	}
+}
+
+func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
+	access, rows, fake, _ := claimingAccess(t, "agent")
+	request := createRequest("agent")
+	request.IdentityUid = sandboxUID
+	var invalid *InvalidSandboxError
+	if _, err := access.Create(t.Context(), request); !errors.As(err, &invalid) {
+		t.Fatalf("create with the former UID = %v, want InvalidSandboxError", err)
+	}
+	if rows.exists(t, "claimed") || len(fake.Claims()) != 0 {
+		t.Fatal("the rejected create left an Environment or a claim")
 	}
 }
 

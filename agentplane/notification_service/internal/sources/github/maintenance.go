@@ -15,11 +15,18 @@ import (
 type Maintenance struct {
 	Fanout    *fanout.Coordinator
 	Retention settings.Retention
+	// Zero disables branch reconciliation when the GitHub provider is disabled.
+	BranchRefreshInterval time.Duration
 }
 
 // Cleanup deletes one bounded page of expired GitHub state and expires optional bodies independently.
 func (m Maintenance) Cleanup(ctx context.Context) error {
 	now := time.Now()
+	if m.BranchRefreshInterval > 0 {
+		if err := m.Fanout.ScheduleIdleBranches(ctx, now.Add(-m.BranchRefreshInterval)); err != nil {
+			return err
+		}
+	}
 	if m.Retention.PayloadHours != nil {
 		cutoff := now.Add(-time.Duration(*m.Retention.PayloadHours) * time.Hour)
 		if err := m.Fanout.CleanupPayloads(ctx, cutoff); err != nil {

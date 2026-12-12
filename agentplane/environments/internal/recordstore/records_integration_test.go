@@ -10,7 +10,7 @@ import (
 
 // Records refuse a write with the API server's error, so callers' conflict retries and name checks work unchanged.
 func TestRecordsRefuseWritesAsTheAPIServerWould(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	records := Records{Store: store}
 

@@ -3,14 +3,11 @@ package identitystore
 import (
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -45,7 +42,7 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 }
 
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -111,7 +108,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 }
 
 func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -159,7 +156,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 }
 
 func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
@@ -198,79 +195,9 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	}
 }
 
-func TestWorkloadRegistrationSubjectMigrationKeepsDeletionGuardDuringRoll(t *testing.T) {
+func TestWorkloadRegistrationAcceptsOpaqueStatus(t *testing.T) {
 	ctx := t.Context()
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 14); err != nil {
-		t.Fatal(err)
-	}
-	store := &Store{db: db}
-	subject, err := store.Create(ctx, "agent", "live Identity", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const otherUID = "00000000-0000-4000-8000-000000000003"
-	const pinnedUID = "00000000-0000-4000-8000-000000000004"
-	const insertLegacy = `INSERT INTO workload_registration (namespace,name,uid,object)
-		VALUES ('workloads',$1,$2,$3::jsonb)`
-	const followsName = `{"spec":{"subject":{"identity":{"name":"agent"}}}}`
-	const oldPin = `{"spec":{"subject":{"identity":{"name":"agent","uid":"00000000-0000-4000-8000-000000000003"}}}}`
-	postgres.Exec(t, db, insertLegacy, "following", firstUID, followsName)
-	postgres.Exec(t, db, insertLegacy, "stale-pin", secondUID, oldPin)
-
-	if _, err := provider.UpTo(ctx, 17); err != nil {
-		t.Fatal(err)
-	}
-	if count := postgres.Count(t, db, `SELECT count(*) FROM workload_registration
-		WHERE uid=$1 AND subject_identity_name='agent' AND subject_identity_uid IS NULL
-		AND object_json::text=object::text`, firstUID); count != 1 {
-		t.Fatal("backfill did not preserve the name-following subject and its document")
-	}
-
-	checkGuard := func(want ...string) {
-		t.Helper()
-		_, err := store.Delete(ctx, subject.Name, subject.UID, true)
-		var refs *WorkloadRegistrationReferencesError
-		if !errors.As(err, &refs) || !reflect.DeepEqual(refs.Names, want) {
-			t.Fatalf("Identity deletion guard refs = %v, want %v", err, want)
-		}
-	}
-	checkGuard("workloads/following")
-	// Simulate an old writer: only object is set on insert and update.
-	postgres.Exec(t, db, `INSERT INTO workload_registration (namespace,name,uid,object)
-		VALUES ('workloads','pinned',$1,
-			jsonb_build_object('spec',jsonb_build_object('subject',
-				jsonb_build_object('identity',jsonb_build_object('name','agent','uid',$2::text)))))`,
-		pinnedUID, subject.UID)
-	checkGuard("workloads/following", "workloads/pinned")
-	postgres.Exec(t, db, `UPDATE workload_registration SET object=$2::jsonb WHERE uid=$1`, firstUID, oldPin)
-	checkGuard("workloads/pinned")
-	if count := postgres.Count(t, db, `SELECT count(*) FROM workload_registration
-		WHERE uid=$1 AND subject_identity_uid=$2 AND object_json::text=object::text`,
-		firstUID, uuid.MustParse(otherUID)); count != 1 {
-		t.Fatal("legacy update left a stale projection")
-	}
-	postgres.Exec(t, db, `UPDATE workload_registration SET revoked=true WHERE uid=$1`, pinnedUID)
-	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
-		t.Fatalf("revoked registration or old pin blocked deletion: %v", err)
-	}
-}
-
-func TestWorkloadRegistrationJSONCutoverRetainsDataAndAcceptsOpaqueStatus(t *testing.T) {
-	ctx := t.Context()
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 17); err != nil {
-		t.Fatal(err)
-	}
-	store := &Store{db: db}
+	store := openMigrated(t)
 	subject, err := store.Create(ctx, "agent", "live Identity", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -285,26 +212,6 @@ func TestWorkloadRegistrationJSONCutoverRetainsDataAndAcceptsOpaqueStatus(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	postgres.Exec(t, db, `ALTER TABLE workload_registration DISABLE TRIGGER workload_registration_mirror_object`)
-	postgres.Exec(t, db, `UPDATE workload_registration SET object_json='{}' WHERE uid=$1`, registered.UID)
-	postgres.Exec(t, db, `ALTER TABLE workload_registration ENABLE TRIGGER workload_registration_mirror_object`)
-	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "workload registration projections disagree") {
-		t.Fatalf("cutover failed to report mismatched projections: %v", err)
-	}
-	postgres.Exec(t, db, `UPDATE workload_registration SET object=object WHERE uid=$1`, registered.UID)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	after, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
-	if err != nil || !reflect.DeepEqual(after, before) {
-		t.Fatalf("cutover changed the stored registration: %v", err)
-	}
-
 	issued.ObservedGeneration = 1
 	issued.Conditions[0].Message = "before\x00after"
 	if err := store.ReportWorkloadRegistration(ctx, 2, record.Namespace, record.Name, registered, issued); err != nil {

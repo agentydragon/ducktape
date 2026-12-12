@@ -1,6 +1,7 @@
 """Agentplane history visual behavior tests."""
 
 import re
+from typing import Literal
 
 import pytest
 import pytest_asyncio
@@ -28,7 +29,12 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _rollout_start,
     _tool_steps,
 )
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import (
+    DESKTOP_AND_MOBILE,
+    LINKED_REASONING,
+    MOBILE_ONLY,
+    routed_width,
+)
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Viewport
@@ -181,7 +187,8 @@ async def test_single_tool_expansion_reserves_height(view: VisualPage, app: Agen
     ).first
     await expect(control).to_contain_text("git branch -d stale")
     await control.scroll_into_view_if_needed()
-    await view.capture(name="single-tool-collapsed")
+    # The running Thread overview already shows this collapsed tool on both viewports.
+    await view.check(context="collapsed tool before expansion")
     before = await row.bounding_box()
     assert before is not None
     await control.click()
@@ -234,12 +241,15 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_count(0)
     else:
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
+    pencils = page.get_by_role("img", name="Unsent draft", exact=True)
     await composer.fill("Compare the rollout plans, including a restart mid-deploy.")
+    await expect(pencils).to_have_count(0)
     await expect(drafts).to_have_accessible_name(re.compile(r"^Drafts(?::|$)"))
     await drafts.click()
     await expect(page.get_by_role("menuitem", name=re.compile("Compare the rollout plans.*Open here"))).to_be_visible()
     await page.get_by_role("menuitem", name="+ New draft").click()
     await composer.fill("Check the staging logs before we merge.")
+    await expect(pencils.first).to_be_visible()
     await expect(drafts).to_have_accessible_name("Drafts (1)")
     count = drafts.locator(".mantine-Indicator-indicator").filter(has_text="1")
     await expect(count).to_be_visible()
@@ -580,42 +590,69 @@ async def test_recovery_quiet_open(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture()
 
 
+async def _debug_drawer(view: VisualPage, app: AgentplaneFixture, *, height: int) -> Locator:
+    # The drawer fills the viewport height. Preserve the desktop and phone disclosure breakpoints.
+    size = view.page.viewport_size
+    assert size is not None
+    await view.page.set_viewport_size({**size, "height": height})
+    await app.mount_debug_history()
+    await view.page.get_by_role("button", name="Debug history").click()
+    await view.page.mouse.move(0, 0)
+    return view.page.get_by_role("dialog", name="Chronological debug")
+
+
+async def _expand_observation(drawer: Locator, cursor: int, kind: str, content: str) -> None:
+    row = drawer.locator(f'[data-debug-observation="{cursor}"]')
+    summary = row.locator(".ui-disclosure-summary")
+    await expect(summary).to_have_text(f"Observation {cursor} · {kind}")
+    await summary.click()
+    await expect(row.locator(".ui-code-block")).to_contain_text(content)
+
+
+async def _capture_debug_drawer(view: VisualPage, drawer: Locator) -> None:
+    await expect(drawer.locator("[data-debug-observation]").last).to_be_in_viewport(ratio=1)
+    await view.capture(target=drawer)
+
+
 async def test_debug_history_latest_session_error_raw(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=520)
+    await expect(drawer.locator("[data-debug-observation]").first).to_contain_text("Observation 6 · item_started")
+    await _expand_observation(drawer, 8, "turn_completed", "HTTP 429")
+    await _capture_debug_drawer(view, drawer)
 
 
 @MOBILE_ONLY
 async def test_debug_history_latest_session_error_raw_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=False)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=560)
+    await _expand_observation(drawer, 6, "turn_completed", "HTTP 429")
+    await _capture_debug_drawer(view, drawer)
 
 
 @DESKTOP_AND_MOBILE
 async def test_debug_history_latest_session_interleaved_raw(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.INTERLEAVED_EVENTS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=800)
+    await expect(drawer.locator(".ui-disclosure-summary")).to_have_text(
+        [
+            "Observation 8 · item_started",
+            "Observation 10 · harness_user_message_confirmed",
+            "Observation 15 · item_started",
+            "Observation 18 · turn_completed",
+        ]
+    )
+    await _expand_observation(drawer, 10, "harness_user_message_confirmed", "Also inspect tests.")
+    await _capture_debug_drawer(view, drawer)
 
 
 @DESKTOP_AND_MOBILE
 async def test_debug_history_latest_session_raw(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture(target=view.page.locator("#app"))
+    drawer = await _debug_drawer(view, app, height=340)
+    await expect(drawer.locator(".ui-disclosure-summary")).to_have_text(
+        ["Observation 31 · harness_stderr", "Observation 34 · item_started"]
+    )
+    await _capture_debug_drawer(view, drawer)
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
@@ -637,7 +674,7 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
         await expect(no_op.get_by_text("No-op")).to_be_visible()
         await expect(no_op.locator(".agentplane-command-progress")).to_have_count(0)
     await input_row.scroll_into_view_if_needed()
-    await view.capture()
+    await view.check(context="input bubble widths before geometry checks")
     failed_input = page.locator('[data-command-id="progress-failed-input"]')
     applied_input = page.locator('[data-command-id="progress-applied-input"]')
     await expect(failed_input.get_by_role("alert")).to_have_text("Execution failed")
@@ -1108,22 +1145,24 @@ async def test_debug_history_latest_session_pending_raw(view: VisualPage, app: A
     await app.mount_thread(RUNNING_THREAD)
     await view.check(context="fixture ready")
     page = view.page
-    await _open_debug_history(page)
     await expect(page.locator('[data-thread-anchor="16"]')).to_be_visible()
-    await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_be_visible()
+    pending = page.locator('.transcript-user-bubble[data-message-phase="local"]')
+    await expect(pending).to_contain_text("Continue when ready.")
+    await _open_debug_history(page)
+    drawer = page.get_by_role("dialog", name="Chronological debug")
+    await _expand_observation(drawer, 26, "command_admitted", "Continue past the failing test")
     await view.capture()
+    await page.keyboard.press("Escape")
+    await expect(drawer).to_be_hidden()
+    await expect(pending).to_be_visible()
+    await expect(pending).to_contain_text("Continue when ready.")
 
 
 async def test_debug_history_stderr_disclosure(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.INTERLEAVED_EVENTS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    stderr = page.locator('[data-debug-observation="31"] .ui-disclosure-summary')
-    await stderr.click()
-    await expect(stderr).to_have_attribute("aria-expanded", "true")
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=540)
+    await _expand_observation(drawer, 31, "harness_stderr", "harnessStderr")
+    await expect(drawer.get_by_text("warning: fixture stderr", exact=True)).to_be_visible()
+    await _capture_debug_drawer(view, drawer)
 
 
 async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -1154,7 +1193,7 @@ async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture()
 
 
-@DESKTOP_AND_MOBILE
+@MOBILE_ONLY
 async def test_recovery_tool_lower_states(recovery_tools: VisualPage) -> None:
     view = recovery_tools
     page = view.page
@@ -1164,22 +1203,39 @@ async def test_recovery_tool_lower_states(recovery_tools: VisualPage) -> None:
 
 
 @DESKTOP_AND_MOBILE
-async def test_revised_recovery_tool_output(recovery_tools: VisualPage) -> None:
+async def test_revised_recovery_tool_output(recovery_tools: VisualPage, viewport: Viewport) -> None:
     view = recovery_tools
     page = view.page
     output = page.locator(".agentplane-output-label").filter(has_text="Continuation output")
     # The label is sticky: scroll its content into view from the content's natural position.
     await _focus(page, page.get_by_text("aborted", exact=True))
     await _in_viewport(output)
+    if viewport == DESKTOP:
+        # The lower states fit alongside the continuation on desktop. Phones need another scroll position.
+        await _in_viewport(page.get_by_text("Failed, still in context", exact=True))
+        await _in_viewport(page.locator('[aria-label="Retention unknown"]').last)
     await view.capture()
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standard_history(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_reasoning(
+        width=routed_width(viewport),
+        steps=[
+            {
+                "tool": "Read",
+                "arguments": {"path": "README.md"},
+                "output": "# test-repository\n\nRepository instructions are available.",
+            },
+            (
+                "I will compare the projected row with its source payload. **The streamed body must retain its Markdown "
+                "formatting** while the one-line preview clips what does not fit. I will verify the fetch path and "
+                "expanded content before changing behavior. "
+            )
+            * 2,
+        ],
+    )
     page = view.page
     await _open_run(page)
     reasoning = page.locator(".transcript-step-details").filter(
@@ -1190,15 +1246,26 @@ async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixtur
     assert title_size == preview_size
     await reasoning.locator(".ui-disclosure-summary").first.click()
     await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_consecutive_reasoning_group_inside_tool_run(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.consecutive_reasoning_history()
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_consecutive_reasoning_group_inside_tool_run(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    # Three empty reasoning summaries should fold into one group between the tool calls.
+    await app.mount_reasoning(
+        width=routed_width(viewport),
+        steps=[
+            {"tool": "Bash", "arguments": {"command": "agentplane actions submit sandbox/exec"}},
+            "",
+            "",
+            "",
+            {"tool": "Bash", "arguments": {"command": "agentplane actions submit kubernetes_admin/pods_log"}},
+        ],
+    )
     page = view.page
     await _open_run(page)
     steps = page.locator(".transcript-steps").first
@@ -1207,20 +1274,22 @@ async def test_consecutive_reasoning_group_inside_tool_run(view: VisualPage, app
     await expect(summary).to_have_attribute("aria-expanded", "false")
     await expect(reasoning_group.locator(".transcript-step-title")).to_have_text("Reasoning")
     await expect(reasoning_group.locator(".transcript-step-preview .ui-markdown--single-line")).to_be_attached()
-    await view.capture(target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
     await summary.click()
     await expect(summary).to_have_attribute("aria-expanded", "true")
     await expect(reasoning_group.locator(".ui-disclosure-panel .transcript-step-title")).to_have_text(
         ["Reasoning", "Reasoning", "Reasoning"]
     )
-    await view.capture(name="reasoning_items", target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(name="reasoning_items", target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -1244,65 +1313,111 @@ async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app:
 
 
 async def test_standalone_reasoning_opens_session_standalone_reasoning_open(
-    view: VisualPage, app: AgentplaneFixture
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
-    await app.standalone_reasoning(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
     page = view.page
-    reasoning = await _open_standalone_reasoning(page)
+    reasoning = page.locator(".transcript-step-details")
+    summary = reasoning.locator(".ui-disclosure-summary")
+    await summary.click()
+    await expect(summary).to_have_attribute("aria-expanded", "true")
+    await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
     await expect(reasoning.locator('a[href="https://example.test/projection"]')).to_have_text("projection path")
-    await view.capture(target=view.page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_standalone_reasoning_compact_markdown_and_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(code_fence=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_standalone_reasoning_compact_markdown_and_code_fence(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    markdown = """> Check
+
+| State | Count |
+| --- | --- |
+| Ready | 2 |
+
+- Parsed
+- Complete
+
+```python
+def greet(name: str) -> str:
+    return f"Hello, {name}!"
+```
+
+The complete result remains available when expanded."""
+    await app.mount_reasoning(width=routed_width(viewport), steps=[markdown])
     page = view.page
-    reasoning = page.locator('[data-thread-anchor="20"] .transcript-step-details')
+    reasoning = page.locator(".transcript-step-details")
     summary = reasoning.locator(".ui-disclosure-summary").first
     preview = reasoning.locator(".transcript-step-preview .ui-markdown--single-line")
     await expect(summary).to_have_attribute("aria-expanded", "false")
+    await expect(preview.locator(".ui-code-inline")).to_be_attached()
     await expect(preview).to_contain_text("> Check")
     await expect(preview).to_contain_text("State | Count ; Ready | 2")
     await expect(preview).to_contain_text("• Parsed • Complete")
     await wait_for_stable(page)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
     await summary.click()
     await expect(summary).to_have_attribute("aria-expanded", "true")
     await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
     await expect(reasoning.locator(".ui-code-block .cm-content")).to_be_attached()
     await wait_for_stable(page)
-    await view.capture(name="expanded", target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(name="expanded", target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_shell_call_run_previews(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_shell_call_run_previews(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_shell_call(
+        width=routed_width(viewport), steps=["containerList", "reasoning", "holdings", "failedScript", "streaming"]
+    )
     page = view.page
     await _open_run(page)
     await expect(page.locator(".transcript-step-details .transcript-step-preview").first).to_be_visible()
-    await view.capture()
+    await expect(page.locator(".transcript-step-details [aria-busy='true']")).to_have_count(0)
+    steps = page.locator(".transcript-steps .transcript-step-details .ui-disclosure-summary[aria-expanded='false']")
+    await expect(steps.first).to_be_attached()
+    # Both kinds share the step disclosure control. Its normal mobile min-height
+    # and label padding must not turn every collapsed step into a full-size card.
+    assert await steps.first.evaluate("el => getComputedStyle(el).minHeight") == "24px"
+    assert (
+        await steps.first.locator(".ui-disclosure-summary-content").evaluate(
+            "el => getComputedStyle(el).paddingBlockStart"
+        )
+        == "0px"
+    )
+    await _focus(page, steps.first)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
+
+
+async def _open_isolated_tool_call(page: Page) -> None:
+    call = page.locator(".transcript-step-details").first
+    await expect(call).to_be_visible()
+    control = call.locator(".ui-disclosure-summary").first
+    await control.click()
+    await expect(control).to_have_attribute("aria-expanded", "true")
+    await expect(call.locator('[aria-busy="true"]')).to_have_count(0)
+    await wait_for_stable(page)
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-@pytest.mark.parametrize("anchor", ["4", "34"], ids=["user-message", "assistant-text"])
-async def test_thread_evidence_panel(view: VisualPage, app: AgentplaneFixture, anchor: str) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    owner = page.locator(f'[data-thread-anchor="{anchor}"]')
-    button = owner.locator("button.transcript-inspection-toggle").first
-    # The overlay button is reachable by keyboard even when another row covers its corner.
+@pytest.mark.parametrize("author", ["user", "assistant"], ids=["user-message", "assistant-text"])
+async def test_thread_evidence_panel(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport, author: Literal["user", "assistant"]
+) -> None:
+    text = "List the repository files." if author == "user" else "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author=author, text=text)
+    owner = view.page.get_by_test_id("history-row")
+    await expect(owner).to_contain_text(text)
+    button = owner.locator("button.transcript-inspection-toggle")
     await button.focus()
     await button.press("Enter")
     await expect(button).to_have_attribute("aria-expanded", "true")
     await expect(owner.locator("[data-evidence-observation]").first).to_be_visible()
-    if anchor == "4":
+    if author == "user":
         bubble = owner.locator(".transcript-user-bubble")
         panel = owner.locator(".ui-disclosure").first
         await expect(bubble.locator(".ui-disclosure")).to_have_count(0)
@@ -1316,19 +1431,24 @@ async def test_thread_evidence_panel(view: VisualPage, app: AgentplaneFixture, a
         assert abs(panel_box["x"] - owner_box["x"]) <= 1
         assert abs(panel_box["width"] - owner_box["width"]) <= 1
     await button.blur()
-    await page.mouse.move(0, 0)
-    await view.capture()
-    frames = owner.locator("[data-evidence-observation]").first
+    await _capture_evidence(view, view.page.get_by_test_id("history-row-frame"))
+
+
+async def _capture_evidence(view: VisualPage, target: Locator) -> None:
+    frames = target.locator("[data-evidence-observation]").first
+    await expect(frames).to_be_visible()
+    await view.page.mouse.move(0, 0)
+    await view.capture(target=target)
     await frames.get_by_role("button", name=re.compile("Observation .* raw frames")).click()
     await expect(frames.locator(".ui-code-block")).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(name="raw_frames")
+    await view.page.mouse.move(0, 0)
+    await view.capture(name="raw_frames", target=target)
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_bash_evidence_panel(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_bash_evidence_panel(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_tool_run(width=routed_width(viewport))
     page = view.page
     await _open_run(page)
     owner = (
@@ -1361,20 +1481,17 @@ async def test_bash_evidence_panel(shell_calls: VisualPage) -> None:
 
     await button.click()
     await expect(button).to_have_attribute("aria-expanded", "true")
-    frames = owner.locator("[data-evidence-observation]").first
-    await expect(frames).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture()
-    await frames.get_by_role("button", name=re.compile("Observation .* raw frames")).click()
-    await expect(frames.locator(".ui-code-block")).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(name="raw_frames")
+    await _capture_evidence(view, owner)
 
 
 @pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
-async def test_bash_evidence_button_reveals_on_tap(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_bash_evidence_button_reveals_on_tap(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_tool_run(width=routed_width(viewport))
     page = view.page
+    await expect(page.get_by_test_id("history-row")).to_be_attached()
+    await view.check(context="fixture ready")
     await _open_run(page)
     owner = (
         page.locator(".ui-collapsible-card.transcript-inspection-owner")
@@ -1386,36 +1503,56 @@ async def test_bash_evidence_button_reveals_on_tap(shell_calls: VisualPage) -> N
     await expect(owner).to_have_attribute("data-inspection-revealed", "")
     button = owner.locator(".transcript-step-inspect > .transcript-inspection-toggle")
     await expect(button).to_have_css("opacity", "1")
+    # The panel itself is covered by test_bash_evidence_panel. Show the newly revealed control here.
+    await _in_viewport(button)
+    await view.capture(target=owner)
     await button.tap()
     await expect(button).to_have_attribute("aria-expanded", "true")
     await expect(owner.locator("[data-evidence-observation]").first).to_be_visible()
-    await view.capture()
+    await view.check(context="touch opened Bash evidence")
 
 
 @pytest.mark.parametrize(
-    "target",
-    ['[data-thread-anchor="4"] .transcript-user-bubble', '[data-thread-anchor="34"] .transcript-inspection-owner'],
+    ("author", "owner_selector"),
+    [("user", ".transcript-user-bubble"), ("assistant", ".transcript-inspection-owner")],
     ids=['[data-thread-anchor="4"] .transcript-user-bubble', '[data-thread-anchor="34"] .transcript-inspection-owner'],
 )
-async def test_evidence_button_reveals_on_hover(view: VisualPage, app: AgentplaneFixture, target: str) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_evidence_button_reveals_on_hover(
+    view: VisualPage,
+    app: AgentplaneFixture,
+    viewport: Viewport,
+    author: Literal["user", "assistant"],
+    owner_selector: str,
+) -> None:
+    text = "List the repository files." if author == "user" else "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author=author, text=text)
     page = view.page
-    owner = page.locator(target)
+    row = page.get_by_test_id("history-row")
+    await expect(row).to_contain_text(text)
+    owner = row.locator(owner_selector)
+    button = row.get_by_role("button", name="Evidence")
+    await view.check(context="fixture ready")
     await owner.hover()
-    await expect(owner.get_by_role("button", name="Evidence")).to_have_css("opacity", "1")
-    await view.capture()
+    await expect(button).to_have_css("opacity", "1")
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
-async def test_evidence_button_reveals_on_tap(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_evidence_button_reveals_on_tap(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    text = "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author="assistant", text=text)
     page = view.page
-    owner = page.locator('[data-thread-anchor="34"] .transcript-inspection-owner')
+    row = page.get_by_test_id("history-row")
+    await expect(row).to_contain_text(text)
+    owner = row.locator(".transcript-inspection-owner")
+    button = owner.get_by_role("button", name="Evidence")
+    await view.check(context="fixture ready")
     await owner.tap()
     await expect(owner).to_have_attribute("data-inspection-revealed", "")
-    await view.capture()
+    await expect(button).to_have_css("opacity", "1")
+    await expect(button).to_have_attribute("aria-expanded", "false")
+    await view.check(context="reveal ready")
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
@@ -1460,12 +1597,12 @@ async def test_open_tool_calls_and_output_session_shell_calls_open(shell_calls: 
 
 
 @pytest.mark.parametrize(
-    ("call_text", "tool", "viewport"),
+    ("call_text", "tool", "viewport", "step"),
     [
-        ("List every container and its status", "Bash", DESKTOP),
-        ("List every container and its status", "Bash", MOBILE),
-        ("Test Bank", "Shell", DESKTOP),
-        ("Test Bank", "Shell", MOBILE),
+        ("List every container and its status", "Bash", DESKTOP, "containerList"),
+        ("List every container and its status", "Bash", MOBILE, "containerList"),
+        ("Test Bank", "Shell", DESKTOP, "holdings"),
+        ("Test Bank", "Shell", MOBILE, "holdings"),
     ],
     ids=[
         "list every container and its status-bash-desktop",
@@ -1474,28 +1611,36 @@ async def test_open_tool_calls_and_output_session_shell_calls_open(shell_calls: 
         "test bank-shell-mobile",
     ],
 )
-async def test_shell_call_command_and_output(shell_calls: VisualPage, call_text: str, tool: str) -> None:
-    view = shell_calls
+async def test_shell_call_command_and_output(
+    view: VisualPage,
+    app: AgentplaneFixture,
+    call_text: str,
+    tool: str,
+    viewport: Viewport,
+    step: Literal["containerList", "holdings"],
+) -> None:
+    await app.mount_shell_call(width=routed_width(viewport), steps=[step])
     page = view.page
-    await _open_tool_run(page)
+    await _open_isolated_tool_call(page)
     call = page.locator(".transcript-step-details").filter(has_text=call_text)
     await expect(call.locator(".transcript-step-title")).to_have_text(tool)
     await _focus(page, call.locator(".ui-clamped-block[data-label='Command']"))
     await _in_viewport(call.locator(".agentplane-output-label"))
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_shell_call_raw_arguments_and_json_output(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_shell_call_raw_arguments_and_json_output(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_shell_call(width=routed_width(viewport), steps=["holdings"])
     page = view.page
-    await _open_run(page)
+    await _open_isolated_tool_call(page)
     call = (
         page.locator(".transcript-step-details")
         .filter(has=page.locator(".transcript-step-title:text-is('Shell')"))
         .first
     )
-    await call.locator(".ui-disclosure-summary").first.click()
     await _focus(page, call.locator(".transcript-step-controls"))
     await call.locator("label").filter(has_text=re.compile(r"^Raw$")).click()
     await expect(call.get_by_role("switch", name="Show raw arguments and output")).to_be_checked()
@@ -1507,35 +1652,17 @@ async def test_shell_call_raw_arguments_and_json_output(shell_calls: VisualPage)
     await expect(call.locator(".transcript-step-controls")).to_be_in_viewport(ratio=1)
     await expect(call.locator(".agentplane-output-label")).to_be_in_viewport(ratio=1)
     await page.mouse.move(0, 0)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_collapsed_steps_in_open_run_are_compact(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_expanded_command_uses_heading_to_collapse(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    step: Literal["holdings", "failedScript"] = "holdings" if viewport == MOBILE else "failedScript"
+    await app.mount_shell_call(width=routed_width(viewport), steps=[step])
     page = view.page
-    await _open_run(page)
-    await expect(page.locator(".transcript-step-details [aria-busy='true']")).to_have_count(0)
-    steps = page.locator(".transcript-steps .transcript-step-details .ui-disclosure-summary[aria-expanded='false']")
-    await expect(steps.first).to_be_attached()
-    # Both kinds share the step disclosure control. Its normal mobile min-height
-    # and label padding must not turn every collapsed step into a full-size card.
-    assert await steps.first.evaluate("el => getComputedStyle(el).minHeight") == "24px"
-    assert (
-        await steps.first.locator(".ui-disclosure-summary-content").evaluate(
-            "el => getComputedStyle(el).paddingBlockStart"
-        )
-        == "0px"
-    )
-    await _focus(page, steps.first)
-    await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_expanded_command_uses_heading_to_collapse(shell_calls: VisualPage) -> None:
-    view = shell_calls
-    page = view.page
-    await _open_tool_run(page)
+    await _open_isolated_tool_call(page)
     command = (
         page.locator(".ui-clamped-block[data-label='Command']")
         .filter(has=page.get_by_role("button", name=re.compile("^Show all")))
@@ -1551,7 +1678,7 @@ async def test_expanded_command_uses_heading_to_collapse(shell_calls: VisualPage
     await expect(heading.locator("button")).to_have_count(1)
     await expect(heading.get_by_role("button", name="Command", expanded=True)).to_be_visible()
     await _focus(page, heading)
-    await view.capture()
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE

@@ -48,6 +48,8 @@ def ofPath (path : String) : String := "%" ++ path ++ "%"
 @[match_pattern] abbrev arrayPrototypeMap : String := "Array.prototype.map"
 @[match_pattern] abbrev arrayPrototypeReduce : String := "Array.prototype.reduce"
 @[match_pattern] abbrev arrayPrototypeForEach : String := "Array.prototype.forEach"
+@[match_pattern] abbrev arrayPrototypeSome : String := "Array.prototype.some"
+@[match_pattern] abbrev arrayPrototypeEvery : String := "Array.prototype.every"
 
 @[match_pattern] abbrev objectCreate : String := "%Object.create%"
 @[match_pattern] abbrev objectDefineProperty : String := "%Object.defineProperty%"

@@ -1,6 +1,7 @@
 package mcpexec
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -58,7 +59,7 @@ func TestTheGroupFollowsTheToolsTheServerSaysChanged(t *testing.T) {
 	server := newServer()
 	server.AddTool(&mcp.Tool{Name: "test_first", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
 	groups := mcpGroup(t, httpConfig(newUpstream(t, server, nil).url()))
-	// The tools are read again every five minutes, so only the server's notification can change them within the test.
+	// The periodic refresh interval exceeds the test deadline.
 	supervise(t, groups, nil, executorTiming())
 	awaitGroup(t, groups, offering("test_first"))
 
@@ -76,7 +77,16 @@ func TestTheGroupFollowsTheToolsTheServerSaysChanged(t *testing.T) {
 func TestTheGroupReadsTheToolsAgainEveryRefresh(t *testing.T) {
 	first := newServer()
 	first.AddTool(&mcp.Tool{Name: "test_first", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
-	// A stateless server sends no notification: only the refresh can see its tools change.
+	// A stateless server sends no notification. Even a long SDK cache hint must not mask a change.
+	first.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if page, ok := result.(*mcp.ListToolsResult); ok {
+				page.TTLMs = int(time.Hour.Milliseconds())
+			}
+			return result, err
+		}
+	})
 	u := newUpstream(t, first, &mcp.StreamableHTTPOptions{Stateless: true})
 	groups := mcpGroup(t, httpConfig(u.url()))
 	timing := executorTiming()
@@ -88,6 +98,85 @@ func TestTheGroupReadsTheToolsAgainEveryRefresh(t *testing.T) {
 	second.AddTool(&mcp.Tool{Name: "test_second", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
 	u.server.Store(second)
 	awaitGroup(t, groups, offering("test_second"))
+}
+
+func TestANotificationFencesAnInFlightListUntilRediscovery(t *testing.T) {
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
+	u := newUpstream(t, server, nil)
+	groups := mcpGroup(t, httpConfig(u.url()))
+	s := supervise(t, groups, nil, executorTiming())
+	initial := awaitGroup(t, groups, offering("test_tool"))
+	first := u.holdNextList()
+	defer first.open()
+	server.RemoveTools("test_tool")
+	first.awaitStarted(t)
+	if g := group(t, groups); g.Available || len(g.Actions) != 0 {
+		t.Fatalf("still offering removed tool while refreshing: %+v", g)
+	}
+	// Deliver a second notification while the first refresh is blocked. Its response
+	// must never be published, even briefly, before the second refresh completes.
+	second := u.holdNextList()
+	defer second.open()
+	s.mu.Lock()
+	client := s.current.client
+	s.mu.Unlock()
+	s.invalidate(client)
+	first.open()
+	second.awaitStarted(t)
+	if g := group(t, groups); g.Available || !g.Health.LastDiscoveryAt.AsTime().Equal(initial.Health.LastDiscoveryAt.AsTime()) {
+		t.Fatalf("superseded discovery was published: %v", g.Health)
+	}
+	second.open()
+	awaitGroup(t, groups, offering())
+}
+
+func TestSlowRefreshWithdrawsExpiredToolsAndRecovers(t *testing.T) {
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
+	u := newUpstream(t, server, &mcp.StreamableHTTPOptions{Stateless: true})
+	groups := mcpGroup(t, httpConfig(u.url()))
+	timing := executorTiming()
+	timing.Refresh = 500 * time.Millisecond
+	s := supervise(t, groups, nil, timing)
+	awaitGroup(t, groups, offering("test_tool"))
+	listing := u.holdNextList()
+	defer listing.open()
+	listing.awaitStarted(t)
+	awaitGroup(t, groups, unavailableFor(action_servicepb.McpUnavailableReason_MCP_UNAVAILABLE_REASON_DISCOVERY_FAILED, anyDetail))
+	if pinned := s.pin(); pinned != nil {
+		pinned.calls.Done()
+		t.Fatal("pinned an expired catalog")
+	}
+	listing.open()
+	awaitGroup(t, groups, offering("test_tool"))
+}
+
+func TestIdleSessionClosureWithdrawsToolsUntilNewDiscovery(t *testing.T) {
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
+	u := newUpstream(t, server, nil)
+	groups := mcpGroup(t, httpConfig(u.url()))
+	s := supervise(t, groups, nil, executorTiming())
+	awaitGroup(t, groups, offering("test_tool"))
+	s.mu.Lock()
+	old := s.current.client
+	s.mu.Unlock()
+	listing := u.holdNextList()
+	defer listing.open()
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	listing.awaitStarted(t)
+	if g := group(t, groups); g.Available || len(g.Actions) != 0 {
+		t.Fatalf("still offering closed session: %+v", g)
+	}
+	listing.open()
+	awaitGroup(t, groups, offering("test_tool"))
+	s.invalidate(old)
+	if !offering("test_tool")(group(t, groups)) {
+		t.Fatal("late notification withdrew replacement session")
+	}
 }
 
 func TestAToolWithAnUnusableSchemaAndOtherToolsAreOffered(t *testing.T) {
@@ -258,8 +347,7 @@ func TestAnOAuthGroupWaitsForItsLinkageAndSendsItsCurrentToken(t *testing.T) {
 		}
 	}
 
-	// Each request carries the token the linkage holds when it is sent: the next read of the tools, on the same
-	// session, carries the refreshed one.
+	// The next discovery must use a fresh session under the refreshed credential.
 	f.link(t, testGroup, "test-second-token", nil, nil)
 	server.AddTool(&mcp.Tool{Name: "test_second", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
 	awaitGroup(t, groups, offering("test_tool", "test_second"))
@@ -270,7 +358,31 @@ func TestAnOAuthGroupWaitsForItsLinkageAndSendsItsCurrentToken(t *testing.T) {
 	}
 }
 
-// An offered group reads its tools again only every five minutes, so only the change tells it its account is lost.
+func TestCredentialRotationDuringDiscoveryDiscardsTheOldCatalog(t *testing.T) {
+	f := newFixture(t)
+	f.link(t, testGroup, "test-token", nil, nil)
+	server := newServer()
+	server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(&calls{}, textResult("unused")))
+	u := newUpstream(t, server, &mcp.StreamableHTTPOptions{Stateless: true})
+	groups := mcpGroup(t, oauthConfig(u.url()))
+	old := u.holdNextList()
+	defer old.open()
+	supervise(t, groups, f.linkages(t), executorTiming())
+	old.awaitStarted(t)
+	// Simulate a missed linkage notification. The old response must not become runnable.
+	f.link(t, testGroup, "test-new-account", nil, nil)
+	fresh := u.holdNextList()
+	defer fresh.open()
+	old.open()
+	fresh.awaitStarted(t)
+	if g := group(t, groups); g.Available || g.Health.LastDiscoveryAt != nil {
+		t.Fatalf("published discovery under replaced credential: %v", g.Health)
+	}
+	fresh.open()
+	awaitGroup(t, groups, offering("test_tool"))
+}
+
+// Only the notification can trigger rediscovery within the test deadline.
 func TestAGroupReadsItsLinkageAgainWhenToldItChanged(t *testing.T) {
 	f := newFixture(t)
 	server := newServer()
@@ -304,7 +416,7 @@ func TestAStdioServerRunsWithoutThisProcesssEnvironment(t *testing.T) {
 	awaitGroup(t, groups, offering("test_environment"))
 	f.work(t, groups, s.Executor, workerTiming())
 
-	request := f.await(t, f.allowed(t, "test_environment", `{}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	request := f.Await(t, f.allowed(t, "test_environment", `{}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	var result struct {
 		StructuredContent struct{ Names []string } `json:"structuredContent"`
 	}

@@ -17,7 +17,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/cmd",
     visibility = ["//visibility:private"],
     deps = [
-        "//agentplane/eventblock",
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/journalstats",

@@ -118,6 +118,9 @@ func protoType(expr ast.Expr) (string, error) {
 		if !ok || key.Name != "string" {
 			return "", fmt.Errorf("map key must be string")
 		}
+		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "string" {
+			return "map<string, string>", nil
+		}
 		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "ActionNames" {
 			return "map<string, google.protobuf.ListValue>", nil
 		}

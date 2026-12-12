@@ -71,9 +71,9 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
 def main (args : List String) : IO Unit := do
   let [dir, runtime, mode] := args | throw (IO.userError "expected directory, runtime filename and test case")
   let root : System.FilePath := ⟨dir⟩
-  let parsed ← loadModule (root / "field.mjs") root false
+  let parsed ← loadModule (root / "field.mjs")
   let entry ← IO.ofExcept (GraphModule.fromAST "field.mjs" parsed.program parsed.writtenImports)
-  let input ← discover entry (← IO.ofExcept entry.dependencies) root root true [] []
+  let input ← discover entry (← IO.ofExcept entry.dependencies) root true [] []
   let graph ← IO.ofExcept (GraphState.init [] entry.name input)
   if ["bounds-guard", "bounds-getter", "pinned-alias", "alias", "alias-callback", "alias-tail"].contains mode then
     checkField graph.before mode

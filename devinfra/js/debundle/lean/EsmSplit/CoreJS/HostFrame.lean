@@ -77,6 +77,21 @@ private theorem reachFrame_hostObservation (r R cells A) {γ : Type}
           hr
     · exact hs
 
+private theorem reachFrame_hostResultObservation (r R cells A)
+    (observe : W.σ → Option (HostResult × W.σ)) (missing : UnknownReason) :
+    ReachFrame G r R cells A (SafeVal A) (fun s : State W =>
+      match observe s.world.state with
+      | some (result, state) => fromWorld { s with world := { s.world with state } } result
+      | none => .unknown missing s) := by
+  exact reachFrame_hostObservation r R cells A observe (fun result s => fromWorld s result)
+    (reachFrame_fromWorld r R cells A) missing _ (by
+      intro s
+      cases h : observe s.world.state with
+      | none => rfl
+      | some result =>
+        rcases result with ⟨value, state⟩
+        cases value <;> rfl)
+
 /-- The registry symbol is a function of its key: no heap node, no state. -/
 theorem reachFrame_symbolFor (r R cells A) (key : Val) :
     ReachFrame G r R cells A (SafeVal A) (symbolFor key : M W Val) :=
@@ -355,6 +370,42 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     case all => exact reachFrame_typeError _
     all_goals exact array [] (by simp)
 
+theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Val) (args : List Val)
+    (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
+  cases op <;> unfold CollectionCall.run
+  · exact reachFrame_setAdd away this _ safeThis
+  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+    intro entries _
+    split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  · unfold mapHas
+    apply (reachFrame_readMap away this safeThis).bind
+    intro entries _
+    split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · exact reachFrame_unknown r R cells A _ _
+  · unfold mapGet
+    apply (reachFrame_readMap away this safeThis).bind
+    intro entries entriesSafe
+    split
+    · apply reachFrame_pure
+      split
+      · rename_i entry found
+        exact entriesSafe _ (List.mem_of_find?_eq_some found)
+      · simp [SafeVal, Val.nodes]
+    · exact reachFrame_unknown r R cells A _ _
+  · apply reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons first rest =>
+      cases rest with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons v tail => exact safe v (by simp)
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
@@ -406,43 +457,6 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
     split
     · exact reachFrame_integerViewGetter away _ this safeThis
     split
-    · exact reachFrame_setAdd away this _ safeThis
-    split
-    · apply (reachFrame_readPrimitiveSet away this safeThis).bind
-      intro entries _
-      split
-      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
-        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    split
-    · unfold mapHas
-      apply (reachFrame_readMap away this safeThis).bind
-      intro entries _
-      split
-      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · unfold mapGet
-      apply (reachFrame_readMap away this safeThis).bind
-      intro entries entriesSafe
-      split
-      · apply reachFrame_pure
-        split
-        · rename_i entry found
-          exact entriesSafe _ (List.mem_of_find?_eq_some found)
-        · simp [SafeVal, Val.nodes]
-      · exact reachFrame_unknown r R cells A _ _
-    split
-    · apply reachFrame_mapSet away this (args.headD .undef) (args[1]?.getD .undef) safeThis
-      cases args with
-      | nil => simp [SafeVal, Val.nodes]
-      | cons first rest =>
-        cases rest with
-        | nil => simp [SafeVal, Val.nodes]
-        | cons v tail => exact safe v (by simp)
-    split
     · unfold regexpWordReplaceCall at *
       cases args with
       | cons search rest =>
@@ -470,40 +484,22 @@ theorem reachFrame_requestImport (r R cells A) (target : String) :
 
 theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value : Primitive) :
     ReachFrame G r R cells A (SafeVal A) (writeHostProperty owner key value : M W Val) := by
-  apply
-    reachFrame_hostObservation r R cells A (W.hostSet owner key value)
-      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      (.model s!"a property of host value {owner} is written")
-  intro s
   unfold writeHostProperty
-  cases W.hostSet owner key value s.world.state with
-  | none => rfl
-  | some result => cases result; rfl
+  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A (W.hostSet owner key value)
+    (.model s!"a property of host value {owner} is written")
 
 theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : Nat) (callable : Bool) :
     ReachFrame G r R cells A (SafeVal A) (writeHostHandle owner key handle callable : M W Val) := by
-  apply
-    reachFrame_hostObservation r R cells A (W.hostSetHandle owner key handle callable)
-      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      (.model s!"an object is written to a property of host value {owner}")
-  intro s
   unfold writeHostHandle
-  cases W.hostSetHandle owner key handle callable s.world.state with
-  | none => rfl
-  | some result => cases result; rfl
+  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A
+    (W.hostSetHandle owner key handle callable)
+    (.model s!"an object is written to a property of host value {owner}")
 
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame G r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
-  apply
-    reachFrame_hostObservation r R cells A (W.observeBindingType name)
-      (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      (.model s!"unsupported host typeof {name}")
-  intro s
   unfold observeGlobalTypeof
-  cases W.observeBindingType name s.world.state with
-  | none => rfl
-  | some result =>
-    cases result; rfl
+  exact reachFrame_hostResultObservation (G := G) (W := W) r R cells A (W.observeBindingType name)
+    (.model s!"unsupported host typeof {name}")
 
 theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     ReachFrame G r R cells A (SafeVal A) (readHostRef ref : M W Val) := by

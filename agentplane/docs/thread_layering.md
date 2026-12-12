@@ -153,7 +153,7 @@ A runner's Event sequence goes into a Thread but is not itself the Thread. The r
 the Session's Events, with its feed state, to the History Service's ingress, which stores them
 under the public Session ID and folds the conversation view from them. The Thread is assembled
 from that log: the History Service's conversation view under the log's id, plus what an operator
-sets in the app (a name, and whether it is archived).
+sets in the app (a name), plus Dispatcher-owned archive state.
 
 ## What storage guarantees
 

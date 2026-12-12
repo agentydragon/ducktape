@@ -1,150 +1,82 @@
-"""E2E tests for critic agent with in-container agent loop.
-
-Tests the critic agent end-to-end using:
-- Real Docker containers running agent loops
-- Real PostgreSQL database with temporary RLS-scoped users
-- Real LLM proxy (validates auth, logs requests)
-- Fake OpenAI server (returns scripted responses from DecoratorMock)
-
-The test stack is:
-    Container → LLM Proxy → Fake OpenAI → DecoratorMock
-
-Covers:
-- Zero issues submission (clean code)
-- Issue submission workflow
-"""
+"""Drive a containerized critic through the LLM proxy with scripted model responses."""
 
 from __future__ import annotations
 
+import pytest
 import pytest_bazel
 from hamcrest import all_of, assert_that
+from sqlalchemy.orm import Session
 
 from mcp_infra.testing.matchers import exited_successfully, stdout_contains
-from openai_utils.testing.responses import DecoratorMock, PlayGen
-from props.agents.critic.main import InsertIssueArgs, InsertOccurrenceArgs, SubmitArgs
+from openai_utils.testing.responses import PlayGen
 from props.agents.critic.testing.mocks import CriticMock
-from props.db.database import Database
 from props.db.models import AgentRun, AgentRunStatus
 from props.testing.models import DEFAULT_TEST_MODEL
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
 pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
-# Test timeout (seconds) - applies to container execution
-TEST_TIMEOUT_SECONDS = 120
+
+@pytest.fixture
+def run_critic(e2e_stack, test_snapshot, all_files_scope, critic_image, synced_test_session: Session):
+    async def run(mock: CriticMock) -> AgentRun:
+        async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[critic_image]) as stack:
+            run_id = await stack.registry.run_critic(
+                image=stack.resolved_images["critic"],
+                example=all_files_scope,
+                model=stack.model,
+                timeout_seconds=120,
+                parent_run_id=None,
+                budget_usd=5.0,
+            )
+        critic = synced_test_session.get(AgentRun, run_id)
+        assert critic is not None
+        assert critic.critic_config().example.snapshot_slug == test_snapshot
+        assert critic.status == AgentRunStatus.EXITED
+        return critic
+
+    return run
 
 
-def make_critic_mock_zero_issues() -> DecoratorMock:
-    """Create mock for critic that finds zero issues."""
+async def test_critic_zero_issues(run_critic):
+    @CriticMock.mock()
+    def mock(m: CriticMock) -> PlayGen:
+        yield None
+        yield m.submit(issues_count=0, summary="Reviewed code, no issues found")
 
-    @DecoratorMock.mock()
-    def mock(m: DecoratorMock) -> PlayGen:
-        yield None  # First request
-        yield m.tool_call("submit", SubmitArgs(issues_count=0, summary="Reviewed code, no issues found"))
-
-    return mock
-
-
-async def test_critic_zero_issues(e2e_stack, test_snapshot, all_files_scope, critic_image, db: Database):
-    """Test critic successfully submits zero issues."""
-    mock = make_critic_mock_zero_issues()
-
-    async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[critic_image]) as stack:
-        image = stack.resolved_images["critic"]
-        critic_run_id = await stack.registry.run_critic(
-            image=image,
-            example=all_files_scope,
-            model=stack.model,
-            timeout_seconds=TEST_TIMEOUT_SECONDS,
-            parent_run_id=None,
-            budget_usd=5.0,
-        )
-
-        # Verify database records
-        with db.session() as session:
-            run = session.get(AgentRun, critic_run_id)
-            assert run is not None
-            assert run.critic_config().example.snapshot_slug == test_snapshot
-            assert run.status == AgentRunStatus.EXITED
-            assert len(run.reported_issues) == 0
+    run = await run_critic(mock)
+    assert len(run.reported_issues) == 0
 
 
-def make_critic_mock_with_issues() -> DecoratorMock:
-    """Create mock for critic that finds and submits issues."""
+async def test_critic_submit_with_issues(run_critic):
+    @CriticMock.mock()
+    def mock(m: CriticMock) -> PlayGen:
+        yield None
+        yield m.insert_issue("dead-import", "Unused import detected in subtract.py")
+        yield m.insert_occurrence("dead-import", "subtract.py", start_line=1, end_line=1)
+        yield m.submit(issues_count=1, summary="Found 1 dead code issue")
 
-    @DecoratorMock.mock()
-    def mock(m: DecoratorMock) -> PlayGen:
-        yield None  # First request
-        yield m.tool_call(
-            "insert_issue", InsertIssueArgs(issue_id="dead-import", rationale="Unused import detected in subtract.py")
-        )
-        yield m.tool_call(
-            "insert_occurrence",
-            InsertOccurrenceArgs(issue_id="dead-import", file="subtract.py", start_line=1, end_line=1),
-        )
-        yield m.tool_call("submit", SubmitArgs(issues_count=1, summary="Found 1 dead code issue"))
-
-    return mock
-
-
-async def test_critic_submit_with_issues(e2e_stack, test_snapshot, all_files_scope, critic_image, db: Database):
-    """Test critic submits an issue with occurrence."""
-    mock = make_critic_mock_with_issues()
-
-    async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[critic_image]) as stack:
-        image = stack.resolved_images["critic"]
-        critic_run_id = await stack.registry.run_critic(
-            image=image,
-            example=all_files_scope,
-            model=stack.model,
-            timeout_seconds=TEST_TIMEOUT_SECONDS,
-            parent_run_id=None,
-            budget_usd=5.0,
-        )
-
-        # Verify database records
-        with db.session() as session:
-            run = session.get(AgentRun, critic_run_id)
-            assert run is not None
-            assert run.critic_config().example.snapshot_slug == test_snapshot
-            assert run.status == AgentRunStatus.EXITED
-
-            # Check that the issue was actually stored
-            assert len(run.reported_issues) == 1
-            issue = run.reported_issues[0]
-            assert issue.issue_id == "dead-import"
-            assert "Unused import" in issue.rationale
-
-            # Check occurrence
-            assert len(issue.occurrences) == 1
-            occurrence = issue.occurrences[0]
-            assert len(occurrence.locations) == 1
-            assert occurrence.locations[0].file == "subtract.py"
+    run = await run_critic(mock)
+    (issue,) = run.reported_issues
+    assert issue.issue_id == "dead-import"
+    assert "Unused import" in issue.rationale
+    (occurrence,) = issue.occurrences
+    (location,) = occurrence.locations
+    assert location.file == "subtract.py"
 
 
-async def test_python3_can_import_and_inspect_props(
-    e2e_stack, test_snapshot, all_files_scope, critic_image, db: Database
-):
-    """Verify python3 is on PATH and can import/inspect props source.
-
-    This validates the SPEC requirement that agents can use
-    `python3 -c "import inspect, MODULE; print(inspect.getsource(MODULE))"`
-    to read bundled source code at runtime (the "show over retell" principle).
-    """
+async def test_python3_can_import_and_inspect_props(run_critic):
+    """Agents must be able to read bundled source with Python introspection."""
 
     @CriticMock.mock()
     def mock(m: CriticMock) -> PlayGen:
-        yield None  # First request
+        yield None
 
-        # Test 1: python3 is on PATH and props is importable
         result = yield from m.exec_roundtrip(
             ["python3", "-c", "import props; print('props_imported')"], timeout_ms=15000
         )
         assert_that(result, all_of(exited_successfully(), stdout_contains("props_imported")))
 
-        # The critic's source-inspection capability is a user-facing product contract. Verify
-        # that the public Python introspection API can read bundled source without pinning any
-        # implementation text from that source.
         result = yield from m.exec_roundtrip(
             [
                 "python3",
@@ -155,23 +87,9 @@ async def test_python3_can_import_and_inspect_props(
         )
         assert_that(result, all_of(exited_successfully(), stdout_contains("True")))
 
-        yield m.tool_call("submit", SubmitArgs(issues_count=0, summary="Source inspection test complete"))
+        yield m.submit(issues_count=0, summary="Source inspection test complete")
 
-    async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[critic_image]) as stack:
-        image = stack.resolved_images["critic"]
-        run_id = await stack.registry.run_critic(
-            image=image,
-            example=all_files_scope,
-            model=stack.model,
-            timeout_seconds=TEST_TIMEOUT_SECONDS,
-            parent_run_id=None,
-            budget_usd=5.0,
-        )
-
-        with db.session() as session:
-            run = session.get(AgentRun, run_id)
-            assert run is not None
-            assert run.status == AgentRunStatus.EXITED
+    await run_critic(mock)
 
 
 if __name__ == "__main__":

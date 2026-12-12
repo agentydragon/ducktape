@@ -9,8 +9,8 @@ go_library(
     visibility = [
         # Cross-service queue-to-Runtime acceptance moved with the proxy.
         "//agentplane/environments/runtimeproxy:__pkg__",
-        # The Session-delegation executor's test runs it against a real Dispatcher.
-        "//agentplane/action_service/session_delegation:__pkg__",
+        # The Dispatcher Action executor's test runs it against a real Dispatcher.
+        "//agentplane/action_service/session_dispatcher:__pkg__",
         "//agentplane/session_dispatcher:__subpackages__",
     ],
     deps = ["//agentplane/postgres/migrate"],
@@ -29,6 +29,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:command_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/session_dispatcher/internal/store",
@@ -53,8 +54,8 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/testing:postgres_url",
         "//testing:postgres",
-        "//util:db_url",
         "@pypi//psycopg",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",

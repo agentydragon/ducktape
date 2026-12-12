@@ -14,7 +14,7 @@ import shlex
 import sys
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -200,8 +200,8 @@ async def _capture_claude(args: argparse.Namespace, *, endpoint: str, key: str, 
         ),
     }
 
-    def start(*, resume_id: str | None = None) -> ClaudeRun:
-        return ClaudeRun(
+    def start(*, resume_id: str | None = None) -> AbstractAsyncContextManager[ClaudeRun]:
+        return ClaudeRun.start(
             args.output,
             claude.command(
                 args.binary,
@@ -264,8 +264,8 @@ async def _capture_codex(args: argparse.Namespace, *, endpoint: str, key: str, h
         **codex.environment(endpoint=endpoint, token=key, codex_home=str(args.workspace / ".codex")),
     }
 
-    def start(*, resume_thread_id: str | None = None) -> CodexRun:
-        return CodexRun(
+    def start(*, resume_thread_id: str | None = None) -> AbstractAsyncContextManager[CodexRun]:
+        return CodexRun.start(
             args.output,
             codex.command(args.binary, endpoint=endpoint, max_retries=codex.MAX_RETRIES),
             cwd=args.workspace,

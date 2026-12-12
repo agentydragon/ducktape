@@ -34,7 +34,7 @@ from cluster.cdk8s.agentplane import (
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import SessionDelegationProps
+from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
@@ -288,9 +288,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    assert groups["environments"]["executor"]["kind"] == "session_delegation"
+    assert groups["environments"]["executor"]["kind"] == "environments"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
-    assert groups["sessions"]["executor"]["kind"] == "session_delegation"
+    assert groups["sessions"]["executor"]["kind"] == "session_dispatcher"
     assert set(groups["sessions"]["direct_tools"]) == {
         "change_model",
         "change_reasoning_effort",
@@ -304,7 +304,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     }
     # Retained turns and completion status belong to History, so Sessions has no read of them.
     assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
-    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "session_delegation"
+    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "history"
     assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
         "get_session_summary",
         "read_session_events",
@@ -351,22 +351,133 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
-        staging.ENV, actions=replace(staging.ENV.actions, orchestration_v1=None, session_delegation=None)
+        staging.ENV,
+        actions=replace(staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, history=None),
     )
-    assert actions.session_delegation_callers(env_without_actions) == {}
+    assert actions.session_dispatcher_callers(env_without_actions) == {}
+    assert actions.history_service_callers(env_without_actions) == {}
 
-    env_with_session_delegation = replace(
-        env_without_actions,
+    env_with_sessions = replace(
+        env_without_actions, actions=replace(env_without_actions.actions, sessions=ServiceActionGroupProps())
+    )
+    caller = one(actions.session_dispatcher_callers(env_with_sessions))
+    assert caller.namespace == env_with_sessions.namespace
+    assert caller.name == actions.NAME
+    assert actions.history_service_callers(env_with_sessions) == {}
+
+
+@pytest.mark.parametrize(
+    ("group_key", "expected_services", "expected_peers"),
+    [
+        (actions.ENVIRONMENTS_GROUP, {environment_service.NAME}, {"environment_service"}),
+        (
+            actions.SESSIONS_GROUP,
+            {environment_service.NAME, runner_gateway.NAME},
+            {"environment_service", "session_delegation_dispatcher"},
+        ),
+        (actions.HISTORY_GROUP, {history_service.NAME}, {"session_delegation_history"}),
+    ],
+)
+def test_service_action_groups_scope_peers_and_egress(
+    scratch_app: App, group_key: str, expected_services: set[str], expected_peers: set[str]
+) -> None:
+    group_action = {
+        actions.ENVIRONMENTS_GROUP: "get",
+        actions.SESSIONS_GROUP: "get_session",
+        actions.HISTORY_GROUP: "get_session_summary",
+    }[group_key]
+    group = ServiceActionGroupProps(direct_tools=frozenset({group_action}))
+    env = replace(
+        staging.ENV,
+        namespace=f"only-{group_key}",
         actions=replace(
-            env_without_actions.actions,
-            session_delegation=SessionDelegationProps(
-                direct_tools_by_group={actions.ENVIRONMENTS_GROUP: frozenset(), actions.SESSIONS_GROUP: frozenset()}
-            ),
+            staging.ENV.actions,
+            orchestration_v1=None,
+            environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
+            sessions=group if group_key == actions.SESSIONS_GROUP else None,
+            history=group if group_key == actions.HISTORY_GROUP else None,
         ),
     )
-    caller = one(actions.session_delegation_callers(env_with_session_delegation))
-    assert caller.namespace == env_with_session_delegation.namespace
-    assert caller.name == actions.NAME
+    chart = Chart(scratch_app, f"only-{group_key}", disable_resource_name_hashes=True)
+    component = actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=(
+            environment_service.environments_service(env.namespace)
+            if actions.environment_service_required(env)
+            else None
+        ),
+        placement=None,
+        registry_secret_name=None,
+    )
+    component.add_platform_resources()
+    docs = chart.to_json()
+
+    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    assert set(settings["action_groups"]) & {
+        actions.ENVIRONMENTS_GROUP,
+        actions.SESSIONS_GROUP,
+        actions.HISTORY_GROUP,
+    } == {group_key}
+    assert settings["action_groups"][group_key]["direct_tools"] == [group_action]
+    assert {
+        key
+        for key in settings
+        if key in {"environment_service", "session_delegation_dispatcher", "session_delegation_history"}
+    } == expected_peers
+
+    policy = find_resource(docs, "CiliumNetworkPolicy", actions.NAME)["spec"]
+    service_egress = {
+        endpoint["matchLabels"].get("app.kubernetes.io/name")
+        for rule in policy["egress"]
+        for endpoint in rule.get("toEndpoints", [])
+        if endpoint["matchLabels"].get("app.kubernetes.io/name")
+        in {environment_service.NAME, runner_gateway.NAME, history_service.NAME}
+    }
+    assert service_egress == expected_services
+    assert bool(actions.session_dispatcher_callers(env)) == (group_key == actions.SESSIONS_GROUP)
+    assert bool(actions.history_service_callers(env)) == (group_key == actions.HISTORY_GROUP)
+    assert actions.environment_service_delegation_enabled(env) == (group_key != actions.HISTORY_GROUP)
+
+
+def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) -> None:
+    assert staging.ENV.actions.orchestration_v1 is not None
+    orchestration = replace(staging.ENV.actions.orchestration_v1, action_profiles={}, direct_tool_profiles={})
+    env = replace(
+        staging.ENV,
+        actions=replace(
+            staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
+        ),
+    )
+    chart = Chart(scratch_app, "orchestration-direct", disable_resource_name_hashes=True)
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=(
+            environment_service.environments_service(env.namespace)
+            if actions.environment_service_required(env)
+            else None
+        ),
+        placement=None,
+        registry_secret_name=None,
+    )
+    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    assert "session_dispatcher" in settings
+    assert "history_service" in settings
+    assert "environment_service" in settings
+    assert "session_delegation_dispatcher" not in settings
+    assert "session_delegation_history" not in settings
+    assert not actions.session_dispatcher_delegation_enabled(env)
+    assert not actions.history_service_delegation_enabled(env)
+    assert not actions.environment_service_delegation_enabled(env)
 
 
 def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
@@ -386,7 +497,12 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
         },
     )
     props = replace(
-        staging.ENV.actions, execution_profiles=profiles, orchestration_v1=orchestration, session_delegation=None
+        staging.ENV.actions,
+        execution_profiles=profiles,
+        orchestration_v1=orchestration,
+        environments=None,
+        sessions=None,
+        history=None,
     )
     env = replace(staging.ENV, actions=props)
     chart = Chart(scratch_app, "orchestration-profiles", disable_resource_name_hashes=True)
@@ -415,7 +531,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
     assert "session_service_dispatcher" not in settings
     assert "session_service_history" not in settings
-    assert actions.session_delegation_callers(env)
+    assert actions.session_dispatcher_callers(env)
+    assert actions.history_service_callers(env)
 
 
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
@@ -427,14 +544,21 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
         "get_session_summary": frozenset({"caller", "service"}),
         "read_session_events": frozenset({"caller", "service"}),
     }
-    session_delegation = SessionDelegationProps(
-        direct_tools_by_group={actions.HISTORY_GROUP: frozenset(history_actions)},
-        action_profiles_by_group={actions.HISTORY_GROUP: history_actions},
-        direct_tool_profiles_by_group={actions.HISTORY_GROUP: dict.fromkeys(history_actions, "caller")},
+    history_group = ServiceActionGroupProps(
+        direct_tools=frozenset(history_actions),
+        action_profiles=history_actions,
+        direct_tool_profiles=dict.fromkeys(history_actions, "caller"),
     )
     env = replace(
         staging.ENV,
-        actions=replace(staging.ENV.actions, execution_profiles=profiles, session_delegation=session_delegation),
+        actions=replace(
+            staging.ENV.actions,
+            orchestration_v1=None,
+            execution_profiles=profiles,
+            environments=None,
+            sessions=None,
+            history=history_group,
+        ),
     )
     chart = Chart(scratch_app, "history-actions", disable_resource_name_hashes=True)
     actions.Actions(
@@ -451,7 +575,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
 
     settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
     group = settings["action_groups"][actions.HISTORY_GROUP]
-    assert group["executor"]["kind"] == "session_delegation"
+    assert group["executor"]["kind"] == "history"
     assert set(group["actions"]) == set(history_actions)
     assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
     assert set(group["direct_tools"]) == set(history_actions)
@@ -459,7 +583,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
     assert "session_service_history" in settings
     assert "session_service_dispatcher" not in settings
     assert "session_delegation_history" in settings
-    assert "session_delegation_dispatcher" in settings
+    assert "session_delegation_dispatcher" not in settings
 
 
 if __name__ == "__main__":

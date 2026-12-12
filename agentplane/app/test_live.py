@@ -41,13 +41,13 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
     policy = await policy_controllers.serving(namespace.name)
     # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
-    for identity in ("test-live-runner-identity", "test-live-shelved-identity"):
-        await policy.create_identity(identity, "Test runner Identity")
-    await namespace.runner("runner-1", identity="test-live-runner-identity")
+    runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
+    shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
+    await namespace.runner("runner-1", identity=runner.identity.name, identity_uid=runner.identity.uid)
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
     )
-    await namespace.sandbox("shelved", identity="test-live-shelved-identity", running=False)
+    await namespace.sandbox("shelved", identity=shelved.identity.name, identity_uid=shelved.identity.uid, running=False)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
@@ -227,7 +227,9 @@ async def test_thread_metadata_watch_follows_replica_commits(
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
             sandbox = await namespace.patch_sandbox_status("shelved", {"stopStage": "Stopped"})
-            await namespace.patch_sandbox_spec("shelved", {"identity": {"name": "test-archive-identity"}})
+            await namespace.patch_sandbox_spec(
+                "shelved", {"identity": {"name": identity.identity.name}}, identity_uid=identity.identity.uid
+            )
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
@@ -263,26 +265,30 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     raise AssertionError("Dispatcher activity watch ended before confirming suspension")
             finally:
                 activity_watch.cancel()
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"] == []
             await store.rename(thread_id, "Added in another app replica")
             assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"][0]["threadId"] == str(thread_id)
             await store.rename(thread_id, "Renamed in another app replica")
             assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
+            page = (await http.get("/upstream/app/v1/threads")).json()
             assert page["threads"][0]["name"] == "Renamed in another app replica"
             await store.archive(thread_id)
-            assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads", params={"include_archived": "true"})).json()
-            assert page["threads"][0]["archived"] is True
-            assert page["archivedCount"] == 1
+            session = (await http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")).json()["session"]
+            assert session["status"]["archived"] is True
+            assert session["status"]["admission"] == "ADMISSION_CLOSED"
+            reopened = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+            assert reopened.status_code == 400, reopened.text
+            unarchived = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:unarchive", json={})
+            assert unarchived.status_code == 200, unarchived.text
+            session = unarchived.json()["session"]
+            assert not session["status"].get("archived", False)
+            assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_list_returns_newest_page_and_archived_count(
-    http: httpx.AsyncClient, store: ThreadHTTP
-) -> None:
+async def test_thread_metadata_list_returns_newest_page(http: httpx.AsyncClient, store: ThreadHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
@@ -290,7 +296,6 @@ async def test_thread_metadata_list_returns_newest_page_and_archived_count(
         await store.rename(thread_id, name)
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1})).json()
     assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(newest)], True)
-    assert page.get("archivedCount", 0) == 0
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()
     assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(middle)], True)
     page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()

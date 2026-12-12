@@ -227,6 +227,47 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 }
 
+func TestActiveRequestRevokedWhenLegacyCredentialNameGetsANewUID(t *testing.T) {
+	l := newLab(t)
+	credential := keyCredential
+	credential.UID = "00000000-0000-4000-8000-000000000001"
+	l.index.PutCredential(credential)
+	// During rollout a legacy ref can admit with either observed UID. The running request
+	// still belongs to the incarnation whose credential it used.
+	l.allow(rule("/watch", credential.Name))
+	canceled := make(chan struct{})
+	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer close(canceled)
+		fmt.Fprintln(w, "watch event")
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	}))
+	port := portOf(upstream)
+	_, client := l.tunnel(t, port, true)
+	req := request(t.Context(), port, "/watch", true, nil)
+	req.Header.Set("x-api-key", credential.Placeholder())
+	response, err := client.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	ctx := bounded(t)
+	if line, err := readWatchLine(ctx, reader); err != nil || line != "watch event\n" {
+		t.Fatalf("first watch event = %q, %v", line, err)
+	}
+	credential.UID = "00000000-0000-4000-8000-000000000002"
+	l.index.PutCredential(credential)
+	if line, err := readWatchLine(ctx, reader); line != "" || err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("old request remained active: %q, %v", line, err)
+	}
+	select {
+	case <-canceled:
+	case <-ctx.Done():
+		t.Fatal("upstream request was not canceled")
+	}
+}
+
 func readWatchLine(ctx context.Context, reader *bufio.Reader) (string, error) {
 	type result struct {
 		line string

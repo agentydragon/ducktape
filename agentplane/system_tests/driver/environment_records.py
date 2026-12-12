@@ -18,14 +18,14 @@ _NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 
 
 def records_query(namespace: str, name: str | None = None) -> str:
-    """The rows of namespace's Sandboxes, or of the one named name, as one JSON array in Kubernetes object shape."""
+    """The Sandbox documents and their resource versions in name order."""
     assert _NAME.fullmatch(namespace), namespace
     where = f"namespace = '{namespace}'"
     if name is not None:
         assert _NAME.fullmatch(name), name
         where += f" AND name = '{name}'"
-    return f"""SELECT coalesce(jsonb_agg(
-                 jsonb_set(object, '{{metadata,resourceVersion}}', to_jsonb(resource_version::text)) ORDER BY name
+    return f"""SELECT coalesce(json_agg(
+                 json_build_object('object', object, 'resourceVersion', resource_version::text) ORDER BY name
                ), '[]')
                FROM sandbox_record WHERE {where}"""
 
@@ -34,7 +34,12 @@ async def sandbox_records(cluster: Cluster, name: str | None = None) -> list[dic
     """The fixture namespace's Sandboxes, or the one named name, as their rows hold them."""
     rows = json.loads(await fixture_sql(cluster, DATABASE, records_query(cluster.namespace, name)))
     assert isinstance(rows, list)
-    return rows
+    records = []
+    for row in rows:
+        record = row["object"]
+        record["metadata"]["resourceVersion"] = row["resourceVersion"]
+        records.append(record)
+    return records
 
 
 async def sandbox_record(cluster: Cluster, name: str) -> dict[str, Any] | None:

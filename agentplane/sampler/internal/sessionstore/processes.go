@@ -7,6 +7,8 @@ import (
 	"errors"
 	"maps"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
@@ -400,11 +402,8 @@ func (s *Store) PendingInterrupts(ctx context.Context, owner Owner) ([]string, e
 		if err := fenceOwner(ctx, tx, owner); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL ORDER BY id`, owner.ConversationID, owner.Generation)
-		if err != nil {
-			return err
-		}
-		ids, err = scanIDs(rows)
+		var err error
+		ids, err = postgres.QueryColumn[string](ctx, tx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL ORDER BY id`, owner.ConversationID, owner.Generation)
 		return err
 	})
 	return ids, err

@@ -95,17 +95,13 @@ theorem Preserves.symm {worlds : World → Prop} {a b : Program} (ab : Preserves
   ⟨fun w hw d final => (ab.1 w hw d final).symm,
     fun w hw d v out world view => (ab.2 w hw d v out world view).symm⟩
 
-/-- Equal runs at every bound preserve every outcome. -/
+/-- Equal runs at every bound preserve normal completions and uncaught throws. -/
 theorem preserves_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     Preserves worlds a b := by
-  refine ⟨normalEquivalent_of_bounded fun w hw display n final => by rw [runs w hw display n], ?_⟩
+  refine ⟨ScheduleEquivalent.of_allOutcomes .normalCompletion runs, ?_⟩
   intro w hw display v out world view
-  constructor
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).trans run, rest⟩
+  simp only [ThrowsWith, runs w hw display]
 
 theorem StopEquivalent.refl (worlds : World → Prop) (P : Program) : StopEquivalent worlds P P :=
   fun _ _ _ _ _ _ => Iff.rfl
@@ -124,14 +120,10 @@ theorem StopEquivalent.mono {worlds worlds' : World → Prop} {a b : Program}
 
 /-- Equal runs at every bound stop with the same effects. -/
 theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     StopEquivalent worlds a b := by
   intro w hw display out world view
-  constructor
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).trans run, rest⟩
+  simp only [StopsWith, runs w hw display]
 
 /-- What a check established, strongest first. -/
 inductive Strength where
@@ -158,7 +150,7 @@ theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
   cases s <;> cases t <;> rfl
 
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
-  | .runs, worlds, a, b => ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b
+  | .runs, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
   | .stops, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
   | .endings, worlds, a, b => Preserves worlds a b
 

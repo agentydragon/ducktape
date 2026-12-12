@@ -18,13 +18,22 @@ from agentplane.app.frontend.testing.app import (
     Scene,
 )
 from agentplane.app.frontend.testing.visual_assertions import _focus, _open_phone_navigation
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import (
+    DESKTOP_AND_MOBILE,
+    LINKED_REASONING,
+    MOBILE_ONLY,
+    routed_content_width,
+    routed_width,
+)
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import MOBILE, Viewport
+from testing.frontend_visual.viewports import Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
+@pytest.mark.parametrize(
+    "viewport", [Viewport(width=1200, height=900), Viewport(width=740, height=360)], ids=["desktop", "landscape"]
+)
 async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_running_sandbox_conditions("ready-sandbox")
     await app.mount_app("/sandboxes/ready-sandbox")
@@ -33,16 +42,25 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
     await view.capture(name="sandbox-header-resource-warnings", target=view.page.locator(".agentplane-topbar-title"))
     await status.hover()
-    tooltip = view.page.get_by_role("tooltip")
-    await expect(tooltip).to_contain_text("Low memory · codex-executor")
-    await expect(tooltip).to_contain_text("Low disk space · Workspace backing filesystem")
-    usage = tooltip.get_by_role("table", name="Resource usage")
-    await expect(usage.get_by_role("columnheader", name="Used")).to_be_visible()
-    await expect(usage.get_by_role("row", name="codex-executor 90.3%", exact=True)).to_be_visible()
-    await expect(usage.get_by_role("row", name="Workspace backing filesystem 93.2%", exact=True)).to_be_visible()
-    await expect(tooltip).to_contain_text("EnvironmentRuntimeConnected")
-    await expect(tooltip).to_contain_text("ContainersReady")
-    await view.capture(target=tooltip)
+    preview = view.page.get_by_role("dialog", name="Sandbox status")
+    usage = preview.get_by_role("table", name="Resource usage")
+    for resource, warning, used in (
+        ("codex-executor", "Low memory", "90.3%"),
+        ("Workspace backing filesystem", "Low disk space", "93.2%"),
+    ):
+        row = usage.get_by_role("row").filter(has_text=resource)
+        await expect(row.get_by_role("img", name=warning, exact=True)).to_be_visible()
+        await expect(row.get_by_role("cell", name=used, exact=True)).to_be_visible()
+    await expect(preview.get_by_role("link", name="Open Status")).to_have_count(0)
+    await expect(preview).to_contain_text("3 of 3 containers running")
+    await expect(preview).not_to_contain_text("EnvironmentRuntimeConnected")
+    await expect(preview).to_be_in_viewport(ratio=1)
+    await view.capture(target=status, include=preview)
+    await status.focus()
+    await view.page.keyboard.press("Enter")
+    await preview.get_by_role("link", name="Open Status").press("Enter")
+    await expect(view.page.get_by_role("tab", name="Status", exact=True)).to_have_attribute("aria-selected", "true")
+    await expect(preview).to_be_hidden()
 
 
 @DESKTOP_AND_MOBILE
@@ -50,9 +68,9 @@ async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFi
     await app.mount_sandbox_status_trigger("pending-sandbox")
     status = view.page.get_by_role("button", name="Sandbox status: Starting")
     await status.hover()
-    tooltip = view.page.get_by_role("tooltip")
-    await expect(tooltip).to_contain_text("ContainersNotReady")
-    await expect(tooltip).to_contain_text("ImagePullBackOff")
+    tooltip = view.page.get_by_role("dialog", name="Sandbox status")
+    await expect(tooltip).to_contain_text("Waiting for the sandbox Pod to become ready")
+    await expect(tooltip).to_be_in_viewport(ratio=1)
     await status.click()
     viewport = view.page.viewport_size
     assert viewport is not None
@@ -137,15 +155,6 @@ async def test_session_thread_setup(view: VisualPage, app: AgentplaneFixture) ->
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector(':text("Thread setup complete")', state="attached")
     await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_thread_trace_menu(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.capture()
-    await view.page.get_by_role("button", name="More", exact=True).click()
-    await expect(view.page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
-    await view.capture(name="thread_trace_menu")
 
 
 async def test_threads(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -261,15 +270,10 @@ async def test_sandbox_create_thread_suspended(view: VisualPage, app: Agentplane
     await view.capture(target=view.page.locator("#app"))
 
 
-async def _mount_status(app: AgentplaneFixture, name: str, viewport: Viewport) -> None:
-    # Match the routed panel's two 16px gutters and desktop sidebar.
-    await app.mount_sandbox_status(name, width=viewport.width - 32 - (0 if viewport == MOBILE else 240))
-
-
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
-    await _mount_status(app, "idle-suspended-sandbox", viewport)
+    await app.mount_sandbox_status("idle-suspended-sandbox", width=routed_content_width(viewport))
     minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-sandbox")
     await expect(minutes).to_have_value("30")
     diagnostics = view.page.get_by_test_id("sandbox-environment-runtime-diagnostics")
@@ -281,15 +285,6 @@ async def test_sandboxes_stale(view: VisualPage, app: AgentplaneFixture) -> None
     await app.set_flag(Flag.WATCH_STALE)
     await app.mount_app("/sandboxes")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.capture(target=view.page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_actions_sidebar_under_threads(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_thread(IDLE_THREAD)
-    await _open_phone_navigation(view.page)
-    await view.page.wait_for_selector('.agentplane-actions-sidebar-toggle[aria-expanded="true"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -317,15 +312,6 @@ async def test_profiled_action_requires_full_review(view: VisualPage, app: Agent
     await expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
     await expect(page.get_by_role("button", name="Deny", exact=True)).to_be_enabled()
     await view.capture("profiled-action-details", target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_actions(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions")
-    page = view.page
-    await page.wait_for_selector(".ui-disclosure-summary", state="attached")
-    await view.capture(target=page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
@@ -515,7 +501,7 @@ async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.set_sandbox_preset("ready-sandbox", "test-coder")
-    await _mount_status(app, "ready-sandbox", viewport)
+    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
     page = view.page
     details = page.get_by_role("table").filter(has=page.get_by_role("rowheader", name="Launch preset"))
     await expect(details.get_by_text("test-coder", exact=True)).to_be_visible()
@@ -526,7 +512,7 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await _mount_status(app, "pending-sandbox", viewport)
+    await app.mount_sandbox_status("pending-sandbox", width=routed_content_width(viewport))
     page = view.page
     status = page.locator(".mantine-Accordion-root").filter(has_text="Sandbox conditions")
     pending = status.get_by_role("cell", name="PodPending", exact=True)
@@ -690,30 +676,42 @@ async def test_session_unnamed(view: VisualPage, app: AgentplaneFixture) -> None
     await view.capture()
 
 
-async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.MARKDOWN_CODE_FENCE)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(".ui-code-block", state="attached")
-    await view.capture(target=view.page.locator("#app"))
-
-
-async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning()
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-preview .ui-markdown--single-line', state="attached"
+async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=(
+            "Done. The signature now declares its types explicitly:\n\n"
+            "```python\n"
+            "def greet(name: str) -> str:\n"
+            '    return f"Hello, {name}!"\n'
+            "```\n"
+        ),
     )
-    await view.capture(target=view.page.locator("#app"))
+    code = view.page.locator(".ui-code-block")
+    await expect(code).to_be_visible()
+    await expect(code.locator(".cm-content")).to_contain_text("def greet(name: str) -> str:")
+    await view.check(context="fixture ready")
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+
+
+async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    text = "Weighing which path to try next."
+    await app.mount_reasoning(width=routed_width(viewport), steps=[text])
+    await expect(view.page.locator(".transcript-step-preview .ui-markdown--single-line")).to_have_text(text)
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 @MOBILE_ONLY
-async def test_session_standalone_reasoning_preview(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-details .ui-disclosure-summary:not(:has(a))', state="attached"
-    )
-    await view.capture(target=view.page.locator("#app"))
+async def test_session_standalone_reasoning_preview(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
+    summary = view.page.locator(".transcript-step-details .ui-disclosure-summary")
+    await expect(summary).to_contain_text("projection path")
+    await expect(summary.locator("a")).to_have_count(0)
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
@@ -722,16 +720,6 @@ async def test_session_unfinished_reasoning(view: VisualPage, app: AgentplaneFix
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector(".transcript-step-title--streaming", state="attached")
     await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_reasoning_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(code_fence=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-preview .ui-code-inline', state="attached"
-    )
-    await view.capture(target=view.page.locator("#app"))
 
 
 async def test_session_states(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -833,9 +821,15 @@ async def test_session_pending_failed(
 async def test_session_pending_controls(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
     await app.mount_thread(RUNNING_THREAD)
-    await view.page.wait_for_selector('[data-command-id="queued-interrupt"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
-    await view.capture()
+    model = view.page.locator('[data-command-id="queued-model"]')
+    interrupt = view.page.locator('[data-command-id="queued-interrupt"]')
+    await expect(model).to_be_in_viewport(ratio=1)
+    await expect(interrupt).to_be_in_viewport(ratio=1)
+    # The two rows span the history width. Frame the controls from the first indicator to the last label.
+    await view.capture(
+        target=model.locator(".transcript-user-message-aside"), include=interrupt.locator(".transcript-user-bubble")
+    )
 
 
 @MOBILE_ONLY

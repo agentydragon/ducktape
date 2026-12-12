@@ -6,7 +6,7 @@ Tools behind the 2026-11-30 profile of `//devinfra/js/debundle/lean:operations` 
 - [`phase.py`](phase.py) `SAMPLES` buckets samples by CLI phase: frontend wait, JSON reads, input decode, move check, output decode.
 - [`sub.py`](sub.py) `SAMPLES KEY [DEPTH]` gives the innermost-frame distribution of the samples whose stack contains `KEY`.
 
-Use `perf record` without `-g` for flat per-symbol shares, and `strace -f -tt -e trace=execve,openat` for wall-clock phase boundaries around the frontend's JSON files. Build the binary in its own output base and copy it out before timing. Other worktrees share the session output base and can overwrite `operations_core` mid-run.
+Use `perf record` without `-g` for flat per-symbol shares. Build the binary in its own output base and copy it out before timing. Other worktrees share the session output base and can overwrite `operations_core` mid-run.
 
 ## Lean caller stacks with perf on Linux
 
@@ -50,9 +50,6 @@ MIMALLOC_ALLOW_THP=0 perf record -e cpu-clock:u -F 97 --call-graph fp \
 perf report --stdio -i "$profile_root/perf.data"
 perf script -i "$profile_root/perf.data" > "$profile_root/stacks.txt"
 ```
-
-If the workload needs the Node module loader, set `DEBUNDLE_LEAN_MODULE_IO` to
-the same loader path the normal launcher uses.
 
 In a [small Lean probe](https://app.buildbuddy.io/invocation/f733bab3-8972-4701-a74d-caf6433923fa),
 `perf --call-graph fp` recovered both known callers in all 181 sampled leaf

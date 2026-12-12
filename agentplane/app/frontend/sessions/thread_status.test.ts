@@ -9,7 +9,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { TurnStatus } from "../../../proto/event_pb";
 import { HarnessState, SetupState } from "../../../proto/session_pb";
 import { observedHostedSession, threadView, type ObservedHostedSessionInit } from "./testing/state";
-import { archiveBlockReason, observedSession, threadStatusFromSnapshot } from "./thread_status";
+import { threadDisplayStatus, archiveBlockReason, observedSession, threadStatusFromSnapshot } from "./thread_status";
 
 const ID = "10000000-0000-4000-8000-000000000001";
 type Activity = NonNullable<NonNullable<MessageInitShape<typeof SessionSchema>["status"]>["activity"]>;
@@ -51,6 +51,8 @@ describe("Dispatcher activity owns current Thread status", () => {
     const value = hosted({ activeTurnId: "turn" });
     expect(threadStatusFromSnapshot(value, true).kind).toBe("running");
     expect(threadStatusFromSnapshot(value, false)).toMatchObject({ kind: "unknown", tabLabel: "Unknown" });
+    expect(threadDisplayStatus(value, false)).toMatchObject({ kind: "running", stale: true });
+    expect(threadDisplayStatus(undefined, false).kind).toBe("unobserved");
     expect(observedSession(value, false)).toBeUndefined();
     expect(archiveBlockReason(hosted(), false)).toContain("activity to be known");
   });
@@ -84,10 +86,11 @@ describe("Dispatcher activity owns current Thread status", () => {
     expect(threadStatusFromSnapshot(mismatch, true).kind).toBe("unknown");
   });
 
-  it("keeps the App's archived state independent of host availability", () => {
+  it("shows archive only while Dispatcher state is current", () => {
     const value = hosted();
     value.metadata.archived = true;
-    expect(threadStatusFromSnapshot(value, false).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, true).kind).toBe("archived");
+    expect(threadStatusFromSnapshot(value, false).kind).toBe("unknown");
   });
 
   it.each([TurnStatus.FAILED, TurnStatus.PROCESS_LOST])(
@@ -150,4 +153,22 @@ it.each([
 ])("allows archiving confirmed idle, dormant or down Sessions", (value) => {
   value.summary.attached!.activeTurnId = "stale-history-turn";
   expect(archiveBlockReason(value, true)).toBeNull();
+});
+
+it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
+  const historical = threadView({
+    metadata: { threadId: ID },
+    summary: { sandbox: undefined },
+    historical: true,
+    session: undefined,
+  });
+
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({
+    kind: "stopped",
+    label: "Historical Thread · read only",
+    tabLabel: "Historical",
+  });
+  expect(archiveBlockReason(historical, false)).toBeNull();
+  historical.metadata.archived = true;
+  expect(threadStatusFromSnapshot(historical, false)).toMatchObject({ kind: "archived", tabLabel: "Archived history" });
 });

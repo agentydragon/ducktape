@@ -66,7 +66,7 @@ func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T
 func TestStateVolumeRestartRecoversCreationRecordBeforeStarting(t *testing.T) {
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
-	allow := refuseRecordWrites(t, r, `NEW.object->'status' ? 'volumes'`) // The controller stops before the binding persists.
+	allow := refuseRecordWrites(t, r, `NEW.object->'status'->'volumes' IS NOT NULL`) // The controller stops before the binding persists.
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("error = %v, want the refused binding write", err)
 	}

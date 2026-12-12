@@ -18,8 +18,8 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
-# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
 
@@ -59,7 +59,6 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     view = await client.wait_for_thread_projection(session_id, timeout_s=10)
     assert view.id == session_id
     assert view.name is None
-    assert not view.archived
     assert session_id in {thread.id async for thread in client.threads(sandbox_uid=sandbox.destination.target.uid)}
     # Client-side defaults must not create an App metadata row.
     assert (await http.get(f"/upstream/app/v1/threads/{session_id}")).status_code == 404

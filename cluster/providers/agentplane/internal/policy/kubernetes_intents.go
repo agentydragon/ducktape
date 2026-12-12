@@ -42,7 +42,7 @@ func setupKubernetesIntents(mgr ctrl.Manager, service policypb.PolicyServiceClie
 func managedServiceAccountOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.ManagedServiceAccount, *resourcepb.ManagedServiceAccountSpec] {
 	return records.Operations[*v1alpha1.ManagedServiceAccount, *resourcepb.ManagedServiceAccountSpec]{
 		Kind: v1alpha1.ManagedServiceAccountGroupVersionKind,
-		Desired: func(cr *v1alpha1.ManagedServiceAccount) (*resourcepb.ManagedServiceAccountSpec, error) {
+		Desired: func(_ context.Context, cr *v1alpha1.ManagedServiceAccount, _ *resourcepb.ManagedServiceAccountSpec) (*resourcepb.ManagedServiceAccountSpec, error) {
 			return records.ToProto(cr.Spec.ForProvider, &resourcepb.ManagedServiceAccountSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ManagedServiceAccountSpec], error) {
@@ -71,9 +71,37 @@ func managedServiceAccountOperations(service policypb.PolicyServiceClient) recor
 
 func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.ServiceAccountGrant, *resourcepb.ServiceAccountGrantSpec] {
 	return records.Operations[*v1alpha1.ServiceAccountGrant, *resourcepb.ServiceAccountGrantSpec]{
-		Kind: v1alpha1.ServiceAccountGrantGroupVersionKind,
-		Desired: func(cr *v1alpha1.ServiceAccountGrant) (*resourcepb.ServiceAccountGrantSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &resourcepb.ServiceAccountGrantSpec{})
+		Kind:                    v1alpha1.ServiceAccountGrantGroupVersionKind,
+		ResolvePreviousOnUpdate: true,
+		Desired: func(ctx context.Context, cr *v1alpha1.ServiceAccountGrant, previous *resourcepb.ServiceAccountGrantSpec) (*resourcepb.ServiceAccountGrantSpec, error) {
+			spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.ServiceAccountGrantSpec{})
+			if err != nil {
+				return nil, err
+			}
+			var roleSetPolicies map[string]v1alpha1.ReferencePolicy
+			if cr.Spec.ReferencePolicies != nil {
+				roleSetPolicies = cr.Spec.ReferencePolicies.RoleSets
+			}
+			roleSetUIDs, err := resolveNamedUIDs(
+				ctx,
+				spec.GetRoleSets(),
+				previous.GetRoleSetUids(),
+				spec.GetRoleSetUids(),
+				roleSetPolicies,
+				"roleSets",
+				func(ctx context.Context, name string) (string, error) {
+					response, err := service.GetKubernetesRoleSet(ctx, &policypb.GetKubernetesRoleSetRequest{Name: name})
+					if err != nil {
+						return "", err
+					}
+					return requireReferenceIdentity("KubernetesRoleSet", name, response.GetRecord().GetIdentity())
+				},
+			)
+			if err != nil {
+				return nil, err
+			}
+			spec.RoleSetUids = roleSetUIDs
+			return spec, nil
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ServiceAccountGrantSpec], error) {
 			response, err := service.GetServiceAccountGrant(ctx, &policypb.GetServiceAccountGrantRequest{Name: name, CreateIdempotencyKey: createKey})
@@ -102,7 +130,7 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 func kubernetesRoleSetOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.KubernetesRoleSet, *resourcepb.KubernetesRoleSetSpec] {
 	return records.Operations[*v1alpha1.KubernetesRoleSet, *resourcepb.KubernetesRoleSetSpec]{
 		Kind: v1alpha1.KubernetesRoleSetGroupVersionKind,
-		Desired: func(cr *v1alpha1.KubernetesRoleSet) (*resourcepb.KubernetesRoleSetSpec, error) {
+		Desired: func(_ context.Context, cr *v1alpha1.KubernetesRoleSet, _ *resourcepb.KubernetesRoleSetSpec) (*resourcepb.KubernetesRoleSetSpec, error) {
 			return records.ToProto(cr.Spec.ForProvider, &resourcepb.KubernetesRoleSetSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.KubernetesRoleSetSpec], error) {
@@ -131,7 +159,7 @@ func kubernetesRoleSetOperations(service policypb.PolicyServiceClient) records.O
 func egressCredentialOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.EgressCredential, *policypb.EgressCredentialSpec] {
 	return records.Operations[*v1alpha1.EgressCredential, *policypb.EgressCredentialSpec]{
 		Kind: v1alpha1.EgressCredentialGroupVersionKind,
-		Desired: func(cr *v1alpha1.EgressCredential) (*policypb.EgressCredentialSpec, error) {
+		Desired: func(_ context.Context, cr *v1alpha1.EgressCredential, _ *policypb.EgressCredentialSpec) (*policypb.EgressCredentialSpec, error) {
 			return records.ToProto(cr.Spec.ForProvider, &policypb.EgressCredentialSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*policypb.EgressCredentialSpec], error) {

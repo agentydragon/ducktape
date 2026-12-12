@@ -173,6 +173,7 @@ var (
 	}
 	claimServiceMethods = []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
+		policypb.PolicyService_GetClaimedIdentity_FullMethodName,
 		policypb.PolicyService_ReleaseIdentityClaim_FullMethodName,
 		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
 	}

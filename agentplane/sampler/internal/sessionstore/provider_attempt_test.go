@@ -19,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
-	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -345,51 +344,6 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
 	if err != nil || frontier == nil || !frontier.Retryable || frontier.Ready || frontier.RetryIn <= 0 || frontier.RetryIn > failure.RetryAfter {
 		t.Fatalf("configured retry frontier=%+v err=%v", frontier, err)
-	}
-}
-
-func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	const commandID = "pre-attempt-schema-command"
-	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	removePostV17SamplerMigrations(t, store.DB())
-	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent
-		DROP COLUMN provider_step_id, DROP COLUMN provider_attempt_no, DROP COLUMN provider_attempt_budget,
-		DROP COLUMN provider_attempt_lease_until, DROP COLUMN provider_retry_not_before,
-		DROP COLUMN previous_provider_intent_id, DROP COLUMN provider_command_id`)
-	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
-	if err := migrations.Up(t.Context(), store.DB()); err != nil {
-		t.Fatalf("apply provider-attempt migration to old unresolved intent: %v", err)
-	}
-
-	var stepID string
-	var number, budget int
-	var leaseUntil, ownerLease time.Time
-	var migratedCommand sql.NullString
-	var retryAt sql.NullTime
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT i.provider_step_id::text,i.provider_attempt_no,
-		i.provider_attempt_budget,i.provider_attempt_lease_until,i.provider_command_id,i.provider_retry_not_before,c.lease_until
-		FROM sampler_intent i JOIN sampler_conversation c ON c.id=i.conversation_id WHERE i.id=$1`, intentID).
-		Scan(&stepID, &number, &budget, &leaseUntil, &migratedCommand, &retryAt, &ownerLease); err != nil {
-		t.Fatal(err)
-	}
-	if stepID != intentID || number != 1 || budget != 1 || !migratedCommand.Valid || migratedCommand.String != commandID ||
-		leaseUntil.After(ownerLease) || retryAt.Valid {
-		t.Fatalf("backfilled attempt step=%s number=%d budget=%d command=%v lease=%s owner=%s retry=%v",
-			stepID, number, budget, migratedCommand, leaseUntil, ownerLease, retryAt)
 	}
 }
 

@@ -17,7 +17,7 @@ from agentplane.system_tests.deployment import dex, fixture_chart, mcp_fixture_s
 from agentplane.system_tests.deployment.rendered_fixture import MCP_EDGE_TEST_POLICY, DexPasswordGrant, McpInputs
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s.agentplane import actions
-from cluster.cdk8s.agentplane.environment import ActionsProps, SessionDelegationProps
+from cluster.cdk8s.agentplane.environment import ActionsProps, ServiceActionGroupProps
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf
 
 DEX_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-dex:unset"
@@ -63,16 +63,14 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs) -> ActionsProps:
             "sandbox": actions.action_groups["sandbox"],
         },
         oauth_secret_items=("client-secret",),
-        session_delegation=SessionDelegationProps(
-            direct_tools_by_group={
-                "environments": frozenset({"list", "get"}),
-                "sessions": frozenset(
-                    {"create", "submit_input", "cancel_input", "interrupt_turn", "get_dispatch", "get_session"}
-                ),
-                # A turn listing and a bounded completion wait answer from the History Service.
-                "history": frozenset({"read_turns", "wait_for_turn", "get_session_summary"}),
-            }
+        environments=ServiceActionGroupProps(direct_tools=frozenset({"list", "get"})),
+        sessions=ServiceActionGroupProps(
+            direct_tools=frozenset(
+                {"create", "submit_input", "cancel_input", "interrupt_turn", "get_dispatch", "get_session"}
+            )
         ),
+        # A turn listing and a bounded completion wait answer from the History Service.
+        history=ServiceActionGroupProps(direct_tools=frozenset({"read_turns", "wait_for_turn", "get_session_summary"})),
     )
 
 

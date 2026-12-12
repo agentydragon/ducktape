@@ -29,6 +29,7 @@ ACTION_AUDIENCE = "test-actions"
 ACTION_REQUESTS = "/upstream/actions/v1/action-requests"
 ACTION_POLICY_SUBJECT_NAMESPACE = "action-federation-tests"
 ACTION_POLICY_SUBJECT_NAME = "test-runner"
+ACTION_POLICY_IDENTITY_UID = "635c9d97-4b2e-46e1-9f91-8e195cb0df02"
 
 
 @dataclass
@@ -200,22 +201,34 @@ async def test_refused_refresh_requires_a_new_operator_login(
         assert (await browser.get("/auth/me")).status_code == 401
 
 
-async def test_action_policy_watch_uses_generated_facade(federation_review: FederationReview) -> None:
+@pytest.mark.parametrize("select_identity", [False, True], ids=["service-account", "identity"])
+async def test_action_policy_watch_uses_generated_facade(
+    federation_review: FederationReview, select_identity: bool
+) -> None:
     review = federation_review
-    subject = {"subject.namespace": ACTION_POLICY_SUBJECT_NAMESPACE, "subject.name": ACTION_POLICY_SUBJECT_NAME}
-    review.service.policy.action_policy.synced = True
+    expected_request = action_service_pb2.GetActionPolicyRequest()
+    expected_policy = review.service.policy.action_policy
+    expected_policy.synced = True
+    if select_identity:
+        query = {"identity.name": ACTION_POLICY_SUBJECT_NAME, "identity.uid": ACTION_POLICY_IDENTITY_UID}
+        expected_request.identity.name = ACTION_POLICY_SUBJECT_NAME
+        expected_request.identity.uid = ACTION_POLICY_IDENTITY_UID
+        expected_policy.identity.CopyFrom(expected_request.identity)
+    else:
+        query = {"subject.namespace": ACTION_POLICY_SUBJECT_NAMESPACE, "subject.name": ACTION_POLICY_SUBJECT_NAME}
+        expected_request.subject.namespace = ACTION_POLICY_SUBJECT_NAMESPACE
+        expected_request.subject.name = ACTION_POLICY_SUBJECT_NAME
+        expected_policy.subject.CopyFrom(expected_request.subject)
     async with (
         httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies, timeout=None) as browser,
-        browser.stream("GET", "/upstream/actions/v1/action-policy:watch", params=subject) as response,
+        browser.stream("GET", "/upstream/actions/v1/action-policy:watch", params=query) as response,
     ):
         assert response.status_code == 200
         lines = response.aiter_lines()
         initial = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.GetActionPolicyResponse())
-        assert initial.action_policy.synced
-        assert initial.action_policy.subject.namespace == ACTION_POLICY_SUBJECT_NAMESPACE
-        assert initial.action_policy.subject.name == ACTION_POLICY_SUBJECT_NAME
+        assert initial.action_policy == expected_policy
         changed = action_service_pb2.GetActionPolicyResponse()
-        changed.action_policy.subject.CopyFrom(initial.action_policy.subject)
+        changed.CopyFrom(initial)
         changed.action_policy.synced = False
         await review.service.policy_watch_frames.put(changed)
         async with asyncio.timeout(10):
@@ -225,7 +238,7 @@ async def test_action_policy_watch_uses_generated_facade(federation_review: Fede
         assert len(calls) == 1
         assert calls[0].bearer_token
         assert calls[0].bearer_token.startswith("Bearer ")
-        assert calls[0].request == action_service_pb2.GetActionPolicyRequest(subject=initial.action_policy.subject)
+        assert calls[0].request == expected_request
         assert not any(call.method == "GetActionPolicy" for call in review.service.calls)
     async with asyncio.timeout(10):
         await review.service.policy_watch_cancelled.wait()

@@ -26,7 +26,7 @@ type EnvironmentService interface {
 func operations(service EnvironmentService) records.Operations[*v1alpha1.EnvironmentTemplate, *structpb.Struct] {
 	return records.Operations[*v1alpha1.EnvironmentTemplate, *structpb.Struct]{
 		Kind: v1alpha1.EnvironmentTemplateGroupVersionKind,
-		Desired: func(cr *v1alpha1.EnvironmentTemplate) (*structpb.Struct, error) {
+		Desired: func(_ context.Context, cr *v1alpha1.EnvironmentTemplate, _ *structpb.Struct) (*structpb.Struct, error) {
 			return records.ToProto(cr.Spec.ForProvider, &structpb.Struct{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*structpb.Struct], error) {

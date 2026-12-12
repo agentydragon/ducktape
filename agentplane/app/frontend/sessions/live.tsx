@@ -1,9 +1,23 @@
 import { fromJson } from "@bufbuild/protobuf";
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type Dispatch,
+  type JSX,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useMatch } from "react-router";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type {
+  HistoricalThread,
+  Session,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";
@@ -34,6 +48,8 @@ export type ThreadsSnapshot = {
 };
 
 const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
+const EMPTY_HISTORICAL_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
+const NOOP_SET_HISTORICAL_OVERRIDES: Dispatch<SetStateAction<Map<string, boolean>>> = () => undefined;
 
 export const THREAD_PAGE = 50;
 const SEARCH_PAUSE_MS = 300;
@@ -45,20 +61,22 @@ interface ThreadListingState {
    * once typing pauses. */
   searchInput: string;
   setSearchInput: (text: string) => void;
+  setHistoricalArchived: (threadId: string, archived: boolean) => void;
 }
 
 const ThreadsLiveContext = createContext<Live<ThreadsSnapshot> | null>(null);
 const ThreadListingContext = createContext<ThreadListingState | null>(null);
 const DetailedThreadListingContext = createContext<((detailed: boolean) => void) | null>(null);
 
-/** The Threads stream as one connection over its three watches. A failure that drops several (a network
+/** The Threads stream as one connection over its four watches. A failure that drops several (a network
  * change, a gateway roll) reaches each with the same reason, which the result names once. */
 export function combinedConnection(
   history: StreamConnection,
   metadata: StreamConnection,
-  inventory: StreamConnection
+  inventory: StreamConnection,
+  historical: StreamConnection = DISABLED_CONNECTION
 ): StreamConnection {
-  const sources = [history, metadata, inventory];
+  const sources = [history, metadata, inventory, historical];
   const disconnected = sources.filter((source) => source.phase !== "live");
   if (disconnected.length === 0) {
     return { phase: "live", since: Math.max(...sources.map((source) => source.since)) };
@@ -95,7 +113,9 @@ function threadWatchHealth(connected: boolean, since: number | null): WatchHealt
 export function useThreadsLive(
   listing: ThreadListing | null,
   openThreadId: string | null,
-  detailedListing = false
+  detailedListing = false,
+  historicalOverrides: ReadonlyMap<string, boolean> = EMPTY_HISTORICAL_OVERRIDES,
+  setHistoricalOverrides: Dispatch<SetStateAction<Map<string, boolean>>> = NOOP_SET_HISTORICAL_OVERRIDES
 ): Live<ThreadsSnapshot> {
   const [state, setState] = useState<Pick<Live<ThreadsSnapshot>, "snapshot" | "health">>({
     snapshot: null,
@@ -103,8 +123,8 @@ export function useThreadsLive(
   });
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const currentListing = useRef({ listing, openThreadId, detailedListing });
-  currentListing.current = { listing, openThreadId, detailedListing };
+  const currentListing = useRef({ listing, openThreadId, detailedListing, historicalOverrides });
+  currentListing.current = { listing, openThreadId, detailedListing, historicalOverrides };
   const refreshRef = useRef<() => void>(() => undefined);
   const sandboxUID = listing?.sandboxUID;
   const enabled = listing !== null;
@@ -118,6 +138,10 @@ export function useThreadsLive(
     let updatesConnected = false;
     let disconnectedSince: number | null = null;
     let metadata: Awaited<ReturnType<typeof listThreadMetadata>> | null = null;
+    const historicalThreads = new Map<string, HistoricalThread>();
+    let historicalStaging = new Map<string, HistoricalThread>();
+    let historicalSnapshotPending = false;
+    let historicalReady = false;
     const sessions = new Map<string, Session>();
     const summaries = new Map<string, ThreadSummary>();
     const lifetime = new AbortController();
@@ -128,6 +152,7 @@ export function useThreadsLive(
     let inventoryConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let metadataConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let historyConnection: StreamConnection = { phase: "connecting", since: Date.now() };
+    let historicalConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let watchKey: string | null = null;
     let stopSummaries: (() => void)[] = [];
     let summaryConnections: StreamConnection[] = [];
@@ -135,10 +160,21 @@ export function useThreadsLive(
     let snapshotPending = false;
 
     function reportConnections(): void {
-      setConnection(combinedConnection(historyConnection, metadataConnection, inventoryConnection));
+      setConnection(
+        combinedConnection(
+          historyConnection,
+          metadataConnection,
+          !inventoryReady && inventoryConnection.phase === "live"
+            ? { phase: "connecting", since: inventoryConnection.since }
+            : inventoryConnection,
+          historicalConnection
+        )
+      );
     }
 
     function publishActivity(): void {
+      const current = inventoryReady && inventoryConnection.phase === "live";
+      const complete = current ? new Map(sessions) : null;
       setState((previous) =>
         previous.snapshot === null
           ? previous
@@ -146,21 +182,38 @@ export function useThreadsLive(
               ...previous,
               snapshot: {
                 ...previous.snapshot,
-                activity_current: inventoryReady && inventoryConnection.phase === "live",
-                threads: previous.snapshot.threads.map((thread) => ({
-                  ...thread,
-                  session: sessions.get(thread.metadata.threadId),
-                })),
+                activity_current: current,
+                threads: !complete
+                  ? previous.snapshot.threads
+                  : previous.snapshot.threads.map((thread) => ({
+                      ...thread,
+                      session: complete.get(thread.metadata.threadId),
+                    })),
               },
             }
       );
     }
 
     function publish(): void {
-      if (closed || snapshotPending || !inventoryReady || metadata === null || currentListing.current.listing === null)
+      if (
+        closed ||
+        snapshotPending ||
+        !inventoryReady ||
+        !historicalReady ||
+        metadata === null ||
+        currentListing.current.listing === null
+      )
         return;
       const { listing: selected, openThreadId: open } = currentListing.current;
-      const data = selectThreadWindow(selected!, open, [...sessions.values()], metadata, summaries);
+      const data = selectThreadWindow(
+        selected!,
+        open,
+        [...sessions.values()],
+        metadata,
+        summaries,
+        historicalThreads,
+        currentListing.current.historicalOverrides
+      );
       if (updatesConnected) disconnectedSince = null;
       else disconnectedSince ??= Date.now();
       const watch = threadWatchHealth(updatesConnected, disconnectedSince);
@@ -177,9 +230,18 @@ export function useThreadsLive(
     }
 
     function refresh(): void {
-      if (closed || !inventoryReady || metadata === null || currentListing.current.listing === null) return;
+      if (closed || !inventoryReady || !historicalReady || metadata === null || currentListing.current.listing === null)
+        return;
       const { listing: selected, openThreadId: open, detailedListing: detailed } = currentListing.current;
-      const data = selectThreadWindow(selected!, open, [...sessions.values()], metadata, summaries);
+      const data = selectThreadWindow(
+        selected!,
+        open,
+        [...sessions.values()],
+        metadata,
+        summaries,
+        historicalThreads,
+        currentListing.current.historicalOverrides
+      );
       const ids = data.threads.map((thread) => thread.metadata.threadId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
       const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
@@ -300,6 +362,7 @@ export function useThreadsLive(
       onOpen: (snapshot) => {
         if (snapshot) sessions.clear();
         inventoryReady = false;
+        reportConnections();
         publishActivity();
       },
       onFrame: (frame) => {
@@ -309,15 +372,18 @@ export function useThreadsLive(
             break;
           case "caughtUp":
             inventoryReady = true;
+            reportConnections();
             break;
           case "reconnectRequired":
             inventoryReady = false;
+            reportConnections();
             publishActivity();
             return;
         }
         if (inventoryReady) refresh();
       },
       onConnection: (next) => {
+        if (next.phase !== "live") inventoryReady = false;
         inventoryConnection = next;
         reportConnections();
         publishActivity();
@@ -336,6 +402,54 @@ export function useThreadsLive(
         reportConnections();
       },
     });
+    const stopHistorical = sessionDispatcherClient.watchHistoricalThreads({
+      onOpen: (snapshot) => {
+        if (snapshot) {
+          historicalSnapshotPending = true;
+          historicalStaging = new Map();
+        }
+      },
+      onFrame: (frame) => {
+        switch (frame.frame.case) {
+          case "thread": {
+            const record = frame.frame.value;
+            const target = historicalSnapshotPending ? historicalStaging : historicalThreads;
+            target.set(record.sessionId, record);
+            if (record.archived === currentListing.current.historicalOverrides.get(record.sessionId)) {
+              setHistoricalOverrides((previous) => {
+                if (previous.get(record.sessionId) !== record.archived) return previous;
+                const next = new Map(previous);
+                next.delete(record.sessionId);
+                return next;
+              });
+            }
+            break;
+          }
+          case "caughtUp":
+            if (historicalSnapshotPending) {
+              historicalThreads.clear();
+              historicalStaging.forEach((record, id) => historicalThreads.set(id, record));
+              historicalStaging = new Map();
+              historicalSnapshotPending = false;
+              setHistoricalOverrides((previous) => (previous.size === 0 ? previous : new Map()));
+            }
+            historicalReady = true;
+            refresh();
+            return;
+          case "reconnectRequired":
+            historicalSnapshotPending = true;
+            historicalStaging = new Map();
+            return;
+          default:
+            throw new Error("Dispatcher returned an empty historical Thread watch frame");
+        }
+        if (!historicalSnapshotPending) refresh();
+      },
+      onConnection: (next) => {
+        historicalConnection = next;
+        reportConnections();
+      },
+    });
     return () => {
       closed = true;
       generation++;
@@ -344,14 +458,15 @@ export function useThreadsLive(
       lifetime.abort();
       stopInventory();
       stopMetadata();
+      stopHistorical();
       stopSummaries.forEach((stop) => stop());
     };
-  }, [enabled, sandboxUID]);
+  }, [enabled, sandboxUID, setHistoricalOverrides]);
 
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.
     refreshRef.current();
-  }, [listing, openThreadId, detailedListing]);
+  }, [listing, openThreadId, detailedListing, historicalOverrides]);
 
   const stalled = refreshError
     ? `thread list refresh failed: ${refreshError}`
@@ -373,6 +488,10 @@ export function ThreadsLiveProvider({
   const [listing, setListing] = useState<ThreadListing>({ limit: THREAD_PAGE, search: null, includeArchived: false });
   const [searchInput, setSearchInput] = useState("");
   const [detailedListing, setDetailedListing] = useState(false);
+  const [historicalOverrides, setHistoricalOverrides] = useState<Map<string, boolean>>(() => new Map());
+  const setHistoricalArchived = useCallback((threadId: string, archived: boolean) => {
+    setHistoricalOverrides((previous) => new Map(previous).set(threadId, archived));
+  }, []);
   useEffect(() => {
     const wanted = searchInput.trim() || null;
     if (wanted === listing.search) return;
@@ -382,9 +501,9 @@ export function ThreadsLiveProvider({
     );
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
-  const live = useThreadsLive(listing, openThreadId, detailedListing);
+  const live = useThreadsLive(listing, openThreadId, detailedListing, historicalOverrides, setHistoricalOverrides);
   return (
-    <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput }}>
+    <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
       <DetailedThreadListingContext.Provider value={setDetailedListing}>
         <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
       </DetailedThreadListingContext.Provider>

@@ -83,14 +83,11 @@ class Docs(Construct):
             ("egress", "egress/docs/agents"),
             ("notifications", "notification_service/docs/agents"),
         ):
-            for file in (root / directory).iterdir():
+            for file in (root / directory).glob("*.md"):
                 if file.is_file():
                     key = f"{family}-{file.name}"
                     pages[key] = file.read_text(encoding="utf-8")
                     paths[key] = PathMapping(path=f"{family}/{file.name}")
-            # Already-running clients still fetch llms.txt. Serve the same bytes at both paths.
-            pages[f"{family}-llms.txt"] = pages[f"{family}-index.md"]
-            paths[f"{family}-llms.txt"] = PathMapping(path=f"{family}/llms.txt")
         index = ConfigMap(
             self, "pages", metadata=ApiObjectMetadata(name="docs-pages", namespace=env.namespace), data=pages
         )

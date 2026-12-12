@@ -20,6 +20,7 @@ import { electricEntityVariant } from "../sessions/testing/electric_entity";
 import { IDLE_THREAD, SUSPENDED_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { shellCallFixtureData } from "./shell_call_data";
 
 export const CONVERSATION_SOURCE = "visual-runner";
 export const payloadBodies: Map<string, string> = new Map<string, string>();
@@ -211,11 +212,12 @@ const LONG_REASONING_BODY = Array.from(
     `Pass ${index + 1}: I compare the stored body with the event projection, check each boundary for lost formatting, and keep the complete note available as ordinary Markdown. This section is deliberately long to exercise scrolling inside one disclosure.`
 ).join("\n\n");
 
-export function standardRows(
-  threadId: string,
-  longReasoningPreview: boolean,
-  longReasoningBody: boolean
-): Record<string, unknown>[] {
+export const fixtureStderr: Event = fixtureEvent({
+  case: "harnessStderr",
+  value: { data: new TextEncoder().encode("warning: fixture stderr") },
+});
+
+export function standardRows(threadId: string): Record<string, unknown>[] {
   const suspended = threadId === SUSPENDED_THREAD;
   const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
   if (!thread) throw new Error(`Unknown fixture Thread: ${threadId}`);
@@ -240,21 +242,11 @@ export function standardRows(
       20,
       "r-1",
       ItemKind.REASONING,
-      longReasoningBody
-        ? LONG_REASONING_BODY
-        : longReasoningPreview
-          ? "I will compare the projected row with its source payload. **The streamed body must retain its Markdown formatting** while the one-line preview clips what does not fit. I will verify the fetch path and expanded content before changing behavior. ".repeat(
-              2
-            )
-          : "I will inspect the repository structure, compare **the relevant implementation and tests**, then confirm which path preserves the existing behavior before proposing a change.",
+      "I will inspect the repository structure, compare **the relevant implementation and tests**, then confirm which path preserves the existing behavior before proposing a change.",
       { threadId }
     ),
     item(28, "m-1", ItemKind.ASSISTANT_TEXT, "I found the project files and the relevant tests.", { threadId }),
-    lifecycle(
-      31,
-      fixtureEvent({ case: "harnessStderr", value: { data: new TextEncoder().encode("warning: fixture stderr") } }),
-      threadId
-    ),
+    lifecycle(31, fixtureStderr, threadId),
     item(34, "m-2", ItemKind.ASSISTANT_TEXT, "Next I will read the focused implementation.", {
       threadId,
       complete: false,
@@ -263,34 +255,16 @@ export function standardRows(
   return scopeToThread(threadId, rows);
 }
 
-/** A tool run with a consecutive group of empty reasoning summaries between its calls. */
-export function consecutiveReasoningRows(threadId: string): Record<string, unknown>[] {
-  const rows = [
-    viewState(70, null),
-    item(10, "reasoning-group-tool-before", ItemKind.TOOL_CALL, null, {
-      threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: "agentplane actions submit sandbox/exec" }),
-    }),
-    item(20, "reasoning-group-empty-1", ItemKind.REASONING, "", { threadId }),
-    item(30, "reasoning-group-empty-2", ItemKind.REASONING, "", { threadId }),
-    item(40, "reasoning-group-empty-3", ItemKind.REASONING, "", { threadId }),
-    item(50, "reasoning-group-tool-after", ItemKind.TOOL_CALL, null, {
-      threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: "agentplane actions submit kubernetes_admin/pods_log" }),
-    }),
-    item(60, "reasoning-group-answer", ItemKind.ASSISTANT_TEXT, "The log check is complete.", { threadId }),
-  ];
-  return scopeToThread(threadId, rows);
-}
+export const failedTurnEvent: Event = fixtureEvent({
+  case: "turnCompleted",
+  value: {
+    turnId: "failed-turn",
+    status: TurnStatus.FAILED,
+    error: "Test model request failed: HTTP 429. Quota exhausted for this fixture.",
+  },
+});
 
 export function failedRows(threadId: string, afterContent: boolean): Record<string, unknown>[] {
-  const error = "Test model request failed: HTTP 429. Quota exhausted for this fixture.";
-  const event = fixtureEvent({
-    case: "turnCompleted",
-    value: { turnId: "failed-turn", status: TurnStatus.FAILED, error },
-  });
   const rows = [
     viewState(afterContent ? 8 : 6, null),
     confirmedInput(4, "failed-input", "failed-input", ["input-failed"], "Inspect the test repository.", {
@@ -308,10 +282,16 @@ export function failedRows(threadId: string, afterContent: boolean): Record<stri
           ),
         ]
       : []),
-    lifecycle(afterContent ? 8 : 6, event, threadId),
+    lifecycle(afterContent ? 8 : 6, failedTurnEvent, threadId),
   ];
   return scopeToThread(threadId, rows);
 }
+
+export const interleavedInput = "Also inspect tests.\nKeep the patch small.";
+export const interruptedTurnEvent: Event = fixtureEvent({
+  case: "turnCompleted",
+  value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
+});
 
 export function interleavedRows(threadId: string): Record<string, unknown>[] {
   const rows = [
@@ -332,26 +312,15 @@ export function interleavedRows(threadId: string): Record<string, unknown>[] {
         turn: "interleaved-turn",
       }
     ),
-    confirmedInput(
-      10,
-      "coalesced-message",
-      "coalesced-message",
-      ["input-B", "input-C"],
-      "Also inspect tests.\nKeep the patch small.",
-      { threadId, turnId: "interleaved-turn" }
-    ),
+    confirmedInput(10, "coalesced-message", "coalesced-message", ["input-B", "input-C"], interleavedInput, {
+      threadId,
+      turnId: "interleaved-turn",
+    }),
     item(15, "after-input", ItemKind.ASSISTANT_TEXT, "Continuing with the new model…", {
       threadId,
       turn: "interleaved-turn",
     }),
-    lifecycle(
-      18,
-      fixtureEvent({
-        case: "turnCompleted",
-        value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
-      }),
-      threadId
-    ),
+    lifecycle(18, interruptedTurnEvent, threadId),
   ];
   return scopeToThread(threadId, rows);
 }
@@ -673,91 +642,25 @@ export function setupRows(threadId: string, running = false): Record<string, unk
   ];
 }
 
-/** One user turn answered with a fenced Python code block, so Markdown's syntax highlighting of a
- * registered language renders the way tool-call Arguments/Output already do. */
-export function codeFenceRows(threadId: string): Record<string, unknown>[] {
-  const rows = [
-    viewState(20, null),
-    confirmedInput(4, "user-1", "user-1", ["input-1"], "Add type hints to the greet function.", {
-      threadId,
-      turnId: "turn-visual",
-    }),
-    item(
-      20,
-      "m-code",
-      ItemKind.ASSISTANT_TEXT,
-      'Done. The signature now declares its types explicitly:\n\n```python\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n```\n',
-      { threadId }
-    ),
-  ];
-  return scopeToThread(threadId, rows);
-}
-
-/** A reasoning step with no neighboring tool call, so `historyRows` never folds it into a run and
- * `EntityCard` renders it directly -- the standalone case, distinct from `standardRows`'s reasoning
- * step, which sits right after a tool call and so is always part of a run. */
-export function standaloneReasoningRows(
-  threadId: string,
-  longPreview: boolean,
-  codeFence: boolean,
-  longBody: boolean
-): Record<string, unknown>[] {
-  const reasoning = codeFence
-    ? [
-        "> Check",
-        "",
-        "| State | Count |",
-        "| --- | --- |",
-        "| Ready | 2 |",
-        "",
-        "- Parsed",
-        "- Complete",
-        "",
-        "```python",
-        "def greet(name: str) -> str:",
-        '    return f"Hello, {name}!"',
-        "```",
-        "",
-        "The complete result remains available when expanded.",
-      ].join("\n")
-    : longBody
-      ? LONG_REASONING_BODY
-      : longPreview
-        ? "The [projection path](https://example.test/projection) may explain this result. I should **verify it** before adding a retry or changing client behavior. The latest observations still disagree, so I need to compare the source payload with its projected row before changing the client."
-        : "Weighing which path to try next.";
+/** A standalone reasoning body tall enough to scroll under its sticky heading. */
+export function longStandaloneReasoningRows(threadId: string): Record<string, unknown>[] {
   const rows = [
     viewState(24, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "What should we try next?", {
       threadId,
       turnId: "turn-visual",
     }),
-    item(20, "r-solo", ItemKind.REASONING, reasoning, { threadId }),
+    item(20, "r-solo", ItemKind.REASONING, LONG_REASONING_BODY, { threadId }),
     item(24, "m-1", ItemKind.ASSISTANT_TEXT, "Let's fix the root cause.", { threadId }),
   ];
   return scopeToThread(threadId, rows);
 }
 
-/** The command Codex records for a script it ran through a shell: the argv, joined, with the script
- * double-quoted. */
-function codexShellCommand(script: string): string {
-  return `/bin/bash -lc "${script.replace(/["\\$`]/g, "\\$&")}"`;
-}
-
-const LONG_QUERY_SCRIPT = [
-  `curl -sS -u 'test-user:test-credential' --data-urlencode "query=WITH latest AS (SELECT DISTINCT ON (account_id, security_id) account_id, security_id, institution_value, captured_at FROM holding_snapshots ORDER BY account_id, security_id, captured_at DESC, id DESC)`,
-  `SELECT l.institution_name, a.name AS account, s.name AS security, round(sum(h.institution_value)::numeric, 2) AS market_value FROM latest h JOIN accounts a ON a.account_id = h.account_id JOIN links l ON l.item_id = a.item_id LEFT JOIN securities s ON s.security_id = h.security_id GROUP BY 1, 2, 3 ORDER BY market_value DESC" http://test-pgweb.example/api/query`,
-].join(" ");
-
-const LONG_SCRIPT = [
-  "set -euo pipefail",
-  ...Array.from({ length: 16 }, (_, index) => `echo "step ${index + 1}: $(date -Is)" >> /tmp/test-progress.log`),
-  "tail -n 3 /tmp/test-progress.log",
-].join("\n");
-
 /** Shell tool calls in the shapes the two harnesses record them: Claude's `Bash` with the model's
  * description, a script past the input's cap, and Codex's joined `bash -lc` command with output past
  * the output's. Neighbouring reasoning keeps them one run. */
 export function shellCallRows(threadId: string): Record<string, unknown>[] {
+  const calls = shellCallFixtureData();
   const rows = [
     viewState(60, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "Check the containers and the holdings.", {
@@ -766,40 +669,20 @@ export function shellCallRows(threadId: string): Record<string, unknown>[] {
     }),
     item(10, "claude-bash", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({
-        command: "docker ps --all --format 'table {{.Names}}\\t{{.Status}}'",
-        description: "List every container and its status",
-      }),
-      output: "NAMES\tSTATUS\ntest-web\tUp 3 hours\ntest-db\tUp 3 hours (healthy)",
+      ...calls.containerList,
     }),
     item(20, "r-1", ItemKind.REASONING, "The containers are up, so the holdings query is next.", { threadId }),
     item(30, "codex-command", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "commandExecution",
-      arguments: JSON.stringify({ command: codexShellCommand(LONG_QUERY_SCRIPT), cwd: "/test-workspace" }),
-      output: JSON.stringify(
-        Array.from({ length: 24 }, (_, index) => ({
-          institution_name: "Test Bank",
-          account: `Test Account ${index + 1}`,
-          market_value: (1000 - index * 17.5).toFixed(2),
-        })),
-        null,
-        2
-      ),
+      ...calls.holdings,
     }),
     item(40, "claude-script", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: LONG_SCRIPT, timeout: 120000 }),
-      output: "step 14\nstep 15\nstep 16",
-      failed: true,
+      ...calls.failedScript,
     }),
     item(50, "claude-streaming", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: '{"command": "bazel test //agentplane/...", "descri',
-      complete: false,
+      ...calls.streaming,
     }),
     item(60, "m-1", ItemKind.ASSISTANT_TEXT, "The holdings query returned 24 rows.", { threadId }),
   ];

@@ -57,7 +57,7 @@ One leased watch supplies current central activity; stream loss or lease expiry 
 ```mermaid
 flowchart LR
     browser[App browser] -->|plain HTTP proxy: WatchSessions| app[Integration app]
-    app -->|App SVID mTLS: WatchSessions + archive GetSession| dispatcher[Session Dispatcher]
+    app -->|App SVID mTLS: WatchSessions + archive mutations| dispatcher[Session Dispatcher]
     dispatcher -->|Sessions SVID mTLS; commands + HarnessHost WatchSessions| sampler[Central sampler]
 ```
 

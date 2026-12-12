@@ -1,10 +1,14 @@
-import EsmSplit.CoreJS.ESTreeName
-import EsmSplit.CoreJS.HostProfile
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.StableIntrinsicDescriptor
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.ESTreeName
+public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.StableIntrinsicDescriptor
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-! Per-unit diagnostic reports for linked lowering. -/
 

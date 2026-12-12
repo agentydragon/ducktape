@@ -7,9 +7,39 @@ from typing import Annotated, Literal
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_serializer, model_validator
 
+from agentplane.action_service.environments.binding import (
+    SERVICE_PROFILE_PEERS as ENVIRONMENTS_SERVICE_PROFILE_PEERS,
+    EnvironmentsExecutorBinding,
+)
+from agentplane.action_service.history.binding import (
+    SERVICE_PROFILE_PEERS as HISTORY_SERVICE_PROFILE_PEERS,
+    HistoryExecutorBinding,
+)
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.session_dispatcher.binding import (
+    SERVICE_PROFILE_PEERS as SESSION_DISPATCHER_SERVICE_PROFILE_PEERS,
+    SessionDispatcherExecutorBinding,
+)
+
+DELEGATED_CALLER_PEER_FIELD_BY_GROUP = {
+    "environments": "session_delegation_dispatcher",
+    "sessions": "session_delegation_dispatcher",
+    "history": "session_delegation_history",
+}
+
+SERVICE_PROFILE_PEERS_BY_GROUP = {
+    "environments": ENVIRONMENTS_SERVICE_PROFILE_PEERS,
+    # Sessions calls only the Session Dispatcher: retained turns and completion status are History questions.
+    "sessions": SESSION_DISPATCHER_SERVICE_PROFILE_PEERS,
+    "history": HISTORY_SERVICE_PROFILE_PEERS,
+}
+
+EXECUTOR_BINDING_BY_GROUP = {
+    "environments": EnvironmentsExecutorBinding,
+    "sessions": SessionDispatcherExecutorBinding,
+    "history": HistoryExecutorBinding,
+}
 
 _KEY = r"^[a-z][a-z0-9_-]*$"
 Key = Annotated[str, StringConstraints(pattern=_KEY, min_length=1, max_length=200)]
@@ -104,13 +134,19 @@ class McpExecutorBinding(BaseModel):
 
 
 type ExecutorBinding = Annotated[
-    McpExecutorBinding | PodExecutorBinding | OrchestrationExecutorBinding | SessionDelegationExecutorBinding,
+    McpExecutorBinding
+    | PodExecutorBinding
+    | OrchestrationExecutorBinding
+    | EnvironmentsExecutorBinding
+    | SessionDispatcherExecutorBinding
+    | HistoryExecutorBinding,
     Field(discriminator="kind"),
 ]
 """Where a group's Actions run. `mcp` reaches a reviewed upstream server; `pod` runs in this
 service, because the caller's own identity is what it acts as and an MCP hop would have to carry
 that assertion over the wire; `orchestration_v1` runs in this service too, because it writes grants
-for that same caller; `session_delegation` forwards the admitted caller's verified identity to the owning Session APIs.
+for that same caller; `environments`, `session_dispatcher`, and `history` forward the admitted caller's verified
+identity to their respective owning Session APIs.
 
 A PEP 695 alias and not a bare `Annotated`, so the discriminator survives on the field's own
 annotation: pydantic folds `Annotated` metadata into its `FieldInfo`, where a deployment rendering

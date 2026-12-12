@@ -180,12 +180,12 @@ class OrchestrationProps:
 
 
 @dataclass(frozen=True)
-class SessionDelegationProps:
-    """The reviewed existing-environment and Session Actions and their optional profile allowlists."""
+class ServiceActionGroupProps:
+    """One independently enabled service Action group and its optional profile allowlists."""
 
-    direct_tools_by_group: Mapping[Key, frozenset[Key]]
-    action_profiles_by_group: Mapping[Key, Mapping[Key, frozenset[Key]]] = field(default_factory=dict)
-    direct_tool_profiles_by_group: Mapping[Key, Mapping[Key, Key]] = field(default_factory=dict)
+    direct_tools: frozenset[Key] | None = None
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -214,8 +214,10 @@ class ActionsProps:
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
     # None offers no orchestration_v1 group.
     orchestration_v1: OrchestrationProps | None = None
-    # None offers no existing-environment Session delegation groups.
-    session_delegation: SessionDelegationProps | None = None
+    # Each service-backed group is independently optional.
+    environments: ServiceActionGroupProps | None = None
+    sessions: ServiceActionGroupProps | None = None
+    history: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)

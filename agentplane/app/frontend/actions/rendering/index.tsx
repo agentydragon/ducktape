@@ -13,11 +13,9 @@ import { grocyPresentationGroup } from "./grocy";
 import { tanaPresentationGroup } from "./tana";
 import { sandboxPresentationGroup } from "./sandbox";
 import { orchestrationPresentationGroup } from "./orchestration";
-import {
-  environmentsPresentationGroup,
-  historyPresentationGroup,
-  sessionsPresentationGroup,
-} from "./session_delegation";
+import { environmentsPresentationGroup } from "./environments";
+import { historyPresentationGroup } from "./history";
+import { sessionsPresentationGroup } from "./sessions";
 import { sshPresentationGroup } from "./ssh/index";
 
 // Maps avoid prototype-key lookups for group and Action names.

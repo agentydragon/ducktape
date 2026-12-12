@@ -24,6 +24,8 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	objects := readerWithObjects(t, sandbox)
 	policy := newPolicy(t, objects)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
+	sandbox.Spec.Identity.UID = identity.UID
+	objects.record(t, sandbox)
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
 	var policyError error

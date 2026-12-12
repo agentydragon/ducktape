@@ -122,6 +122,8 @@ describe("action notification formatting", () => {
     ["sessions", "submit_input", "Submit Session input"],
     ["sessions", "cancel_input", "Cancel Session input"],
     ["sessions", "interrupt_turn", "Interrupt Session turn"],
+    ["sessions", "change_model", "Change Session model"],
+    ["sessions", "change_reasoning_effort", "Change Session reasoning effort"],
     ["history", "get_session_summary", "Read Session summary"],
     ["history", "read_session_events", "Read Session events"],
     ["history", "read_turns", "Read Session turns"],

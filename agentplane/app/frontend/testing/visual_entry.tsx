@@ -33,14 +33,16 @@ import { CONVERSATION_EPOCH, threadFixture, threadView } from "./thread_fixture"
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   CONVERSATION_SOURCE,
-  codeFenceRows,
   collapsibleCommandRows,
   command,
   commandProgressRows,
   confirmedInput,
-  consecutiveReasoningRows,
   failedRows,
+  failedTurnEvent,
+  fixtureStderr,
+  interleavedInput,
   interleavedRows,
+  interruptedTurnEvent,
   item,
   lifecycleGroupRows,
   payloadBodies,
@@ -49,7 +51,7 @@ import {
   setupRows,
   shellCallRows,
   shortThreadSwitchRows,
-  standaloneReasoningRows,
+  longStandaloneReasoningRows,
   standardRows,
   statesRows,
   streamingInterleavedRows,
@@ -59,11 +61,15 @@ import {
 import {
   SessionActivitySchema,
   SessionSchema,
+  SessionStatus_Admission,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
+  HistoricalThreadSchema,
+  WatchHistoricalThreadsResponseSchema,
   WatchMailboxResponseSchema,
   WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
+  type HistoricalThread,
   type SessionActivity,
   type Session,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -148,8 +154,18 @@ import {
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
 import "@mantine/core/styles.css";
+import { Paper } from "@mantine/core";
+import { HashRouter } from "react-router";
 
-import { clone, create, fromJson, toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
+import {
+  clone,
+  create,
+  fromJson,
+  toJson,
+  type JsonObject,
+  type JsonValue,
+  type MessageInitShape,
+} from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import {
@@ -206,10 +222,20 @@ import {
   SSH_EXEC_RESULT,
   SSH_PENDING_ACTION,
 } from "../actions/testing/visual_fixtures";
+import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
-import { DisclosureVisual } from "./disclosure_visual";
+import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
+import {
+  DebugHistoryTrigger,
+  DisclosureVisual,
+  MessageVisual,
+  ReasoningVisual,
+  ShellCallVisual,
+  ToolRunVisual,
+} from "./disclosure_visual";
+import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
@@ -221,8 +247,10 @@ const COMMAND_TARGET = { sandbox: "ready-sandbox", sandboxUid: "0f9c1d2e-0000-40
 // Each test owns its local-command fixtures.
 localStorage.clear();
 
-const mailboxStatusOverrides = new Map<string, JsonValue>();
+const retainedMailboxes = new Map<string, { status: JsonObject; entries: ReturnType<typeof mailboxEvent>[] }>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
+const historicalThreads = new Map<string, HistoricalThread>();
+const historicalSessionIds = new Set<string>();
 
 // The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
 // notice states the Notification Service fixtures below describe.
@@ -275,7 +303,7 @@ function mailboxStatusFixture(session: string): unknown {
       latestNotice: { throughCursor: "1", state: "DELIVERY_STATE_FAILED", reason: "runner unreachable" },
     },
   };
-  return mailboxStatusOverrides.get(session) ?? statusBySession[session];
+  return retainedMailboxes.get(session)?.status ?? statusBySession[session];
 }
 
 function mailboxStatusFrames(session: string): unknown[] {
@@ -309,7 +337,8 @@ function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
   const github = (cursor: number, event: string, actionName: string, conclusion?: string) =>
     mailboxEvent(cursor, "github", `delivery-${cursor}`, { event, action: actionName, conclusion });
   const entries =
-    session === IDLE_THREAD
+    retainedMailboxes.get(session)?.entries ??
+    (session === IDLE_THREAD
       ? [
           action(5, "decision pending"),
           github(6, "check_run", "completed", "success"),
@@ -322,7 +351,7 @@ function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
         ? [github(2, "check_run", "completed", "failure"), github(3, "pull_request", "synchronize")]
         : session === RUNNING_THREAD
           ? [action(1, "decision pending"), action(2, "running")]
-          : [];
+          : []);
   return [
     ...entries
       .filter((entry) => Number(entry.cursor) > afterCursor)
@@ -876,7 +905,7 @@ const GMAIL_DRAFT_ACTION: ActionRequest = fromJson(ActionRequestSchema, {
 });
 
 let threadEntityRows = (threadId: string): Record<string, unknown>[] =>
-  threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId, false, false);
+  threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId);
 
 function realisticRolloutRows(
   threadId: string,
@@ -1456,6 +1485,16 @@ function pendingActions(): ActionRequest[] {
 // live streams above.
 const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: string }>>();
 const visualDraftAccount = "visual-draft-account";
+routes.push([
+  "GET",
+  /^\/upstream\/app\/v1\/draft-threads$/,
+  () => ({
+    accountKey: visualDraftAccount,
+    threadIds: [...visualDrafts]
+      .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
+      .map(([id]) => id),
+  }),
+]);
 routes.push(
   [
     "GET",
@@ -1990,63 +2029,40 @@ function threadRows(threadId: string): Record<string, unknown>[] {
   return threadEntityRows(threadId).map((row, index) => electricEntity({ ...row, entity_index: String(index) }));
 }
 
-function archivedStderr(cursor: number): Record<string, unknown> {
-  return toJson(
-    EventEntrySchema,
-    create(EventEntrySchema, {
-      cursor: BigInt(cursor),
-      origin: { sourceId: CONVERSATION_SOURCE, sequence: BigInt(cursor) },
-      event: create(EventSchema, {
-        observation: { case: "harnessStderr", value: { data: new TextEncoder().encode("warning: fixture stderr") } },
-      }),
-    })
-  ) as Record<string, unknown>;
+// The drawer lists identities first and fetches the raw payload only on expansion.
+// Derive both responses from the same sparse archive, in ascending cursor order.
+function archivedEntry(cursor: bigint, event: MessageInitShape<typeof EventSchema>) {
+  return create(EventEntrySchema, { cursor, origin: { sourceId: CONVERSATION_SOURCE, sequence: cursor }, event });
 }
 
-function archivedCompletion(cursor: number): Record<string, unknown> {
-  return toJson(
-    EventEntrySchema,
-    create(EventEntrySchema, {
-      cursor: BigInt(cursor),
-      origin: { sourceId: CONVERSATION_SOURCE, sequence: BigInt(cursor) },
-      event: create(EventSchema, {
-        observation: { case: "itemCompleted", value: { itemId: "m-2", outcome: { case: "text", value: "complete" } } },
-      }),
-    })
-  ) as Record<string, unknown>;
+function assistantStart(cursor: bigint, itemId: string) {
+  return archivedEntry(cursor, {
+    observation: { case: "itemStarted", value: { itemId, kind: ItemKind.ASSISTANT_TEXT } },
+  });
 }
 
-const OBSERVATION_ENTRIES: Record<string, () => Record<string, unknown>> = {
-  "31": () => archivedStderr(31),
-  "34": () => archivedCompletion(34),
-};
-
-const OBSERVATIONS = [
-  { cursor: "31", kind: "EVENT_KIND_HARNESS_STDERR" },
-  { cursor: "34", kind: "EVENT_KIND_ITEM_COMPLETED" },
-] as const;
-const SETTLED_RANGES = [
-  { first: 1n, last: 30n },
-  { first: 32n, last: 33n },
-] as const;
+const stderrEntry = archivedEntry(31n, fixtureStderr);
+let archive = [stderrEntry, assistantStart(34n, "m-2")];
 
 function historyObservationPage(query: URLSearchParams) {
   const after = BigInt(query.get("after_cursor") ?? "0");
-  const beforeValue = query.get("before_cursor");
-  const before = beforeValue === null ? undefined : BigInt(beforeValue);
+  const lastCursor = archive.at(-1)!.cursor;
+  const before = BigInt(query.get("before_cursor") ?? lastCursor + 1n);
   const limit = Number(query.get("limit") ?? "30");
-  const observations = OBSERVATIONS.filter((observation) => {
-    const cursor = BigInt(observation.cursor);
-    return cursor > after && (before === undefined || cursor < before);
-  })
+  const observations = archive
+    .filter(({ cursor }) => cursor > after && cursor < before)
     .slice(-limit)
-    .map((observation) => ({ cursor: observation.cursor, kind: observation.kind }));
-  const end = before === undefined || before > 34n ? 34n : before - 1n;
-  const settled = SETTLED_RANGES.filter((range) => range.first <= end && range.last > after).map((range) => ({
-    first: range.first.toString(),
-    last: range.last.toString(),
-  }));
-  return { lastCursor: "34", observations, settled };
+    .map(({ cursor, event }) => ({
+      cursor: cursor.toString(),
+      // EventKind is the wire field number of Event.observation.
+      kind: EventSchema.field[event!.observation.case!].number,
+    }));
+  const settled = archive.flatMap(({ cursor }, i) => {
+    const first = i === 0 ? 1n : archive[i - 1].cursor + 1n;
+    const last = cursor - 1n;
+    return first <= last && first < before && last > after ? [{ first: first.toString(), last: last.toString() }] : [];
+  });
+  return { lastCursor: lastCursor.toString(), observations, settled };
 }
 
 const CONNECTIONS_WATCH = "/upstream/connections/v1/operator/connections:watch";
@@ -2301,16 +2317,13 @@ routes.push(
     /^\/upstream\/app\/v1\/threads$/,
     (_match, query) => {
       const all = THREADS_WITH_SANDBOXES.map(mapThread);
-      const archivedCount = all.filter((thread) => thread.metadata.archived).length;
-      const includeArchived = query.get("include_archived") === "true";
-      const listed = all.filter((thread) => includeArchived || !thread.metadata.archived);
+      const listed = all;
       const offset = Number(query.get("page_token") ?? "0");
       const limit = Number(query.get("limit") ?? "50");
       const threads = listed.slice(offset, offset + limit);
       return {
         threads: threads.map((thread) => toJson(ThreadMetadataSchema, thread.metadata)),
         nextPageToken: offset + threads.length < listed.length ? String(offset + threads.length) : "",
-        archivedCount,
       };
     },
   ],
@@ -2349,11 +2362,11 @@ routes.push(
     (_match, query) => {
       const after = BigInt(query.get("after_cursor") ?? "0");
       const limit = Number(query.get("limit") ?? "128");
-      const entries = Object.entries(OBSERVATION_ENTRIES)
-        .filter(([cursor]) => BigInt(cursor) > after)
+      const entries = archive
+        .filter(({ cursor }) => cursor > after)
         .slice(0, limit)
-        .map(([, entry]) => entry());
-      return { lastCursor: "34", entries, settlements: [], removed: [] };
+        .map((entry) => toJson(EventEntrySchema, entry));
+      return { lastCursor: archive.at(-1)!.cursor.toString(), entries, settlements: [], removed: [] };
     },
   ],
   [
@@ -2375,7 +2388,7 @@ routes.push(
       return {
         frames:
           request.observationCursor === "31" && BigInt(request.afterSequence ?? "0") < 31n
-            ? [{ sourceSequence: "31", entry: archivedStderr(31) }]
+            ? [{ sourceSequence: "31", entry: toJson(EventEntrySchema, stderrEntry) }]
             : [],
       };
     },
@@ -2461,27 +2474,31 @@ const fixtureSessionCreatedAt = new Map(
   ])
 );
 function sessionInventoryFrames() {
-  const sessions = THREADS_WITH_SANDBOXES.map(mapThread).map((thread) =>
-    create(SessionSchema, {
-      sessionId: thread.metadata.threadId,
-      createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
-      placement: thread.summary.attached?.spec?.placement ?? {
-        kind: {
-          case: "environmentHosted",
-          value: {
-            environment: { name: thread.summary.sandbox?.name, uid: thread.summary.sandbox?.uid },
-            harness: Harness.CLAUDE,
+  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalSessionIds.has(thread.metadata.threadId))
+    .map(mapThread)
+    .map((thread) =>
+      create(SessionSchema, {
+        sessionId: thread.metadata.threadId,
+        createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
+        placement: thread.summary.attached?.spec?.placement ?? {
+          kind: {
+            case: "environmentHosted",
+            value: {
+              environment: { name: thread.summary.sandbox?.name, uid: thread.summary.sandbox?.uid },
+              harness: Harness.CLAUDE,
+            },
           },
         },
-      },
-      status: {
-        materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
-        requiredEnvironment:
-          requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
-        activity: defaultSessionActivity(thread.metadata.threadId),
-      },
-    })
-  );
+        status: {
+          materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
+          requiredEnvironment:
+            requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+          activity: defaultSessionActivity(thread.metadata.threadId),
+          archived: thread.metadata.archived,
+          admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
+        },
+      })
+    );
   return [
     ...[...sessions, ...unrecordedSessions.values()].map((session) =>
       toJson(
@@ -2502,10 +2519,42 @@ function sessionInventoryFrames() {
   ];
 }
 
+function historicalInventoryFrames(): unknown[] {
+  return [
+    ...[...historicalThreads.values()].map((thread) =>
+      toJson(
+        WatchHistoricalThreadsResponseSchema,
+        create(WatchHistoricalThreadsResponseSchema, {
+          frame: { case: "thread", value: thread },
+          resumeToken: "test-historical-snapshot",
+        })
+      )
+    ),
+    toJson(
+      WatchHistoricalThreadsResponseSchema,
+      create(WatchHistoricalThreadsResponseSchema, {
+        frame: { case: "caughtUp", value: {} },
+        resumeToken: "test-historical-caught-up",
+      })
+    ),
+  ];
+}
+
 // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
 const RETAINED_IDENTITY_RECORDS = new Map<string, string>([["ready-sandbox", "sandbox-policy-identity"]]);
 
 routes.unshift(
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/historicalThreads:watch$/,
+    (_match, _query, signal) =>
+      liveNdjsonWatch(
+        "/upstream/dispatcher/v1/historicalThreads:watch",
+        historicalInventoryFrames(),
+        historicalInventoryFrames,
+        signal
+      ),
+  ],
   [
     "GET",
     /^\/upstream\/dispatcher\/v1\/sessions:watch$/,
@@ -2535,11 +2584,20 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environments\/agentplane-visual\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string }) : {};
+      const request = body
+        ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string; identityUid?: string })
+        : {};
       if (!sandbox?.target || sandbox.target.uid !== request.target?.uid)
         return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
+      const identity = request.identityName
+        ? identities.find(
+            (item) => item.identity?.name === request.identityName && item.identity?.uid === request.identityUid
+          )?.identity
+        : undefined;
+      if ((request.identityName && !identity) || (!request.identityName && request.identityUid))
+        return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (request.identityName === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
         publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
@@ -2551,6 +2609,7 @@ routes.unshift(
           { status: 400 }
         );
       sandbox.identityName = request.identityName || undefined;
+      sandbox.identityUid = identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
       publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
       return {};
@@ -2698,20 +2757,30 @@ routes.unshift(
   [
     "GET",
     /^\/upstream\/egress\/v1\/decisions:watch$/,
-    (_match, _query, signal) =>
-      window.matchMedia("(max-width: 600px)").matches
+    (_match, query, signal) => {
+      const identity = identities.find(
+        (item) => item.identity?.name === query.get("filter.exactIdentity.name")
+      )?.identity;
+      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+        return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
+      }
+      return window.matchMedia("(max-width: 600px)").matches
         ? Response.json({ code: 14, message: "the egress proxy did not answer: connection refused" }, { status: 503 })
         : ndjsonWatch(
             [
               toJson(
                 WatchDecisionsResponseSchema,
                 create(WatchDecisionsResponseSchema, {
-                  frame: { case: "snapshot", value: { decisions: DECISIONS } },
+                  frame: {
+                    case: "snapshot",
+                    value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
+                  },
                 })
               ),
             ],
             signal
-          ),
+          );
+    },
   ],
   [
     "GET",
@@ -3059,12 +3128,22 @@ const visualHarness = {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     sandbox.identityName = identityName;
+    sandbox.identityUid =
+      identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
   },
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
     if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
     thread.metadata.archived = archived;
-    publishStreams("/upstream/app/v1/threads:watch");
+    publishStreams("/upstream/dispatcher/v1/sessions:watch");
+  },
+  setHistoricalThread(threadId: string, archived: boolean): void {
+    if (!THREADS_WITH_SANDBOXES.some((candidate) => candidate.metadata.threadId === threadId))
+      throw new Error(`Missing thread fixture ${threadId}`);
+    historicalSessionIds.add(threadId);
+    historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
+    publishStreams("/upstream/dispatcher/v1/historicalThreads:watch");
+    publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
   setRequiredEnvironment(threadId: string, deleted: boolean): void {
     requiredEnvironmentOverrides.set(
@@ -3073,9 +3152,28 @@ const visualHarness = {
     );
     publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
-  setMailboxStatus(sessionId: string, status: JsonValue): void {
-    mailboxStatusOverrides.set(sessionId, status);
-    publishStreams(`/upstream/dispatcher/v1/sessions/${sessionId}/mailbox/status:watch`);
+  setRetainedMailbox(sessionId: string, state: string, reason: string | null): void {
+    // The archived Thread has two entries after acknowledgement. Only the first is covered by the notice.
+    const entries = [
+      mailboxEvent(740, "github", "delivery-740", { event: "pull_request", action: "opened" }),
+      mailboxEvent(741, "github", "delivery-741", { event: "issue_comment", action: "created" }),
+    ];
+    const covered = entries[0].cursor;
+    retainedMailboxes.set(sessionId, {
+      entries,
+      status: {
+        mailbox: {
+          sessionId,
+          mailboxId: "retained-inbox",
+          lastCursor: entries[1].cursor,
+          acknowledged: "739",
+          covered,
+        },
+        unacknowledgedCount: String(entries.length),
+        unannouncedCount: "1",
+        latestNotice: { throughCursor: covered, state, reason },
+      },
+    });
   },
   nameThread(threadId: string, name: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
@@ -3117,6 +3215,15 @@ const visualHarness = {
       })
     );
   },
+  mountEnvironmentIdentity(identityName: string | null, width: number): void {
+    mount(
+      <HashRouter>
+        <Paper withBorder p="md" w={width} mx="auto">
+          <EnvironmentIdentity identityName={identityName} />
+        </Paper>
+      </HashRouter>
+    );
+  },
   mountSandboxStatusTrigger(name: string): void {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === name);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
@@ -3141,6 +3248,38 @@ const visualHarness = {
       </div>
     );
   },
+  mountNotificationStatus(threadId: string, deleted: boolean): void {
+    const sandbox = THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId)?.summary.sandbox;
+    if (!sandbox) throw new Error(`Missing Sandbox for Thread ${threadId}`);
+    mount(
+      <NotificationStatus
+        sandbox={sandbox.name}
+        sessionIds={[threadId]}
+        deletedEnvironmentSessionIds={deleted ? [threadId] : []}
+        opened
+        onClose={() => undefined}
+      />
+    );
+  },
+  mountDebugHistory(): void {
+    mount(
+      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
+        <DebugHistoryTrigger />
+      </ChronologicalDebugProvider>
+    );
+  },
+  mountMessage(props: Parameters<typeof MessageVisual>[0]): void {
+    mount(<MessageVisual {...props} />);
+  },
+  mountReasoning(props: Parameters<typeof ReasoningVisual>[0]): void {
+    mount(<ReasoningVisual {...props} />);
+  },
+  mountToolRun(width: number): void {
+    mount(<ToolRunVisual width={width} />);
+  },
+  mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
+    mount(<ShellCallVisual {...props} />);
+  },
   mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {
     mount(<DisclosureVisual {...props} />);
   },
@@ -3160,11 +3299,6 @@ const visualHarness = {
   setDispatcherActivity(sessionId: string, activity: JsonValue): void {
     sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
     publishStreams("/upstream/dispatcher/v1/sessions:watch");
-  },
-  environmentIdentity(name: string | null): void {
-    const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === "ready-sandbox");
-    if (!sandbox) throw new Error("Missing ready Sandbox fixture");
-    sandbox.identityName = name ?? undefined;
   },
   /** Sets `flag` and serves the open streams whose path ends in `pathSuffix` again. */
   publish(flag: Flag, pathSuffix: string): void {
@@ -3215,6 +3349,10 @@ const visualHarness = {
   failedTurn(afterContent: boolean): void {
     mapThread = withFailedTurn;
     threadEntityRows = (id) => failedRows(id, afterContent);
+    archive = [
+      ...(afterContent ? [assistantStart(6n, "partial")] : []),
+      archivedEntry(afterContent ? 8n : 6n, failedTurnEvent),
+    ];
   },
   dormantSession(): void {
     mapThread = withDormantSession;
@@ -3223,6 +3361,22 @@ const visualHarness = {
   },
   interleavedEvents(): void {
     threadEntityRows = interleavedRows;
+    archive = [
+      assistantStart(8n, "before-input"),
+      archivedEntry(10n, {
+        observation: {
+          case: "harnessUserMessageConfirmed",
+          value: {
+            harnessMessageId: "coalesced-message",
+            originCommandIds: ["input-B", "input-C"],
+            text: interleavedInput,
+            turnId: "interleaved-turn",
+          },
+        },
+      }),
+      assistantStart(15n, "after-input"),
+      archivedEntry(18n, interruptedTurnEvent),
+    ];
   },
   shortThreadSwitchHistory(): void {
     mapThread = (thread) =>
@@ -3266,9 +3420,6 @@ const visualHarness = {
   shellCalls(): void {
     threadEntityRows = shellCallRows;
   },
-  markdownCodeFence(): void {
-    threadEntityRows = codeFenceRows;
-  },
   streamingInterleaved(): void {
     sessionActivityOverrides.set(
       RUNNING_THREAD,
@@ -3283,21 +3434,39 @@ const visualHarness = {
     );
     threadEntityRows = unfinishedReasoningRows;
   },
-  standaloneReasoning(longPreview: boolean, codeFence: boolean, longBody: boolean): void {
-    threadEntityRows = (id) => standaloneReasoningRows(id, longPreview, codeFence, longBody);
-  },
-  standardHistory(longPreview: boolean, longBody: boolean): void {
-    threadEntityRows = (id) =>
-      id === THREADS[2].metadata.threadId ? statesRows(id) : standardRows(id, longPreview, longBody);
-  },
-  consecutiveReasoningHistory(): void {
-    threadEntityRows = consecutiveReasoningRows;
+  longStandaloneReasoning(): void {
+    threadEntityRows = longStandaloneReasoningRows;
   },
   commandProgress(): void {
     threadEntityRows = commandProgressRows;
   },
   pendingCommands(): void {
     threadEntityRows = (id) => statesRows(id);
+    archive = [
+      archivedEntry(26n, {
+        observation: {
+          case: "commandAdmitted",
+          value: {
+            command: {
+              commandId: "queued-submit",
+              operation: { case: "submitInput", value: { text: "Continue past the failing test once it lands." } },
+            },
+          },
+        },
+      }),
+      archivedEntry(27n, {
+        observation: {
+          case: "commandFailed",
+          value: { commandId: "failed-submit", reason: "Runner could not start this turn." },
+        },
+      }),
+      archivedEntry(28n, {
+        observation: {
+          case: "commandNoop",
+          value: { commandId: "noop-submit", reason: "The harness was already stopping." },
+        },
+      }),
+    ];
   },
   pendingInputEcho(): void {
     threadEntityRows = pendingInputEchoRows;

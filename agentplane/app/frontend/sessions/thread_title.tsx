@@ -39,7 +39,7 @@ export function ThreadTitle({
         name={thread?.metadata.name ?? null}
         placeholder={threadId}
         maxLength={200}
-        disabled={thread === null}
+        disabled={thread === null || thread.historical === true}
         onCommit={(name) => void rename(name)}
       />
     </Group>

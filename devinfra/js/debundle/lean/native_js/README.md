@@ -22,6 +22,11 @@ bb run //devinfra/js/debundle/lean/native_js:native_js -- parse-with-import-writ
 bbr test //devinfra/js/debundle/lean/native_js:differential_test
 ```
 
+`native_js object-spread-sites FILE` reports UTF-16 ranges for brace expressions
+with a spread and for each of their direct members. Ranges exclude separators
+and use an exclusive end. This syntax-only query runs before resolution, so it
+can include cover grammar later interpreted as a destructuring target.
+
 The differential test compares the annotated nodes, source ranges, bindings
 and captures against the pinned Acorn and ESLint frontend. It uses the
 existing minified Excalidraw build, the bundled Acorn and SemVer libraries,
@@ -29,10 +34,10 @@ operations fixtures, and targeted positive and negative cases. Binder numbers ar
 The reference scope traversal also visits dynamic import options so references
 in those expressions participate in comparison.
 
-`operations` loads JavaScript source directly into the checker's
-typed syntax by default. This covers entry modules and full dependency reads.
-Resolved placements check the SHA-256 of the bytes being parsed. Set
-`DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.
+`operations` uses this frontend for entry modules, dependencies, stand-in
+summaries and staged output. Resolved placements check the SHA-256 of the
+bytes being parsed. The parser targets the project's module inputs and has
+partial coverage of ECMAScript early errors.
 
 The Unicode identifier ranges and regular-expression property aliases are
 generated from the pinned Acorn. Regenerate and check both after changing the pin.
@@ -43,11 +48,6 @@ bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write \
   "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/RegExp.lean"
 bbr test //devinfra/js/debundle/lean/native_js:unicode_tables_test
 ```
-
-Both modes accept annotated ESTree JSON snapshots where the splitter accepts
-them today. The Node frontend also handles printing, output checks, and
-opaque stand-in summaries. The native parser targets the project's module
-inputs and has partial coverage of ECMAScript early errors.
 
 `native_js constructor-sites FILE` reports the syntax positions of all constructor
 expressions in a physical module. Each row has the file-local Operations unit

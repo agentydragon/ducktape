@@ -13,7 +13,7 @@ import (
 
 // TemplateRecords holds the templates Sandboxes name: the Environments database (recordstore.Store).
 type TemplateRecords interface {
-	Template(ctx context.Context, name string) (recordstore.Template, error)
+	TemplateByUID(ctx context.Context, uid string) (recordstore.Template, error)
 	TemplateNames(ctx context.Context) ([]string, error)
 	SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error)
 }

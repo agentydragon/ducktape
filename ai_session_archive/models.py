@@ -2,10 +2,17 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+from ai_session_archive.statuses import (
+    FINISHED_METADATA,
+    CodexMetadataStatus,
+    SnapshotInventoryStatus,
+    SnapshotProcessingStatus,
+)
 
 
 class Harness(StrEnum):
@@ -45,6 +52,22 @@ class SnapshotImportState(StrEnum):
     PROCESSING_PENDING = "processing_pending"
     PROCESSING_FAILED = "processing_failed"
     COMPLETE = "complete"
+
+    @classmethod
+    def from_ledger(cls, inventory_status: str, processing_status: str, codex_metadata_status: str) -> Self:
+        if inventory_status == SnapshotInventoryStatus.FAILED:
+            return cls.INVENTORY_FAILED
+        if processing_status == SnapshotProcessingStatus.FAILED:
+            return cls.PROCESSING_FAILED
+        if codex_metadata_status == CodexMetadataStatus.FAILED:
+            return cls.CODEX_METADATA_FAILED
+        if inventory_status != SnapshotInventoryStatus.COMPLETE:
+            return cls.INVENTORY_PENDING
+        if codex_metadata_status not in FINISHED_METADATA:
+            return cls.CODEX_METADATA_PENDING
+        if processing_status != SnapshotProcessingStatus.COMPLETE:
+            return cls.PROCESSING_PENDING
+        return cls.COMPLETE
 
 
 class MachineImportProgress(BaseModel):

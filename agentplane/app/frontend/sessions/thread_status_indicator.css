@@ -27,3 +27,11 @@
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
+
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-status-mark,
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-closed-mark {
+  opacity: 0.5;
+}
+.agentplane-thread-status-indicator[data-stale] .agentplane-mark-chevron-track {
+  animation: none;
+}

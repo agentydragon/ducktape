@@ -103,6 +103,10 @@ def run_pr_with_probe(tmp_path: Path, run_ci: RunCI) -> RunCI:
     ("changed_file", "graph_wide"),
     [
         ("devinfra/ci/test_bazel_ci.py", False),
+        ("agentplane/app/app_service.proto", False),
+        ("agentplane/system_tests/deployment/render_fixture.py", False),
+        ("agentplane/sampler/providers/responses/responses.go", False),
+        ("agentplane/system_tests/vm/guest/agentplane-workspace.service", False),
         ("MODULE.bazel", True),
         ("devinfra/bazel/oci.MODULE.bazel", True),
         ("devinfra/bazel/oci.MODULE.bazel.notes", False),

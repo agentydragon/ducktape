@@ -35,6 +35,18 @@ type Input[T any] struct {
 	definition ActionDefinition
 }
 
+// NewServiceInput builds a titled RPC Action with a closed input schema.
+func NewServiceInput[T any](patternBudget time.Duration, name, description, title string, annotations *ToolAnnotations) (Input[T], error) {
+	input, err := NewInput[T](InputOptions{
+		PatternBudget: patternBudget,
+		Name:          name, Description: description, Title: new(title), Annotations: annotations,
+	})
+	if err != nil {
+		return input, fmt.Errorf("%s input: %w", name, err)
+	}
+	return input, nil
+}
+
 // NewInput reflects T as a closed JSON object, applies binding constraints, and compiles the
 // resulting self-contained schema with the same validator used for submitted Action arguments.
 // A field with `json:",omitempty"` is optional; `jsonschema:"nullable"` independently permits

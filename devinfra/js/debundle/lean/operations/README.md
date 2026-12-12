@@ -174,9 +174,10 @@ receiver and argument order.
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
-linked graph is checked once, after the last move, with the checks a single
-move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
-module's public cells). Every graph move is checked against the original
+linked graph is checked once, after the last move.
+[`GraphState.check`](Operations/Graph.lean) calls
+[`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
+each original module's public cells. Every graph move is checked against the original
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
 world that satisfies the [host profile](#host-promises)'s stable intrinsics
@@ -244,11 +245,15 @@ is the message a strict run prints after `operation N:`.
 | 2    | `partial`  | the accepted operations; `refused` is nonempty                                   |
 | 1    | `rejected` | nothing: the input, log or output was refused (`reason`), or every operation was |
 
-**Soundness.** A refused operation never changes the proven state, so the
-result equals the strict run of the log without the refused operations. Each
-step is a pure function from the current state to a new state or a refusal
-(`GraphState.apply`, the import-free `checkedStep`). `applyKeepGoing` keeps the
-input state on a refusal, and nothing outside that value is mutated or cached.
+**Soundness.** For a fixed initial state and step function,
+[`applyKeepGoing_replay`](Operations/Graph.lean) proves that strict replay of
+the reported one-based positions recovers the whole state, including the
+levels recorded by the request-file CLI. A refusal leaves that state unchanged.
+On the graph path, `GraphState.applyKeepGoing_orderedLinks` recovers the
+original and final installed programs' ordered links when the retained layout
+has the ordered tag. Equal runs from an initializer exchange alone do not
+give that tag. The authored-spec converter has its own loop, described below.
+
 Every check compares the current layout with the original program, never with
 an earlier operation. An operation that depends on a skipped one is checked
 against the state without it and refused, never reinterpreted. A move from or
@@ -314,8 +319,9 @@ Its object, prototype and any self-binding get the same addresses under its orig
 unit identity. Calling the function during initialization can read the binding
 immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
 
-When no such exchange applies, Lean can still run an allocation-only
-declaration (see below) ahead of any units, including effectful or opaque ones.
+A **pivot** is a unit the checker moves ahead of a group of other units.
+When no such exchange applies, an allocation-only declaration can still
+serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
 ([`QuietAhead.lean`](../EsmSplit/CoreJS/QuietAhead.lean),
@@ -716,9 +722,9 @@ Pass the original JavaScript entry to the same command for both kinds of input:
 operations consumer.mjs operations.json OUT
 ```
 
-Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
-each `ImportDeclaration` with the linker's module resolver, then asks Node to
-read and parse newly reached files. Side-effect, named and default imports use
+The [Lean frontend](../native_js/README.md) parses the entry and resolves its
+bindings. Operations follows each `ImportDeclaration` through the linker's
+module resolver and parses newly reached files. Side-effect, named and default imports use
 paths relative to each importer. These paths must stay inside the entry
 directory and name regular `.mjs` or `.js` dependencies. Shared dependencies
 are read once. The host must load every file as an ES module in both trees.
@@ -798,11 +804,8 @@ therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
 [Pinned runtime and cache test](../integration/excalidraw/bounds_cache_write_test.mjs)
 
-Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
-resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
-default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
-`DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
-`--lower-all` lowers every module instead.
+Operations collects typed stand-in summaries in Lean. The resolver refuses
+direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
@@ -1285,6 +1288,20 @@ against the original (`Strength`); `guarantees` lists it per accepted move or ba
 | `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
 | `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
+Two moves can both establish `all-outcomes` and give Lean clients different
+evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
+moving an inert `var` declaration past two initializers keeps the executable
+order. The checker returns `OrderedLinks` for the original and split programs,
+even when exchanges are allowed. Reversing the two independent initializers
+requires an exact exchange. It proves equal runs without preserving order.
+
+With exchanges disabled, the same reversal fails at executable position 0.
+The checker's `scheduleDifference` identifies the two unit IDs. Restoring
+the original order and importing the other provider's cell as `a` gives a
+binding mismatch at position 2, even though both cells hold `7`. These
+positions count only executable units, starting at zero. Both checks refuse
+the changed capture.
+
 A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
 `up-to-stop` when every rotated unit passes the completion check and the units
 before the group cannot reach their regions: the group then never stops, so a
@@ -1609,16 +1626,10 @@ harness that runs a deeper output passes `--stack-size` (e.g.
 
 ## Output printer
 
-The Bazel `operations` launcher ships the Lean core. Use `//devinfra/js/debundle/lean:operations_with_node`
-when selecting the Node printer, Acorn frontend, or Acorn output audit.
-
-Operations uses the Lean printer by default when it parses JavaScript in Lean. The printer emits
-generated imports and export lists and uses source ranges to retain the original spelling of
-executable statements and declarators. Binding renames and rebased dynamic import requests apply to
-those ranges. The staged-output checker verifies the generated JavaScript before publication.
-
-With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, the default printer is `node`. Set
-`DEBUNDLE_LEAN_OUTPUT_PRINTER=node` or `DEBUNDLE_LEAN_OUTPUT_PRINTER=native` to select a printer explicitly.
+The Lean printer emits generated imports and export lists. It uses source
+ranges to retain the spelling of executable statements and declarators,
+applying binding renames and rebasing dynamic import requests within those
+ranges. Lean reparses and checks the staged JavaScript before publication.
 
 ## Renaming bindings
 

@@ -1,0 +1,55 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+py_library(
+    name = "binding",
+    srcs = ["binding.py"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = ["@pypi//pydantic"],
+)
+
+go_library(
+    name = "environments",
+    srcs = ["executor.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/environments",
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/environments/contract",
+        "//agentplane/action_service/internal/serviceexec",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "@org_golang_google_genproto_googleapis_rpc//code",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "executor_test",
+    srcs = ["executor_test.go"],
+    embed = [":environments"],
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/environments/contract",
+        "//agentplane/action_service/internal/executionprofile",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/serviceexec",
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "@org_golang_google_genproto_googleapis_rpc//code",
+        "@org_golang_google_genproto_googleapis_rpc//status",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//protoadapt",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)

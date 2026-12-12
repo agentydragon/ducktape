@@ -1073,7 +1073,7 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	starts := 0
 	var startedWithSession string
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(request).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(request))
 		if len(resumes) == 1 {
 			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: &executorpb.ExecutionStatus{
 				Outcome: executorpb.ExecutionStatus_OUTCOME_REJECTED, UpstreamCode: new(int32(-32600)), Message: "unknown session id retained-executor",
@@ -1167,7 +1167,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	client := &execfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, r *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(r).(*executorpb.ReadProcessRequest))
+		reads = append(reads, proto.CloneOf(r))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "Gateway went away after read dispatch")
 		}
@@ -1184,7 +1184,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	routeUnavailableError := executionEnvironmentStatusError(t, executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(r).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(r))
 		if len(resumes) == 1 {
 			close(gatewayUnavailable)
 			return nil, status.Error(codes.Unavailable, "Gateway unavailable")
@@ -1374,6 +1374,32 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertNoUnresolvedNestedIntents(t, store, owner)
+}
+
+func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	registerRunningModelProcess(t, store, owner, "lost", 1200, 7, "before ")
+	client := &execfake.Client{}
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		return &executorpb.ReadProcessResponse{
+			Status:  execfake.CompletedStatus(),
+			Chunks:  []*executorpb.ExecutionOutputChunk{{Seq: 8, Stream: "stdout", Data: []byte("close")}},
+			NextSeq: 9,
+			Closed:  true,
+		}, nil
+	}
+	e := newFakeExecutor(t, store, owner, client)
+	if progressed, err := e.ReconcileProcesses(t.Context(), time.Second); err != nil || !progressed {
+		t.Fatalf("progressed=%t error=%v", progressed, err)
+	}
+	process, err := store.Process(t.Context(), owner, "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if process.Status != "abandoned" || process.ExitCode != nil || process.AfterSequence == nil ||
+		*process.AfterSequence != 8 || string(process.BufferedOutput) != "before close" {
+		t.Fatalf("process lost output or claimed a confirmed exit: %+v", process)
+	}
 }
 
 func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PlanPlacement
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.PlanPlacement
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-! Decode and check the independently read artifact against the constructed program. -/
 

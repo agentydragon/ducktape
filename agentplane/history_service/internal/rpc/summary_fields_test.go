@@ -82,7 +82,7 @@ func TestDeltaCarriesOnlyChangedFieldsAndMarksClears(t *testing.T) {
 	before := fields.apply(summary(9, 7, 7, time.Unix(100, 0), "model-a"))
 	before.IdleSince = timestamppb.New(time.Unix(90, 0))
 	after := fields.apply(summary(10, 8, 8, time.Unix(101, 0), "model-a"))
-	update := fields.delta(before, after)
+	update := summaryDelta(before, after)
 	want := &historypb.SessionSummaryUpdate{
 		Summary:       &historypb.SessionSummary{SessionId: after.SessionId, LastEventAt: after.LastEventAt},
 		ChangedFields: []string{"last_event_at", "idle_since"},
@@ -91,9 +91,35 @@ func TestDeltaCarriesOnlyChangedFieldsAndMarksClears(t *testing.T) {
 		t.Fatalf("got %v, want %v", update, want)
 	}
 	changedModel := fields.apply(summary(10, 8, 8, time.Unix(101, 0), "model-b"))
-	update = fields.delta(after, changedModel)
+	update = summaryDelta(after, changedModel)
 	if len(update.ChangedFields) != 1 || update.ChangedFields[0] != "attached" || update.Summary.GetAttached().GetSpec().GetModel() != "model-b" {
 		t.Fatalf("nested change: %v", update)
+	}
+}
+
+func TestSummaryDeltaDistinguishesAbsentAndDefaultValues(t *testing.T) {
+	fields := fieldsFor(t, "projection_epoch", "committed_cursor", "attached.spec.model")
+	before := fields.apply(summary(9, 7, 7, time.Unix(100, 0), "model-a"))
+	after := fields.apply(summary(0, 8, 8, time.Unix(101, 0), "model-b"))
+	after.ProjectionEpoch = new("")
+	want := &historypb.SessionSummaryUpdate{
+		ChangedFields: []string{"committed_cursor", "projection_epoch", "attached"},
+		Summary: &historypb.SessionSummary{
+			SessionId: after.SessionId, ProjectionEpoch: new(""),
+			Attached: &sessionpb.Attached{Spec: &sessionpb.SessionSpec{Model: "model-b"}},
+		},
+	}
+	if got := summaryDelta(before, after); !proto.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	cleared := proto.CloneOf(after)
+	cleared.ProjectionEpoch = nil
+	want = &historypb.SessionSummaryUpdate{
+		ChangedFields: []string{"projection_epoch"},
+		Summary:       &historypb.SessionSummary{SessionId: after.SessionId},
+	}
+	if got := summaryDelta(after, cleared); !proto.Equal(got, want) {
+		t.Fatalf("clear: got %v, want %v", got, want)
 	}
 }
 

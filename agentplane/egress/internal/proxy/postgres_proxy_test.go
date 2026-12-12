@@ -111,7 +111,8 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 		return nil
 	}
 	credential := resources.Credential{
-		Name: "postgres-reader", Source: resources.SecretKey{Name: "postgres", Key: "password"},
+		Name: "postgres-reader", UID: "00000000-0000-4000-8000-000000000001",
+		Source:  resources.SecretKey{Name: "postgres", Key: "password"},
 		Targets: []resources.Target{resources.PostgresPassword{}},
 	}
 	l.index.PutCredential(credential)
@@ -206,9 +207,10 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 		t.Fatalf("fake PostgreSQL startup count = %d after unhealthy startup, want unchanged %d", got, startupCount)
 	}
 
-	// A locally observed revocation still cancels a live session during the outage. The session
-	// tracker checks KnownGrants and removes its cancellation registration when it aborts.
-	l.index.Rules.DeleteBinding("runner")
+	// The replacement keeps the legacy rule, placeholder and password usable. Even during a
+	// watch outage, the session must end when the locally observed credential UID changes.
+	credential.UID = "00000000-0000-4000-8000-000000000002"
+	l.index.PutCredential(credential)
 	if err := client.Conn().SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}

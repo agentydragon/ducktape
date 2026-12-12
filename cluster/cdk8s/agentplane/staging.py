@@ -111,7 +111,11 @@ from cluster.cdk8s.agentplane.egress_credentials import (
     EgressCredentials,
     credential_external_secret,
 )
-from cluster.cdk8s.agentplane.egress_staging_credentials import PLAID_POSTGRES_CA_COPY, add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    PLAID_PGWEB_CREDENTIAL,
+    PLAID_POSTGRES_CA_COPY,
+    add_staging_egress_credentials,
+)
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
     AppProps,
@@ -124,7 +128,7 @@ from cluster.cdk8s.agentplane.environment import (
     McpEdgeProps,
     OrchestrationProps,
     ReplicaProfile,
-    SessionDelegationProps,
+    ServiceActionGroupProps,
     WebPushProps,
 )
 from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
@@ -155,10 +159,11 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
 from cluster.cdk8s.haku_ci import egress_gateway, runner
+from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.public_coder import egress as public_coder_egress
@@ -937,7 +942,12 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             traffic_distribution="PreferClose",
             zones=node_scheduling.HOME_AND_OVH_ZONES,
-            external_workload_namespaces=(public_coder_egress.NAMESPACE, haku_namespace.NAMESPACE, runner.NAMESPACE),
+            external_workload_namespaces=(
+                public_coder_egress.NAMESPACE,
+                haku_namespace.NAMESPACE,
+                runner.NAMESPACE,
+                haku_gitlab_ci.NAMESPACE,
+            ),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
         ),
         app=AppProps(
@@ -1017,18 +1027,20 @@ def environment(*, identity_catalog: bool) -> Environment:
                     }
                 ),
             ),
-            session_delegation=SessionDelegationProps(
-                direct_tools_by_group={
-                    group: frozenset(_CALLER_ACTIONS[group]) for group in ("environments", "sessions", "history")
-                },
-                action_profiles_by_group={
-                    group: dict.fromkeys(_CALLER_ACTIONS[group], _SESSION_PROFILE_IDS)
-                    for group in ("environments", "sessions", "history")
-                },
-                direct_tool_profiles_by_group={
-                    group: dict.fromkeys(_CALLER_ACTIONS[group], _CALLER_IDENTITY_PROFILE)
-                    for group in ("environments", "sessions", "history")
-                },
+            environments=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
+            ),
+            sessions=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+            ),
+            history=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["history"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _SESSION_PROFILE_IDS),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _CALLER_IDENTITY_PROFILE),
             ),
         ),
         mcp_edge=McpEdgeProps(
@@ -1115,7 +1127,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
     haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
-    haku_ci = egress_gateway.add_gateway(chart, env, clients=runner.RUNNER_PODS)
+    haku_ci = egress_gateway.add_gateway(
+        chart, env, namespace=runner.NAMESPACE, clients=(runner.RUNNER_PODS, haku_gitlab_ci.JOB_PODS)
+    )
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
     # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
     credential_external_secret(
@@ -1167,6 +1181,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
+        reference_policies = (
+            follow_git_credentials(PLAID_PGWEB_CREDENTIAL)
+            if name == agent_access_profiles.PLAID_DIAGNOSTICS_POLICY
+            else None
+        )
         if not env.identity_catalog:
             PolicySet(
                 chart,
@@ -1175,7 +1194,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 spec=PolicySetSpec(
                     for_provider=PolicySetSpecForProvider(
                         rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
-                    )
+                    ),
+                    reference_policies=reference_policies,
                 ),
             )
         if name in ASSIGNABLE_EGRESS_RULES:
@@ -1184,7 +1204,10 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{policy_name}",
                 metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                spec=PolicySetSpec(
+                    for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name]),
+                    reference_policies=reference_policies,
+                ),
             )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,

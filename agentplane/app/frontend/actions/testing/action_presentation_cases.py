@@ -48,6 +48,8 @@ EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001"
 EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002"
 
 COMPACT_SCOPED_READS = {
+    "environments.list": ("Up to 12 environments",),
+    "environments.get": ("review-box", "agentplane", "UID environment-1"),
     "tana.read_node": ("Plan review", "Include descendants"),
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),
@@ -351,6 +353,19 @@ class ActionPresentationCases:
         await expect(pending.get_by_role("button", name="Approve", exact=True)).to_be_visible()
         await expect(pending).to_contain_text("Check the exact call before approving.")
         await _expect_live_preview(pending, example)
+        if example.key == "sessions.change_model":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(f"Use {example.arguments['model']} for future turns")
+        elif example.key == "sessions.change_reasoning_effort":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(
+                f"Set reasoning effort to {example.arguments['effort']} for future turns"
+            )
+        if example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_link = pending.get_by_role("link", name="Open Session", exact=True)
+            await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         await expect(pending.get_by_text("Details shown as recorded data", exact=True)).to_have_count(0)
         if example.key == "gmail.threads_modify_labels":
             subject_link = pending.get_by_role("link", name="Deployment review", exact=True)
@@ -429,6 +444,11 @@ class ActionPresentationCases:
         if example.key == "sessions.list_sessions":
             session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
             await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
+        elif example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_links = receipt.get_by_role("link", name="Open Session", exact=True)
+            await expect(session_links).to_have_count(2)
+            for index in range(2):
+                await expect(session_links.nth(index)).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:
             await _expect_live_preview(receipt, example)
         if example.key == "google_calendar.list_events":

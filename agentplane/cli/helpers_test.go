@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -110,6 +111,51 @@ func jsonLines(t *testing.T, stdout string) []map[string]any {
 		}
 	}
 	return objects
+}
+
+// unaryLog captures requests before dispatch, including calls that return errors.
+// Never block the handler waiting for a test to drain a request channel.
+type unaryLog struct {
+	mu       sync.Mutex
+	requests []proto.Message
+	headers  []string
+}
+
+func (l *unaryLog) newServer() *grpc.Server {
+	return grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		l.mu.Lock()
+		l.requests = append(l.requests, req.(proto.Message))
+		l.headers = append(l.headers, metadata.ValueFromIncomingContext(ctx, "authorization")...)
+		l.mu.Unlock()
+		return handler(ctx, req)
+	}))
+}
+
+func (l *unaryLog) authorization() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.headers)
+}
+
+func received[T proto.Message](l *unaryLog) []T {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var matching []T
+	for _, call := range l.requests {
+		if request, ok := call.(T); ok {
+			matching = append(matching, request)
+		}
+	}
+	return matching
+}
+
+func onlyRequest[T proto.Message](t *testing.T, l *unaryLog) T {
+	t.Helper()
+	requests := received[T](l)
+	if len(requests) != 1 {
+		t.Fatalf("got %d requests of type %T, want one", len(requests), *new(T))
+	}
+	return requests[0]
 }
 
 type actionCallRecord struct {
