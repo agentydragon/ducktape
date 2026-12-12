@@ -670,7 +670,7 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
         await expect(no_op.get_by_text("No-op")).to_be_visible()
         await expect(no_op.locator(".agentplane-command-progress")).to_have_count(0)
     await input_row.scroll_into_view_if_needed()
-    await view.capture()
+    await view.check(context="input bubble widths before geometry checks")
     failed_input = page.locator('[data-command-id="progress-failed-input"]')
     applied_input = page.locator('[data-command-id="progress-applied-input"]')
     await expect(failed_input.get_by_role("alert")).to_have_text("Execution failed")
