@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 	"time"
@@ -13,83 +12,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
-
-func databaseRecord(record identitystore.Record) identityRecord {
-	return identityRecord{
-		Name: record.Name, UID: record.UID.String(), Description: record.Description,
-		Revision: &record.Revision,
-	}
-}
-
-func (s *Service) lookupIdentity(ctx context.Context, name string) (identityRecord, bool, error) {
-	record, err := s.policies.Get(ctx, name)
-	if errors.Is(err, identitystore.ErrNotFound) {
-		return identityRecord{}, false, nil
-	}
-	if err != nil {
-		return identityRecord{}, false, err
-	}
-	return databaseRecord(record), true, nil
-}
-
-func (s *Service) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
-	record, found, err := s.lookupIdentity(ctx, name)
-	return record.UID, found, err
-}
-
-func unavailableIdentity(ctx context.Context, operation string, err error) error {
-	if ctx.Err() != nil {
-		return status.FromContextError(ctx.Err()).Err()
-	}
-	slog.ErrorContext(ctx, "PolicyService Identity "+operation+" failed", "error", err)
-	return status.Error(codes.Unavailable, "Identity could not be "+operation)
-}
-
-func (s *Service) createIdentity(ctx context.Context, name, description string, keyed *identityKeyed) (identityRecord, error) {
-	var request *identitystore.Keyed
-	if keyed != nil {
-		request = &identitystore.Keyed{Key: keyed.Key, Digest: keyed.Digest}
-	}
-	record, err := s.policies.Create(ctx, name, description, request)
-	switch {
-	case errors.Is(err, identitystore.ErrNameTaken):
-		return identityRecord{}, status.Error(codes.AlreadyExists, "an Identity of that name exists")
-	case errors.Is(err, identitystore.ErrKeyConflict):
-		return identityRecord{}, status.Error(codes.AlreadyExists, "this idempotency_key created another Identity request")
-	case errors.Is(err, identitystore.ErrKeyDeleted):
-		return identityRecord{}, status.Error(codes.AlreadyExists, "this idempotency_key's Identity was deleted")
-	case err != nil:
-		return identityRecord{}, unavailableIdentity(ctx, "created", err)
-	}
-	return databaseRecord(record), nil
-}
-
-func (s *Service) removeIdentity(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
-	uid, err := uuid.Parse(record.UID)
-	if err != nil {
-		return nil, status.Error(codes.Internal, "Identity UID is invalid")
-	}
-	revision, err := s.policies.Delete(ctx, record.Name, uid, validateOnly)
-	var claimed *identitystore.ClaimedError
-	var references *identitystore.PolicyReferencesError
-	var workloadReferences *identitystore.WorkloadRegistrationReferencesError
-	switch {
-	case errors.As(err, &references), errors.As(err, &workloadReferences):
-		return nil, err
-	case errors.As(err, &claimed):
-		return nil, claimedRefusal(claimed)
-	case errors.Is(err, identitystore.ErrNotFound):
-		return nil, status.Error(codes.NotFound, "Identity not found")
-	case errors.Is(err, identitystore.ErrChanged):
-		return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
-	case err != nil:
-		return nil, unavailableIdentity(ctx, "deleted", err)
-	case validateOnly:
-		return nil, nil
-	}
-	return &revision, nil
-}
 
 // identityView is one WatchIdentities stream's reads of the database. Only follow's goroutine uses it.
 type identityView struct {
@@ -125,7 +49,7 @@ func (v *identityView) read() (map[string]*policypb.Identity, error) {
 	current := make(map[string]*policypb.Identity, len(snapshot.Live))
 	v.held = v.held[:0]
 	for _, record := range snapshot.Live {
-		current[record.Name] = identityMessage(databaseRecord(record), v.namespace)
+		current[record.Name] = identityMessage(record, v.namespace)
 		v.held = append(v.held, record.UID)
 	}
 	v.deletions = map[string]int64{}
@@ -182,4 +106,22 @@ func (v *identityView) frames() watchFrames[*policypb.Identity, policypb.WatchId
 			return nil
 		},
 	)
+}
+
+// identityFrames builds the WatchIdentities frames. The functions give the revision a frame carries, nil for none.
+func identityFrames(upserted func(*policypb.Identity) *int64, complete func() *int64, removed func(*policypb.PolicyResourceIdentity) *int64) watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
+	return watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse]{
+		snapshot: func(items []*policypb.Identity) *policypb.WatchIdentitiesResponse {
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: items}}}
+		},
+		complete: func() *policypb.WatchIdentitiesResponse {
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}, Revision: complete()}
+		},
+		upsert: func(item *policypb.Identity) *policypb.WatchIdentitiesResponse {
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}, Revision: upserted(item)}
+		},
+		removed: func(id *policypb.PolicyResourceIdentity) *policypb.WatchIdentitiesResponse {
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{Removed: id}, Revision: removed(id)}
+		},
+	}
 }

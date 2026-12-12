@@ -50,10 +50,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if err != nil {
 			return nil, err
 		}
-		if child.DeletionRequested != nil || child.UID != request.GetExecutionIdentityUid() {
+		if child.UID.String() != request.GetExecutionIdentityUid() {
 			return nil, errIdentityNotFound
 		}
-		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID)}
+		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID.String())}
 		break
 	}
 	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, target, request.GetGrants())
@@ -77,7 +77,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if err != nil {
 			return nil, err
 		}
-		if identity.UID != identityUID.String() || identity.DeletionRequested != nil {
+		if identity.UID != identityUID {
 			return nil, errIdentityNotFound
 		}
 	} else if request.GetIdentityUid() != "" {
