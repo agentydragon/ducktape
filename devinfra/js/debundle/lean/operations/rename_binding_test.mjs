@@ -27,7 +27,7 @@ test("renames follow moves, rewrite callable text and keep public names", () => 
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
-test("a graph rename through a temporary name leaves other scopes alone", async () => {
+test("graph renames can use the same temporary name in two modules", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-scope-"));
   const entry = path.join(tmp, "main.mjs");
   const ops = path.join(tmp, "operations.json");
@@ -41,22 +41,24 @@ test("a graph rename through a temporary name leaves other scopes alone", async 
     "const size = 3;\nfunction read() { return size; }\nfunction echo(size) { return size; }\n" +
       "function add(delta) { return size + delta; }\nexport { read, echo, add };\n"
   );
-  const rename = (binding, to) => ({ op: "rename", module: "lib.mjs", binding, to });
-  writeFileSync(ops, JSON.stringify([rename("size", "temp"), rename("temp", "limit")]));
+  const rename = (binding, to, module = "lib.mjs") => ({ op: "rename", module, binding, to });
+  const start = [rename("size", "temp"), rename("size", "temp", "main.mjs")];
+  writeFileSync(ops, JSON.stringify([...start, rename("temp", "limit"), rename("temp", "total", "main.mjs")]));
   const run = operations(entry, ops, out);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const lib = readFileSync(path.join(out, "lib.mjs"), "utf8");
   assert.match(lib, /const limit = 3;/);
+  assert.match(readFileSync(path.join(out, "main.mjs"), "utf8"), /const total = 7;/);
   assert.match(lib, /function read\(\) \{ return limit; \}/);
   assert.match(lib, /function echo\(size\) \{ return size; \}/);
   const { size, read, echo, add } = await import(path.join(out, "main.mjs"));
   assert.deepEqual([size, read(), echo(11)], [7, 3, 11]);
   assert.equal(add(5), 8);
   const unsafe = path.join(tmp, "unsafe");
-  writeFileSync(ops, JSON.stringify([rename("size", "temp"), rename("temp", "delta")]));
+  writeFileSync(ops, JSON.stringify([...start, rename("temp", "delta")]));
   const refused = operations(entry, ops, unsafe);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /^operation 2: .*delta.*already names/);
+  assert.match(JSON.parse(refused.stdout).reason, /^operation 3: .*delta.*already names/);
   assert.equal(existsSync(unsafe), false);
 });
 
