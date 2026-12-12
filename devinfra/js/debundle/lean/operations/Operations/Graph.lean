@@ -1451,7 +1451,7 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
 /-- Observe a public binding in the state left by normal completion or
 an uncaught throw. The address distinguishes aliases from equal values.
 A model stop or fuel exhaustion gives no observation. -/
-def ExportRead {w : World} (p : Program) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
+abbrev ExportRead {w : World} (p : Program) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
     (module name : String) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) : Prop :=
   (∃ linked : CheckedLink p w display, ∃ cells,
     EntryExports.resolve module linked.linked = .ok cells ∧ (name, addr) ∈ cells) ∧
