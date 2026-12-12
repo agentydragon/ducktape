@@ -20,8 +20,8 @@ bazelisk build //aiquota/gnome:aiquota_zip
 # bazel-bin/aiquota/gnome/aiquota.zip
 ```
 
-Each extension's `metadata.json` owns its UUID. The devkit reads it at
-build time and the render tests read it from the unpacked ZIP. Home Manager
+Each extension's `metadata.json` owns its UUID. The devkit and render tests
+read it from the packaged ZIP. Home Manager
 needs the UUID during Nix evaluation, so the package reads the checkout's
 metadata and checks the pinned ZIP against it during installation. A release
 can lag the checkout as long as both declare the same UUID.
@@ -35,7 +35,7 @@ bazelisk run //aiquota/gnome:devkit
 bazelisk run //finance/plaid/spend/gnome:devkit
 ```
 
-Both isolate dconf and the session D-Bus, and require `gnome-shell`, `unzip` and
+Both isolate dconf and the session D-Bus, and require `gnome-shell`, `unzip`, `jq` and
 `glib-compile-schemas` on the host. They refuse to start if a copy of the UUID
 in `~/.local/share/gnome-shell/extensions/` would shadow the checkout. Close the
 nested window to stop the shell and daemon and remove the temporary files.

@@ -8,18 +8,13 @@ if ! command -v gnome-shell >/dev/null 2>&1; then
   exit 1
 fi
 
-# gnome-shell precedence for extension lookup is ~/.local/share > /etc/profiles
-# (home-manager) > XDG_DATA_DIRS, so a hand-installed copy at ~/.local will
-# shadow the devkit-extracted version and you'll be debugging stale JS. We
-# burned an evening on this once; fail loudly instead.
-read -r uuid <"$(rlocation "$1")"
-zip_runfile="$2"
-daemon_runfile="$3"
-fixture_env="$4"
-default_fixture_runfile="$5"
-daemon_arg="$6"
-host_bus_env="$7"
-shift 7
+zip_runfile="$1"
+daemon_runfile="$2"
+fixture_env="$3"
+default_fixture_runfile="$4"
+daemon_arg="$5"
+host_bus_env="$6"
+shift 6
 
 fixture="${!fixture_env:-}"
 mode=""
@@ -85,19 +80,29 @@ if [[ -n "$fixture" ]]; then
 else
   unset "$fixture_env"
 fi
+
+# --- locate inputs ---------------------------------------------------------
+zip_path="$(rlocation "$zip_runfile")"
+if [[ ! -f "$zip_path" ]]; then
+  echo "ERROR: extension zip not found in runfiles at $zip_path" >&2
+  exit 1
+fi
+
+if ! uuid=$(unzip -p "$zip_path" metadata.json | jq -er .uuid) || [[ ! "$uuid" =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$ ]]; then
+  echo "ERROR: missing or invalid extension UUID in $zip_path" >&2
+  exit 1
+fi
+
+# gnome-shell precedence for extension lookup is ~/.local/share > /etc/profiles
+# (home-manager) > XDG_DATA_DIRS, so a hand-installed copy at ~/.local will
+# shadow the devkit-extracted version and you'll be debugging stale JS. We
+# burned an evening on this once; fail loudly instead.
 shadow="$HOME/.local/share/gnome-shell/extensions/$uuid"
 if [[ -e "$shadow" ]]; then
   echo "ERROR: $shadow exists and would shadow the devkit extension." >&2
   echo "  gnome-shell prefers ~/.local/share over XDG_DATA_DIRS, so devkit JS" >&2
   echo "  would never load. Remove it (or move it aside) and re-run:" >&2
   echo "    rm -rf $shadow" >&2
-  exit 1
-fi
-
-# --- locate inputs ---------------------------------------------------------
-zip_path="$(rlocation "$zip_runfile")"
-if [[ ! -f "$zip_path" ]]; then
-  echo "ERROR: extension zip not found in runfiles at $zip_path" >&2
   exit 1
 fi
 
