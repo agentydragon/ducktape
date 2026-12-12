@@ -2,10 +2,13 @@ package identitystore
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -272,4 +275,35 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 		FROM policy_object WHERE uid=$1`, secondUID).Scan(&same); err != nil || !same {
 		t.Fatalf("typed binding expiry was not updated: equal=%t, err=%v", same, err)
 	}
+}
+
+func TestBindingWritesKeepOpaqueStringsAndProjectExpiry(t *testing.T) {
+	store, db := openMigrated(t)
+	ctx := t.Context()
+	record := PolicyRecord{
+		Kind: Binding, Name: "test-binding", UID: uuid.New(),
+		Object: json.RawMessage(`{"spec":{"expiresAt":"2026-12-12T00:00:00Z"},"status":{"conditions":[{"type":"EnvironmentReady","message":"before\u0000middle\ud800after"}]}}`),
+	}
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Insert(&record) }); err != nil {
+		t.Fatal(err)
+	}
+	check := func(wantExpiry bool) {
+		t.Helper()
+		got, err := store.Policy(ctx, record.Kind, record.Name)
+		if err != nil || string(got.Object) != string(record.Object) {
+			t.Fatalf("read binding = %s, %v; want %s", got.Object, err, record.Object)
+		}
+		var matches bool
+		if err := db.QueryRowContext(ctx, `SELECT binding_expires_at IS NOT DISTINCT FROM
+			CASE WHEN $2::boolean THEN '2026-12-12T00:00:00Z'::timestamptz END FROM policy_object WHERE uid=$1`,
+			record.UID, wantExpiry).Scan(&matches); err != nil || !matches {
+			t.Fatalf("projected expiry matches = %t, %v; want present=%t", matches, err, wantExpiry)
+		}
+	}
+	check(true)
+	record.Object = json.RawMessage(strings.Replace(string(record.Object), `"expiresAt":"2026-12-12T00:00:00Z"`, "", 1))
+	if err := store.PolicyTransaction(ctx, func(tx *PolicyTx) error { return tx.Update(&record) }); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
 }
