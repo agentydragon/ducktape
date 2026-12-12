@@ -157,9 +157,9 @@ func (d *losingDispatcher) commands() []command {
 }
 
 // agentGRPC calls a workload RPC as the given Identity and returns the protobuf JSON view used by the CLI.
-func agentGRPC(t *testing.T, token string, call func(context.Context) (proto.Message, error)) (codes.Code, map[string]any) {
+func agentGRPC(t *testing.T, caller string, call func(context.Context) (proto.Message, error)) (codes.Code, map[string]any) {
 	t.Helper()
-	response, err := call(bearing(t, token))
+	response, err := call(asCaller(t, caller))
 	if err != nil {
 		return status.Code(err), nil
 	}
@@ -232,17 +232,17 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 		}
 	}
 	// The Sandbox is the owner's alone, and so is the Action request, though the service can read every request.
-	if code, _ := agentGRPC(t, otherIdentityToken, func(ctx context.Context) (proto.Message, error) {
+	if code, _ := agentGRPC(t, otherName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
 	}); code != codes.NotFound {
 		t.Errorf("another account subscribing to the Sandbox = %s, want NOT_FOUND", code)
 	}
-	if code, _ := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
+	if code, _ := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, subscribeTo(theirs))
 	}); code != codes.PermissionDenied {
 		t.Errorf("subscribing to another account's Action request = %s, want PERMISSION_DENIED", code)
 	}
-	code, created := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
+	code, created := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
 	})
 	if code != codes.OK {
@@ -257,7 +257,7 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	if github, present := subscription["github"]; !present || github != nil {
 		t.Errorf("github = %v, present %v; want null", github, present)
 	}
-	_, replayed := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
+	_, replayed := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
 	})
 	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "sessionId") != subscription["sessionId"] {
