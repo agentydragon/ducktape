@@ -1,7 +1,12 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.Scope
-import EsmSplit.CoreJS.SyntaxMatch
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.SyntaxMatch
+
+@[expose] public section
+
 
 /-! A reached-state rule for invoking an initializer through an already linked
 zero-parameter arrow. The returned expression still evaluates in the

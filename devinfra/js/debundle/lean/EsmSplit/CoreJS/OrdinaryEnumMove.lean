@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.OrdinaryEnum
-import EsmSplit.CoreJS.ThrowPivot
+module
+
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.OrdinaryEnum
+public import EsmSplit.CoreJS.ThrowPivot
+
+@[expose] public section
+
 
 namespace CoreJS.OrdinaryEnum
 

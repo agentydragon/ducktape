@@ -1,5 +1,10 @@
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
+
 
 /-! A direct call of a reached ordinary closure can allocate in the caller's
 region while storing callbacks whose captures reach other regions. -/

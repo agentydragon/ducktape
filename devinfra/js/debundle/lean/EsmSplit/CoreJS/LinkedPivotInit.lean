@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.QuietAhead
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.QuietAhead
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
+
 
 /-! A reading pivot cannot throw at its new position. Each binding it reads
 exists in the linked state, and its declaring unit runs earlier. The other

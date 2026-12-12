@@ -1,8 +1,13 @@
-import EsmSplit.CoreJS.CellFootprint
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.PrefixProjection
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
+
 
 /-! Exact adjacent exchanges of primitive and function initializers. Prefix
 projection can prove that a linked read has the same bounded behavior as a

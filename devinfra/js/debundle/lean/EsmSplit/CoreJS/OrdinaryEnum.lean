@@ -1,7 +1,12 @@
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.GuardedPropertyWrite
-import EsmSplit.CoreJS.PropertyReadFootprint
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.GuardedPropertyWrite
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
+
 
 namespace CoreJS.OrdinaryEnum
 
@@ -220,11 +225,11 @@ theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : A
 def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
   .mk display .arrow false [param] [.ret (b.expr param)]
 
-private def closure (env : Env) (f : Func) : Obj :=
+def closure (env : Env) (f : Func) : Obj :=
   { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
     props := [("length", .data (.num (Float.ofNat f.length)) false false true), ("name", f.display.property)] }
 
-private def ordinary : Obj := { proto := some objectProto, props := [] }
+def ordinary : Obj := { proto := some objectProto, props := [] }
 
 /-- Allocate the original closure, fallback object and parameter cell in the
 evaluator's order. Only the comma tree's writes update the fresh object. -/

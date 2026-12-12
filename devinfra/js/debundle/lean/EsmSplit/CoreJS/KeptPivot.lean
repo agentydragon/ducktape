@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
+
 
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in

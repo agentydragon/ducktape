@@ -1,17 +1,22 @@
-import EsmSplit.CoreJS.ClassAliasWindow
-import EsmSplit.CoreJS.ExactProjectedSwap
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.HoistedFunctionLink
-import EsmSplit.CoreJS.KeptPivot
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.OrdinaryEnumMove
-import EsmSplit.CoreJS.PrefixProjection
-import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.CoreJS.ThrowPivot
+module
+
+public import EsmSplit.CoreJS.ClassAliasWindow
+public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.HoistedFunctionLink
+public import EsmSplit.CoreJS.KeptPivot
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.OrdinaryEnumMove
+public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.CoreJS.ThrowPivot
+
+@[expose] public section
+
 
 namespace CoreJS.LinkedBehavior
 

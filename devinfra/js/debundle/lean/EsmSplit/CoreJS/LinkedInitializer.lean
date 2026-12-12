@@ -1,8 +1,13 @@
-import EsmSplit.CoreJS.InitializerCallBody
-import EsmSplit.CoreJS.KeptPivot
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.InitializerCallBody
+public import EsmSplit.CoreJS.KeptPivot
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
+
 
 /-! Compose a private initializer call with the real linked startup schedule.
 The helper's declaration runs before the original initializer site. The

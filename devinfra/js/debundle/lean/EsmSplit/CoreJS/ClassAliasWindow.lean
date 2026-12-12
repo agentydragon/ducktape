@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.ClassBindingAccess
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.ThrowPivot
+module
+
+public import EsmSplit.CoreJS.ClassBindingAccess
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ThrowPivot
+
+@[expose] public section
+
 
 /-! Carry the outer class binding's value and the closed heap that excludes
 its cell from module instantiation up to and across the retained field call. -/

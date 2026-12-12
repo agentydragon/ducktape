@@ -1,4 +1,9 @@
-import EsmSplit.CoreJS.KeptPivot
+module
+
+public import EsmSplit.CoreJS.KeptPivot
+
+@[expose] public section
+
 
 /-! Move an allocating declaration that reads bindings of other units ahead of
 crossed code. Its own region gets the usual frame. Each region holding a read

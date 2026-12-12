@@ -1,7 +1,12 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
+
 
 /-! A checked pivot preserves uncaught exceptions as well as normal outcomes,
 given that it completes from every state its frame allows between units: the

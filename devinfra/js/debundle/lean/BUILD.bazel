@@ -1175,6 +1175,7 @@ lean_library(
 lean_library(
     name = "corejs_factory_frame",
     srcs = ["EsmSplit/CoreJS/FactoryFrame.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_scope",
@@ -1184,6 +1185,7 @@ lean_library(
 lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_origin",
         ":corejs_class_parents",
@@ -1239,6 +1241,7 @@ lean_library(
 lean_library(
     name = "corejs_fresh_enum",
     srcs = ["EsmSplit/CoreJS/FreshEnum.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_fresh_property_write",
@@ -1250,6 +1253,7 @@ lean_library(
 lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
+    module_system = True,
     deps = [
         ":corejs_fresh_enum",
         ":corejs_guarded_property_write",
@@ -1261,6 +1265,7 @@ lean_library(
 lean_library(
     name = "corejs_ordinary_enum_move",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnumMove.lean"],
+    module_system = True,
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_ordinary_enum",
@@ -1306,6 +1311,7 @@ lean_library(
 lean_library(
     name = "corejs_intrinsic_initializer",
     srcs = ["EsmSplit/CoreJS/IntrinsicInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_class_initializer",
@@ -1322,6 +1328,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
+    module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
@@ -1446,6 +1453,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_initializer_call_body",
     srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
+    module_system = True,
     deps = [
         ":corejs_hidden_region",
         ":corejs_linked_pivot_check",
@@ -1473,6 +1481,7 @@ executable_test(
 lean_library(
     name = "corejs_linked_initializer",
     srcs = ["EsmSplit/CoreJS/LinkedInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_initializer_call_body",
         ":corejs_kept_pivot",
@@ -1505,6 +1514,7 @@ executable_test(
 lean_library(
     name = "corejs_terminal_initializer",
     srcs = ["EsmSplit/CoreJS/TerminalInitializer.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_initializer",
         ":corejs_throw_equivalent",
@@ -1525,6 +1535,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_initializer_chain",
     srcs = ["EsmSplit/CoreJS/InitializerChain.lean"],
+    module_system = True,
     deps = [":corejs_terminal_initializer"],
 )
 
@@ -1570,6 +1581,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_hidden_region",
     srcs = ["EsmSplit/CoreJS/HiddenRegion.lean"],
+    module_system = True,
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
@@ -1579,6 +1591,7 @@ lean_library(
 lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
+    module_system = True,
     deps = [
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
@@ -1655,12 +1668,14 @@ lean_library(
 lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
+    module_system = True,
     deps = [":corejs_kept_pivot"],
 )
 
 lean_library(
     name = "corejs_linked_pivot_init",
     srcs = ["EsmSplit/CoreJS/LinkedPivotInit.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_quiet_ahead",
@@ -1671,6 +1686,7 @@ lean_library(
 lean_library(
     name = "corejs_throw_pivot",
     srcs = ["EsmSplit/CoreJS/ThrowPivot.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_pivot_init",
         ":corejs_ready_completion",
@@ -1681,6 +1697,7 @@ lean_library(
 lean_library(
     name = "corejs_kept_pivot",
     srcs = ["EsmSplit/CoreJS/KeptPivot.lean"],
+    module_system = True,
     deps = [
         ":corejs_hidden_region",
         ":corejs_link_world",
@@ -1691,6 +1708,7 @@ lean_library(
 lean_library(
     name = "corejs_run_ahead",
     srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
+    module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_ordinary_enum_move",
@@ -1701,6 +1719,7 @@ lean_library(
 lean_library(
     name = "corejs_class_alias_window",
     srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_binding_access",
         ":corejs_linked_pivot_init",
@@ -1711,6 +1730,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
+    module_system = True,
     deps = [
         ":corejs_class_alias_window",
         ":corejs_exact_projected_swap",

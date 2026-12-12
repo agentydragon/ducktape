@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.LinkedCells
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.LinkedCells
+
+@[expose] public section
 
 namespace CoreJS.FreshEnum
 
@@ -79,7 +83,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
 
 /-- A proof-only sequence consumes the same depth as a short-circuiting
 self-read. Its first operand has no effects. -/
-private def argument (padded : Bool) : Expr :=
+def argument (padded : Bool) : Expr :=
   if padded then .seq .undef literal else literal
 
 private theorem args (padded : Bool) (n : Nat) (env : Env) :
@@ -212,7 +216,7 @@ private theorem completes (padded : Bool) (env : Env) (fname : DisplayName) (par
     show FreshPropertyWrite.insertField (.str name) (.str value) = update from rfl, hw]
   rfl
 
-private def paddedArgument? : (e : Expr) → Option ((padded : Bool) ×' e = argument padded)
+def paddedArgument? : (e : Expr) → Option ((padded : Bool) ×' e = argument padded)
   | .obj [.proto .null] => some ⟨false, rfl⟩
   | .seq .undef (.obj [.proto .null]) => some ⟨true, rfl⟩
   | _ => none

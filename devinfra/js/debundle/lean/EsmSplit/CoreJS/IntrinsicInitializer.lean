@@ -1,12 +1,16 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ClassInitializer
-import EsmSplit.CoreJS.FreezeInitializer
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LiteralValue
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.RecordInitializer
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ClassInitializer
+public import EsmSplit.CoreJS.FreezeInitializer
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.RecordInitializer
+
+@[expose] public section
 
 /-! A checked intrinsic initializer allocates in its running region. Its
 ambient reads are stable and effect-free under the given host promises. -/
@@ -119,7 +123,7 @@ end HostPromise
 
 namespace AllocatingInitializer
 
-private theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
+theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
     (short : ∀ (w : World) fuel env, fuel < 3 →
       evalExpr (W := w) fuel env e = outOfFuel)
     (run : ∀ w, HostPromise.Worlds promises w → ∀ n env,
@@ -142,10 +146,10 @@ private theorem ofAllocation {promises e} (object : Obj) (value : Addr → Val)
       rfl
     · exact (alloc_ok allocated).2
 
-private def symbolExpr (text : JSString) : Expr :=
+def symbolExpr (text : JSString) : Expr :=
   .call (.prim (.globalRef "Symbol") []) [.str text]
 
-private theorem evalSymbol {w : World}
+theorem evalSymbol {w : World}
     (h : w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)) (n : Nat) (env : Env) :
     evalExpr (W := w) (n + 3) env (symbolExpr text) = allocSymbol := by
   change
@@ -154,7 +158,7 @@ private theorem evalSymbol {w : World}
   rw [h.readObservedRef_eq_pure (by decide), pure_bind]
   rfl
 
-private def checkCollection (promises : List HostPromise) (e : Expr) :
+def checkCollection (promises : List HostPromise) (e : Expr) :
     Option (PLift (AllocatingInitializer promises e)) := do
   let ⟨k, eq, mem⟩ ← HostPromise.newCollection? promises e
   return ⟨eq ▸ ofAllocation (collectionObject k) Val.obj
@@ -163,7 +167,7 @@ private def checkCollection (promises : List HostPromise) (e : Expr) :
       all_goals rfl)
     (fun _ hw n env => k.evalNew (HostPromise.newCollection_read hw mem) n env)⟩
 
-private def checkDataValue (promises : List HostPromise) (e : Expr) :
+def checkDataValue (promises : List HostPromise) (e : Expr) :
     Option (PLift (AllocatingInitializer promises e)) :=
   if h : e.literalValue?.isSome then
     some ⟨by
