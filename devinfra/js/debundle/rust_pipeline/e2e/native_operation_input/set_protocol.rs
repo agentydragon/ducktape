@@ -1,13 +1,16 @@
 //! Selected `Set` and `WeakMap` constructions stay site-local while protocol writes and iterator aliases reject or stay opaque.
 
-use super::{rejected_opts, selected_native_input};
+use super::{native_uses, only_native_use, rejected_opts, selected_native_input};
 use analysis_model::DepKind;
+use analysis_vocabulary::inputs::NativeIntrinsic;
+use analysis_vocabulary::inputs::NativeOperationSelectorProvenance;
+use analysis_vocabulary::report_schema::{NativePropertyKey, NativeReceiverPath, NativeWriteSlot};
 use debundle_e2e_graph_support::effect_validation::assert_commutation_accepted;
 use debundle_e2e_graph_support::reflective_provider::{
     REFLECT_CHUNKS, REFLECT_FILES, unknown_receiver_witness,
 };
 use debundle_e2e_graph_support::{
-    FixtureGraphExt, json_execution_rows, json_has_unknown_call_target, json_node_declaring,
+    FixtureGraphExt, has_unknown_call_target, source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
 
@@ -58,31 +61,32 @@ fn selected_primitive_set_construction_removes_its_opaque_frontier() {
         .with_extra_files(REFLECT_FILES)
     };
     let control = run_rejection_fixture_with_graphs(opts());
-    let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
-    unknown_receiver_witness(&serde_json::to_value(control.program_graph()).unwrap());
+    let control_graph = control.dependency_graph();
+    unknown_receiver_witness(&control.program_graph());
     control.assert_atomic_conflict(&["made", "later"], &[]);
     assert!(
-        json_has_unknown_call_target(json_node_declaring(&control_graph, "made")),
-        "unproved Set construction still has a call frontier: {control_graph}"
+        has_unknown_call_target(&control_graph, "made"),
+        "unproved Set construction still has a call frontier: {control_graph:#?}"
     );
     let fixture = run_fixture_with_graphs(
         opts().with_native_operation_inputs("static/app", vec![primitive_set_input(SOURCE)]),
     );
     assert_preserved_entry_output(&fixture, "2 LaterError\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
+    let graph = fixture.dependency_graph();
+    let program_graph = fixture.program_graph();
     assert!(
-        !json_has_unknown_call_target(json_node_declaring(&graph, "made")),
-        "the selected constructor should consume its native input: {graph}"
+        !has_unknown_call_target(&graph, "made"),
+        "the selected constructor should consume its native input: {graph:#?}"
     );
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(
-        uses.len(),
-        1,
-        "exactly the selected Set site uses the premise: {graph}"
-    );
-    assert_eq!(uses[0]["evidence"]["operation"], "set_from_primitive_array");
+    only_native_use(&graph, "made", NativeOperationKind::SetFromPrimitiveArray);
     unknown_receiver_witness(&program_graph);
+}
+
+fn collection_member(name: &str) -> NativeOperationSelectorProvenance {
+    NativeOperationSelectorProvenance::ResolvedMember(ResolvedMemberSelector {
+        module: "collections".into(),
+        name: name.into(),
+    })
 }
 
 #[test]
@@ -132,21 +136,12 @@ fn resolved_members_emit_only_the_selected_set_and_empty_map_sites() {
         (&map_input, "cache", "made", "emptyCache"),
     ] {
         let rejected = run_rejection_fixture_with_graphs(make_opts(vec![input.clone()]));
-        let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
-        let uses = json_execution_rows(&graph, "native_operation_input_uses");
-        assert_eq!(
-            uses.len(),
-            1,
-            "only the selected sibling uses the premise: {graph}"
-        );
-        assert_eq!(uses[0]["evidence"]["selected_binding"], selected_binding);
-        assert_eq!(
-            uses[0]["evidence"]["selector"]["resolved_member"]["name"], expected_member,
-            "the input must resolve through the readable logical-member name: {graph}"
-        );
+        let graph = rejected.dependency_graph();
+        let site = only_native_use(&graph, selected_binding, input.operation);
+        assert_eq!(site.evidence.selector, collection_member(expected_member));
         assert!(
-            json_has_unknown_call_target(json_node_declaring(&graph, unselected_binding)),
-            "an adjacent unselected constructor must keep its opaque call frontier: {graph}"
+            has_unknown_call_target(&graph, unselected_binding),
+            "an adjacent unselected constructor must keep its opaque call frontier: {graph:#?}"
         );
         rejected.assert_atomic_conflict(&["collections", "later"], &[]);
     }
@@ -165,25 +160,23 @@ fn resolved_members_emit_only_the_selected_set_and_empty_map_sites() {
         &["const setValues = new Set", "const emptyCache = new Map"],
         &[],
     );
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
+    let graph = fixture.dependency_graph();
+    let uses: Vec<_> = native_uses(&graph).collect();
     assert_eq!(
         uses.len(),
         2,
-        "each resolved member selects one constructor: {graph}"
+        "each resolved member selects one constructor: {uses:#?}"
     );
     for (binding, member) in [("made", "setValues"), ("cache", "emptyCache")] {
+        let selector = collection_member(member);
         assert!(
-            uses.iter().any(|use_site| {
-                use_site["evidence"]["selected_binding"] == binding
-                    && use_site["evidence"]["selector"]["resolved_member"]["module"]
-                        == "collections"
-                    && use_site["evidence"]["selector"]["resolved_member"]["name"] == member
-            }),
+            uses.iter()
+                .any(|site| site.evidence.selected_binding == binding
+                    && site.evidence.selector == selector),
             "missing resolved-member premise for {binding}: {uses:#?}"
         );
     }
-    unknown_receiver_witness(&serde_json::to_value(fixture.program_graph()).unwrap());
+    unknown_receiver_witness(&fixture.program_graph());
 }
 
 #[test]
@@ -242,11 +235,8 @@ fn weak_map_empty_input_is_site_local_and_keeps_later_behavior_opaque() {
 
     let fallback = run_fixture_with_graphs(opts());
     assert_preserved_entry_output(&fallback, "false true\n");
-    let fallback_graph = serde_json::to_value(fallback.dependency_graph()).unwrap();
-    assert!(json_has_unknown_call_target(json_node_declaring(
-        &fallback_graph,
-        "cache"
-    )));
+    let fallback_graph = fallback.dependency_graph();
+    assert!(has_unknown_call_target(&fallback_graph, "cache"));
 
     let fixture = run_fixture_with_graphs(opts().with_native_operation_inputs(
         "static/app",
@@ -258,27 +248,20 @@ fn weak_map_empty_input_is_site_local_and_keeps_later_behavior_opaque() {
         )],
     ));
     assert_preserved_entry_output(&fixture, "false true\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
+    let graph = fixture.dependency_graph();
     assert!(
-        !json_has_unknown_call_target(json_node_declaring(&graph, "cache")),
-        "the selected empty constructor should consume its exact-site input: {graph}"
-    );
-    assert!(
-        json_has_unknown_call_target(json_node_declaring(&graph, "other")),
-        "the input must not establish program-wide WeakMap integrity: {graph}"
+        !has_unknown_call_target(&graph, "cache"),
+        "the selected empty constructor should consume its exact-site input: {graph:#?}"
     );
     assert!(
-        json_has_unknown_call_target(json_node_declaring(&graph, "present")),
-        "empty construction must not certify later WeakMap methods: {graph}"
+        has_unknown_call_target(&graph, "other"),
+        "the input must not establish program-wide WeakMap integrity: {graph:#?}"
     );
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(
-        uses.len(),
-        1,
-        "only the selected constructor uses the input: {graph}"
+    assert!(
+        has_unknown_call_target(&graph, "present"),
+        "empty construction must not certify later WeakMap methods: {graph:#?}"
     );
-    assert_eq!(uses[0]["evidence"]["operation"], "weak_map_empty");
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "cache");
+    only_native_use(&graph, "cache", NativeOperationKind::WeakMapEmpty);
 }
 
 #[test]
@@ -345,6 +328,26 @@ fn source_known_set_construction_protocol_writes_reject_the_input() {
     }
 }
 
+fn assert_slot_dependencies(
+    fixture: &Fixture,
+    receiver: NativeReceiverPath,
+    key: NativePropertyKey,
+    dependencies: &[NativeIntrinsic],
+) {
+    let graph = fixture.dependency_graph();
+    let witnesses = fixture.program_graph().native_integrity_witnesses;
+    let slot = NativeWriteSlot { receiver, key };
+    assert!(
+        witnesses.iter().any(|witness| {
+            witness.target_slots.contains(&slot)
+                && dependencies
+                    .iter()
+                    .all(|dep| witness.key_dependencies.contains(dep))
+        }),
+        "missing {dependencies:?} on {slot:?}: {witnesses:#?} in {graph:#?}"
+    );
+}
+
 #[test]
 fn dependent_array_iterator_key_remains_an_opaque_witness() {
     let source = "const made = new Set([1, 2]);\nconst before = Array.prototype[Symbol.iterator];\nArray.prototype[Symbol.iterator] = function replacement() {};\nArray.prototype[Symbol.iterator] = before;\nconsole.log(made.size);\nexport {};\n";
@@ -354,22 +357,11 @@ fn dependent_array_iterator_key_remains_an_opaque_witness() {
             .with_native_operation_inputs("static/app", vec![primitive_set_input(source)]),
     );
     assert_preserved_entry_output(&fixture, "2\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .is_some_and(|witnesses| witnesses.iter().any(|witness| {
-                witness["target_slots"].as_array().is_some_and(|slots| {
-                    slots.iter().any(|slot| {
-                        slot["receiver"] == serde_json::json!({"prototype": "array"})
-                            && slot["key"] == "symbol_iterator"
-                    })
-                }) && witness["key_dependencies"]
-                    .as_array()
-                    .is_some_and(|deps| deps.iter().any(|dependency| dependency == "symbol"))
-            })),
-        "computed Symbol.iterator writes must retain their dependency: {graph}"
+    assert_slot_dependencies(
+        &fixture,
+        NativeReceiverPath::Prototype(NativeIntrinsic::Array),
+        NativePropertyKey::SymbolIterator,
+        &[NativeIntrinsic::Symbol],
     );
 }
 
@@ -382,22 +374,11 @@ fn array_iterator_next_alias_retains_a_typed_opaque_witness() {
             .with_native_operation_inputs("static/app", vec![primitive_set_input(source)]),
     );
     assert_preserved_entry_output(&fixture, "2\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .is_some_and(|witnesses| witnesses.iter().any(|witness| {
-                witness["target_slots"].as_array().is_some_and(|slots| {
-                    slots.iter().any(|slot| {
-                        slot["receiver"] == "array_iterator_prototype"
-                            && slot["key"] == serde_json::json!({ "string": "next" })
-                    })
-                }) && witness["key_dependencies"]
-                    .as_array()
-                    .is_some_and(|deps| deps.iter().any(|dependency| dependency == "symbol"))
-            })),
-        "Array iterator prototype aliases must stay typed but dependency-opaque: {graph}"
+    assert_slot_dependencies(
+        &fixture,
+        NativeReceiverPath::ArrayIteratorPrototype,
+        NativePropertyKey::String("next".into()),
+        &[NativeIntrinsic::Symbol],
     );
 }
 
@@ -408,23 +389,11 @@ fn set_iterator_next_alias_retains_a_typed_opaque_witness() {
         FixtureOpts::new(source, vec![]).with_unassigned_mode(unassigned_mode_inline()),
     );
     assert_preserved_entry_output(&fixture, "done\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .is_some_and(|witnesses| witnesses.iter().any(|witness| {
-                witness["target_slots"].as_array().is_some_and(|slots| {
-                    slots.iter().any(|slot| {
-                        slot["receiver"] == "set_iterator_prototype"
-                            && slot["key"] == serde_json::json!({ "string": "next" })
-                    })
-                }) && witness["key_dependencies"].as_array().is_some_and(|deps| {
-                    deps.iter().any(|dependency| dependency == "set")
-                        && deps.iter().any(|dependency| dependency == "symbol")
-                })
-            })),
-        "Set iterator prototype aliases must stay typed and dependency-opaque: {graph}"
+    assert_slot_dependencies(
+        &fixture,
+        NativeReceiverPath::SetIteratorPrototype,
+        NativePropertyKey::String("next".into()),
+        &[NativeIntrinsic::Set, NativeIntrinsic::Symbol],
     );
 }
 
@@ -453,11 +422,8 @@ fn shadowed_local_set_receiver_does_not_contradict_native_construction() {
             .with_native_operation_inputs("static/app", vec![primitive_set_input(source)]),
     );
     assert_preserved_entry_output(&fixture, "2\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    assert_eq!(
-        json_execution_rows(&graph, "native_operation_input_uses").len(),
-        1
-    );
+    let graph = fixture.dependency_graph();
+    only_native_use(&graph, "made", NativeOperationKind::SetFromPrimitiveArray);
 }
 
 #[test]
@@ -470,21 +436,12 @@ fn construction_premise_preserves_later_aliased_mutator_order() {
     );
     assert_preserved_entry_output(&fixture, "0\n");
     let graph = fixture.dependency_graph();
-    let unit = |ordinal| {
-        graph
-            .nodes
-            .iter()
-            .find(|node| node.statement_ordinal.0 == ordinal)
-            .expect("fixture source unit")
-            .id
-            .as_str()
-    };
     for (later, earlier) in [(3, 2), (4, 3), (5, 4)] {
         assert!(
             graph.edges.iter().any(|edge| {
                 edge.edge_kind == DepKind::Sequenced
-                    && edge.source == unit(later)
-                    && edge.target == unit(earlier)
+                    && edge.source == source_unit_for_ordinal(&graph, later)
+                    && edge.target == source_unit_for_ordinal(&graph, earlier)
             }),
             "selected construction must retain later Set method and accessor order: {later} -> {earlier}: {:#?}",
             graph.edges

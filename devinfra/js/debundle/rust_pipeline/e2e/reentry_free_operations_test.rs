@@ -3,9 +3,7 @@
 use debundle_e2e_graph_support::reflective_provider::{
     REFLECT_CHUNKS, REFLECT_FILES, unknown_receiver_witness,
 };
-use debundle_e2e_graph_support::{
-    FixtureGraphExt, json_has_unknown_call_target, json_node_declaring, node_declaring,
-};
+use debundle_e2e_graph_support::{FixtureGraphExt, has_unknown_call_target, node_declaring};
 use debundle_e2e_support::*;
 
 fn policy(operations: &[ReentryFreeOperation]) -> HostBehavior {
@@ -234,12 +232,12 @@ fn promise_host_timing_requires_proved_native_identity() {
             .with_import_order(&["gate", "factory", "later", "residual"])
             .with_host_behavior(policy(&[ReentryFreeOperation::PromiseResolve])),
     );
-    unknown_receiver_witness(&serde_json::to_value(rejected.program_graph()).unwrap());
+    unknown_receiver_witness(&rejected.program_graph());
     rejected.assert_atomic_conflict(&["gate", "later"], &[]);
-    assert!(json_has_unknown_call_target(json_node_declaring(
-        &serde_json::to_value(rejected.dependency_graph()).unwrap(),
+    assert!(has_unknown_call_target(
+        &rejected.dependency_graph(),
         "gate"
-    )));
+    ));
 }
 
 #[test]

@@ -2,7 +2,10 @@
 
 use super::selected_native_input;
 use analysis_model::DepKind;
-use debundle_e2e_graph_support::{FixtureGraphExt, json_node_declaring, source_unit_for_binding};
+use analysis_vocabulary::provenance::InferenceRule;
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, node_declaring, source_unit_for_binding, source_unit_for_ordinal,
+};
 use debundle_e2e_support::*;
 use js_ast::StatementKind;
 
@@ -130,20 +133,18 @@ fn borrowed_and_static_member_sets_keep_their_existing_frontier() {
             && edge.edge_kind == DepKind::Sequenced),
         "borrowed array's live frontier disappeared: {graph:#?}"
     );
-    let graph = serde_json::to_value(graph).unwrap();
-    assert_eq!(
-        json_node_declaring(&graph, "seed")["synchronous_execution"]["complete"],
-        true
-    );
-    assert_eq!(
-        json_node_declaring(&graph, "unique")["purity"]["kind"],
-        "pure",
-        "the static-member source keeps its existing native purity admission: {graph}"
-    );
-    assert_eq!(
-        json_node_declaring(&graph, "unique")["synchronous_execution"]["complete"],
-        true,
-        "the static-member source keeps its existing effect frontier: {graph}"
+    for binding in ["seed", "unique"] {
+        let node = node_declaring(&graph, binding);
+        assert!(
+            node.synchronous_execution
+                .as_ref()
+                .is_some_and(|execution| execution.complete),
+            "{node:#?}"
+        );
+    }
+    assert!(
+        node_declaring(&graph, "unique").purity.is_pure(),
+        "{graph:#?}"
     );
 }
 
@@ -180,10 +181,12 @@ fn direct_borrowed_root_keeps_its_runtime_prefix_and_contents_frontier() {
         }),
         "the borrowed input keeps its live ArrayContents frontier: {graph:#?}"
     );
-    let graph = serde_json::to_value(graph).unwrap();
-    assert_eq!(
-        json_node_declaring(&graph, "result")["synchronous_execution"]["complete"],
-        true
+    let node = node_declaring(&graph, "result");
+    assert!(
+        node.synchronous_execution
+            .as_ref()
+            .is_some_and(|execution| execution.complete),
+        "{node:#?}"
     );
 }
 
@@ -225,14 +228,18 @@ fn inferred_set_spread_preserves_factory_callback_composition() {
     let fixture =
         run_fixture_with_graphs(opts().with_native_operation_inputs("static/app", inputs()));
     assert_preserved_entry_output(&fixture, "2 LaterError\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
+    let graph = fixture.dependency_graph();
+    let merged = node_declaring(&graph, "merged");
+    let execution = merged
+        .synchronous_execution
+        .as_ref()
+        .expect("Set spread execution");
     assert!(
-        json_node_declaring(&graph, "merged")["synchronous_execution"]["inference_uses"]
-            .as_array()
-            .unwrap()
+        execution
+            .inference_uses
             .iter()
-            .any(|proof| proof["conclusion"] == "primitive_set_iteration"),
-        "the census-proved spread retains inferred provenance: {graph}"
+            .any(|proof| proof.conclusion == InferenceRule::PrimitiveSetIteration),
+        "the census-proved spread retains inferred provenance: {merged:#?}"
     );
 }
 
@@ -272,21 +279,12 @@ fn inferred_spread_keeps_later_alias_mutation_order() {
     );
     assert_preserved_entry_output(&fixture, "true\n");
     let graph = fixture.dependency_graph();
-    let unit = |ordinal| {
-        graph
-            .nodes
-            .iter()
-            .find(|node| node.statement_ordinal.0 == ordinal)
-            .expect("fixture source unit")
-            .id
-            .as_str()
-    };
     for (later, earlier) in [(3, 1), (4, 3)] {
         assert!(
             graph.edges.iter().any(|edge| {
                 edge.edge_kind == DepKind::Sequenced
-                    && edge.source == unit(later)
-                    && edge.target == unit(earlier)
+                    && edge.source == source_unit_for_ordinal(&graph, later)
+                    && edge.target == source_unit_for_ordinal(&graph, earlier)
             }),
             "later alias Set effects must retain S order: {later} -> {earlier}: {:#?}",
             graph.edges

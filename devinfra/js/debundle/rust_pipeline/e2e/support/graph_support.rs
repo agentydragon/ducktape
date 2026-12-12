@@ -6,6 +6,7 @@ pub mod reflective_provider;
 pub use graph_fixture::GraphFixture;
 
 use analysis_model::DepKind;
+use analysis_vocabulary::execution_evidence::ExecutionPrecisionLossReason;
 use debundle_e2e_support::saved_analysis::StagedInvocation;
 use debundle_e2e_support::{Fixture, RejectedFixture, read_gzip_json, read_json};
 use graph::report::{DependencyGraphReport, ProgramGraphReport};
@@ -255,29 +256,15 @@ pub fn json_module_path_for_unit<'a>(graph: &'a Value, unit_id: &str) -> &'a str
         .expect("module path string")
 }
 
-/// Every serialized node's `synchronous_execution.<field>` rows, in node order.
-pub fn json_execution_rows(graph: &Value, field: &str) -> Vec<Value> {
-    graph["nodes"]
-        .as_array()
-        .expect("dependency graph nodes")
+/// Require execution evidence even when the test expects no unknown call.
+pub fn has_unknown_call_target(graph: &DependencyGraphReport, binding: &str) -> bool {
+    let node = node_declaring(graph, binding);
+    let execution = node
+        .synchronous_execution
+        .as_ref()
+        .unwrap_or_else(|| panic!("missing {binding} execution: {node:#?}"));
+    execution
+        .precision_losses
         .iter()
-        .flat_map(|node| {
-            node["synchronous_execution"][field]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .cloned()
-        })
-        .collect()
-}
-
-/// Whether a serialized node's execution lost precision to an unknown call target.
-pub fn json_has_unknown_call_target(node: &Value) -> bool {
-    node["synchronous_execution"]["precision_losses"]
-        .as_array()
-        .is_some_and(|losses| {
-            losses
-                .iter()
-                .any(|loss| loss["reason"]["code"] == "unknown_call_target")
-        })
+        .any(|loss| loss.reason == ExecutionPrecisionLossReason::UnknownCallTarget)
 }
