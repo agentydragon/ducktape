@@ -659,6 +659,12 @@ theorem GraphState.preservesPublicExports (state : GraphState) :
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
+def GraphState.checked (state : GraphState) : CheckedGraph :=
+  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+
+private def GraphState.Installed (state : GraphState) : Prop :=
+  LinkedInput.installTemplates state.checked.program state.templates = .ok state.layout.installed
+
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
   -- The modules decoded with `input.absentKeys`; the move checks assume exactly those promises.
@@ -692,6 +698,13 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
            layout := { installed, proof := .behavioral .runs (Strength.Holds.refl .runs _ installed)
                        publicExports := preservesPublicExports_refl before.modules installed } }
+
+private theorem GraphState.init_installed {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.Installed := by
+  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  exact ‹LinkedInput.installTemplates _ _ = .ok _›
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -865,6 +878,18 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
       rw [beforeScopes, ha] at resolved
       cases resolved
       exact ⟨b, by rwa [afterScopes], same⟩ }
+
+private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
+    (h : x.mapError f = .ok v) : x = .ok v := by
+  cases x <;> cases h <;> rfl
+
+private theorem GraphState.check_installed {state : GraphState} {parts layout}
+    (accepted : state.check parts = .ok layout) : ({ state with parts, layout } : GraphState).Installed := by
+  simp only [GraphState.check, named, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  apply of_mapError_ok
+  assumption
 
 private structure ValidatedMove where
   part : GraphPart
@@ -1099,19 +1124,53 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
-/-- Every operation updates the layout against the same installed baseline,
-including the retry that retains earlier imports. -/
+private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Nat} {p : GraphPart × Nat → Bool}
+    (found : parts.toList.zipIdx.find? p = some (part, i)) (renames : Renames) :
+    (parts.set! i { part with renames }).toList.flatMap (·.modules) = parts.toList.flatMap (·.modules) := by
+  have atIndex : parts[i]? = some part := by
+    simpa using List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some found)
+  simp only [List.flatMap_def]
+  congr 1
+  apply List.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+    simp [Array.set!, bound]
+  · simp [Array.set!, h]
+
+/-- Each operation keeps the original graph. Layout changes install the
+checked parts afresh, while a display change keeps the same modules. -/
 private theorem GraphState.apply_installed {state next : GraphState} {op : Operation} {existing : List String}
-    (accepted : state.apply op existing = .ok next) : next.installed = state.installed := by
-  cases op <;>
-    simp only [GraphState.apply, GraphState.rename, GraphState.batch, GraphState.extractPhases,
-      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted <;>
-    repeat' first | (cases accepted <;> rfl) | split at accepted
-  -- The remaining arms return the successful result of a nested operation.
-  all_goals
-    cases accepted
-    rename_i result
-    repeat' first | (cases result <;> rfl) | contradiction | split at result
+    (accepted : state.apply op existing = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧ (state.Installed → next.Installed) := by
+  cases op with
+  | rename _ =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    refine ⟨rfl, rfl, ?_⟩
+    simp only [Installed, checked, together]
+    rw [modules_set (by assumption)]
+    exact id
+  | _ =>
+    simp only [GraphState.apply, GraphState.batch, GraphState.extractPhases,
+      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
+    repeat' first
+      | (cases accepted <;> refine ⟨rfl, rfl, fun _ => check_installed ?_⟩)
+      | split at accepted
+    -- Resolve a nested attempt (including retained imports) before using
+    -- the successful layout check, whose error may have been mapped.
+    all_goals try
+      cases accepted
+      rename_i result
+      repeat' first
+        | (cases result <;> refine ⟨rfl, rfl, fun _ => check_installed ?_⟩)
+        | contradiction
+        | split at result
+    all_goals first | assumption | apply of_mapError_ok; assumption
 
 private theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
@@ -1127,11 +1186,8 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     (accepted : state.apply op existing = .ok next)
     (ordered : (next.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
-  rw [← GraphState.apply_installed accepted]
+  rw [← (GraphState.apply_installed accepted).1]
   exact next.orderedLinks ordered
-
-def GraphState.checked (state : GraphState) : CheckedGraph :=
-  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
 /-- The moves an operation makes. -/
 def Operation.moveOps : Operation → List MoveOperation
@@ -1164,6 +1220,25 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
 
+private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧ (state.Installed → next.Installed) := by
+  unfold applyAll at accepted
+  generalize ops.zipIdx = steps at accepted
+  induction steps generalizing state with
+  | nil =>
+    cases accepted
+    exact ⟨rfl, rfl, id⟩
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      obtain ⟨base, original, install⟩ := GraphState.apply_installed h
+      obtain ⟨base', original', install'⟩ := ih accepted
+      exact ⟨base'.trans base, original'.trans original, install' ∘ install⟩
+
 /-- Each check compares with the original installation. Only the last
 layout needs ordered evidence, even if an earlier step used an exchange. -/
 theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List Operation}
@@ -1171,20 +1246,8 @@ theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List O
     (accepted : applyAll (·.apply · existing) state ops = .ok next)
     (ordered : (next.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
-  unfold applyAll at accepted
-  generalize ops.zipIdx = steps at accepted
-  induction steps generalizing state with
-  | nil =>
-    cases accepted
-    exact next.orderedLinks ordered
-  | cons step rest ih =>
-    obtain ⟨op, i⟩ := step
-    cases h : state.apply op existing with
-    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-    | ok intermediate =>
-      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-      rw [← GraphState.apply_installed h]
-      exact ih accepted
+  rw [← (GraphState.applyAll_installed accepted).1]
+  exact next.orderedLinks ordered
 
 open HoistedFunctionLink in
 /-- An exported terminal call keeps its public cell after a checked log.
@@ -1330,16 +1393,12 @@ theorem applyKeepGoing_replay {step : σ → α → Except Refusal σ} {init fin
       rw [List.zipIdx_append, List.foldlM_append, replay]
       simp [List.zipIdx_cons, h, Except.mapError, bind, Except.bind, pure, Except.pure]
 
-/-- Replay the CLI's retained steps through the graph checker without
-requiring any ordered tag on an intermediate layout. -/
-theorem GraphState.applyKeepGoing_orderedLinks {state next : GraphState} {ops : List Operation}
+private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
-      ((next, levels), refused))
-    (ordered : (next.layout.proof matches .ordered _) = true) :
-    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+      ((next, levels), refused)) :
+    applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next := by
   have replay := applyKeepGoing_replay run
-  refine GraphState.applyAll_orderedLinks (ops := acceptedOperations ops refused) (existing := existing) ?_ ordered
   clear run
   unfold applyAll at replay ⊢
   generalize (acceptedOperations ops refused).zipIdx = steps at replay ⊢
@@ -1353,5 +1412,40 @@ theorem GraphState.applyKeepGoing_orderedLinks {state next : GraphState} {ops : 
     | ok next =>
       simp only [List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind, pure, Except.pure] at replay ⊢
       exact ih _ replay
+
+/-- Replay the CLI's retained steps through the graph checker without
+requiring any ordered tag on an intermediate layout. -/
+theorem GraphState.applyKeepGoing_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  exact GraphState.applyAll_orderedLinks (GraphState.applyKeepGoing_accepted run) ordered
+
+open HoistedFunctionLink in
+/-- Installing the retained graph's actual output reconstructs the checked
+layout. Its link has the original ready state and executable schedule,
+including captured addresses. Every original module keeps its public cells.
+Only the final check needs ordered evidence. No execution is assumed. -/
+theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true) (w : World) (display : Display) :
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
+    ∃ before : CheckedLink state.installed w display, ∃ after : CheckedLink next.layout.installed w display,
+      before.ready = after.ready ∧ executableUnits before = executableUnits after ∧
+      ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name before.linked = .ok cells →
+        ∃ published, EntryExports.resolve m.name after.linked = .ok published ∧ cells.Perm published := by
+  obtain ⟨base, original, install⟩ := applyAll_installed (applyKeepGoing_accepted run)
+  have publicCells : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+    rw [← base, ← original]
+    exact next.preservesPublicExports
+  obtain ⟨pair, ready, _, _, same, _⟩ := applyKeepGoing_orderedLinks run ordered
+  exact ⟨install (init_installed initialized), pair.before.forWorld w display, pair.after.forWorld w display,
+    congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
+    publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
 
 end EsmSplit.Approaches.Operations

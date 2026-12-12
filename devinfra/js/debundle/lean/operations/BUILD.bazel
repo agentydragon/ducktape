@@ -1352,6 +1352,7 @@ executable_test(
         ":operations_graph_trace",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
