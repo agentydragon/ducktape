@@ -13,16 +13,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
-
-var identityMetadataKeys = []string{
-	environmentruntimeclient.SandboxNamespaceMetadataKey,
-	environmentruntimeclient.SandboxUIDMetadataKey,
-	environmentruntimeclient.SandboxOwnerNamespaceMetadataKey,
-	environmentruntimeclient.SandboxOwnerNameMetadataKey,
-}
 
 type environmentRuntimeProxy struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
@@ -31,36 +23,31 @@ type environmentRuntimeProxy struct {
 
 // connection is this replica's authenticated Runtime connection for the Sandbox the call names. Server.Methods
 // admitted the caller.
-func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
-	g := p.server
-	metadata, _ := metadata.FromIncomingContext(ctx)
-	names := metadata.Get(environmentruntimeclient.SandboxMetadataKey)
-	if len(names) != 1 || names[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "exactly one %s header is required", environmentruntimeclient.SandboxMetadataKey)
+func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	target := &identitypb.EnvironmentTarget{}
+	owner := &identitypb.ServiceAccount{}
+	for _, field := range []struct {
+		key   string
+		value *string
+	}{
+		{environmentruntimeclient.SandboxMetadataKey, &target.Name},
+		{environmentruntimeclient.SandboxNamespaceMetadataKey, &target.Namespace},
+		{environmentruntimeclient.SandboxUIDMetadataKey, &target.Uid},
+		{environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, &owner.Namespace},
+		{environmentruntimeclient.SandboxOwnerNameMetadataKey, &owner.Name},
+	} {
+		values := md.Get(field.key)
+		if len(values) != 1 || values[0] == "" {
+			return nil, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", field.key)
+		}
+		*field.value = values[0]
 	}
-	expectedIncarnationUIDs := metadata.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
+	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
-	values := make(map[string][]string, len(identityMetadataKeys))
-	for _, key := range identityMetadataKeys {
-		values[key] = metadata.Get(key)
-	}
-	for _, key := range identityMetadataKeys {
-		if len(values[key]) != 1 || values[key][0] == "" {
-			return nil, status.Error(codes.InvalidArgument, "Sandbox UID and owner headers must each appear exactly once")
-		}
-	}
-	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{
-			Namespace: values[environmentruntimeclient.SandboxNamespaceMetadataKey][0],
-			Name:      names[0], Uid: values[environmentruntimeclient.SandboxUIDMetadataKey][0],
-		},
-		Owner: &identitypb.ServiceAccount{
-			Namespace: values[environmentruntimeclient.SandboxOwnerNamespaceMetadataKey][0],
-			Name:      values[environmentruntimeclient.SandboxOwnerNameMetadataKey][0],
-		},
-	}, writes, allowSuspending)
+	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{Target: target, Owner: owner}, writes, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)
@@ -74,7 +61,7 @@ func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowS
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "connection_unavailable"))
 		return nil, err
 	}
-	if view.incarnation == nil || !proto.Equal(connection.identity, view.identity) || connection.podUID != view.incarnation.UID {
+	if !connection.matches(view.identity, view.incarnation.UID) {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "incarnation_mismatch"))
 		return nil, status.Error(codes.Unavailable, "Environment Runtime connection belongs to another incarnation")
 	}
@@ -83,7 +70,7 @@ func (p *environmentRuntimeProxy) connection(ctx context.Context, writes, allowS
 }
 
 func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
-	connection, err := p.connection(ctx, false, false)
+	connection, err := p.server.connection(ctx, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +84,7 @@ func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessio
 func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	// The controller may have published Quiescing while this Server still caches the preceding
 	// SuspendPending phase. Only this controller-authorized control call can use that phase.
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +92,7 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 }
 
 func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +100,7 @@ func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *e
 }
 
 func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
-	connection, err := p.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, false, true)
 	if err != nil {
 		return nil, err
 	}
