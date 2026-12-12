@@ -96,7 +96,7 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 }
 
 // RefuseWrites makes db refuse each change of a Sandbox's row to an object satisfying condition, an SQL boolean
-// expression over NEW.object (jsonb), until allow is called. The writer gets an error Refused recognizes.
+// expression over NEW.object, until allow is called. The writer gets an error Refused recognizes.
 func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 	t.Helper()
 	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_sandbox_record_write() RETURNS trigger
