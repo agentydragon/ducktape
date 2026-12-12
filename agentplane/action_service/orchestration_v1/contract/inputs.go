@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatchercontract "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	"k8s.io/apimachinery/pkg/types"
@@ -35,15 +35,6 @@ type SandboxRef struct {
 	UID  types.UID `json:"uid" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 }
 
-type Harness string
-
-func (Harness) JSONSchema() *jsonschema.Schema {
-	return &jsonschema.Schema{
-		Type: "string",
-		Enum: []any{sessionpb.Harness_HARNESS_CLAUDE.String(), sessionpb.Harness_HARNESS_CODEX.String(), sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.String()},
-	}
-}
-
 type LaunchArgs struct {
 	Name                    string   `json:"name" jsonschema_description:"The new Sandbox's name, a DNS label no Sandbox in the namespace has." jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	Template                string   `json:"template" jsonschema_description:"The SandboxTemplate it runs from. When using a reviewed launch preset, copy its launch fields from list_launch_presets; Actions do not infer or merge a preset." jsonschema:"minLength=1"`
@@ -63,11 +54,11 @@ type CreateSessionArgs struct {
 }
 
 type SessionSpec struct {
-	Harness         Harness `json:"harness"`
-	Model           string  `json:"model" jsonschema:"minLength=1"`
-	Cwd             string  "json:\"cwd\" jsonschema_description:\"The working directory; `{session_id}` in it becomes the Session's ID.\" jsonschema:\"minLength=1\""
-	ReasoningEffort string  `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
-	Instructions    string  `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
+	Harness         dispatchercontract.Harness `json:"harness"`
+	Model           string                     `json:"model" jsonschema:"minLength=1"`
+	Cwd             string                     "json:\"cwd\" jsonschema_description:\"The working directory; `{session_id}` in it becomes the Session's ID.\" jsonschema:\"minLength=1\""
+	ReasoningEffort string                     `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
+	Instructions    string                     `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
 }
 
 type SessionTarget struct {

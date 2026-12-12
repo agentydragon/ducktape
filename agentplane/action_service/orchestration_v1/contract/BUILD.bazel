@@ -8,7 +8,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract",
     deps = [
         "//agentplane/action_service/internal/admission/catalog",
-        "//agentplane/proto:session_go_proto",
+        "//agentplane/action_service/session_dispatcher/contract",
         "@com_github_google_uuid//:uuid",
         "@com_github_invopop_jsonschema//:jsonschema",
         "@io_k8s_apimachinery//pkg/types",
