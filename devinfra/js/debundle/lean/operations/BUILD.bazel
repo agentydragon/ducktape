@@ -1267,6 +1267,7 @@ lean_library(
     name = "operations_frame_map",
     testonly = False,
     srcs = ["Operations/FrameMap.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:module_files",

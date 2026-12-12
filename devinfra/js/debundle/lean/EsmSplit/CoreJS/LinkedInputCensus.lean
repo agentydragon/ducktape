@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.ESTreeName
 import EsmSplit.CoreJS.HostProfile
 import EsmSplit.CoreJS.LinkedInput

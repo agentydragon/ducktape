@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.IndexedInputChecks
 import EsmSplit.CoreJS.IndexedReorder

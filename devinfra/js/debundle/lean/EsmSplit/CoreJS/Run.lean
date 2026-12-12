@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.Decode
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Fragment

@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.PlanPlacement

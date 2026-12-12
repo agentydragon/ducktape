@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.PlanPlacement
 import EsmSplit.CoreJS.SyntaxMatch

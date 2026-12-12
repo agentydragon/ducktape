@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.DeploymentPlacement
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
