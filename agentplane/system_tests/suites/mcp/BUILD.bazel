@@ -1,6 +1,3 @@
-# gazelle:exclude test_gateway_budget.py
-# gazelle:exclude test_sampler_roll.py
-
 load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "APP_IMAGES",
@@ -17,7 +14,6 @@ load(
     "k3s_fixture",
 )
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
-load(":recovery_test.bzl", "mcp_recovery_test")
 
 package(
     default_testonly = True,
@@ -46,6 +42,11 @@ MCP_FIXTURE = k3s_fixture(
 RECOVERY_FIXTURE = k3s_fixture(
     images = ":central_native_image_manifest",
     manifests = "//agentplane/system_tests/suites:recovery_manifests.json",
+)
+
+GATEWAY_BUDGET_FIXTURE = k3s_fixture(
+    images = ":central_native_image_manifest",
+    manifests = "//agentplane/system_tests/suites:gateway_budget_manifests.json",
 )
 
 # Each OAuth harness owns its linkage; all five cases share two bounded slots.
@@ -142,17 +143,51 @@ py_test(
     ],
 )
 
-mcp_recovery_test(
+py_test(
     name = "test_gateway_budget",
-    fixture_manifest = "//agentplane/system_tests/suites:gateway_budget_manifests.json",
-    image_manifest = ":central_native_image_manifest",
+    size = "enormous",
+    srcs = ["test_gateway_budget.py"],
+    data = GATEWAY_BUDGET_FIXTURE.data,
+    env = GATEWAY_BUDGET_FIXTURE.env,
+    exec_properties = POD_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:gateway_recovery",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )
 
 # Replacing the central sampler Pod must not affect the services suite's other cases.
-mcp_recovery_test(
+py_test(
     name = "test_sampler_roll",
-    fixture_manifest = "//agentplane/system_tests/suites:recovery_manifests.json",
-    image_manifest = ":central_native_image_manifest",
+    size = "enormous",
+    srcs = ["test_sampler_roll.py"],
+    data = RECOVERY_FIXTURE.data,
+    env = RECOVERY_FIXTURE.env,
+    exec_properties = POD_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:central_sampler",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
 )
 
 py_library(
