@@ -226,6 +226,7 @@ async function render(
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
+        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
         url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
@@ -238,6 +239,8 @@ async function render(
                 watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
             }
             watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
           } else if (url.pathname === "/upstream/app/v1/threads:watch") {
             watch.send({ changed: {}, updatesConnected: true });
           } else {

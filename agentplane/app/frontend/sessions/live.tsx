@@ -14,7 +14,10 @@ import {
 import { useMatch } from "react-router";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import type { Session } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type {
+  HistoricalThread,
+  Session,
+} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { displayableError } from "../transport/client";
 import { type Live, type WatchHealth } from "../transport/live";
@@ -25,7 +28,6 @@ import { WatchThreadMetadataResponseSchema } from "../../app_service_pb";
 import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
 
 import { type ThreadView, listThreadMetadata, selectThreadWindow, type ThreadListing } from "./client";
-import type { HistoricalThread } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   applySummaryUpdate,
   OPEN_THREAD_ACTIVITY_FIELDS,
