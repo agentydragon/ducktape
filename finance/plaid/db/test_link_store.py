@@ -14,19 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from finance.plaid.db.errors import SyncAlreadyRunningError
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
+from finance.plaid.db.testing import record_holdings_event
 from util.db_url import render_postgresql_url
-
-
-async def _record_holdings_event(storage: PlaidLinkStorage, item_id: str) -> int:
-    return await storage.record_api_event(
-        ApiEvent(
-            endpoint="investments/holdings/get",
-            item_id=item_id,
-            status="ok",
-            request_json={},
-            response_json={"accounts": [], "securities": [], "holdings": []},
-        )
-    )
 
 
 async def test_concurrent_completed_updates_accumulate_plaid_products(
@@ -123,7 +112,7 @@ async def test_spend_changed_notifies_after_commit_and_on_link_removal(
             captured_at=datetime.now(UTC),
         )
         assert await asyncio.wait_for(notifications.get(), timeout=5) == ("plaid_spend_changed", "")
-        event_id = await _record_holdings_event(storage, "item-investments")
+        event_id = await record_holdings_event(storage, "item-investments")
         await storage.apply_holdings(
             item_id="item-investments",
             accounts=[{"account_id": "account-investments", "name": "Brokerage", "type": "investment"}],
@@ -284,7 +273,7 @@ async def test_apply_holdings_records_empty_capture_and_covered_empty_account(
     captured_at = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
     await add_link("item-empty-holdings")
     await add_link("item-covered-holdings")
-    empty_event_id = await _record_holdings_event(storage, "item-empty-holdings")
+    empty_event_id = await record_holdings_event(storage, "item-empty-holdings")
     await storage.apply_holdings(
         item_id="item-empty-holdings",
         api_event_id=empty_event_id,
@@ -307,7 +296,7 @@ async def test_apply_holdings_records_empty_capture_and_covered_empty_account(
         ],
         captured_at=captured_at,
     )
-    covered_event_id = await _record_holdings_event(storage, "item-covered-holdings")
+    covered_event_id = await record_holdings_event(storage, "item-covered-holdings")
     await storage.apply_holdings(
         item_id="item-covered-holdings",
         api_event_id=covered_event_id,
@@ -361,7 +350,7 @@ async def test_apply_holdings_rolls_back_if_a_snapshot_row_is_invalid(
         accounts=[{"account_id": "account-invalid-holdings", "name": "Brokerage", "type": "investment"}],
         captured_at=captured_at,
     )
-    event_id = await _record_holdings_event(storage, "item-invalid-holdings")
+    event_id = await record_holdings_event(storage, "item-invalid-holdings")
 
     with pytest.raises(IntegrityError):
         await storage.apply_holdings(
@@ -431,7 +420,7 @@ async def test_delete_detached_account_removes_its_capture_rows_and_keeps_item_p
         {"account_id": "account-retained", "name": "Current Brokerage", "type": "investment"},
     ]
     await storage.apply_accounts(item_id=item_id, accounts=first_accounts, captured_at=first_observation)
-    event_id = await _record_holdings_event(storage, item_id)
+    event_id = await record_holdings_event(storage, item_id)
     await storage.apply_holdings(
         item_id=item_id,
         api_event_id=event_id,
@@ -634,7 +623,7 @@ async def test_purge_link_data_removes_mirrored_rows_but_keeps_audit_history(
         next_cursor="cursor-purge",
         captured_at=captured_at,
     )
-    purge_holding_event_id = await _record_holdings_event(storage, "item-purge")
+    purge_holding_event_id = await record_holdings_event(storage, "item-purge")
     await storage.apply_holdings(
         item_id="item-purge",
         api_event_id=purge_holding_event_id,
@@ -656,7 +645,7 @@ async def test_purge_link_data_removes_mirrored_rows_but_keeps_audit_history(
         ],
         captured_at=captured_at,
     )
-    keep_holding_event_id = await _record_holdings_event(storage, "item-keep")
+    keep_holding_event_id = await record_holdings_event(storage, "item-keep")
     await storage.apply_holdings(
         item_id="item-keep",
         api_event_id=keep_holding_event_id,

@@ -8,8 +8,9 @@ import pytest
 import pytest_bazel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
+from finance.plaid.db.link_store import PlaidLinkStorage
 from finance.plaid.db.read_model import read_current_cash_balances, read_current_holdings
+from finance.plaid.db.testing import record_holdings_event
 from finance.plaid.payloads import PlaidAccount, PlaidBalance, PlaidHolding, PlaidSecurity
 
 
@@ -89,15 +90,7 @@ async def _capture_holdings(
     holdings: Sequence[PlaidHolding],
     captured_at: datetime,
 ) -> None:
-    api_event_id = await storage.record_api_event(
-        ApiEvent(
-            endpoint="investments/holdings/get",
-            status="ok",
-            item_id="item-investments",
-            request_json={},
-            response_json={},
-        )
-    )
+    api_event_id = await record_holdings_event(storage, "item-investments")
     await storage.apply_holdings(
         item_id="item-investments",
         securities=securities,
@@ -233,15 +226,7 @@ async def test_read_current_holdings_fails_closed_on_unapplied_successful_api_ev
         ],
         captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
     )
-    await brokerage.record_api_event(
-        ApiEvent(
-            endpoint="investments/holdings/get",
-            status="ok",
-            item_id="item-investments",
-            request_json={},
-            response_json={"accounts": [], "holdings": [], "securities": []},
-        )
-    )
+    await record_holdings_event(brokerage, "item-investments")
     with pytest.raises(
         RuntimeError, match="Unapplied holding observations make Item 'item-investments' unsafe to read"
     ):
