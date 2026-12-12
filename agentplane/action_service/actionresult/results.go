@@ -4,7 +4,6 @@ package actionresult
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,13 +23,11 @@ type requestState struct {
 // CallToolResult is relayed, a Sandbox or orchestration group's result object is structured
 // content, and otherwise text explains what it waits on or why it has no result.
 func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds float64) (*mcp.CallToolResult, error) {
-	id, err := parseUUID(request.GetId())
-	if err != nil {
-		return nil, err
-	}
-	state, err := actionState(request.GetState())
-	if err != nil {
-		return nil, err
+	var d Decoder
+	id := d.UUID(request.GetId())
+	state := d.State(request.GetState())
+	if d.Err() != nil {
+		return nil, d.Err()
 	}
 	stateView := requestState{RequestID: id, State: state}
 	prefix := fmt.Sprintf("Action request %s ", id)
@@ -49,9 +46,9 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds 
 		if execution == nil {
 			return nil, fmt.Errorf("core answered %s request %s without an Execution", stateView.State, id)
 		}
-		stateView.Error, err = executionErrorView(execution.GetError())
-		if err != nil {
-			return nil, err
+		stateView.Error = d.ExecutionError(execution.GetError())
+		if d.Err() != nil {
+			return nil, d.Err()
 		}
 		failure, err := json.Marshal(stateView.Error)
 		if err != nil {
@@ -83,34 +80,6 @@ func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds 
 	default:
 		return nil, fmt.Errorf("core answered state %v, outside the contract", request.GetState())
 	}
-}
-
-func actionState(value pb.ActionState) (string, error) {
-	const prefix = "ACTION_STATE_"
-	name, ok := strings.CutPrefix(value.String(), prefix)
-	if value == 0 || !ok {
-		return "", fmt.Errorf("core answered %s%v, outside the contract", prefix, value)
-	}
-	return strings.ToLower(name), nil
-}
-
-func parseUUID(text string) (uuid.UUID, error) {
-	id, err := uuid.Parse(text)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("core answered id %q: %w", text, err)
-	}
-	return id, nil
-}
-
-func executionErrorView(from *pb.ExecutionError) (json.RawMessage, error) {
-	if from == nil {
-		return nil, nil
-	}
-	encoded, err := protojson.Marshal(from)
-	if err != nil {
-		return nil, fmt.Errorf("core answered an execution error that does not marshal: %w", err)
-	}
-	return encoded, nil
 }
 
 func textResult(text string, structured requestState, isError bool) (*mcp.CallToolResult, error) {
