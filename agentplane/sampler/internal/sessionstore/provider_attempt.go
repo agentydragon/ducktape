@@ -181,35 +181,34 @@ const providerAttemptColumns = `id::text,provider_step_id::text,COALESCE(previou
 	COALESCE(COALESCE(provider_failure_class,'')='transient' AND provider_retry_not_before<=clock_timestamp() AND provider_attempt_no<provider_attempt_budget,FALSE),
 	GREATEST(COALESCE(EXTRACT(EPOCH FROM (provider_retry_not_before-clock_timestamp())),0),0),request_json,result_json`
 
-func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
+func scanProviderAttempt(row rowScanner) (*ProviderAttempt, IntentPayload, error) {
 	var attempt ProviderAttempt
 	var kind, failureClass, retrySuppressed string
-	var number, budget int
 	var retryInSeconds float64
 	var requestWire, resultWire []byte
-	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &number, &budget,
+	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &attempt.Number, &attempt.Budget,
 		&attempt.Generation, &attempt.Expired, &failureClass, &retrySuppressed,
 		&attempt.Retryable, &attempt.Ready, &retryInSeconds, &requestWire, &resultWire); err != nil {
-		return nil, err
+		return nil, IntentPayload{}, err
 	}
-	attempt.Kind, attempt.FailureClass, attempt.Number, attempt.Budget = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass), number, budget
+	attempt.Kind, attempt.FailureClass = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass)
 	attempt.RetrySuppressed = ProviderRetrySuppression(retrySuppressed)
 	attempt.RetryIn = time.Duration(retryInSeconds * float64(time.Second))
 	var request IntentPayload
 	if err := json.Unmarshal(requestWire, &request); err != nil {
-		return nil, err
+		return nil, IntentPayload{}, err
 	}
 	if len(resultWire) != 0 && (attempt.FailureClass != "" || attempt.RetrySuppressed != "") {
 		var result struct {
 			FailureReason string `json:"failure_reason"`
 		}
 		if err := json.Unmarshal(resultWire, &result); err != nil {
-			return nil, err
+			return nil, IntentPayload{}, err
 		}
 		attempt.FailureReason = result.FailureReason
 	}
 	attempt.ProviderRequest = request.ProviderRequest
-	return &attempt, nil
+	return &attempt, request, nil
 }
 
 func sameJSONValue(left, right []byte) bool {
@@ -242,7 +241,7 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 		if session.ConversationID != owner.ConversationID {
 			return protocol.ErrPrecondition
 		}
-		attempt, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		attempt, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND result_json IS NULL AND effect_kind=$3`,
 			conversation.Pending.ID, owner.ConversationID, string(conversation.Pending.Kind)))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -289,7 +288,7 @@ func (s *Store) ProviderRecoveryFrontier(ctx context.Context, owner Owner, sessi
 		if interrupted {
 			return nil
 		}
-		attempt, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		attempt, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.conversation_id=$1 AND i.provider_command_id=$2
 				AND i.provider_result_status='abandoned'
 				AND (i.provider_failure_class IS NOT NULL OR i.provider_retry_suppression='host_loss')
@@ -468,7 +467,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 			return protocol.ErrPrecondition
 		}
 		var predecessor *ProviderAttempt
-		predecessor, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		predecessor, request, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.provider_result_status='abandoned'
 				AND i.provider_retry_not_before<=clock_timestamp() AND i.provider_attempt_no<i.provider_attempt_budget
 				AND i.provider_command_id=$3
@@ -482,13 +481,6 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		}
 		if predecessor.Kind != kind || predecessor.Budget != policy.Budget {
 			return protocol.ErrPrecondition
-		}
-		var requestWire []byte
-		if err := tx.QueryRowContext(ctx, `SELECT request_json FROM sampler_intent WHERE id=$1`, previousIntentID).Scan(&requestWire); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(requestWire, &request); err != nil {
-			return err
 		}
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition

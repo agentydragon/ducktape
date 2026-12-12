@@ -87,7 +87,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 			return protocol.ErrPrecondition
 		}
 		var previous *ProviderAttempt
-		previous, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind=$3
 				AND i.provider_result_status='abandoned' AND i.provider_retry_suppression='host_loss'
 				AND i.provider_command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
