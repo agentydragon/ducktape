@@ -283,15 +283,12 @@ js_test(
     name = "retrier_pending_test",
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "retrier_pending_test.mjs",
-    env = {
+    env = _NATIVE_PARSE_ENV | {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
     },
 )
