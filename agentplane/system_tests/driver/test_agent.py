@@ -21,24 +21,28 @@ from agentplane.testing.scripted_model import ScriptedModel
 # gazelle:include_dep @pypi//protobuf
 
 
-async def test_agent_create_retries_unavailable_without_creating_another_session() -> None:
-    request = httpx.Request("POST", "https://app.test.invalid/sandboxes/test-sandbox/sessions")
-    unavailable = httpx.HTTPStatusError(
-        "runner is not listening", request=request, response=httpx.Response(503, request=request)
-    )
-    client = create_autospec(Client, instance=True)
-    dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    client.create_session_and_wait.side_effect = [unavailable, None]
-
+async def _create_agent(client: Client) -> None:
     await Agent.create(
         client,
-        dispatcher,
+        create_autospec(SessionDispatcherClient, instance=True),
         sandbox="test-sandbox",
         sandbox_uid="00000000-0000-4000-8000-000000000001",
         identity_name="test-identity",
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
     )
+
+
+def _create_error(status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://app.test.invalid/sandboxes/test-sandbox/sessions")
+    return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
+
+
+async def test_agent_create_retries_unavailable_without_creating_another_session() -> None:
+    client = create_autospec(Client, instance=True)
+    client.create_session_and_wait.side_effect = [_create_error(503), None]
+
+    await _create_agent(client)
 
     first, retry = client.create_session_and_wait.call_args_list
     assert first == retry
@@ -55,25 +59,16 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
 
 @pytest.mark.parametrize("status", [409, 500, 502])
 async def test_create_refusals_and_other_server_failures_are_not_retried(status: int) -> None:
-    request = httpx.Request("POST", "https://app.test.invalid/sandboxes/test-sandbox/sessions")
-    response = httpx.Response(status, request=request)
     client = create_autospec(Client, instance=True)
-    dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    client.create_session_and_wait.side_effect = httpx.HTTPStatusError(
-        "open refused", request=request, response=response
-    )
+    error = _create_error(status)
+    client.create_session_and_wait.side_effect = error
+
     with pytest.raises(httpx.HTTPStatusError) as caught:
-        await Agent.create(
-            client,
-            dispatcher,
-            sandbox="test-sandbox",
-            sandbox_uid="00000000-0000-4000-8000-000000000001",
-            identity_name="test-identity",
-            harness=session_pb2.HARNESS_CODEX,
-            model="test-model",
-        )
-    assert caught.value.response is response
+        await _create_agent(client)
+
+    assert caught.value.response is error.response
     client.create_session_and_wait.assert_awaited_once()
+    client.wait_for_thread_projection.assert_not_awaited()
     client.thread.assert_not_awaited()
 
 
