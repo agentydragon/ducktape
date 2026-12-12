@@ -1,10 +1,10 @@
-"""Read-only portfolio projections over the synced Plaid mirror database."""
+"""Read-only account and portfolio projections over the synced Plaid mirror database."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -21,10 +21,43 @@ from finance.plaid.db.models import (
     PlaidApiEventRow,
     SecurityRow,
 )
+from finance.plaid.models import AccountInventory
 
 # Two observations can have the same timestamp. The higher snapshot ID wins the tie.
 BALANCE_NEWEST_FIRST = (BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc())
 BALANCE_RANK = func.row_number().over(partition_by=BalanceSnapshotRow.account_id, order_by=BALANCE_NEWEST_FIRST)
+
+
+def account_inventory(
+    account: AccountRow,
+    balance: BalanceSnapshotRow | None,
+    *,
+    transaction_count: int,
+    investment_transaction_count: int,
+    earliest_transaction_date: date | None,
+    latest_transaction_date: date | None,
+) -> AccountInventory:
+    """The account shown in Link and in its deletion preview, counting only active transactions."""
+    return AccountInventory(
+        account_id=account.account_id,
+        name=account.name,
+        official_name=account.official_name,
+        mask=account.mask,
+        type=account.type,
+        subtype=account.subtype,
+        iso_currency_code=account.iso_currency_code,
+        last_seen_at=account.updated_at,
+        detached_at=account.detached_at,
+        balance_captured_at=balance.captured_at if balance is not None else None,
+        balance_available=balance.available if balance is not None else None,
+        balance_current=balance.current if balance is not None else None,
+        balance_limit=balance.limit if balance is not None else None,
+        balance_iso_currency_code=balance.iso_currency_code if balance is not None else None,
+        transaction_count=transaction_count,
+        investment_transaction_count=investment_transaction_count,
+        earliest_transaction_date=earliest_transaction_date,
+        latest_transaction_date=latest_transaction_date,
+    )
 
 
 def latest_holding_captures(account_ids: Sequence[str]) -> CTE:

@@ -70,6 +70,7 @@ py_library(
     ],
     deps = [
         ":models",
+        "//finance/plaid:models",
         "@pypi//sqlalchemy",
     ],
 )

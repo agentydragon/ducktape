@@ -26,8 +26,8 @@ from finance.plaid.db.models import (
     SyncRunRow,
     TransactionRow,
 )
-from finance.plaid.db.read_model import BALANCE_NEWEST_FIRST
-from finance.plaid.models import AccountDeletionPreview, AccountInventory
+from finance.plaid.db.read_model import BALANCE_NEWEST_FIRST, account_inventory
+from finance.plaid.models import AccountDeletionPreview
 
 
 async def preview_account_deletion(session: AsyncSession, *, item_id: str, account_id: str) -> AccountDeletionPreview:
@@ -201,21 +201,9 @@ async def _build_account_deletion_preview(
         .order_by(SyncRunRow.started_at.desc(), SyncRunRow.run_id.desc())
         .limit(1)
     )
-    inventory = AccountInventory(
-        account_id=account.account_id,
-        name=account.name,
-        official_name=account.official_name,
-        mask=account.mask,
-        type=account.type,
-        subtype=account.subtype,
-        iso_currency_code=account.iso_currency_code,
-        last_seen_at=account.updated_at,
-        detached_at=account.detached_at,
-        balance_captured_at=balance.captured_at if balance is not None else None,
-        balance_available=balance.available if balance is not None else None,
-        balance_current=balance.current if balance is not None else None,
-        balance_limit=balance.limit if balance is not None else None,
-        balance_iso_currency_code=balance.iso_currency_code if balance is not None else None,
+    inventory = account_inventory(
+        account,
+        balance,
         transaction_count=stats["active_transactions"],
         investment_transaction_count=stats["active_investment_transactions"],
         earliest_transaction_date=stats["active_earliest_history_date"],

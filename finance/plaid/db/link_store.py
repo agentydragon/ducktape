@@ -38,7 +38,7 @@ from finance.plaid.db.models import (
     utcnow,
 )
 from finance.plaid.db.products import merge_products
-from finance.plaid.db.read_model import BALANCE_RANK
+from finance.plaid.db.read_model import BALANCE_RANK, account_inventory
 from finance.plaid.models import AccountDeletionPreview, AccountInventory, ItemInventory
 from finance.plaid.payloads import (
     PlaidAccount,
@@ -372,21 +372,9 @@ class PlaidLinkStorage:
             if account is None:
                 continue
             grouped[link.item_id].accounts.append(
-                AccountInventory(
-                    account_id=account.account_id,
-                    name=account.name,
-                    official_name=account.official_name,
-                    mask=account.mask,
-                    type=account.type,
-                    subtype=account.subtype,
-                    iso_currency_code=account.iso_currency_code,
-                    last_seen_at=account.updated_at,
-                    detached_at=account.detached_at,
-                    balance_captured_at=balance.captured_at if balance is not None else None,
-                    balance_available=balance.available if balance is not None else None,
-                    balance_current=balance.current if balance is not None else None,
-                    balance_limit=balance.limit if balance is not None else None,
-                    balance_iso_currency_code=balance.iso_currency_code if balance is not None else None,
+                account_inventory(
+                    account,
+                    balance,
                     transaction_count=transaction_count or 0,
                     investment_transaction_count=investment_transaction_count or 0,
                     earliest_transaction_date=earliest_transaction_date,
