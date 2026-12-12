@@ -25,15 +25,13 @@ matplotlib.use("Agg")
 
 HERE = pathlib.Path(__file__).parent
 RESULTS = HERE / "results"
-SERIES = ["inflation", "sp500", "crypto:BTC", "home_value:sf_ca", "rent:sf_ca"]
-random.seed(0)
 
 
-def score(path: pathlib.Path) -> dict:
-    bt = json.loads(path.read_text())
+def score(bt: dict) -> dict:
+    """Score both reports from the series recorded by the backtest, in their original order."""
     steps = sorted(bt["per_step"], key=lambda r: r["month"])
-    by_series = {s: [r["pits"][s] for r in steps if s in r["pits"]] for s in SERIES}
-    pooled = [p for s in SERIES for p in by_series[s]]
+    by_series = {s: [r["pits"][s] for r in steps if s in r["pits"]] for s in bt["n_by_series"]}
+    pooled = [p for values in by_series.values() for p in values]
     month_pits = [list(r["pits"].values()) for r in steps if r["pits"]]
     monthly_mean = [float(np.mean(m)) for m in month_pits]
     rho1 = float(np.corrcoef(monthly_mean[:-1], monthly_mean[1:])[0, 1]) if len(monthly_mean) > 2 else 0.0
@@ -59,31 +57,38 @@ def score(path: pathlib.Path) -> dict:
 
 
 def main() -> None:
-    llm = score(RESULTS / "backtest.json")
-    ss = score(RESULTS / "backtest_statespace.json")
-    runs = [("LLM kernel (glm-4.5)", llm, "#1f5fbf"), ("state-space (log-ret Gaussian)", ss, "#e8820c")]
+    random.seed(0)
+    kernel = json.loads((RESULTS / "backtest.json").read_text())
+    baseline = json.loads((RESULTS / "backtest_statespace.json").read_text())
+    llm = score(kernel)
+    ss = score(baseline)
+    runs = [(f"LLM kernel ({llm['model']})", llm, "#1f5fbf"), ("state-space (log-ret Gaussian)", ss, "#e8820c")]
     fig, axes = plt.subplots(2, 4, figsize=(19, 8.5))
     edges = np.linspace(0, 1, BINS + 1)
     centers = (edges[:-1] + edges[1:]) / 2
     w = 0.5 / BINS  # half a bin: two filled columns sit side by side within each PIT decile
 
-    def grouped_bars(ax, vals_a: list[float], vals_b: list[float], expected: float, *, legend: bool = False) -> None:
+    def grouped_bars(ax, title: str, vals_a: list[float], vals_b: list[float], *, legend: bool = False) -> None:
         ca = np.histogram(vals_a, bins=edges)[0]
         cb = np.histogram(vals_b, bins=edges)[0]
         ax.bar(centers - w / 2, ca, width=w, color=runs[0][2], label=runs[0][0] if legend else None)
         ax.bar(centers + w / 2, cb, width=w, color=runs[1][2], label=runs[1][0] if legend else None)
-        ax.axhline(expected, ls="--", color="crimson", lw=1, label="uniform (calibrated)" if legend else None)
+        if len(vals_a) == len(vals_b):
+            counts = f"{len(vals_a)} each"
+            ax.axhline(
+                len(vals_a) / BINS, ls="--", color="crimson", lw=1, label="uniform (calibrated)" if legend else None
+            )
+        else:
+            counts = f"{len(vals_a)} vs {len(vals_b)}"
+            for values, (_, _, color) in zip((vals_a, vals_b), runs, strict=True):
+                ax.axhline(len(values) / BINS, ls="--", color=color, lw=1, label="uniform" if legend else None)
+        ax.set_title(f"{title} (n={counts})", fontsize=10)
         ax.set_xlim(0, 1)
         ax.set_xlabel("PIT")
 
-    panels = [(axes[0, 0], SERIES[0]), (axes[0, 1], SERIES[1]), (axes[0, 2], SERIES[2]), (axes[0, 3], SERIES[3])]
-    for ax, s in panels:
-        grouped_bars(ax, llm["by_series"][s], ss["by_series"][s], 20 / BINS)
-        ax.set_title(s, fontsize=10)
-    grouped_bars(axes[1, 0], llm["by_series"]["rent:sf_ca"], ss["by_series"]["rent:sf_ca"], 20 / BINS)
-    axes[1, 0].set_title("rent:sf_ca", fontsize=10)
-    grouped_bars(axes[1, 1], llm["pooled"], ss["pooled"], 100 / BINS, legend=True)
-    axes[1, 1].set_title("POOLED (n=100 each)", fontsize=10)
+    for ax, series in zip(axes.flat[:5], llm["by_series"], strict=True):
+        grouped_bars(ax, series, llm["by_series"][series], ss["by_series"][series])
+    grouped_bars(axes[1, 1], "POOLED", llm["pooled"], ss["pooled"], legend=True)
     axes[1, 1].legend(fontsize=7)
 
     for ax, (label, run, color) in zip([axes[1, 2], axes[1, 3]], runs, strict=True):
@@ -104,7 +109,7 @@ def main() -> None:
         ax.text(0.0, 0.98, txt, va="top", ha="left", family="monospace", fontsize=9.5, color=color)
 
     fig.suptitle(
-        "Calibration: LLM kernel vs structured state-space model — same 2024-06 anchor, 20 one-step PITs/series",
+        f"One-step calibration — LLM kernel (anchor {kernel['anchor']}) vs state-space model (anchor {baseline['anchor']})",
         fontsize=13,
     )
     fig.tight_layout(rect=(0, 0, 1, 0.96))
