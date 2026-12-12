@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "423640524825588c4d9c37f50eb08cb011e344eecbddf75e0f1781ebf2a2f23b";
+        "94df58bcf9ccb53d0e15b2f90f87371e840983bd457a0accbbb1bbee6b007896";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -154,6 +154,7 @@
         );
       const get = (n) => e.cases.find((r) => r.pr == n);
       const path = (n) => inv(get(n).inv, "#" + n + " path");
+      const sel = e.interventions.selection;
       const proof = e.proof_invalidation;
       const lean = e.lean_configurations;
       const leanCase = get(lean.case_pr);
@@ -210,7 +211,7 @@
                 unobserved<//
               >
               <${Group} mt="sm"
-                >${link("#opportunities", "Top ten changes")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
+                >${link("#opportunities", "Top ten changes")}${link("#selection", "Test selection")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
               >
             </header>
             ${section(
@@ -659,6 +660,140 @@
               ),
             )}
             ${section(
+              "selection",
+              "Why a Lean patch selected VM tests",
+              p(
+                "On 12 December, ",
+                pr(23799),
+                " changed four lines in a Lean build rule patch. ",
+                link(
+                  "https://github.com/Tinder/bazel-diff/pull/671",
+                  "bazel-diff’s repository mapping logic",
+                ),
+                " treats the ability to resolve a name as a possible dependency. That brought both hardware suites and two staging checks into scope. The patch left both hardware test digests unchanged.",
+              ),
+              p(
+                "Keep the current selector while testing finer hashing. Version 80 missed a real indirect dependency in a small example. Upgrading to 83 selected exactly the same 1,095 tests as 81.1. Neither change solves the problem.",
+              ),
+              table(
+                [
+                  "bazel-diff and options",
+                  "Affected targets",
+                  "Tests in scope",
+                  "Four unrelated checks selected",
+                ],
+                sel.variants.map((v) => [
+                  v.name,
+                  v.targets,
+                  v.tests,
+                  v.four + " / 4",
+                ]),
+                570,
+              ),
+              disclosure(
+                "Trace the dependency paths and cache results",
+                p(
+                  "The ",
+                  job(
+                    { run: sel.original.run, id: sel.original.job },
+                    "original job",
+                  ),
+                  " compared c07a812613 with synthetic merge fb05edb24c. We replayed its ",
+                  link(
+                    repo +
+                      "/blob/" +
+                      sel.original.merge +
+                      "/devinfra/ci/bazel_ci.py#L262-L325",
+                    "selection commands",
+                  ),
+                  " with Bazel 9.3.3 and exported dependency edges. Of 3,587 impacted labels, 3,190 survived filtering. The 1,095 tests include 804 beyond version 80’s selection. This count precedes test tag filtering.",
+                ),
+                p(
+                  "Both test_vm and test_firecracker use the cert-manager release file. The manifest and identity checks reach Node.js. In the ",
+                  link(
+                    "https://github.com/Tinder/bazel-diff/blob/v81.1.0/src/bazel.rs#L4474-L4600",
+                    "selector graph",
+                  ),
+                  ", both external repositories can resolve rules_lean. Changing the archive patch changes its repository hash. Bazel query found no ordinary dependency path from these four checks to Lean or the patch.",
+                ),
+                p(
+                  "Of 21,989 actions compared between ",
+                  inv(sel.queries.inv[0], "base"),
+                  " and ",
+                  inv(sel.queries.inv[1], "merge"),
+                  ", only the action writing the CoreJS proof checker changed its key. Because keys omit input contents, we also compared the execution logs from ",
+                  inv(sel.matched_tests[0].inv, "the base tests"),
+                  " and ",
+                  inv(
+                    sel.matched_tests[2].inv,
+                    "a separate checkout of the merge",
+                  ),
+                  ". The two hardware actions had identical digests and hit disk cache on the merge. The Lean proof-check digest changed. All three tests passed.",
+                ),
+                p(
+                  "The ",
+                  inv(sel.original.inv, "original profile"),
+                  " shows overlapping waits of 164 and 163 seconds for hardware work already running. The 353 and 334 seconds reported by the tests include time before this invocation. The 372-second critical path ended in a Debundle browser test. On the ",
+                  job(
+                    { run: sel.refreshed.run, id: sel.refreshed.job },
+                    "refreshed head",
+                  ),
+                  " both hardware tests hit cache. The ",
+                  inv(sel.refreshed.inv, "43-second critical path"),
+                  " included 35 seconds checking CoreJS axioms. Different bases and cache states preclude a speedup estimate.",
+                ),
+              ),
+              disclosure(
+                "What finer hashing covers",
+                p(
+                  "The last four rows use --fineGrainedHashExternalRepos. Starting with rules_lean alone added eight tests. Hashing Node.js and cert-manager by target cut 198 tests. Four more fixture repositories removed one more. Other paths still reached Lean.",
+                ),
+                p(
+                  "We then followed each check to its first external repositories and selected the 93 with a direct mapping edge to rules_lean. The trial removed 309 tests, including all four checks. No removed test had a Bazel query path to the Debundle Lean tree, rules_lean or the patch. This query cannot establish complete coverage of toolchains or aspects.",
+                ),
+                table(
+                  [
+                    "Separate comment edits",
+                    "Default tests",
+                    "Fine-grained tests",
+                  ],
+                  sel.controls.map((r, i) => [
+                    ["VM test", "Lean source", "Go analyzer"][i],
+                    r.tests,
+                    r.tests,
+                  ]),
+                  436,
+                ),
+                p(
+                  "Each pair selected identical test labels. For the Go edit, 21 other targets left selection and two entered. The 21 had no ordinary query path to Go rules or nogo. The 93 repositories contained 2.38 GB of regular files locally. Measure cold fetches and compare actions on real edits before rollout. The production selector is unchanged.",
+                ),
+              ),
+              disclosure(
+                "Reproduce the false positive without Lean",
+                p(
+                  "A local archive supplies a file. One consumer reads it directly. Another reads it through a second repository. A third uses only an independent pinned file. Change just the patch, then separately change just the independent pin.",
+                ),
+                table(
+                  ["Patch edit", "Direct", "Indirect", "Unrelated"],
+                  [
+                    ["80.0.0", "Yes", "Missed", "No"],
+                    ["81.1.0 and 83.0.0", "Yes", "Yes", "Yes"],
+                    ["All three with finer hashing", "Yes", "Yes", "No"],
+                  ],
+                  475,
+                ),
+                p(
+                  "Every version selected the unrelated consumer when its own pin changed. ",
+                  html`<${Anchor}
+                    download="reproduce-selection.sh"
+                    href=${"data:text/plain;charset=utf-8," + encodeURIComponent(sel.repro.join("\n") + "\n")}
+                    >Download the Bash reproducer<//
+                  >`,
+                  " and run it in an empty directory with Bazelisk, bazel-diff, tar and OpenSSL on PATH. The script checks both paths, exports the selector graph and prints the selected workspace labels.",
+                ),
+              ),
+            )}
+            ${section(
               "follow-up",
               "12 December experiments",
 
@@ -673,7 +808,7 @@
               ),
               p(
                 pr(23799),
-                " narrows the imports in the generated checker. In an unprofiled pair, the check took ",
+                " merged with narrower imports in the generated checker. In an unprofiled pair, the check took ",
                 inv(
                   "00d4cba6-ad48-4da3-87c6-6b443b34af78",
                   "45.14 s with the full Lean import",
@@ -936,7 +1071,9 @@
                 "All PRs · high effort · 20–40 s trial budget · retained storage",
                 "In ",
                 source("devinfra/ci/bazel_ci.py", "the selector"),
-                ", retain a versioned graph and refresh dirty packages and reverse dependencies on both sides of the exact synthetic merge. Include loads, generated inputs, package defaults and removals. Invalidate on repository or option drift. Run the full selector on ambiguity and compare selected actions in shadow before promotion. The 50.6 s empty driver bounds one opportunity.",
+                ", retain a versioned graph and refresh dirty packages and reverse dependencies on both sides of the exact synthetic merge. Include loads, generated inputs, package defaults and removals. Invalidate on repository or option drift. Run the full selector on ambiguity and compare selected actions in shadow before promotion. The 50.6 s empty driver bounds one opportunity. Check ",
+                link("#selection", "repository mapping false positives"),
+                " separately.",
               ),
               row(
                 "4. Avoid compiling the same Lean source in two configurations",
@@ -1026,7 +1163,7 @@
               ),
               row(
                 "10. Prevent unnecessary publication bursts",
-                "Hosted runner waits · narrow build recovery proposed",
+                "Hosted runner waits · narrow build recovery merged",
                 "When eight or more publication jobs overlapped creation of the final successful Bazel job, p90 start delay was 36 s (97 heads), versus 2 s otherwise (1,573). Bursts can also raise PR volume. The ",
                 link("#follow-up", "matrix replay"),
                 " shows a high cost for a fixed cap. Test ",
