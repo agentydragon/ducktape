@@ -192,6 +192,10 @@ func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (dead
 	return deadline, now
 }
 
+func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
+	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}})
+}
+
 func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
@@ -290,7 +294,10 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	observation := &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{
 		ItemId: "provider-item", Text: "\xff",
 	}}}
-	if err := evidence.Record(t.Context(), protocol.WireBytes{Bytes: []byte("response bytes")}, true, observation); err == nil || len(observation.GetSourceSequences()) == 0 {
+	if err := evidence.RecordBatch(t.Context(), []protocol.EvidenceRecord{
+		{Payload: protocol.WireBytes{Bytes: []byte("first")}, SemanticProgress: true},
+		{Payload: protocol.WireBytes{Bytes: []byte("response bytes")}, Observations: []*eventpb.Event{observation}},
+	}); err == nil || len(observation.GetSourceSequences()) == 0 {
 		t.Fatalf("want observation append failure after raw append, err=%v sources=%v", err, observation.GetSourceSequences())
 	}
 	if got, _ := readProviderAttemptLease(t, store, intentID); !got.Equal(initialLease) {
@@ -1247,5 +1254,44 @@ func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testin
 		WHERE id=$1 AND result_json::text=$2 AND provider_has_result_status
 		  AND provider_result_status IS NULL AND NOT provider_has_retry_suppression`, intentID, wire); got != 1 {
 		t.Fatal("unknown status lost its presence bit or changed the retained result")
+	}
+}
+
+func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	id, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := ResponseEvidence{Store: store, Owner: owner, IntentID: id, ProgressLease: time.Minute}
+	records := make([]protocol.EvidenceRecord, 100)
+	for i := range records {
+		delta := &eventpb.TextDelta{ItemId: "item", Text: string(rune('a' + i))}
+		records[i] = protocol.EvidenceRecord{
+			Payload: protocol.WireBytes{Bytes: []byte{byte(i)}}, SemanticProgress: i == 50,
+			Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: delta}}},
+		}
+	}
+	if err := sink.RecordBatch(t.Context(), records); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 301)
+	if err != nil || len(entries) != 300 {
+		t.Fatalf("entries=%d err=%v", len(entries), err)
+	}
+	for i, r := range records {
+		raw, progress, delta := entries[3*i], entries[3*i+1], entries[3*i+2]
+		want, _ := json.Marshal(r.Payload)
+		if !bytes.Equal(raw.Event.GetBoundaryRecord().GetPayload(), want) ||
+			progress.Event.GetExecutionProgress() == nil ||
+			delta.Event.GetTextDelta().GetText() != r.Observations[0].GetTextDelta().GetText() ||
+			len(delta.Event.SourceSequences) != 1 || delta.Event.SourceSequences[0] != raw.Cursor ||
+			delta.Cursor != before.Cursor+uint64(3*i+3) {
+			t.Fatalf("record %d: %v %v %v", i, raw, progress, delta)
+		}
 	}
 }

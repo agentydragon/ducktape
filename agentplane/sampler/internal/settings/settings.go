@@ -47,6 +47,8 @@ type Settings struct {
 	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
 	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
 	ProviderIdleTimeoutSeconds             *int                        `json:"provider_idle_timeout_seconds,omitempty"`
+	ProviderBatchEvents                    *int                        `json:"provider_batch_events,omitempty"`
+	ProviderReadBufferBytes                *int                        `json:"provider_read_buffer_bytes,omitempty"`
 	ProviderProgressLeaseCoalescingSeconds *int                        `json:"provider_progress_lease_coalescing_seconds,omitempty"`
 	ProviderRetryInitialBackoffSeconds     *int                        `json:"provider_retry_initial_backoff_seconds,omitempty"`
 	ProviderRetryMaxBackoffSeconds         *int                        `json:"provider_retry_max_backoff_seconds,omitempty"`

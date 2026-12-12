@@ -22,6 +22,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -375,22 +376,62 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 	if err != nil {
 		return nil, err
 	}
+	if session.pendingJournal != nil {
+		session.pendingJournal = append(session.pendingJournal, wire)
+		return entry, nil
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, session.Cursor, wire); err != nil {
 		return nil, err
 	}
-	if s.eventBlockV2Writes {
-		start := time.Now()
-		err := sealJournalTail(ctx, tx, session.ID, session.Cursor, s.eventBlockProfile)
-		samplermetrics.Phase(ctx, "journal_seal", start)
-		if err != nil {
-			return nil, err
+	return entry, s.finishJournal(ctx, tx, session)
+}
+
+// Flush in bounded groups so the tail packer's lookback still includes the
+// previous partial block. The session cursor and wakeup publish only once.
+func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
+	rows := session.pendingJournal
+	session.pendingJournal = nil
+	through := session.Cursor - uint64(len(rows))
+	for len(rows) > 0 {
+		n := len(rows)
+		if s.eventBlockV2Writes {
+			// Up to TargetEntries-1 older rows can still be waiting for a seal.
+			n = min(n, eventblock.MaxEntries-s.eventBlockProfile.TargetEntries+1)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry)
+			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`, session.ID, through, pq.ByteaArray(rows[:n])); err != nil {
+			return err
+		}
+		through += uint64(n)
+		rows = rows[n:]
+		if len(rows) > 0 {
+			if err := s.sealTail(ctx, tx, session.ID, through); err != nil {
+				return err
+			}
 		}
 	}
+	return s.finishJournal(ctx, tx, session)
+}
+
+func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uint64) error {
+	if !s.eventBlockV2Writes {
+		return nil
+	}
+	start := time.Now()
+	err := sealJournalTail(ctx, tx, id, through, s.eventBlockProfile)
+	samplermetrics.Phase(ctx, "journal_seal", start)
+	return err
+}
+
+func (s *Store) finishJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if err := s.sealTail(ctx, tx, session.ID, session.Cursor); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
-		return nil, err
+		return err
 	}
 	if err := notify(ctx, tx); err != nil {
-		return nil, err
+		return err
 	}
-	return entry, nil
+	return nil
 }

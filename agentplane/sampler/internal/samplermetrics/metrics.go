@@ -168,13 +168,12 @@ func Phase(ctx context.Context, name string, start time.Time) {
 	defaultMetrics().phase.Record(ctx, time.Since(start).Seconds(), label("phase", name))
 }
 
-func Transaction(ctx context.Context, start time.Time, err error) {
+func Transaction(ctx context.Context, start time.Time, size int, err error) {
 	i := defaultMetrics()
 	outcome := "error"
 	if err == nil {
 		outcome = "ok"
-		// ResponseEvidence.Record commits one provider payload with its observations.
-		i.batch.Record(ctx, 1)
+		i.batch.Record(ctx, int64(size))
 	}
 	i.transaction.Record(ctx, time.Since(start).Seconds(), label("outcome", outcome))
 }

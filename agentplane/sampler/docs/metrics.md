@@ -5,12 +5,13 @@ Use rates over several minutes for histograms and counters. Sum backlog counts
 across replicas and take the maximum age. Series identify service instances.
 They carry no session, request, or model identifiers.
 
-## Responses streams
+## Provider streams
 
-These instruments cover streamed Responses calls with evidence recording enabled.
+These instruments cover Responses, Chat Completions and Anthropic Messages
+streams with evidence recording enabled.
 The names below use Prometheus unit and counter suffixes.
 
-- `sampler_provider_generation_seconds` measures the provider's difference between
+- For Responses only, `sampler_provider_generation_seconds` measures the difference between
   completed_at and created_at. `sampler_provider_completion_lag_seconds` measures
   wall time from completed_at until the sampler parses response.completed.
   Missing or invalid timestamp pairs are omitted. Clock skew and timestamp
@@ -30,7 +31,7 @@ The names below use Prometheus unit and counter suffixes.
 - `sampler_evidence_transaction_seconds` covers provider evidence writes across
   protocols, including HTTP headers and wire reads, by outcome (ok or error).
   `sampler_evidence_batch_size` counts provider payloads per successful transaction.
-  The synchronous writer currently commits one payload with its observations.
+  Headers and raw transport reads still commit separately before parsing.
 - `sampler_evidence_phase_seconds` splits writes by phase. begin_and_name includes
   pool acquisition, BEGIN and transaction naming. owner_lock includes the header
   query. attempt checks the lease and may renew it. session loads session state.
@@ -46,3 +47,19 @@ For an incident, compare the p95 completion lag with the p95 generation time.
 If lag rises, check wire-to-projection and the storage phases. A high completion
 lag alone can include network buffering. For a single thread, use the
 [journal matching procedure](stream_latency.md) to correlate exact attempts.
+
+## Tuning buffered writes
+
+Set these optional central sampler fields in the environment's `central_sampler`
+configuration. Omitting them leaves the defaults in the sampler binary.
+
+| Setting                      | Default |      Range | Effect                                                                 |
+| ---------------------------- | ------: | ---------: | ---------------------------------------------------------------------- |
+| `provider_batch_events`      |     128 |     1–4096 | Maximum parsed events per transaction. Set 1 for single-event commits. |
+| `provider_read_buffer_bytes` |   32768 | 16–1048576 | Size of the SSE reader buffer in bytes.                                |
+
+The reader flushes before another read, on a terminal frame or on failure.
+It never waits to fill a batch. One event can span multiple reads, so the
+buffer size does not cap the size of an individual event. The existing 64 MiB
+provider stream limit still applies. The journal may split bulk inserts to
+fit the block packer's lookback within the same transaction.
