@@ -582,10 +582,16 @@ the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
     (originals : List CoreJS.Module) where
   installed : Program
-  strength : Strength
-  holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+  proof : MoveProof promises baseline installed
   publicExports : PreservesPublicExports originals baseline installed
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
+
+def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
+  layout.proof.strength
+
+theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :
+    layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed :=
+  layout.proof.holds
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -682,7 +688,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed
+           layout := { installed, proof := .behavioral .runs (Strength.Holds.refl .runs _ installed)
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -817,8 +823,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
     installed := candidate
-    strength := checked.strength
-    holds := checked.holds
+    proof := checked.proof
     allOutcomesFailure := checked.allOutcomesFailure
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
