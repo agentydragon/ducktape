@@ -1,31 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { dumpParsed } from "../../frontend/annotated_estree.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
+
+function parseSource(source) {
+  const file = path.join(process.env.TEST_TMPDIR, "projection.mjs");
+  writeFileSync(file, source);
+  return parseModule(file);
+}
 
 for (const [file, ordinal] of process.argv.slice(2).map((s) => s.split(":"))) {
-  const text = readFileSync(file, "utf8");
-  const ast = acorn.parse(text, { ecmaVersion: "latest", sourceType: "module" });
+  const ast = parseModule(file);
   const unit = topLevelStatements(ast)[Number(ordinal)];
-  const labels = [];
-  function walk(node) {
-    if (!node || typeof node !== "object") return;
-    if (node.type === "LabeledStatement") labels.push(node);
-    for (const value of Object.values(node)) {
-      if (typeof value === "object") Array.isArray(value) ? value.forEach(walk) : walk(value);
-    }
-  }
-  walk(unit.node);
+  const sites = JSON.parse(execFileSync(process.env.NATIVE_JS, ["label-sites", file]));
+  const labels = sites.filter(({ start, end }) => unit.start <= start && end <= unit.end);
   assert.equal(labels.length, 1);
+  const [{ name, start, end }] = labels;
   // Preserve the original labeled statement byte for byte, but project it out
   // of its enclosing function. This measures lowering, not whole-library execution.
-  const source = text.slice(labels[0].start, labels[0].end);
-  const parsed = parseModule(source, acorn.parse, eslintScope);
-  const snapshot = dumpParsed(parsed, { includeOpaqueCaptures: true });
+  const source = ast.sourceText.slice(start, end);
+  const snapshot = parseSource(source);
+  assert.equal(snapshot.body[0].label.name, name);
   const input = path.join(process.env.TEST_TMPDIR, `label-${ordinal}.json`);
   writeFileSync(input, JSON.stringify(snapshot));
   const census = JSON.parse(execFileSync(process.env.COREJS, ["--lowering-census", input], { encoding: "utf8" }));
@@ -36,7 +33,7 @@ for (const [file, ordinal] of process.argv.slice(2).map((s) => s.split(":"))) {
       cause: { kind: "unsupported_global", name: "nonASCIIwhitespace" },
     },
   ]);
-  console.log(JSON.stringify({ file, ordinal, label: labels[0].label.name, census }));
+  console.log(JSON.stringify({ file, ordinal, label: name, census }));
 
   // Supply explicit lexical collaborators to exercise the unchanged loop in a
   // small receiver. The corpus module and its actual globals are not modeled.
@@ -59,7 +56,7 @@ for (const [file, ordinal] of process.argv.slice(2).map((s) => s.split(":"))) {
       node = ["throw", `${typeof e}:${e}`];
     }
     const astInput = path.join(process.env.TEST_TMPDIR, "label-program.jsonl");
-    writeFileSync(astInput, JSON.stringify(dumpParsed(parseModule(program, acorn.parse, eslintScope))) + "\n");
+    writeFileSync(astInput, JSON.stringify(parseSource(program)) + "\n");
     const result = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astInput], { encoding: "utf8" }));
     assert.deepEqual([result.end, result.detail], node);
   }
