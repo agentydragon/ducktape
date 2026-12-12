@@ -37,6 +37,34 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &controllerDatabase))
 }
 
+func TestStaleBindingCannotExpireOrPublishStatus(t *testing.T) {
+	ctx := t.Context()
+	store, err := identitystore.Open(ctx, controllerDatabase.Clone(t), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	r := &Reconciler{Policies: store}
+	now := time.Now()
+	expires := metav1.NewTime(now.Add(-time.Minute))
+	binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "renewed"}, Spec: policyapi.PolicyBindingSpec{ExpiresAt: &expires}}
+	insertPolicy(t, store, binding)
+	oldGeneration := *binding
+	binding.Spec.ExpiresAt = nil
+	updateStoredPolicy(t, store, binding)
+	oldUID := oldGeneration
+	oldUID.Generation = binding.Generation
+	oldUID.UID = types.UID(uuid.NewString())
+	for change, stale := range map[string]*policyapi.PolicyBinding{"generation": &oldGeneration, "uid": &oldUID} {
+		if _, _, err := expireBinding(ctx, store, stale, now); !errors.Is(err, identitystore.ErrPolicyChanged) {
+			t.Fatalf("expiry with stale %s: %v", change, err)
+		}
+		if err := r.databaseBindingStatus(ctx, stale, expansion{reason: "Applied"}); !errors.Is(err, identitystore.ErrPolicyChanged) {
+			t.Fatalf("status with stale %s: %v", change, err)
+		}
+	}
+}
+
 func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	ctx := t.Context()
 	store, err := identitystore.Open(ctx, controllerDatabase.Clone(t), 4)
@@ -45,9 +73,8 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	}
 	defer store.Close()
 	const namespace = "policy-test"
-	bindingUID, setUID := uuid.New(), uuid.New()
 	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "binding", Namespace: namespace, UID: types.UID(bindingUID.String()), Generation: 3},
+		ObjectMeta: metav1.ObjectMeta{Name: "binding", Namespace: namespace, Generation: 3},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}, PolicySets: []string{"set"},
 		},
@@ -56,25 +83,11 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 		}}},
 	}
 	set := &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "set", Namespace: namespace, UID: types.UID(setUID.String()), Generation: 2},
+		ObjectMeta: metav1.ObjectMeta{Name: "set", Namespace: namespace, Generation: 2},
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "read"}}},
 	}
-	record := func(kind identitystore.PolicyKind, name string, uid uuid.UUID, object any) *identitystore.PolicyRecord {
-		t.Helper()
-		data, err := json.Marshal(object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return &identitystore.PolicyRecord{Kind: kind, Name: name, UID: uid, Object: data}
-	}
-	if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		if err := tx.Insert(record(identitystore.Set, set.Name, setUID, set)); err != nil {
-			return err
-		}
-		return tx.Insert(record(identitystore.Binding, binding.Name, bindingUID, binding))
-	}); err != nil {
-		t.Fatal(err)
-	}
+	insertPolicy(t, store, set)
+	insertPolicy(t, store, binding)
 
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "bound", UID: "sa-uid"}}
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "read"}}
@@ -109,12 +122,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	}
 	expires := metav1.NewTime(time.Now().Add(-time.Minute))
 	binding.Spec.ExpiresAt = &expires
-	binding.Generation++
-	if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		return tx.Update(record(identitystore.Binding, binding.Name, bindingUID, binding))
-	}); err != nil {
-		t.Fatal(err)
-	}
+	updateStoredPolicy(t, store, binding)
 	if seconds, err := store.PolicyBindingExpiryOverdue(ctx); err != nil || seconds < 59 {
 		t.Fatalf("expiry overdue before cleanup = %g, %v", seconds, err)
 	}
