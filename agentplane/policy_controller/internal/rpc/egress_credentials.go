@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -32,14 +33,14 @@ func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialS
 }
 
 func credentialMessage(object *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
-	out := &policypb.EgressCredential{
-		Identity: identity(object.ObjectMeta), Generation: object.Generation,
-		ResourceVersion: object.ResourceVersion, Spec: &policypb.EgressCredentialSpec{},
-	}
-	if err := convert(object.Spec, out.Spec); err != nil {
+	spec, err := resourceproto.Encode(object.Spec, &policypb.EgressCredentialSpec{})
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &policypb.EgressCredential{
+		Identity: identity(object.ObjectMeta), Generation: object.Generation,
+		ResourceVersion: object.ResourceVersion, Spec: spec,
+	}, nil
 }
 
 func credentialRecordMessage(record identitystore.PolicyRecord) (*policypb.EgressCredential, error) {

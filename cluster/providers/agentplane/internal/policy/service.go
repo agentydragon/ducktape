@@ -7,6 +7,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"google.golang.org/grpc"
@@ -69,7 +70,7 @@ func egressCredentialUID(service PolicyService) getReferenceUID {
 }
 
 func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
-	spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +124,7 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}

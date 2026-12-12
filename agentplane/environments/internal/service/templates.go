@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -159,15 +160,11 @@ func templateSpec(raw *structpb.Struct) (*templatespec.SandboxTemplateSpec, erro
 }
 
 func templateMessage(template recordstore.Template) (*environmentpb.EnvironmentTemplate, error) {
-	encoded, err := json.Marshal(template.Spec)
+	spec, err := resourceproto.Encode(template.Spec, &structpb.Struct{})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
 	}
-	var spec structpb.Struct
-	if err := protojson.Unmarshal(encoded, &spec); err != nil {
-		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
-	}
-	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: &spec}, nil
+	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: spec}, nil
 }
 
 func templateError(ctx context.Context, err error) error {

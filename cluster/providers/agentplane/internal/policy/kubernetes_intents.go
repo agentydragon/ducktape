@@ -5,6 +5,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -43,7 +44,7 @@ func managedServiceAccountOperations(service policypb.PolicyServiceClient) recor
 	return records.Operations[*v1alpha1.ManagedServiceAccount, *resourcepb.ManagedServiceAccountSpec]{
 		Kind: v1alpha1.ManagedServiceAccountGroupVersionKind,
 		Desired: func(_ context.Context, cr *v1alpha1.ManagedServiceAccount, _ *resourcepb.ManagedServiceAccountSpec) (*resourcepb.ManagedServiceAccountSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &resourcepb.ManagedServiceAccountSpec{})
+			return resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.ManagedServiceAccountSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ManagedServiceAccountSpec], error) {
 			response, err := service.GetManagedServiceAccount(ctx, &policypb.GetManagedServiceAccountRequest{Name: name, CreateIdempotencyKey: createKey})
@@ -74,7 +75,7 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 		Kind:                    v1alpha1.ServiceAccountGrantGroupVersionKind,
 		ResolvePreviousOnUpdate: true,
 		Desired: func(ctx context.Context, cr *v1alpha1.ServiceAccountGrant, previous *resourcepb.ServiceAccountGrantSpec) (*resourcepb.ServiceAccountGrantSpec, error) {
-			spec, err := records.ToProto(cr.Spec.ForProvider, &resourcepb.ServiceAccountGrantSpec{})
+			spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.ServiceAccountGrantSpec{})
 			if err != nil {
 				return nil, err
 			}
@@ -131,7 +132,7 @@ func kubernetesRoleSetOperations(service policypb.PolicyServiceClient) records.O
 	return records.Operations[*v1alpha1.KubernetesRoleSet, *resourcepb.KubernetesRoleSetSpec]{
 		Kind: v1alpha1.KubernetesRoleSetGroupVersionKind,
 		Desired: func(_ context.Context, cr *v1alpha1.KubernetesRoleSet, _ *resourcepb.KubernetesRoleSetSpec) (*resourcepb.KubernetesRoleSetSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &resourcepb.KubernetesRoleSetSpec{})
+			return resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.KubernetesRoleSetSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.KubernetesRoleSetSpec], error) {
 			response, err := service.GetKubernetesRoleSet(ctx, &policypb.GetKubernetesRoleSetRequest{Name: name, CreateIdempotencyKey: createKey})
@@ -160,7 +161,7 @@ func egressCredentialOperations(service policypb.PolicyServiceClient) records.Op
 	return records.Operations[*v1alpha1.EgressCredential, *policypb.EgressCredentialSpec]{
 		Kind: v1alpha1.EgressCredentialGroupVersionKind,
 		Desired: func(_ context.Context, cr *v1alpha1.EgressCredential, _ *policypb.EgressCredentialSpec) (*policypb.EgressCredentialSpec, error) {
-			return records.ToProto(cr.Spec.ForProvider, &policypb.EgressCredentialSpec{})
+			return resourceproto.Encode(cr.Spec.ForProvider, &policypb.EgressCredentialSpec{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*policypb.EgressCredentialSpec], error) {
 			response, err := service.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: name, CreateIdempotencyKey: createKey})

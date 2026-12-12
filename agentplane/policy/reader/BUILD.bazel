@@ -19,6 +19,7 @@ go_library(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/resolution",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/proto/resourceproto",
         "//agentplane/watchhealth",
         "@com_github_sethvargo_go_retry//:go-retry",
         "@io_k8s_apimachinery//pkg/api/meta",
@@ -30,8 +31,6 @@ go_library(
         "@io_k8s_client_go//util/workqueue",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
-        "@org_golang_google_protobuf//encoding/protojson",
-        "@org_golang_google_protobuf//proto",
     ],
 )
 

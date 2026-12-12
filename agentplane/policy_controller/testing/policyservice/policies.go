@@ -1,7 +1,6 @@
 package policyservice
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -9,17 +8,13 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	"google.golang.org/protobuf/encoding/protojson"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/protobuf/proto"
 )
 
 func encodeSpec(t *testing.T, spec any, wire proto.Message) {
 	t.Helper()
-	doc, err := json.Marshal(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := protojson.Unmarshal(doc, wire); err != nil {
+	if _, err := resourceproto.Encode(spec, wire); err != nil {
 		t.Fatal(err)
 	}
 }
