@@ -19,7 +19,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -122,96 +121,6 @@ type Options struct {
 	WakeExecutors sets.Set[string]
 	// TemplateWriters may read and write templates.
 	TemplateWriters sets.Set[string]
-}
-
-// Methods admits workload SVID Identities to inventory and resume; direct service roles are
-// granted separately. Component-only rules have no workload resolver.
-func Methods(resolver *auth.SVIDResolver) auth.Methods {
-	rule, err := auth.Services(nil)
-	if err != nil {
-		panic(err) // An empty allowlist is always valid.
-	}
-	diagnostics, err := auth.Services([]string{peertls.AppURI})
-	if err != nil {
-		panic(err)
-	}
-	identityRead := rule
-	if resolver != nil {
-		identityRead = auth.AnySubject(resolver)
-	}
-	return auth.Methods{
-		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
-		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
-		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             rule,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    rule,
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     identityRead,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    identityRead,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         rule,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     identityRead,
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    identityRead,
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      rule,
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   rule,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    rule,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               rule,
-		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               rule,
-		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            rule,
-		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:            rule,
-		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:            rule,
-	}
-}
-
-// WithServiceCallers adds the EnvironmentService's independent direct component roles. A service
-// allowlist only admits the certificate at the RPC boundary; handlers still check the matching
-// role before returning inventory or making a mutation.
-func WithServiceCallers(
-	methods auth.Methods,
-	readers, managers, launchers, operators, wakeExecutors []string,
-) (auth.Methods, error) {
-	var err error
-	templateCallers := append(slices.Clone(managers), launchers...)
-	templateCallers = slices.Compact(slices.Sorted(slices.Values(templateCallers)))
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
-	}, readers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName,
-	}, managers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName,
-	}, templateCallers)
-	if err != nil {
-		return nil, err
-	}
-	methods, err = methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName,
-	}, wakeExecutors)
-	if err != nil {
-		return nil, err
-	}
-	return methods.WithServiceCallers([]string{
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName,
-	}, operators)
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
