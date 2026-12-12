@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import grpc
 import pytest
@@ -1242,6 +1242,98 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await expect(page.get_by_role("switch", name="Show archived threads", exact=True)).not_to_be_checked()
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
+
+
+async def test_archive_closes_session_and_historical_threads_keep_archive_state(
+    thread_browser: ThreadBrowser, session_dispatcher: SessionDispatcherClient
+) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    thread_id = source.session_id
+    source.attached.active_turn_id = ""
+    completed = source.append(
+        event_pb2.Event(
+            turn_completed=event_pb2.TurnCompleted(turn_id="test-browser-turn", status=event_pb2.TURN_STATUS_COMPLETED)
+        )
+    )
+    await expect_projected_cursor(page, completed.cursor)
+
+    sidebar = page.locator("nav.agentplane-sidebar")
+    archive = sidebar.get_by_role("button", name="Archive Browser thread", exact=True)
+    await expect(archive).to_be_enabled()
+    await archive.click()
+    await expect(
+        page.get_by_text(
+            "Thread archived. Showing retained thread history; sending and runtime controls are unavailable.",
+            exact=True,
+        )
+    ).to_be_visible()
+    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response.raise_for_status()
+    session = response.json()["session"]
+    assert session["status"]["archived"] is True
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+
+    rejected = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
+        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    )
+    assert rejected.status_code == 400, rejected.text
+    reopen_while_archived = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    )
+    assert reopen_while_archived.status_code == 400, reopen_while_archived.text
+
+    async with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+    ) as unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    assert (await unarchive_response.value).status == 200
+    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response.raise_for_status()
+    session = session_response.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    assert reopened.status_code == 200, reopened.text
+    session = reopened.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_OPEN"
+
+    historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
+    await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
+    await thread_browser.store.rename(historical_id, "Test historical thread")
+    archive_historical = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    )
+    assert archive_historical.status_code == 200, archive_historical.text
+    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+
+    sessions = await session_dispatcher.unary(
+        session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
+    )
+    assert str(historical_id) not in {row.session_id for row in sessions.sessions}
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
+    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
+    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
+    async with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
+        )
+    ) as historical_unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    historical_unarchive = await historical_unarchive_response.value
+    assert historical_unarchive.status == 200
+    assert (await historical_unarchive.json())["thread"]["archived"] is False
+
+    historical_threads = await session_dispatcher.unary(
+        session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
+    )
+    historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
+    assert historical.archived is False
+    assert await thread_browser.event_logs.events(historical_id, limit=100) == source.entries
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
