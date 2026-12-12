@@ -1,12 +1,10 @@
 .agentplane-icon-with-badges {
-  /* Reserve the lower corners even with no attachments. The end fits two resource glyphs. */
+  /* Badges hug the bottom of the glyph; their width does not push the label away. */
   position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
-  box-sizing: border-box;
-  inline-size: 2.5rem;
-  padding-inline-start: 0.3rem;
+  justify-content: center;
+  inline-size: 1.25rem;
   flex: none;
 }
 
@@ -15,13 +13,13 @@
   position: absolute;
   inset-block-end: 0;
   display: inline-flex;
-  transform: translateY(35%);
+  transform: translateY(50%);
 }
 .agentplane-icon-lower-start {
-  inset-inline-start: 0;
+  inset-inline-start: -0.125rem;
 }
 .agentplane-icon-lower-end {
-  inset-inline-start: 1rem;
+  inset-inline-end: -0.125rem;
 }
 
 .agentplane-icon-badge {
