@@ -134,7 +134,7 @@ func TestContentReadsVerifyStoredHash(t *testing.T) {
 	}
 }
 
-func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
+func TestContentAndContextAcrossBatches(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -142,7 +142,7 @@ func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
 	}
 	defer tx.Rollback()
 	store := New(t.Context(), tx, providerrequest.ContentReferences)
-	ids := make([]content.ContentID, 257)
+	ids := make([]content.ContentID, batchSize+2)
 	for index := range ids {
 		id, err := store.PutContent(content.ContentText, json.RawMessage(fmt.Sprintf(`"value-%03d"`, index)))
 		if err != nil {
@@ -156,5 +156,34 @@ func TestPrefetchHandlesMoreThanOneBoundedBatch(t *testing.T) {
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
 	if err := reader.Prefetch(ids); err != nil {
 		t.Fatalf("Prefetch(%d roots): %v", len(ids), err)
+	}
+
+	const api = protocol.APIStyleResponses
+	prefix, err := store.StoreContext(api, ids[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	appended, err := store.AppendContextIDs(api, prefix, 1, ids[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete, err := store.StoreContext(api, ids)
+	if err != nil || complete != appended {
+		t.Fatalf("full context root = %q, %v, want appended root %q", complete, err, appended)
+	}
+	// A second branch shares the first item and diverges across two batches.
+	branch := append([]content.ContentID{ids[0]}, ids...)
+	other, err := store.StoreContext(api, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		root string
+		want []content.ContentID
+	}{{appended, ids}, {other, branch}} {
+		got, err := reader.LoadContext(check.root)
+		if err != nil || !reflect.DeepEqual(got, check.want) {
+			t.Fatalf("LoadContext(%s) = %d records, %v, want %d in original order", check.root, len(got), err, len(check.want))
+		}
 	}
 }
