@@ -21,7 +21,6 @@ async def test_compact_session_metadata(visual: VisualHarness, width: int) -> No
             await page.get_by_role("button", name="Session list", exact=True).click()
         row = page.get_by_role("link", name=re.compile("Compare two captured versions"))
         await expect(row).to_be_visible()
-        await view.capture(name="sidebar")
         if width > 600:
             resize = page.get_by_role("separator", name="Resize session list", exact=True)
             await resize.focus()
@@ -32,7 +31,6 @@ async def test_compact_session_metadata(visual: VisualHarness, width: int) -> No
             assert date is not None
             assert abs(harness["y"] - date["y"]) < 1
             assert harness["x"] + harness["width"] <= date["x"]
-            await view.capture(name="wide_sidebar")
             await resize.press("Home")
             harness = await row.get_by_text("Codex CLI", exact=True).bounding_box()
             title = await row.get_by_text("Compare two captured versions", exact=True).bounding_box()
@@ -43,6 +41,7 @@ async def test_compact_session_metadata(visual: VisualHarness, width: int) -> No
             await view.capture(name="narrow_sidebar")
             await resize.press("End")
         else:
+            await view.capture(name="sidebar")
             await row.click()
 
         transcript = page.get_by_role("region", name="Session transcript", exact=True)
