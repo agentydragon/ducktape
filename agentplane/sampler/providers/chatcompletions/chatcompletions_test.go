@@ -19,9 +19,11 @@ type observationSink struct {
 	progress []bool
 }
 
-func (s *observationSink) Record(_ context.Context, _ protocol.ProviderEvidence, semanticProgress bool, events ...*eventpb.Event) error {
-	s.events = append(s.events, events...)
-	s.progress = append(s.progress, semanticProgress)
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	for _, r := range records {
+		s.events = append(s.events, r.Observations...)
+		s.progress = append(s.progress, r.SemanticProgress)
+	}
 	return nil
 }
 

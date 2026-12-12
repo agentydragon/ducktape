@@ -30,7 +30,10 @@ The names below use Prometheus unit and counter suffixes.
 - `sampler_evidence_transaction_seconds` covers provider evidence writes across
   protocols, including HTTP headers and wire reads, by outcome (ok or error).
   `sampler_evidence_batch_size` counts provider payloads per successful transaction.
-  The synchronous writer currently commits one payload with its observations.
+  The Responses reader commits up to 128 complete parsed events from one
+  32 KiB buffer with their observations. It flushes before another read, on a
+  terminal event, or on a parse error. HTTP headers and raw transport reads
+  still commit separately before parsing. A single event can span many reads.
 - `sampler_evidence_phase_seconds` splits writes by phase. begin_and_name includes
   pool acquisition, BEGIN and transaction naming. owner_lock includes the header
   query. attempt checks the lease and may renew it. session loads session state.

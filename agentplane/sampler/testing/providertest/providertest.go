@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -77,20 +76,23 @@ type EvidenceRecorder struct {
 	Fail func(protocol.ProviderEvidence) error
 }
 
-func (r *EvidenceRecorder) Record(_ context.Context, evidence protocol.ProviderEvidence, semanticProgress bool, _ ...*eventpb.Event) error {
-	if r.Fail != nil {
-		if err := r.Fail(evidence); err != nil {
-			return err
+func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	for _, record := range records {
+		evidence := record.Payload
+		if r.Fail != nil {
+			if err := r.Fail(evidence); err != nil {
+				return err
+			}
 		}
-	}
-	if semanticProgress {
-		r.SemanticProgress++
-	}
-	switch value := evidence.(type) {
-	case protocol.HTTPResponseHead:
-		r.HeadRecorded = true
-	case protocol.WireBytes:
-		r.Wire = append(r.Wire, value.Bytes...)
+		if record.SemanticProgress {
+			r.SemanticProgress++
+		}
+		switch value := evidence.(type) {
+		case protocol.HTTPResponseHead:
+			r.HeadRecorded = true
+		case protocol.WireBytes:
+			r.Wire = append(r.Wire, value.Bytes...)
+		}
 	}
 	return nil
 }

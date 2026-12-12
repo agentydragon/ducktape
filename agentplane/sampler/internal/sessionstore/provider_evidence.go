@@ -7,6 +7,7 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -18,8 +19,12 @@ type ResponseEvidence struct {
 	ProgressLease time.Duration
 }
 
-func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
-	if semanticProgress && e.ProgressLease <= 0 {
+func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
+	semanticProgress := false
+	for _, r := range records {
+		semanticProgress = semanticProgress || r.SemanticProgress
+	}
+	if len(records) == 0 || (semanticProgress && e.ProgressLease <= 0) {
 		return protocol.ErrInvalid
 	}
 	start := time.Now()
@@ -73,23 +78,30 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 		}
 		samplermetrics.Phase(ctx, "session", step)
 		step = time.Now()
-		sources, err := e.Store.recordEvidenceWithSources(ctx, tx, conversation, session, e.IntentID, payload.Kind(), eventpb.ExecutionProgress_PHASE_RECEIVED, payload)
-		if err != nil {
+		session.pendingJournal = make([][]byte, 0, 3*len(records))
+		for _, record := range records {
+			payload, observations := record.Payload, record.Observations
+			sources, err := e.Store.recordEvidenceWithSources(ctx, tx, conversation, session, e.IntentID, payload.Kind(), eventpb.ExecutionProgress_PHASE_RECEIVED, payload)
+			if err != nil {
+				return err
+			}
+			if conversation.Pending.Kind == PendingIntentSampling {
+				if err := recordSamplingStartedItems(ctx, tx, e.IntentID, sources, observations); err != nil {
+					return err
+				}
+			}
+			for _, observation := range observations {
+				if observation == nil {
+					continue
+				}
+				observation.SourceSequences = sources
+				if _, err := e.Store.appendEvent(ctx, tx, session, observation); err != nil {
+					return err
+				}
+			}
+		}
+		if err := e.Store.flushJournal(ctx, tx, session); err != nil {
 			return err
-		}
-		if conversation.Pending.Kind == PendingIntentSampling {
-			if err := recordSamplingStartedItems(ctx, tx, e.IntentID, sources, observations); err != nil {
-				return err
-			}
-		}
-		for _, observation := range observations {
-			if observation == nil {
-				continue
-			}
-			observation.SourceSequences = sources
-			if _, err := e.Store.appendEvent(ctx, tx, session, observation); err != nil {
-				return err
-			}
 		}
 		samplermetrics.Phase(ctx, "append", step)
 		finished = time.Now()
@@ -98,6 +110,6 @@ func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.Provider
 	if !finished.IsZero() {
 		samplermetrics.Phase(ctx, "commit", finished)
 	}
-	samplermetrics.Transaction(ctx, start, err)
+	samplermetrics.Transaction(ctx, start, len(records), err)
 	return err
 }

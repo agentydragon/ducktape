@@ -226,7 +226,34 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks, stream *samplermetrics.Stream) (*Response, error) {
 	result := &Response{}
-	lineReader := bufio.NewReader(reader)
+	// The buffer bounds the bytes assembled after the first (possibly split)
+	// event. Never wait for a fuller batch or read ahead of durable evidence.
+	const maxBatchEvents = 128
+	lineReader := bufio.NewReaderSize(reader, 32<<10)
+	var pending []protocol.EvidenceRecord
+	flush := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+		if err := protocol.RecordProviderBatch(ctx, evidence, pending); err != nil {
+			return err
+		}
+		if stream != nil {
+			for _, record := range pending {
+				stream.Persisted(len(record.Observations) > 0)
+			}
+		}
+		for _, record := range pending {
+			if record.SemanticProgress && hooks.Progress != nil {
+				if err := hooks.Progress(); err != nil {
+					return err
+				}
+			}
+		}
+		clear(pending)
+		pending = pending[:0]
+		return nil
+	}
 	var dataLines []string
 	seenItemTransitions := map[string]struct{}{}
 	var projector observationProjector
@@ -303,21 +330,21 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			eventErr = responseFailureError(event, map[string]any{"terminal": event, "events": result.Events})
 		}
 		if evidence != nil {
-			if err := protocol.RecordProviderEvidence(ctx, evidence, payload, semanticProgress, observations...); err != nil {
-				return err
-			}
-			if stream != nil {
-				stream.Persisted(len(observations) > 0)
-			}
-			if semanticProgress && hooks.Progress != nil {
-				if err := hooks.Progress(); err != nil {
-					return err
-				}
-			}
+			pending = append(pending, protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations})
 		}
 		return eventErr
 	}
 	for {
+		// ReadString can refill on a partial line. Flush the valid prefix before
+		// that refill, including when the next frame spans two transport reads.
+		if len(pending) > 0 {
+			buffered, _ := lineReader.Peek(lineReader.Buffered())
+			if len(pending) >= maxBatchEvents || bytes.IndexByte(buffered, '\n') < 0 {
+				if err := flush(); err != nil {
+					return nil, err
+				}
+			}
+		}
 		line, err := lineReader.ReadString('\n')
 		if len(line) > 0 {
 			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
@@ -325,6 +352,10 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				dataLines = append(dataLines, strings.TrimLeft(line[5:], " \t"))
 			} else if line == "" {
 				if dispatchErr := dispatch(); dispatchErr != nil {
+					// Persist valid preceding events even on a malformed frame.
+					if err := flush(); err != nil {
+						return nil, err
+					}
 					if errors.Is(dispatchErr, errProviderComplete) {
 						return result, nil
 					}

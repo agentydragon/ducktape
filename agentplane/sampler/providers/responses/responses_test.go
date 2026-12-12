@@ -910,10 +910,20 @@ func TestToolInputStreamingUsesCallIdentity(t *testing.T) {
 	}
 }
 
-type streamObservations struct{ events []*eventpb.Event }
+type streamObservations struct {
+	events  []*eventpb.Event
+	batches []int
+	fail    error
+}
 
-func (s *streamObservations) Record(_ context.Context, _ protocol.ProviderEvidence, _ bool, events ...*eventpb.Event) error {
-	s.events = append(s.events, events...)
+func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	s.batches = append(s.batches, len(records))
+	if s.fail != nil {
+		return s.fail
+	}
+	for _, r := range records {
+		s.events = append(s.events, r.Observations...)
+	}
 	return nil
 }
 
@@ -945,5 +955,51 @@ data: {"type":"response.completed","response":{"status":"completed","output":[]}
 	}
 	if got := recorder.events[3].GetToolArguments().GetArgumentsJson(); got != `{"source":"first second"}` {
 		t.Fatalf("final arguments: %s", got)
+	}
+}
+
+func TestBufferedResponseBatches(t *testing.T) {
+	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	for _, tc := range []struct {
+		name, input string
+		want        []int
+		success     bool
+	}{
+		{"hundred", strings.Repeat(delta, 99) + done, []int{100}, true},
+		{"cap", strings.Repeat(delta, 129) + done, []int{128, 2}, true},
+		{"malformed", delta + "data: {\n\n", []int{1}, false},
+		{"truncated", delta + "data: {", []int{1}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &streamObservations{}
+			_, err := readStream(t.Context(), strings.NewReader(tc.input), sink, protocol.ProviderHooks{}, nil)
+			if (err == nil) != tc.success || !slices.Equal(sink.batches, tc.want) {
+				t.Fatalf("batches %v, err %v", sink.batches, err)
+			}
+		})
+	}
+	sink := &streamObservations{fail: errors.New("commit failed")}
+	_, err := readStream(t.Context(), strings.NewReader(delta+done), sink, protocol.ProviderHooks{Progress: func() error { t.Fatal("progress before commit"); return nil }}, nil)
+	if !errors.Is(err, sink.fail) || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) || !slices.Equal(sink.batches, []int{2}) {
+		t.Fatalf("batches %v, err %v", sink.batches, err)
+	}
+}
+
+type checkedRefill func([]byte) (int, error)
+
+func (f checkedRefill) Read(b []byte) (int, error) { return f(b) }
+
+func TestResponseFlushesBeforeReadingPartialLineRemainder(t *testing.T) {
+	sink := &streamObservations{}
+	next := checkedRefill(func(b []byte) (int, error) {
+		if !slices.Equal(sink.batches, []int{1}) {
+			t.Fatalf("read before flush: %v", sink.batches)
+		}
+		return copy(b, "ta: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"), io.EOF
+	})
+	_, err := readStream(t.Context(), io.MultiReader(strings.NewReader("data: {\"type\":\"response.created\"}\n\nda"), next), sink, protocol.ProviderHooks{}, nil)
+	if err != nil || !slices.Equal(sink.batches, []int{1, 1}) {
+		t.Fatalf("batches %v, err %v", sink.batches, err)
 	}
 }
