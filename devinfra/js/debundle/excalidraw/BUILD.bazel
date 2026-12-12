@@ -177,6 +177,34 @@ lean_debundle(
     visibility = _OPERATIONS_VISIBILITY,
 )
 
+py_library(
+    name = "refresh_source_inventory",
+    srcs = ["refresh_source_inventory.py"],
+)
+
+py_binary(
+    name = "refresh_source_inventory_bin",
+    main_module = "devinfra.js.debundle.excalidraw.refresh_source_inventory",
+    deps = [":refresh_source_inventory"],
+)
+
+run_binary(
+    name = "source_inventory",
+    srcs = [
+        "startup_source_inventory.tsv",
+        ":bundle",
+        ":operations_placement_preview.json",
+    ],
+    outs = ["current_source_inventory.tsv"],
+    args = [
+        "$(execpath startup_source_inventory.tsv)",
+        "$(RULEDIR)/bundle",
+        "$(execpath :operations_placement_preview.json)",
+        "$(execpath current_source_inventory.tsv)",
+    ],
+    tool = ":refresh_source_inventory_bin",
+)
+
 # The browser comparison exercises the authored placement while the exact
 # checker and page model are extended to certify the full split.
 lean_debundle(

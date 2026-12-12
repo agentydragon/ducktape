@@ -45,8 +45,65 @@ The [Lean integration](../lean/integration/excalidraw/README.md) explains the
 placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
 compares the test-only preview with the original editor in Chromium.
 
-For the 970 executable units still in editor and main, see the
-[blocker report and proposed checker features](remaining_startup_blockers.md).
+## Startup source inventory
+
+The [per-unit inventory](startup_source_inventory.tsv) covers editor and main in
+the pinned v0.18.1 bundle. Its key is the chunk and original source ordinal.
+The 3,415 rows comprise 3,401 executable units and 14 module-syntax rows. The
+other seven statically reached chunks contribute 130 executable units. All 130
+already have output modules. Of these, 39 come from Excalidraw’s English locale and
+translation percentages (JSON), 74 from bundled libraries, 16 from runtime
+helpers and one from the build environment. Together the nine chunks account
+for all **3,531 original startup units**. Lazy chunks execute on other entry
+paths. The inventory refresh reads whole-unit owners from the same
+`:operations_placement_preview` report used by the browser replay. The strict
+publication check runs separately.
+[Whole-unit placement pin](../lean/integration/excalidraw/operations_accepted_placements.json)
+
+| Source evidence                                        | Units | In corresponding upstream module | Still in entry |
+| ------------------------------------------------------ | ----: | -------------------------------: | -------------: |
+| First-party declaration or statement                   | 1,937 |                            1,097 |            840 |
+| Lowering of an upstream class, field or default export |    67 |                               16 |             51 |
+
+The 896 executable units remaining in editor and main comprise those 891 units,
+four interop wrappers and the embedding application's mount call. The 242 units
+with upstream TS locations assigned to generated interop modules are compiler
+glue. For example, main 469 points to the React import in ColorPicker. Its
+emitted binding wraps the result of the React loader. A source location at an
+import or JSX use does not establish a missing application declaration.
+[Upstream ColorPicker](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/components/ColorPicker/ColorPicker.tsx#L16)
+
+`source_location` gives the original file, one-based line and zero-based column
+where available. These coordinates come from tracing the pinned bundle through
+the two source maps described in the [placement investigation](deferred_placements.md).
+`source_name` records the mapped identifier or the upstream declaration identified
+by the evidence. `first-party` includes matched upstream statements as well as
+declarations. A single declaration can generate several executable units. The
+`source-lowering` rows identify generated pieces that implement a specific
+upstream construct.
+
+`dependency` identifies implementations from separately distributed packages.
+`asset-url` marks emitted font URL literals. `interop` covers namespace
+conversions and compiler export glue. `compiler-helper` covers the locale
+import dispatcher and the assignment helper. The three `uncertain` main rows
+(782–784) construct a namespace exposing LaserPointer. They have no traced
+upstream implementation site. `embedding-app` identifies the mounting call in
+this corpus. These categories stay outside the first-party declaration count.
+[Upstream release](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages)
+
+`output_module` is where the accepted placement puts the **whole unit**.
+`initializer_module` is blank in this whole-unit baseline. At the snapshot revision, editor 682 is
+the complete `PlusPromoIcon` declaration in the editor entry; the standalone
+initializer plan has been removed. Blank module columns on import/export rows
+indicate that the placement checker counts executable units. The checked-in
+snapshot uses the production layout at `7301e6e803`. To refresh the placement
+columns, build `//devinfra/js/debundle/excalidraw:source_inventory` and copy its
+`current_source_inventory.tsv` output over the snapshot. This action validates
+both bundle digests before joining the accepted verdict. Changing either input
+requires renewing the ordinal and upstream evidence.
+
+For per-unit refusal witnesses and candidate proof rules, see the
+[historical blocker survey](remaining_startup_blockers.md).
 
 ## Bundle shape
 
