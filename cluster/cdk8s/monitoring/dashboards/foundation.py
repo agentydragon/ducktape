@@ -17,6 +17,10 @@ from grafana_foundation_sdk.models import (  # Builder/model name collision.
     timeseries as timeseries_model,
 )
 
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_LABELS, pod_node_join
+
+SELECTED_NODE_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_LABELS, 'node=~"$node"')
+
 
 def mimir() -> common.DataSourceRef:
     """The Operator replaces this input with the provisioned datasource UID."""

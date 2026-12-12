@@ -3,6 +3,7 @@
 from grafana_foundation_sdk.models import barchart, common, dashboard, table, text, timeseries
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
+    SELECTED_NODE_EXPORTER_JOIN,
     field_override,
     mimir,
     mimir_multi_variable,
@@ -10,15 +11,14 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     mimir_table_query,
     series_options,
 )
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN, NODE_EXPORTER_LABELS
 
-_EXPORTER_LABELS = 'namespace="monitoring",pod=~"prometheus-node-exporter-.+"'
-_NODE_INFO = f'max by (namespace, pod, node) (kube_pod_info{{{_EXPORTER_LABELS},node=~"$node"}})'
 _POD_MEMORY_LABELS = 'node=~"$node",pod!="",container!="",container!="POD"'
 _RUNNING_MEMORY_REQUESTS = 'sum by (node) (max by (node, namespace, pod, container) (kube_pod_container_resource_requests{resource="memory",unit="byte",node=~"$node"} and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)))'
 
 
-def _node_memory(metric: str) -> str:
-    return f"max by (node) (node_memory_{metric}_bytes{{{_EXPORTER_LABELS}}} * on (namespace, pod) group_left (node) {_NODE_INFO})"
+def _node_memory(metric: str, *, join: str = SELECTED_NODE_EXPORTER_JOIN) -> str:
+    return f"max by (node) (node_memory_{metric}_bytes{{{NODE_EXPORTER_LABELS}}} * {join})"
 
 
 def _pod_working_sets(*, selected: bool = False) -> str:
@@ -44,7 +44,7 @@ _HOST_REMAINDER = f"({_NODE_USED}) - ({_TOTAL_POD_WORKING_SET})"
 _MEMORY_PRESSURE = f'max by (node) (kube_node_status_condition{{condition="MemoryPressure",status="true",node=~"$node"}} and on (node) ({_NODE_TOTAL})) or on (node) (0 * max by (node) (kube_node_status_condition{{condition="MemoryPressure",status="false",node=~"$node"}} and on (node) ({_NODE_TOTAL})))'
 
 
-_NODE_VARIABLE_QUERY = 'query_result(max by (node) (max by (node) (node_memory_MemTotal_bytes{namespace="monitoring",pod=~"prometheus-node-exporter-.+"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"}))))'
+_NODE_VARIABLE_QUERY = f"query_result(max by (node) ({_node_memory('MemTotal', join=NODE_EXPORTER_JOIN)}))"
 
 _NAMESPACE_VARIABLE_QUERY = 'query_result(max by (namespace) (container_memory_working_set_bytes{node=~"$node",container!="",container!="POD"} and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)))'
 

@@ -11,8 +11,13 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     series_options,
     storage_tier_variable,
 )
+from cluster.cdk8s.monitoring.pod_nodes import pod_node_join
 
-_CNPG_BYTES = 'max by (node, namespace, job, datname) (cnpg_pg_database_size_bytes{datname!~"template0|template1"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{node=~"$node"}))'
+_SELECTED_NODE = 'node=~"$node"'
+_SEAWEEDFS_JOIN = pod_node_join('namespace="seaweedfs"', _SELECTED_NODE)
+_CLICKHOUSE_JOIN = pod_node_join('namespace="clickhouse"', _SELECTED_NODE)
+
+_CNPG_BYTES = f'max by (node, namespace, job, datname) (cnpg_pg_database_size_bytes{{datname!~"template0|template1"}} * {pod_node_join(_SELECTED_NODE)})'
 
 _CNPG_TABLE_LABELS = "namespace, job, datname, schemaname, relname"
 _CNPG_TABLE_SELECTOR = 'cnpg_pg_table_total_bytes{namespace=~"$pg_namespace", job=~"$pg_job", datname=~"$pg_database", schemaname=~"$pg_schema"}'
@@ -27,13 +32,13 @@ _CNPG_TABLE_GROWTH_1H_AT_END = f"delta(({_CNPG_TABLE_BYTES})[1h:] @ end())"
 _CNPG_TABLE_GROWTH_TOP_TEN = f"topk(10, {_CNPG_TABLE_GROWTH_1H_AT_END} > 0)"
 _CNPG_TABLE_GROWTH_OVER_TIME = f"({_CNPG_TABLE_GROWTH_1H} and on ({_CNPG_TABLE_LABELS}) {_CNPG_TABLE_GROWTH_TOP_TEN})"
 
-_COLLECTION_BYTES = 'sum by (node, collection) (max by (node, collection, pod) (SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection!=""} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="seaweedfs",node=~"$node"})))'
+_COLLECTION_BYTES = f'sum by (node, collection) (max by (node, collection, pod) (SeaweedFS_volumeServer_total_disk_size{{namespace="seaweedfs",type="normal",collection!=""}} * {_SEAWEEDFS_JOIN}))'
 
 _LOGICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_size_bytes{namespace="seaweedfs",bucket!=""})'
 
 _PHYSICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_physical_size_bytes{namespace="seaweedfs",bucket!=""})'
 
-_CLICKHOUSE_BYTES = '(max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{namespace="clickhouse"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="clickhouse",node=~"$node"})) + max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTablesSystem{namespace="clickhouse"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="clickhouse",node=~"$node"})))'
+_CLICKHOUSE_BYTES = f'(max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{{namespace="clickhouse"}} * {_CLICKHOUSE_JOIN}) + max by (node, namespace, pod) (ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTablesSystem{{namespace="clickhouse"}} * {_CLICKHOUSE_JOIN}))'
 
 
 def _bytes_panel(
@@ -133,7 +138,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _bytes_panel(
                 8,
                 "SeaweedFS volume-server disks by machine now",
-                'sort_desc(max by (node, pod, name, type) (SeaweedFS_volumeServer_resource{namespace="seaweedfs",type=~"all|avail|used"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="seaweedfs",node=~"$node"})))',
+                f'sort_desc(max by (node, pod, name, type) (SeaweedFS_volumeServer_resource{{namespace="seaweedfs",type=~"all|avail|used"}} * {_SEAWEEDFS_JOIN}))',
                 legend="{{node}} {{pod}} {{name}} {{type}}",
                 description="Volume-server all/available/used resource gauges from pods on the selected machine. These per-server values are collector detail and are not additive to the filesystem or Piraeus pool totals.",
                 position=dashboard.GridPos(y=37),
@@ -142,7 +147,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _bytes_panel(
                 9,
                 "SeaweedFS volume-server disk use by machine over time",
-                'max by (node, pod, name) (SeaweedFS_volumeServer_resource{namespace="seaweedfs",type="used"} * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="seaweedfs",node=~"$node"}))',
+                f'max by (node, pod, name) (SeaweedFS_volumeServer_resource{{namespace="seaweedfs",type="used"}} * {_SEAWEEDFS_JOIN})',
                 legend="{{node}} {{pod}} {{name}}",
                 description="Volume-server reported used bytes per selected storage node and server disk. This is a per-collector view; do not add it to the independent pool and filesystem accounting layers.",
                 position=dashboard.GridPos(x=12, y=37),
