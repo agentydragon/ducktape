@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "7cf067625864e146b78b08868adca638d89369df415c6f4558bbfeb429146f0d";
+        "5aa25b594a6f4f35389544bdb448b819b2bda1d3adadc773f3bba7a6c5637dea";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -155,6 +155,8 @@
       const get = (n) => e.cases.find((r) => r.pr == n);
       const path = (n) => inv(get(n).inv, "#" + n + " path");
       const ops = e.interventions.operations;
+      const next = e.interventions.capacity;
+      const cap = next.sim;
       const sel = e.interventions.selection;
       const proof = e.proof_invalidation;
       const lean = e.lean_configurations;
@@ -212,7 +214,7 @@
                 unobserved<//
               >
               <${Group} mt="sm"
-                >${link("#opportunities", "Top ten changes")}${link("#operations", "Operations replay")}${link("#selection", "Test selection")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
+                >${link("#opportunities", "Top ten changes")}${link("#capacity", "KVM sizing")}${link("#operations", "Operations replay")}${link("#selection", "Test selection")}${link("#follow-up", "12 December experiments")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
               >
             </header>
             ${section(
@@ -631,7 +633,7 @@
                   ],
                 ),
                 p(
-                  "Both runners had prior actions. Only #23407 had a clean compatible K3s baseline. #23432 lacked a marker. The case includes the scenario and sandbox cleanup. These top-level spans leave about 12–17 s for the rest of the process. The one-guest acceptance change ",
+                  "The #23407 receipt recorded a previous action and a clean compatible K3s baseline. The #23432 receipt recorded no previous action and lacked a baseline marker. The case includes the scenario and sandbox cleanup. These top-level spans leave about 12–17 s for the rest of the process. The one-guest acceptance change ",
                   pr(22181),
                   " landed after the prior report. Current cases still exercise one-minute idle suspension, checkpoint reuse and credential continuity. The historical two-guest runs are unsuitable controls.",
                 ),
@@ -918,6 +920,181 @@
               ),
             )}
             ${section(
+              "capacity",
+              "Would more parallel KVM tests help?",
+              p(
+                "First get eight working slots when demand rises. In 24 hours ending 12 December at 13:46 UTC, we identified 409 completed actions on the self-hosted pool. Of those, 238 spent over ten minutes waiting. Four workers reported against six requested at 2,450 of 2,881 samples. All four were busy in 410 samples. Eight workers reported by 10:20 UTC, after ",
+                pr(23700),
+                " let backlog drive scaling despite missing workers. The historical gap spanned that rollout.",
+              ),
+              p(
+                "Observed p90 for queue plus work was 2,257 s. A replay starting with four workers and adding four more after ten minutes of provisioning gave 855 s. Ten slots gave 673 s at the same speed and 874 s if each action ran 20% slower. These are action times. A PR can wait on other jobs.",
+              ),
+              table(
+                [
+                  "Pool replay",
+                  "Queue p50 / p90 (s)",
+                  "Queue + work p50 / p90 (s)",
+                  "Waited over 10 min",
+                ],
+                [
+                  ["Observed", cap.actual],
+                  ["First registrations", cap.rows[0]],
+                  ["4 → 8 · 3 min boot", cap.dynamic[0]],
+                  ["4 → 8 · 10 min boot", cap.dynamic[1]],
+                  ["4 → 8 · 20 min boot", cap.dynamic[2]],
+                  ["4 → 9 · 10 min boot", cap.dynamic[4]],
+                  ["4 → 9 · 10% slower", cap.dynamic[5]],
+                  ["4 → 10 · 10 min boot", cap.dynamic[6]],
+                  ["4 → 10 · 10% slower", cap.dynamic[7]],
+                  ["4 → 10 · 20% slower", cap.dynamic[8]],
+                ].map(([name, r]) => [
+                  name,
+                  r.queue.join(" / "),
+                  r.total.join(" / "),
+                  r.over600,
+                ]),
+                690,
+              ),
+              p(
+                "Workers took longer later in the day. Median service time rose from 286 s to 376 s after eight workers first registered. Replaying the same arrivals with service times drawn from those later 172 actions gave a median p90 of 961 s over 100 runs. The workload also changed, so these runs cannot isolate the cost of concurrency.",
+              ),
+              sub(
+                "Try two tasks in one larger guest before shrinking every worker",
+              ),
+              p(
+                "Eight workers reserve 16 host CPUs and 64 GiB of guest RAM, with 960 GiB of work disks. Each offers four virtual CPUs, advertises 7 GiB and admits one task. Both hardware suites request four CPUs and 5 GiB. Two such tasks cannot fit in an existing worker. ",
+                pr(23919),
+                " aligns the shadow estimate with the 5 GiB request. The live scaling policy stays unchanged.",
+              ),
+              table(
+                ["Layout", "Slots", "Guest RAM", "What to test"],
+                [
+                  [
+                    "8 × 8 GiB",
+                    8,
+                    "64 GiB",
+                    "Measure how soon all eight register.",
+                  ],
+                  [
+                    "6 × 8 + 1 × 16 GiB",
+                    8,
+                    "64 GiB",
+                    "Pair two tasks on one 8-vCPU worker. Compare with two singles.",
+                  ],
+                  [
+                    "9 × 7 GiB",
+                    9,
+                    "63 GiB",
+                    "Less room for paused runners. A 10% slowdown erases the p90 gain.",
+                  ],
+                  [
+                    "5 × 13 GiB",
+                    10,
+                    "65 GiB",
+                    "Two tasks per guest. Check CPU contention, disk and cleanup.",
+                  ],
+                ],
+                660,
+              ),
+              p(
+                "The paired trial can use the same four reserved host CPUs and 240 GiB disk as two current workers. Use separate test runners, verify simultaneous nested guests, ports, storage, cleanup, cancellation and reuse, and measure healthy throughput. Ten slots at the same 16-CPU request would leave 3.2 host CPUs per pair and require more virtual CPU overcommit. A failure of one paired worker loses two slots. No live worker was resized.",
+              ),
+              disclosure(
+                "How the replay was checked and what it leaves out",
+                p(
+                  "We reconstructed actions from 30-second Mimir samples of BuildBuddy queued and worker duration counters. Each of 404 increments represented one action. Five newly reporting pods had an initial count of one. Subtract queue and worker time from the first completion sample to estimate arrival. Include unsuccessful actions. A local reservation can appear on multiple executors, so we never treat queue gauges as job counts.",
+                ),
+                p(
+                  "All 35 timed VM and Firecracker executions found through 71 BuildBuddy invocations matched one counter event each within 0.2 s on both durations and 90 s on completion. The median reporting lag was 45 s. The trace in ",
+                  link("./evidence.json", "the evidence"),
+                  " can miss work still running, lost with a worker or completed outside the window.",
+                ),
+                p(
+                  "Replay in arrival order, retaining each measured duration. The first-registration control adds workers when they first reported and ignores subsequent drops. For the burst trials, add the extra slots together when a fifth job waits, after the stated boot delay. Release extras after 20 minutes with no more than four busy. The slowdown rows use ten-minute boots and penalize every action, including those on the original four workers. This simplified model omits affinity, retries and changes in demand. The eight-slot trial allocated about 121 worker-hours including boot, versus 110 observed registered worker-hours and 192 for eight always on.",
+                ),
+                p(
+                  "Across busy samples, two-minute CPU use reached 2.88 cores at p95 and 3.68 at peak. Guest memory in use reached 4.44 GiB at p95 and 5.53 GiB at peak. The host with greatest median CPU steal had 328 s median successful service, versus 381 s on the host with least steal. Different workloads and caches confound placement. Measure the same tests on both before moving capacity.",
+                ),
+              ),
+              sub("What changed outside the pool?"),
+              p(
+                "After ",
+                pr(23799),
+                " and ",
+                pr(23889),
+                ", a fresh ",
+                inv(next.lean.full.inv, "CoreJS audit"),
+                " checked 6,729 declarations in 13.98 s on the Bazel path. A scratch ",
+                inv(next.lean.diagnostic.inv, "diagnostic"),
+                " kept the imports and scanned zero declarations in 13.15 s. Worker execution took 13.1 and 12.3 s. Both actions used the same command and platform, with 13,680 inputs totaling 2.72 GB. Comparing the input trees found exactly one changed file, the generated RulesLeanProofCheck.lean. Every imported module matched. One pair cannot resolve a subsecond effect. Keep the full audit and measure startup and module loading before splitting it.",
+              ),
+
+              p(
+                "The cold Firecracker trace spent 75.3 s importing images. Identifiable pinned whole images accounted for 16.35 s. The 40 s service and runner import group overlapped PKI setup, limiting the gain at that join to 20.3 s. ",
+                pr(23907),
+                " lets PodTemplate image volumes load during startup unless a Deployment needs them. In ",
+                inv(next.agentplane.pod_ci, "CI"),
+                " one of 12 Pod suites missed the runner disk cache. All 8.18 s of its import overlapped startup. Firecracker finished 104 s after the reader.",
+              ),
+              p(
+                "A cold storage test took 178.0 s in the ",
+                inv(next.agentplane.cold_pair[0].inv, "control"),
+                " and 217.4 s in the ",
+                inv(next.agentplane.cold_pair[1].inv, "candidate"),
+                ". Both passed and cleaned up. The second run was already 21.5 s behind before import ordering diverged. Tools took 45.4 s versus 35.9 s and finished after deployment readiness in both. Overlapping all 8.25 s of disk import did not establish a cold-start saving.",
+              ),
+              p(
+                "Keep one reader Session through all 13 turns. Splitting six rollout windows across two fixtures could save 72–86 s at best, with spare capacity. It would lose the cumulative history, identity and credential checks across the split. The ",
+                inv(next.agentplane.reader, "uncached reader"),
+                " passed in 286.5 s.",
+              ),
+              p(
+                "On 55 successful wheel jobs, final Attic upload took 15 / 73 s at p50 / p90. Scanning took 1.22 / 1.55 s. ",
+                pr(23908),
+                " excluded only the exact PR checkout as a direct upload root. The ",
+                job({ run: 48982115301, id: 150657148495 }, "trial"),
+                " finished that step in 3.9 s with no uploads. Among 37 associated green heads, imports finished strictly last twice, limiting the possible saving to 124 s combined.",
+              ),
+              sub(
+                "Save runner hours by recovering missing publication evidence",
+              ),
+              p(
+                "We replayed the ",
+                link("#follow-up", "weekly matrix sample"),
+                " after removing only successful children whose logs confirmed unchanged content. Of 3,043 jobs across 47 large matrices on 27 pushes, 2,644 qualified. Removing them reduced the modeled weekly median time to green by six seconds. It freed 78.62 runner-hours. Preserve every publication gate and test digest recovery first on isolated snapshot failures. A broad retry during an executor outage could increase load.",
+              ),
+              table(
+                [
+                  "Remove unchanged jobs after…",
+                  "Jobs",
+                  "Runner hours",
+                  "Green p50 / p90 (s)",
+                  "Heads >60 s faster",
+                ],
+                [
+                  ["No change", null],
+                  ["Build exit 1", 0],
+                  ["Snapshot errors", 1],
+                  ["All exit 34", 3],
+                  ["All large matrices", 5],
+                ].map(([label, i]) => {
+                  const r = next.publication.replay[i ?? 0];
+                  return [
+                    label,
+                    i == null ? 0 : r.removed,
+                    i == null ? 0 : r.hours,
+                    (i == null ? r.original : r.green).slice(0, 2).join(" / "),
+                    i == null ? 0 : r.gt60,
+                  ];
+                }),
+                670,
+              ),
+              p(
+                "The rows overlap. Hold other arrivals and durations fixed on 40 slots. The original model gave 288 / 810 s for 1,670 greens. Dropping unchanged exit-34 children helped 17–21 heads by over a minute across 38–42 slots. This ignores the time to obtain fresh digests. Skip a child only with exact output and destination evidence.",
+              ),
+            )}
+            ${section(
               "follow-up",
               "12 December experiments",
 
@@ -1170,131 +1347,213 @@
               "opportunities",
               "Ten changes, in priority order",
               p(
-                "The ranking weighs reach, end-to-end time, implementation cost and risk. The first four address the common path. Hardware and recovery work target long waits. Estimates describe opportunities on affected heads and overlap.",
-              ),
-              row(
-                "1. Keep proof edits local to their Lean module",
-                "Debundle · medium effort · strong local evidence · no new capacity",
-                "Check new Lean libraries for legacy imports. Repeat the ",
-                link("#proof-invalidation", "proof edit experiment"),
-                " when build rules change. The ",
-                link("#operations", "Operations replay"),
-                " eliminated all 54 downstream proof recompiles. See the ",
-                link("#follow-up", "audit profile"),
-                ". Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
-                source("devinfra/js/debundle/lean/BUILD.bazel", "Targets"),
-                ".",
-              ),
-              row(
-                "2. Separate proof checking from executable invalidation",
-                "CoreJS and Operations · high effort · potentially minutes · design to test",
-                "The full CLI replay kept both executables unchanged on proof edits. Defer a separate proof pipeline unless another case still invalidates the executable. If it does, isolate theorem-only dependencies where safe. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
-                path(23415),
-                " and a proof-only edit. Reject any split that changes the theorem or reuses a stale certificate.",
-              ),
-              row(
-                "3. Make selection incremental on warm runners",
-                "All PRs · high effort · 20–40 s trial budget · retained storage",
-                "In ",
-                source("devinfra/ci/bazel_ci.py", "the selector"),
-                ", retain a versioned graph and refresh dirty packages and reverse dependencies on both sides of the exact synthetic merge. Include loads, generated inputs, package defaults and removals. Invalidate on repository or option drift. Run the full selector on ambiguity and compare selected actions in shadow before promotion. The 50.6 s empty driver bounds one opportunity. Check ",
-                link("#selection", "repository mapping false positives"),
-                " separately.",
-              ),
-              row(
-                "4. Avoid compiling the same Lean source in two configurations",
-                "Broad Lean edits · experiment · elapsed savings unknown",
-                "Try running CLI behavior tests with the existing execution-configured operations_core when the test and build platforms are compatible. Preserve target-platform and launcher tests. Replay ",
-                link("#lean-configurations", "the two paths on #23415"),
-                " with the same inputs and cache conditions. Compare fresh actions, CPU and required-check time. Require identical verdicts, refusals and emitted JavaScript. Other target dependencies may still force both builds. If so, test sharing only configuration-independent Lean interfaces. Public modules reduce invalidation within each configuration.",
-              ),
-              row(
-                "5. Detect stalled KVM provisioning before adding slots",
-                "Hardware tails · medium effort · high confidence in observed wait · operator cost",
-                "The existing BuildBuddyKvmWorkerNotReporting alert was firing at all 11 observations. Add queue depth, worker identity, importer failures and volume affinity to the triage view. Reconcile node selection with local volume affinity before a disposable canary. The separate proposal ",
-                pr(23700),
-                " allows backlog to increase demand with missing workers. Compare eight-worker burst admission, ordinary boot overshoot and scale-down against the current guard. A 570 s wait is the single-action ceiling on #23432. On 12 December, all eight self-hosted workers reported assigned CPU at all 17 one-minute samples from 11:41 through 11:57 UTC. The capacity estimate showed zero workers able to fit a VM suite at 16 samples and was missing once. In the ",
-                inv(
-                  "65fae167-d1c7-5497-ac43-88156b037fa3",
-                  "test invocation for #23778",
-                ),
-                ", test_vm queued for 827 s and ran for 220 s. Track hosted K3s restore failures separately in ",
-                pr(23759),
-                ".",
-              ),
-              row(
-                "6. Preserve compatible Firecracker baselines",
-                "Hardware tails · medium effort · local SSD cost",
-                "Prefer a clean compatible runner within a bounded wait and pre-stage immutable service layers on replacement workers. Validate fingerprints, fresh namespaces, credentials, disks, DB state and cleanup. Keep cold acceptance. The observed setup gap is 89 s across different heads. Reject affinity if added queue erases the gain. ",
-                source(
-                  "agentplane/system_tests/firecracker/defs.bzl",
-                  "Current recycling key",
-                ),
-                ".",
-              ),
-              row(
-                "7. Isolate receiver-specific rollout proofs",
-                "Agentplane · high effort · hundreds of seconds on selected paths",
-                "The dedicated reader rollout still ends ",
-                path(22910),
+                "Priorities after the ",
+                link("#operations", "public module migration"),
                 " and ",
-                path(23187),
-                " at 428 and 393 path seconds. First measure ",
-                link("#follow-up", "overlapping the independent reads"),
-                ". Move steady-state permission checks to real service fixtures. Keep one live Session through mixed-version rolls for protocol changes. Run independent rollback proofs in separate deployments. Require stable credentials, RBAC, turns and subscriptions. Replay receiver and cross-service changes against the full suite. ",
-                source(
-                  "agentplane/system_tests/scenarios/workload_reader_roll.py",
-                  "Rollout sequence",
-                ),
-                ".",
+                link("#capacity", "capacity replay"),
+                ". The first two aim at the weekly median. The rest target broad edits, congested periods and cold starts. Savings overlap.",
               ),
               row(
-                "8. Start independent imports work earlier",
-                "Light heads · medium effort · 15–25 s budget · cache upkeep",
-                "In ",
-                source(
-                  ".github/workflows/nix-wheel-check.yml",
-                  "the wheel job",
-                ),
-                ", the remote artifact build already overlaps Nix setup. ",
-                pr(23703),
-                " overlaps shell and policy checks with public bootstrap builds. Across 78 greens with both steps and the imports step, their medians were 18 s and 34 s. Imports finished strictly last on eight. Perfect overlap saves at most 129 s in total after capping each by the next gate. After the window, ",
-                job({ run: 48962022438, id: 150593193368 }, "the PR job"),
-                " overlapped all 13 s of policy work with a 50 s bootstrap. Both waits and imports passed. A ",
-                job(
-                  { run: 48962103513, id: 150593442588 },
-                  "concurrent unchanged workflow",
-                ),
-                " took 12 + 44 s serially. That is 50 versus 56 s for this phase on different heads. The full assigned job took 174 versus 128 s. Final Attic upload took 77 versus 25 s. Both scanned 10,290 new paths and ended with one source upload reporting 99.8% deduplication. This pair does not demonstrate an end-to-end gain. Measure repeated runs and test excluding ephemeral source paths after verifying cache consumers. Next test an isolated image with pinned Nix preinstalled. Setup took 22 / 24 s (641). Preserve fork verification.",
+                "1. Retain Bazel analysis across compatible jobs",
+                "Common path · experiment",
+                "Compare warm exact-merge selection against the full selector in shadow. Recompute changed packages, dependencies, loads and removals. Invalidate on configuration or repository drift. Measure the entire driver. An empty selection took 50.6 s.",
               ),
               row(
-                "9. Wait for projection before asserting retained history",
-                "Browser retries · small change · one traced failure",
-                "On ",
-                path(23214),
-                ", Thread browser shard 10 failed the retained-prefix count and passed on retry. The failed Playwright trace ends that assertion at 62.27 s. Two entity requests completed near 63.98 s. Wait for the projected cursor as the reload already does, then keep the exact count. The focused ",
-                inv("c3e16fd4-337a-47a9-b826-db36d478653a", "RBE run"),
-                " for ",
-                pr(23704),
-                " passed once. Its ",
-                inv("dd766862-298b-5ece-ac5e-0ee7d4f6aa33", "full CI run"),
-                " hit a missing acting_identity_name column during setup. Track ",
-                pr(23707),
-                " separately. Repeat under load and reject if missing entities pass. The failed pytest run took 129 s. The trace cannot prove those responses contained the prefix. ",
-                source(
-                  "agentplane/app/browser/test_thread_browser.py#L155",
-                  "Assertion",
-                ),
-                ".",
+                "2. Shorten Lean’s remaining definition chains",
+                "Broad Debundle changes · profile again",
+                "Repeat ",
+                path(23415),
+                " after ",
+                pr(23838),
+                ", ",
+                pr(23839),
+                " and ",
+                pr(23889),
+                ". Split independent runtime imports and measure the new longest path. Keep the full proof, CLI, refusal and browser checks.",
               ),
               row(
-                "10. Prevent unnecessary publication bursts",
-                "Hosted runner waits · narrow build recovery merged",
-                "When eight or more publication jobs overlapped creation of the final successful Bazel job, p90 start delay was 36 s (97 heads), versus 2 s otherwise (1,573). Bursts can also raise PR volume. The ",
-                link("#follow-up", "matrix replay"),
-                " shows a high cost for a fixed cap. Test ",
-                pr(23778),
-                " against push build failures. Count outputs recovered, jobs avoided, time to publish changed targets and the number of superseded pushes. Keep all per-item gates.",
+                "3. Reduce false positives in bazel-diff",
+                "Potentially 309 fewer tests in one replay",
+                "Compare ",
+                link("#selection", "finer external hashing"),
+                " on real merges and adversarial edits. Keep the full selection authoritative until toolchain and generated input coverage is verified.",
+              ),
+              row(
+                "4. Test sharing the execution-configured Lean CLI",
+                "CPU opportunity · wall time unknown",
+                "Where platforms match, try using the build tool in behavior tests. Keep target-platform and launcher coverage. Compare ",
+                link("#lean-configurations", "duplicate actions"),
+                " and elapsed time.",
+              ),
+              row(
+                "5. Profile the remaining axiom checks",
+                "Keep every named obligation",
+                "The ",
+                link("#capacity", "import control"),
+                " took 13.15 s of a 13.98 s action. Profile Lean startup and module loading. Require matching declaration coverage and a rejected negative control before changing production checks.",
+              ),
+              row(
+                "6. Restore the existing eight KVM slots promptly",
+                "Longest measured queues",
+                "Time request to registration and check importer and volume placement failures. Then run a ",
+                link("#capacity", "paired-worker trial"),
+                " at fixed reservations.",
+              ),
+              row(
+                "7. Overlap safe image imports",
+                "Preserve cold coverage",
+                "Measure cold misses after ",
+                pr(23907),
+                ". Pre-stage only content-addressed inputs and account for PKI work already running in parallel.",
+              ),
+              row(
+                "8. Preserve cumulative reader coverage",
+                "Avoid duplicating fixtures",
+                "Keep one Session across all 13 turns. Look for independent work inside checkpoints and verify which test actually finishes last.",
+              ),
+              row(
+                "9. Track the final Nix upload",
+                "Checkout exclusion merged",
+                "Measure ",
+                pr(23908),
+                " on later merges. Attribute cold uploads separately. Keep bootstrap closure publication intact.",
+              ),
+              row(
+                "10. Recover publication evidence after isolated failures",
+                "Runner capacity · modest median effect",
+                "Test recovering exact build digests after a rejected snapshot. Keep the original CI failure and every per-item gate. Compare with the ",
+                link("#capacity", "optimistic replay"),
+                " before adding a retry.",
+              ),
+              disclosure(
+                "Earlier ranking and experiment designs",
+                p(
+                  "The ranking weighs reach, end-to-end time, implementation cost and risk. The first four address the common path. Hardware and recovery work target long waits. Estimates describe opportunities on affected heads and overlap.",
+                ),
+                row(
+                  "1. Keep proof edits local to their Lean module",
+                  "Debundle · medium effort · strong local evidence · no new capacity",
+                  "Check new Lean libraries for legacy imports. Repeat the ",
+                  link("#proof-invalidation", "proof edit experiment"),
+                  " when build rules change. The ",
+                  link("#operations", "Operations replay"),
+                  " eliminated all 54 downstream proof recompiles. See the ",
+                  link("#follow-up", "audit profile"),
+                  ". Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
+                  source("devinfra/js/debundle/lean/BUILD.bazel", "Targets"),
+                  ".",
+                ),
+                row(
+                  "2. Separate proof checking from executable invalidation",
+                  "CoreJS and Operations · high effort · potentially minutes · design to test",
+                  "The full CLI replay kept both executables unchanged on proof edits. Defer a separate proof pipeline unless another case still invalidates the executable. If it does, isolate theorem-only dependencies where safe. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
+                  path(23415),
+                  " and a proof-only edit. Reject any split that changes the theorem or reuses a stale certificate.",
+                ),
+                row(
+                  "3. Make selection incremental on warm runners",
+                  "All PRs · high effort · 20–40 s trial budget · retained storage",
+                  "In ",
+                  source("devinfra/ci/bazel_ci.py", "the selector"),
+                  ", retain a versioned graph and refresh dirty packages and reverse dependencies on both sides of the exact synthetic merge. Include loads, generated inputs, package defaults and removals. Invalidate on repository or option drift. Run the full selector on ambiguity and compare selected actions in shadow before promotion. The 50.6 s empty driver bounds one opportunity. Check ",
+                  link("#selection", "repository mapping false positives"),
+                  " separately.",
+                ),
+                row(
+                  "4. Avoid compiling the same Lean source in two configurations",
+                  "Broad Lean edits · experiment · elapsed savings unknown",
+                  "Try running CLI behavior tests with the existing execution-configured operations_core when the test and build platforms are compatible. Preserve target-platform and launcher tests. Replay ",
+                  link("#lean-configurations", "the two paths on #23415"),
+                  " with the same inputs and cache conditions. Compare fresh actions, CPU and required-check time. Require identical verdicts, refusals and emitted JavaScript. Other target dependencies may still force both builds. If so, test sharing only configuration-independent Lean interfaces. Public modules reduce invalidation within each configuration.",
+                ),
+                row(
+                  "5. Detect stalled KVM provisioning before adding slots",
+                  "Hardware tails · medium effort · high confidence in observed wait · operator cost",
+                  "The existing BuildBuddyKvmWorkerNotReporting alert was firing at all 11 observations. Add queue depth, worker identity, importer failures and volume affinity to the triage view. Reconcile node selection with local volume affinity before a disposable canary. The separate proposal ",
+                  pr(23700),
+                  " allows backlog to increase demand with missing workers. Compare eight-worker burst admission, ordinary boot overshoot and scale-down against the current guard. A 570 s wait is the single-action ceiling on #23432. On 12 December, all eight self-hosted workers reported assigned CPU at all 17 one-minute samples from 11:41 through 11:57 UTC. The capacity estimate showed zero workers able to fit a VM suite at 16 samples and was missing once. In the ",
+                  inv(
+                    "65fae167-d1c7-5497-ac43-88156b037fa3",
+                    "test invocation for #23778",
+                  ),
+                  ", test_vm queued for 827 s and ran for 220 s. Track hosted K3s restore failures separately in ",
+                  pr(23759),
+                  ".",
+                ),
+                row(
+                  "6. Preserve compatible Firecracker baselines",
+                  "Hardware tails · medium effort · local SSD cost",
+                  "Prefer a clean compatible runner within a bounded wait and pre-stage immutable service layers on replacement workers. Validate fingerprints, fresh namespaces, credentials, disks, DB state and cleanup. Keep cold acceptance. The observed setup gap is 89 s across different heads. Reject affinity if added queue erases the gain. ",
+                  source(
+                    "agentplane/system_tests/firecracker/defs.bzl",
+                    "Current recycling key",
+                  ),
+                  ".",
+                ),
+                row(
+                  "7. Isolate receiver-specific rollout proofs",
+                  "Agentplane · high effort · hundreds of seconds on selected paths",
+                  "The dedicated reader rollout still ends ",
+                  path(22910),
+                  " and ",
+                  path(23187),
+                  " at 428 and 393 path seconds. First measure ",
+                  link("#follow-up", "overlapping the independent reads"),
+                  ". Move steady-state permission checks to real service fixtures. Keep one live Session through mixed-version rolls for protocol changes. Run independent rollback proofs in separate deployments. Require stable credentials, RBAC, turns and subscriptions. Replay receiver and cross-service changes against the full suite. ",
+                  source(
+                    "agentplane/system_tests/scenarios/workload_reader_roll.py",
+                    "Rollout sequence",
+                  ),
+                  ".",
+                ),
+                row(
+                  "8. Start independent imports work earlier",
+                  "Light heads · medium effort · 15–25 s budget · cache upkeep",
+                  "In ",
+                  source(
+                    ".github/workflows/nix-wheel-check.yml",
+                    "the wheel job",
+                  ),
+                  ", the remote artifact build already overlaps Nix setup. ",
+                  pr(23703),
+                  " overlaps shell and policy checks with public bootstrap builds. Across 78 greens with both steps and the imports step, their medians were 18 s and 34 s. Imports finished strictly last on eight. Perfect overlap saves at most 129 s in total after capping each by the next gate. After the window, ",
+                  job({ run: 48962022438, id: 150593193368 }, "the PR job"),
+                  " overlapped all 13 s of policy work with a 50 s bootstrap. Both waits and imports passed. A ",
+                  job(
+                    { run: 48962103513, id: 150593442588 },
+                    "concurrent unchanged workflow",
+                  ),
+                  " took 12 + 44 s serially. That is 50 versus 56 s for this phase on different heads. The full assigned job took 174 versus 128 s. Final Attic upload took 77 versus 25 s. Both scanned 10,290 new paths and ended with one source upload reporting 99.8% deduplication. This pair does not demonstrate an end-to-end gain. Measure repeated runs and test excluding ephemeral source paths after verifying cache consumers. Next test an isolated image with pinned Nix preinstalled. Setup took 22 / 24 s (641). Preserve fork verification.",
+                ),
+                row(
+                  "9. Wait for projection before asserting retained history",
+                  "Browser retries · small change · one traced failure",
+                  "On ",
+                  path(23214),
+                  ", Thread browser shard 10 failed the retained-prefix count and passed on retry. The failed Playwright trace ends that assertion at 62.27 s. Two entity requests completed near 63.98 s. Wait for the projected cursor as the reload already does, then keep the exact count. The focused ",
+                  inv("c3e16fd4-337a-47a9-b826-db36d478653a", "RBE run"),
+                  " for ",
+                  pr(23704),
+                  " passed once. Its ",
+                  inv("dd766862-298b-5ece-ac5e-0ee7d4f6aa33", "full CI run"),
+                  " hit a missing acting_identity_name column during setup. Track ",
+                  pr(23707),
+                  " separately. Repeat under load and reject if missing entities pass. The failed pytest run took 129 s. The trace cannot prove those responses contained the prefix. ",
+                  source(
+                    "agentplane/app/browser/test_thread_browser.py#L155",
+                    "Assertion",
+                  ),
+                  ".",
+                ),
+                row(
+                  "10. Prevent unnecessary publication bursts",
+                  "Hosted runner waits · narrow build recovery merged",
+                  "When eight or more publication jobs overlapped creation of the final successful Bazel job, p90 start delay was 36 s (97 heads), versus 2 s otherwise (1,573). Bursts can also raise PR volume. The ",
+                  link("#follow-up", "matrix replay"),
+                  " shows a high cost for a fixed cap. Test ",
+                  pr(23778),
+                  " against push build failures. Count outputs recovered, jobs avoided, time to publish changed targets and the number of superseded pushes. Keep all per-item gates.",
+                ),
               ),
             )}
             ${section(
