@@ -7,7 +7,10 @@ exports_files(
 
 pkg_files(
     name = "dbus",
-    srcs = ["dbus.js"],
+    srcs = [
+        "dbus.js",
+        "shellTest.js",
+    ],
     strip_prefix = strip_prefix.files_only(),
     visibility = ["//visibility:public"],
 )

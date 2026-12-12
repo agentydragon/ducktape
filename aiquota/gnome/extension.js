@@ -7,6 +7,7 @@ import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
 import { DBusGetter, loadInterfaceXml } from "./dbus.js";
+import { exportShellTest } from "./shellTest.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
@@ -326,16 +327,7 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      // Session-bus interface used only by the golden render tests
-      // (AI_QUOTA_FIXTURE gates the entire path). The test driver
-      // launches gnome-shell once per session and then swaps fixtures /
-      // toggles the menu via this surface, so renders get amortized
-      // over a single shell process.
-      //   Reload(path)         — load fixture state from JSON, re-render.
-      //   OpenMenu / CloseMenu — toggle popup, no animation.
-      //   GetMenuGeometry      — screen-space (x,y,w,h) bounding box of
-      //                          the open menu, for precise screenshot crop.
-      this._testIface = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("shell-test.xml"), {
+      this._unexportTestInterface = exportShellTest(this.menu, {
         Reload: (path) => {
           const [ok, bytes] = GLib.file_get_contents(path);
           if (!ok) throw new Error(`fixture not readable: ${path}`);
@@ -486,34 +478,7 @@ const QuotaIndicator = GObject.registerClass(
         FetchView: () => this._fetchView(),
         GetCurrentView: () => this._remoteView,
         GetDaemonOwner: () => this._proxy?.g_name_owner ?? "",
-        WaitForPaintAsync: (_params, invocation) => {
-          const signal = global.stage.connect("after-paint", () => {
-            global.stage.disconnect(signal);
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-              invocation.return_value(null);
-              return GLib.SOURCE_REMOVE;
-            });
-          });
-          global.stage.queue_redraw();
-        },
-        OpenMenu: () => this.menu.open(false),
-        CloseMenu: () => this.menu.close(false),
-        GetMenuGeometry: () => {
-          const actor = this.menu.actor;
-          const [x, y] = actor.get_transformed_position();
-          const [w, h] = actor.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
-        },
       });
-      this._testIface.export(Gio.DBus.session, "/works/allegedly/AiQuotaTest");
-      this._testBusOwnerId = Gio.bus_own_name(
-        Gio.BusType.SESSION,
-        "works.allegedly.AiQuotaTest",
-        Gio.BusNameOwnerFlags.NONE,
-        null,
-        null,
-        null
-      );
     }
 
     _connectDaemon() {
@@ -640,17 +605,6 @@ const QuotaIndicator = GObject.registerClass(
         this._renderPopup();
       } catch (error) {
         this._setStreamState("disconnected", errorMessage(error));
-      }
-    }
-
-    _unexportTestInterface() {
-      if (this._testBusOwnerId) {
-        Gio.bus_unown_name(this._testBusOwnerId);
-        this._testBusOwnerId = 0;
-      }
-      if (this._testIface) {
-        this._testIface.unexport();
-        this._testIface = null;
       }
     }
 
@@ -1406,7 +1360,8 @@ const QuotaIndicator = GObject.registerClass(
       }
       this._proxySignalIds = [];
       this._proxy = null;
-      this._unexportTestInterface();
+      this._unexportTestInterface?.();
+      this._unexportTestInterface = null;
       this._settings.disconnect(this._settingsChangedId);
       this._stopDisplayTick();
       if (this._menuOpenId) {

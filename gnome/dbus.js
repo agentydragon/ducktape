@@ -9,6 +9,18 @@ export function loadInterfaceXml(filename) {
   return new TextDecoder().decode(bytes);
 }
 
+// Test controls use their XML interface name as the bus name and its components as the object path.
+export function exportTestControl(filename, methods) {
+  const control = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(filename), methods);
+  const name = control.get_info().name;
+  control.export(Gio.DBus.session, "/" + name.replaceAll(".", "/"));
+  const owner = Gio.bus_own_name(Gio.BusType.SESSION, name, Gio.BusNameOwnerFlags.NONE, null, null, null);
+  return () => {
+    Gio.bus_unown_name(owner);
+    control.unexport();
+  };
+}
+
 // A getter has one outstanding call. A newer read, a ViewChanged signal, or an
 // owner change can supersede it before Gio delivers either its value or its error.
 export class DBusGetter {

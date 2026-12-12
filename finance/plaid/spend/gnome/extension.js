@@ -5,6 +5,7 @@ import St from "gi://St";
 import Clutter from "gi://Clutter";
 
 import { DBusGetter, loadInterfaceXml } from "./dbus.js";
+import { actorGeometry, exportShellTest } from "./shellTest.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
@@ -258,8 +259,6 @@ const PlaidSpendIndicator = GObject.registerClass(
       const fixturePath = GLib.getenv("PLAID_SPEND_FIXTURE");
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("PLAID_SPEND_TEST") === "1" || Boolean(fixturePath);
-      this._testIface = null;
-      this._testBusOwnerId = 0;
       this._timingItem = null;
       this._timingRefreshId = 0;
 
@@ -719,9 +718,7 @@ const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      // Only exported in fixture mode. It lets the Bazel screenshot test
-      // switch synthetic views and inspect the real panel/menu actors.
-      this._testIface = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("shell-test.xml"), {
+      this._unexportTestInterface = exportShellTest(this.menu, {
         Reload: (path) => this._loadFixtureFile(path),
         AdvanceClock: (seconds) => {
           if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
@@ -730,21 +727,9 @@ const PlaidSpendIndicator = GObject.registerClass(
           TEST_NOW_MS += seconds * 1000;
           this._renderPopup();
         },
-        WaitForPaintAsync: (_params, invocation) => {
-          const signal = global.stage.connect("after-paint", () => {
-            global.stage.disconnect(signal);
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-              invocation.return_value(null);
-              return GLib.SOURCE_REMOVE;
-            });
-          });
-          global.stage.queue_redraw();
-        },
-        OpenMenu: () => this.menu.open(false),
         OpenPreferences: () => this._openPreferences(),
         HideOverview: () => Main.overview.hide(),
         GetOverviewVisible: () => Main.overview.visible,
-        CloseMenu: () => this.menu.close(false),
         GetPanelLabel: () => this._panelText,
         GetPanelState: () => {
           const actors = new Map([
@@ -767,38 +752,8 @@ const PlaidSpendIndicator = GObject.registerClass(
             ._getMenuItems()
             .map((item) => item.label?.get_text() || "")
             .join("\n"),
-        GetMenuGeometry: () => {
-          const actor = this.menu.actor;
-          const [x, y] = actor.get_transformed_position();
-          const [width, height] = actor.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-        },
-        GetSparklineGeometry: () => {
-          const [x, y] = this._sparkline.get_transformed_position();
-          const [width, height] = this._sparkline.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-        },
+        GetSparklineGeometry: () => actorGeometry(this._sparkline),
       });
-      this._testIface.export(Gio.DBus.session, "/works/allegedly/PlaidSpendTest");
-      this._testBusOwnerId = Gio.bus_own_name(
-        Gio.BusType.SESSION,
-        "works.allegedly.PlaidSpendTest",
-        Gio.BusNameOwnerFlags.NONE,
-        null,
-        null,
-        null
-      );
-    }
-
-    _unexportTestInterface() {
-      if (this._testBusOwnerId) {
-        Gio.bus_unown_name(this._testBusOwnerId);
-        this._testBusOwnerId = 0;
-      }
-      if (this._testIface) {
-        this._testIface.unexport();
-        this._testIface = null;
-      }
     }
 
     _addReadOnly(text, styleClass = null) {
@@ -972,7 +927,8 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._proxyHandlerIds = [];
       if (this._daemonConnection) this._daemonConnection.close(null, null);
       this._daemonConnection = null;
-      this._unexportTestInterface();
+      this._unexportTestInterface?.();
+      this._unexportTestInterface = null;
       this._proxy = null;
       super.destroy();
     }
