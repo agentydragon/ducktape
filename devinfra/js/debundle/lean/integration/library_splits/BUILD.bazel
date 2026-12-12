@@ -68,13 +68,10 @@ js_binary(
     name = "prepare",
     data = glob(["entries/*.mjs"]) + [
         ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
         ":node_modules/semver",
         ":node_modules/zod",
         "//:node_modules/esbuild",
-        "//devinfra/js/debundle/lean/frontend:annotated_estree",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "prepare.mjs",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
@@ -112,7 +109,6 @@ _LIBRARY_VARIANTS = _LIBRARY_CERT_VARIANTS + [
         name = "prepare_" + variant,
         outs = ["real_bundles/" + variant + ext for ext in [
             ".mjs",
-            ".json",
             ".map",
             ".meta.json",
         ]],
@@ -137,10 +133,7 @@ _CENSUS_EXTRA = [
 [
     js_run_binary(
         name = "prepare_" + variant,
-        outs = ["real_bundles/" + variant + ext for ext in [
-            ".mjs",
-            ".json",
-        ]],
+        outs = ["real_bundles/" + variant + ".mjs"],
         args = [
             "real_bundles",
             variant,

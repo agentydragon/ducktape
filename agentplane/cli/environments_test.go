@@ -12,9 +12,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/protoadapt"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -22,22 +20,14 @@ import (
 
 type environmentFixture struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
-	resumeRequest *environmentpb.ResumeEnvironmentRequest
-	getRequest    *environmentpb.GetEnvironmentRequest
-	authorization chan []string
-	resumeErr     error
-	resumeCalls   int
+	unaryLog
+	resumeErr error
 }
 
 func (f *environmentFixture) GetEnvironment(
-	ctx context.Context,
+	_ context.Context,
 	request *environmentpb.GetEnvironmentRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
-	f.getRequest = request
-	if f.authorization != nil {
-		md, _ := metadata.FromIncomingContext(ctx)
-		f.authorization <- md.Get("authorization")
-	}
 	return &environmentpb.EnvironmentDescriptor{
 		Target: request.GetTarget(),
 		ObservedState: &environmentpb.EnvironmentObservedState{
@@ -47,8 +37,6 @@ func (f *environmentFixture) GetEnvironment(
 }
 
 func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
-	f.resumeCalls++
-	f.resumeRequest = request
 	if f.resumeErr != nil {
 		return nil, f.resumeErr
 	}
@@ -60,7 +48,7 @@ func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *envir
 
 func environmentEndpoint(t *testing.T, fixture *environmentFixture) string {
 	t.Helper()
-	server := grpc.NewServer()
+	server := fixture.newServer()
 	environmentpb.RegisterEnvironmentServiceServer(server, fixture)
 	address := grpcserver.Serve(t, server)
 	return "http://" + address
@@ -99,10 +87,11 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("resume: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
-	if fixture.resumeCalls != 1 || fixture.resumeRequest == nil || fixture.resumeRequest.GetResumeToken() != "opaque-generation-bound-token" ||
-		fixture.resumeRequest.GetTarget().GetNamespace() != "agentplane-staging" || fixture.resumeRequest.GetTarget().GetName() != "sandbox-one" ||
-		fixture.resumeRequest.GetTarget().GetUid() != "sandbox-uid-1" {
-		t.Fatalf("ResumeEnvironment request=%v calls=%d", fixture.resumeRequest, fixture.resumeCalls)
+	request := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
+	if request.GetResumeToken() != "opaque-generation-bound-token" ||
+		request.GetTarget().GetNamespace() != "agentplane-staging" || request.GetTarget().GetName() != "sandbox-one" ||
+		request.GetTarget().GetUid() != "sandbox-uid-1" {
+		t.Fatalf("ResumeEnvironment request=%v", request)
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
 		t.Fatalf("resume response conflated acceptance and readiness: %q", stdout)
@@ -169,8 +158,9 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 			}
 			fixture := &environmentFixture{resumeErr: resumeStatus.Err()}
 			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
-			if code != tc.wantExit || stdout != "" || fixture.resumeCalls != 1 {
-				t.Fatalf("exit %d stdout %q stderr %q calls %d, want exit %d after one call", code, stdout, stderr, fixture.resumeCalls, tc.wantExit)
+			onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
+			if code != tc.wantExit || stdout != "" {
+				t.Fatalf("exit %d stdout %q stderr %q, want exit %d", code, stdout, stderr, tc.wantExit)
 			}
 			failure := errorOf(t, stderr)
 			if tc.wantCode != "" && failure.Code != tc.wantCode {
@@ -199,8 +189,9 @@ func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
 	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
-	if code != 0 || stderr != "" || fixture.getRequest == nil {
-		t.Fatalf("get: exit %d stdout %q stderr %q request %v", code, stdout, stderr, fixture.getRequest)
+	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
+	if code != 0 || stderr != "" {
+		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
 	if !strings.Contains(stdout, `"readiness":{"state":"READINESS_STATE_NOT_READY"}`) {
 		t.Fatalf("get omitted latest readiness facts : %q", stdout)
@@ -216,7 +207,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 		"no credential":           {"", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := &environmentFixture{authorization: make(chan []string, 1)}
+			fixture := &environmentFixture{}
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
@@ -224,7 +215,8 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
-			if got := <-fixture.authorization; !slices.Equal(got, tc.want) {
+			onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
+			if got := fixture.authorization(); !slices.Equal(got, tc.want) {
 				t.Fatalf("EnvironmentService authorization=%v, want %v", got, tc.want)
 			}
 		})

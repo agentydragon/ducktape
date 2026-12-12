@@ -288,9 +288,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    assert groups["environments"]["executor"]["kind"] == "session_delegation"
+    assert groups["environments"]["executor"]["kind"] == "environments"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
-    assert groups["sessions"]["executor"]["kind"] == "session_delegation"
+    assert groups["sessions"]["executor"]["kind"] == "session_dispatcher"
     assert set(groups["sessions"]["direct_tools"]) == {
         "change_model",
         "change_reasoning_effort",
@@ -304,7 +304,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     }
     # Retained turns and completion status belong to History, so Sessions has no read of them.
     assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
-    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "session_delegation"
+    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "history"
     assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
         "get_session_summary",
         "read_session_events",
@@ -575,7 +575,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
 
     settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
     group = settings["action_groups"][actions.HISTORY_GROUP]
-    assert group["executor"]["kind"] == "session_delegation"
+    assert group["executor"]["kind"] == "history"
     assert set(group["actions"]) == set(history_actions)
     assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
     assert set(group["direct_tools"]) == set(history_actions)

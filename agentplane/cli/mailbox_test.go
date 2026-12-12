@@ -3,14 +3,12 @@ package cli
 import (
 	"context"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -32,53 +30,29 @@ type mailboxServer struct {
 	send   func(*dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.MailboxEntry, error)
 	lookup func(*dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.MailboxSentMessage, error)
 
-	mu    sync.Mutex
-	calls []proto.Message
-}
-
-func (s *mailboxServer) record(request proto.Message) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.calls = append(s.calls, request)
-}
-
-func receivedMailbox[T proto.Message](s *mailboxServer) []T {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var matching []T
-	for _, call := range s.calls {
-		if request, ok := call.(T); ok {
-			matching = append(matching, request)
-		}
-	}
-	return matching
+	unaryLog
 }
 
 func (s *mailboxServer) GetMailboxStatus(_ context.Context, request *dispatcherpb.GetMailboxStatusRequest) (*dispatcherpb.GetMailboxStatusResponse, error) {
-	s.record(request)
 	current, err := s.status(request)
 	return &dispatcherpb.GetMailboxStatusResponse{Status: current}, err
 }
 
 func (s *mailboxServer) ReadMailbox(_ context.Context, request *dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error) {
-	s.record(request)
 	return s.read(request)
 }
 
 func (s *mailboxServer) AcknowledgeMailbox(_ context.Context, request *dispatcherpb.AcknowledgeMailboxRequest) (*dispatcherpb.AcknowledgeMailboxResponse, error) {
-	s.record(request)
 	mailbox, err := s.ack(request)
 	return &dispatcherpb.AcknowledgeMailboxResponse{Mailbox: mailbox}, err
 }
 
 func (s *mailboxServer) AppendMailboxMessage(_ context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
-	s.record(request)
 	entry, err := s.send(request)
 	return &dispatcherpb.AppendMailboxMessageResponse{Entry: entry}, err
 }
 
 func (s *mailboxServer) GetMailboxMessage(_ context.Context, request *dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.GetMailboxMessageResponse, error) {
-	s.record(request)
 	message, err := s.lookup(request)
 	return &dispatcherpb.GetMailboxMessageResponse{Message: message}, err
 }
@@ -87,7 +61,7 @@ func (s *mailboxServer) GetMailboxMessage(_ context.Context, request *dispatcher
 // Sandbox has it.
 func serveMailbox(t *testing.T, servicer *mailboxServer) map[string]string {
 	t.Helper()
-	server := grpc.NewServer()
+	server := servicer.newServer()
 	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
 	return map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server), "AGENTPLANE_SESSION_ID": "test-session"}
 }
@@ -108,7 +82,7 @@ func TestInboxGetReportsCursorsNoticeAndWhyItWaits(t *testing.T) {
 		}, nil
 	}}
 	code, stdout, stderr := invoke(serveMailbox(t, servicer), "notifications", "inbox", "get", "test-session")
-	if requests := receivedMailbox[*dispatcherpb.GetMailboxStatusRequest](servicer); code != 0 || len(requests) != 1 || requests[0].GetSessionId() != "test-session" {
+	if requests := received[*dispatcherpb.GetMailboxStatusRequest](&servicer.unaryLog); code != 0 || len(requests) != 1 || requests[0].GetSessionId() != "test-session" {
 		t.Fatalf("exit %d, requests %v, stderr %q", code, requests, stderr)
 	}
 	for _, want := range []string{
@@ -138,7 +112,7 @@ func TestInboxReadPrintsEntriesWithTheirStoredContent(t *testing.T) {
 	}}
 	env := serveMailbox(t, servicer)
 	code, stdout, stderr := invoke(env, "notifications", "inbox", "read", "test-session", "--after", "1", "--limit", "5")
-	reads := receivedMailbox[*dispatcherpb.ReadMailboxRequest](servicer)
+	reads := received[*dispatcherpb.ReadMailboxRequest](&servicer.unaryLog)
 	if code != 0 || len(reads) != 1 || reads[0].GetSessionId() != "test-session" || reads[0].GetAfterCursor() != 1 || reads[0].GetLimit() != 5 {
 		t.Fatalf("exit %d, reads %v, stderr %q", code, reads, stderr)
 	}
@@ -159,7 +133,7 @@ func TestInboxReadPrintsEntriesWithTheirStoredContent(t *testing.T) {
 			t.Errorf("%v: exit %d, stdout %q; want a usage error", args, code, stdout)
 		}
 	}
-	if reads := receivedMailbox[*dispatcherpb.ReadMailboxRequest](servicer); len(reads) != 1 {
+	if reads := received[*dispatcherpb.ReadMailboxRequest](&servicer.unaryLog); len(reads) != 1 {
 		t.Errorf("%d reads after the malformed commands, want 1", len(reads))
 	}
 }
@@ -175,7 +149,7 @@ func TestInboxAckAddressesTheSessionAndRequiresACursor(t *testing.T) {
 		t.Errorf("ack without --through: exit %d, stdout %q; want a usage error", code, stdout)
 	}
 	code, stdout, stderr := invoke(env, "notifications", "inbox", "ack", "test-session", "--through", "3")
-	acks := receivedMailbox[*dispatcherpb.AcknowledgeMailboxRequest](servicer)
+	acks := received[*dispatcherpb.AcknowledgeMailboxRequest](&servicer.unaryLog)
 	if code != 0 || len(acks) != 1 || acks[0].GetSessionId() != "test-session" || acks[0].GetThroughCursor() != 3 || !strings.Contains(stdout, "acknowledged  3") {
 		t.Fatalf("exit %d, acks %v, stdout %q, stderr %q", code, acks, stdout, stderr)
 	}
@@ -202,7 +176,7 @@ func sendArgs(extra ...string) []string {
 func TestSendAMessageFromThisSession(t *testing.T) {
 	servicer := messaging(acceptedEntry(), nil)
 	code, stdout, stderr := invoke(serveMailbox(t, servicer), sendArgs("--body", "Please review the change.", "--json")...)
-	sent := receivedMailbox[*dispatcherpb.AppendMailboxMessageRequest](servicer)
+	sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 1 || decodeObject(t, stdout)["message"].(map[string]any)["messageId"] != sentMessageID {
 		t.Fatalf("exit %d, %d sends, stdout %q, stderr %q", code, len(sent), stdout, stderr)
 	}
@@ -228,7 +202,7 @@ func TestSendTakesTheTextFromStdinAndItsOptionsFromFlags(t *testing.T) {
 	code := c.run(sendArgs("--body-file", "-", "--from-session", "test-flag-session", "--key", "test-key")...)
 	delete(env, "AGENTPLANE_SESSION_ID")
 	invoke(env, sendArgs("--body", "test body", "--key", "test-key-2")...)
-	sent := receivedMailbox[*dispatcherpb.AppendMailboxMessageRequest](servicer)
+	sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog)
 	if code != 0 || len(sent) != 2 {
 		t.Fatalf("exit %d, %d sends, stderr %q", code, len(sent), c.stderr.String())
 	}
@@ -260,7 +234,7 @@ func TestSendRefusesAMalformedCommandBeforeSending(t *testing.T) {
 			t.Errorf("%s: exit %d, stdout %q; want exit 2", name, code, stdout)
 		}
 	}
-	if sent := receivedMailbox[*dispatcherpb.AppendMailboxMessageRequest](servicer); len(sent) != 0 {
+	if sent := received[*dispatcherpb.AppendMailboxMessageRequest](&servicer.unaryLog); len(sent) != 0 {
 		t.Errorf("%d sends, want none", len(sent))
 	}
 }
@@ -299,7 +273,7 @@ func TestMessageShowsWhatTheSenderCanFollow(t *testing.T) {
 		MessageId: sentMessageID, SessionId: "test-recipient-session", AcceptedAt: timestamppb.New(mailboxTime), Acknowledged: true,
 	}, nil)
 	code, stdout, stderr := invoke(serveMailbox(t, servicer), "notifications", "message", sentMessageID)
-	looked := receivedMailbox[*dispatcherpb.GetMailboxMessageRequest](servicer)
+	looked := received[*dispatcherpb.GetMailboxMessageRequest](&servicer.unaryLog)
 	if code != 0 || len(looked) != 1 || looked[0].GetMessageId() != sentMessageID {
 		t.Fatalf("exit %d, lookups %v, stderr %q", code, looked, stderr)
 	}

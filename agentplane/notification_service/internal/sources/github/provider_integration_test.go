@@ -691,7 +691,10 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	due := h.next(claim)
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID + 1
-	other := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	requests := h.fake.Total()
 	failure := fixture.AsError[*sources.ProviderError](t, other.Process(t.Context(), claim, due))
