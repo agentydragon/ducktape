@@ -46,17 +46,6 @@ Experiment: in `native/claude/test_hooks.py`, which already launches with the fl
 presence or absence of `system` `hook_*` frames; a settings-file command hook as positive control
 would show whether the flag only covers hooks the CLI runs itself.
 
-## What turns `command_lifecycle` on?
-
-- `--replay-user-messages`: `native/claude/wire.py:95`, `native/claude/scenarios.py:62-63`,
-  `native/docs/protocol_roster.md:223-225` (2.1.252). Every agentplane test that asserts lifecycle
-  frames also sets `replay_user_messages=True`.
-- The prompt `uuid` alone: `haku/cli_protocol/protocol.md:184-187` (2.1.220), whose steering probe
-  launched without `--replay-user-messages` and still got `queued`/`started`/`completed`.
-
-Experiment: a scripted test sending uuid-stamped prompts without `replay_user_messages`, with a
-uuid-less prompt as negative control.
-
 ## `UserFrame` does not know the synthetic compaction summary
 
 `native/claude/wire.py:236-237` describes `UserFrame` as "the replay echo of an input, and tool
@@ -89,13 +78,6 @@ required. Experiment: parametrize the ack id (`0`, `null`, omitted) in
 A 60 s observation cannot tell "indefinite" from any budget above 60 s, and `can_use_tool` is not a
 hook. Experiment: a scripted test leaving one `can_use_tool` and one `PreToolUse` `hook_callback`
 unanswered, recording time to `result` or timeout notice with a ceiling above 600 s.
-
-## Capability advertisement on the pinned CLI
-
-The older [source and capture note](docs/claude_source_findings.md#capability-advertisement-capture-of-21220)
-records that 2.1.220 advertised capabilities on `system/init`, including `msg_lifecycle_v1`, and
-that `initialize` had no client-capability field. Whether the pinned 2.1.252 build advertises the
-same set remains untested. Experiment: record `system/init.capabilities` from the pinned binary.
 
 ## Harness-neutral compaction boundaries
 

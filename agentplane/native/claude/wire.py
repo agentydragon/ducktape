@@ -92,8 +92,8 @@ class ControlResponseFrame(BaseModel):
 
 
 class CommandLifecycleFrame(BaseModel):
-    """Emitted per user frame uuid under `--replay-user-messages`; `queued` is command-queue
-    admission, not transcript admission or durable persistence."""
+    """Emitted for each user frame UUID even with replay off. `queued` means queue admission
+    and says nothing about transcript persistence."""
 
     type: Literal["command_lifecycle"]
     command_uuid: str
