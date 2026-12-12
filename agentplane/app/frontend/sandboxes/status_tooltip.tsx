@@ -112,7 +112,7 @@ export function SandboxStatusTrigger({
         >
           <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
           {Array.from(icons, ([Icon, label]) => (
-            <Icon key={label} size={14} color="var(--mantine-color-red-6)" aria-hidden="true" />
+            <Icon key={label} size={14} color="var(--mantine-color-red-6)" role="img" aria-label={label} />
           ))}
         </button>
       </Popover.Target>

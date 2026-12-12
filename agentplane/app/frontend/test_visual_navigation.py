@@ -285,7 +285,11 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await _open_phone_navigation(page)
     current = page.locator('.agentplane-thread-list-group-link[aria-current="page"]')
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
-    await expect(current.locator("..")).to_have_class(re.compile(r"\bcurrent\b"))
+    group = current.locator("..")
+    await expect(group).to_have_class(re.compile(r"\bcurrent\b"))
+    status = group.get_by_role("button", name="Sandbox status: Ready")
+    await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
+    await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
     await view.capture(target=page.locator("#app"))
 
 
