@@ -190,7 +190,10 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	grant := func(op string) {
 		sessionRules.PutPolicySet(&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: owner.Identity.Name, UID: identityKey(ownerIdentity).UID}}}}})
 	}
-	sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"sessions"}}})
+	bind := func() {
+		sessionRules.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "sessions"}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"sessions"}}})
+	}
+	bind()
 	grant("read")
 	if len(list(otherIdentity)) != 1 {
 		t.Fatal("read grant did not expose the dispatch")
@@ -247,6 +250,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}}
+	bind()
+	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
+		t.Fatalf("placement plus control without create: %v", err)
+	}
+	grant("create")
 	created, err := client.CreateSession(actingFor(otherIdentity), createAsOther)
 	if err != nil || created.GetSession().GetIdentity().GetName() != ownerIdentity.GetName() {
 		t.Fatalf("delegated named bind_session create = %v, %v", created, err)

@@ -260,7 +260,8 @@ func (s *Service) authorizeIdentityPlacement(
 	}
 	policyCaller := reader.Identity{Name: caller.Identity.GetName(), UID: types.UID(caller.Identity.GetUid())}
 	bound := access.Environment{Name: target.GetName(), UID: types.UID(target.GetUid()), Identity: environment.IdentityName}
-	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied {
+	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
+		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(identityKey(identity), sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {
 			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")
 		}
