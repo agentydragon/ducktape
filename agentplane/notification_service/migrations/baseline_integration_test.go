@@ -140,6 +140,9 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 func version35Database(t *testing.T) *sql.DB {
 	t.Helper()
 	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	postgres.Exec(t, db, `DROP TABLE github_branch_subscription_checkpoint, github_branch_observation;
 		DROP SEQUENCE github_branch_observation_version;
 		UPDATE notification_service_goose_version SET version_id=35 WHERE version_id=36`)
