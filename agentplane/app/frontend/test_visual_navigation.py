@@ -610,6 +610,7 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     page = view.page
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Debug history")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
     await expect(page.get_by_role("menu")).to_be_visible()
     await expect(page.locator('[data-thread-anchor="34"]')).to_be_attached()
     await view.capture()

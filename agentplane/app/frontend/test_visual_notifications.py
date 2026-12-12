@@ -200,7 +200,7 @@ async def test_thread_notifications_mobile_menu(view: VisualPage, app: Agentplan
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="thread_notifications_mobile_menu")
+    await view.check(context="Thread notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await _hover_notification_drawer(page)
@@ -214,7 +214,7 @@ async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: Agentpla
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More Sandbox actions").click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="sandbox_notifications_mobile_menu")
+    await view.check(context="Sandbox notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
 
