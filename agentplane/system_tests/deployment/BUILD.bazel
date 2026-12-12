@@ -199,6 +199,7 @@ py_test(
         "//cluster/cdk8s/agentplane:mounted_settings",
         "//cluster/cdk8s/agentplane:runner_gateway",
         "//cluster/cdk8s/agentplane:workload_tls",
+        "//cluster/cdk8s/testing:manifests",
         "//util:settings_contract",
         "@pypi//bcrypt",
         "@pypi//more_itertools",
