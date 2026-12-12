@@ -12,6 +12,8 @@ import json
 import subprocess
 import sys
 import time
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -112,6 +114,13 @@ NUMERIC_FIELDS = (
     "llm_completion_attr_sum",
     "llm_reasoning_attr_sum",
     "llm_cache_read_attr_sum",
+)
+PROVENANCE_FIELDS = (
+    "token_normalization_basis",
+    "cache_read_normalization_source",
+    "cache_write_normalization_source",
+    "total_token_source",
+    "input_inclusivity_basis",
 )
 NORMALIZED_FIELDS = (
     "uncached_input_tokens",
@@ -455,8 +464,6 @@ def normalize_row(row: dict[str, Any]) -> dict[str, Any]:
             "input_inclusivity_unknown_requests": input_inclusivity_unknown_requests,
             "reasoning_total_relation": reasoning_relation,
             "reasoning_key_conflict": raw_reasoning_conflict,
-            "canonical_model": resolve_model(row.get("model"))[0],
-            "model_resolution_basis": resolve_model(row.get("model"))[1],
             "token_normalization_basis": (
                 "usage_details_with_metadata_attribute_fallback"
                 if "metadata_attribute_fallback" in (cache_read_source, cache_write_source, total_source)
@@ -466,72 +473,52 @@ def normalize_row(row: dict[str, Any]) -> dict[str, Any]:
             "raw_provided_usage_sums": raw_provided,
         }
     )
+    row["canonical_model"], row["model_resolution_basis"] = resolve_model(row.get("model"))
     row["provider"], row["provider_attribution_basis"] = resolve_provider(row)
     row["missing_usage_requests"] = int_or_zero(row.get("missing_usage_requests"))
     row["source_span_events"] = span_events
     return row
 
 
-def aggregate_records(rows: list[dict[str, Any]], bucket_fn) -> list[dict[str, Any]]:
+def aggregate_records(rows: list[dict[str, Any]], bucket_fn: Callable[[str], str]) -> list[dict[str, Any]]:
     groups: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for source_row in rows:
-        bucket = bucket_fn(source_row["bucket_start_utc"])
-        key = (bucket, *(source_row.get(name) for name in DIMENSIONS))
-        target = groups.get(key)
-        if target is None:
-            target = {"bucket_start_utc": bucket}
-            target.update({name: source_row.get(name) for name in DIMENSIONS})
-            target.update(dict.fromkeys(COUNT_FIELDS + NUMERIC_FIELDS, 0))
-            target.update(dict.fromkeys(NORMALIZED_FIELDS, 0))
-            target.update(
-                {
-                    "raw_usage_sums": {},
-                    "raw_provided_usage_sums": {},
-                    "normalization_bases": set(),
-                    "cache_read_sources": set(),
-                    "cache_write_sources": set(),
-                    "total_token_sources": set(),
-                    "input_inclusivity_bases": set(),
-                    "normalized_fields_present": set(),
-                    "normalized_field_nulls": dict.fromkeys(NORMALIZED_FIELDS, 0),
-                    "reasoning_key_conflict_rows": 0,
-                }
-            )
-            groups[key] = target
-
+    for row in rows:
+        bucket = bucket_fn(row["bucket_start_utc"])
+        dimensions = {name: row.get(name) for name in DIMENSIONS}
+        key = (bucket, *dimensions.values())
+        if key not in groups:
+            groups[key] = {
+                "bucket_start_utc": bucket,
+                **dimensions,
+                **dict.fromkeys(COUNT_FIELDS + NUMERIC_FIELDS + NORMALIZED_FIELDS, 0),
+                **{name: set() for name in PROVENANCE_FIELDS},
+                "raw_usage_sums": {},
+                "raw_provided_usage_sums": {},
+                "normalized_field_nulls": Counter(),
+                "reasoning_key_conflict_rows": 0,
+            }
+        target = groups[key]
         for name in COUNT_FIELDS + NUMERIC_FIELDS:
-            target[name] += int_or_zero(source_row.get(name))
+            target[name] += int_or_zero(row.get(name))
         for name in NORMALIZED_FIELDS:
-            value = source_row.get(name)
-            if value is not None:
-                target[name] += int(value)
-                target["normalized_fields_present"].add(name)
-            else:
+            value = row.get(name)
+            if value is None:
                 target["normalized_field_nulls"][name] += 1
-        add_maps(target["raw_usage_sums"], source_row.get("raw_usage_sums"))
-        add_maps(target["raw_provided_usage_sums"], source_row.get("raw_provided_usage_sums"))
-        target["normalization_bases"].add(source_row.get("token_normalization_basis", "unknown"))
-        target["cache_read_sources"].add(source_row.get("cache_read_normalization_source", "unknown"))
-        target["cache_write_sources"].add(source_row.get("cache_write_normalization_source", "unknown"))
-        target["total_token_sources"].add(source_row.get("total_token_source", "unknown"))
-        target["input_inclusivity_bases"].add(source_row.get("input_inclusivity_basis", "unknown"))
-        target["reasoning_key_conflict_rows"] += int(bool(source_row.get("reasoning_key_conflict")))
+            else:
+                target[name] += int(value)
+        for name in PROVENANCE_FIELDS:
+            target[name].add(row.get(name, "unknown"))
+        for name in ("raw_usage_sums", "raw_provided_usage_sums"):
+            add_maps(target[name], row.get(name))
+        target["reasoning_key_conflict_rows"] += bool(row.get("reasoning_key_conflict"))
 
-    result = []
-    for record in groups.values():
-        for name in NORMALIZED_FIELDS:
-            if name not in record["normalized_fields_present"] or record["normalized_field_nulls"][name]:
-                record[name] = None
-        record.pop("normalized_fields_present")
-        record["normalized_field_nulls"] = {
-            name: int(value) for name, value in record.pop("normalized_field_nulls").items() if value
-        }
-        record["token_normalization_basis"] = ",".join(sorted(record.pop("normalization_bases")))
-        record["cache_read_normalization_source"] = ",".join(sorted(record.pop("cache_read_sources")))
-        record["cache_write_normalization_source"] = ",".join(sorted(record.pop("cache_write_sources")))
-        record["total_token_source"] = ",".join(sorted(record.pop("total_token_sources")))
-        record["input_inclusivity_basis"] = ",".join(sorted(record.pop("input_inclusivity_bases")))
-        record["reasoning_key_conflict_rows"] = int(record["reasoning_key_conflict_rows"])
+    result = list(groups.values())
+    for record in result:
+        # Any unreported contribution makes the bucket's total unknown, even alongside explicit zeros.
+        for name in record["normalized_field_nulls"]:
+            record[name] = None
+        for name in PROVENANCE_FIELDS:
+            record[name] = ",".join(sorted(record[name]))
         reasoning_positive = record["reasoning_positive_requests"]
         reasoning_additive = record["reasoning_total_additive_requests"]
         reasoning_subset = record["reasoning_total_subset_requests"]
@@ -545,7 +532,6 @@ def aggregate_records(rows: list[dict[str, Any]], bucket_fn) -> list[dict[str, A
         else:
             record["reasoning_total_relation"] = "reasoning_total_algebra_ambiguous"
         record["source_span_events"] = record["span_events_before_id_dedup"]
-        result.append(record)
     result.sort(
         key=lambda item: (
             item["bucket_start_utc"],
