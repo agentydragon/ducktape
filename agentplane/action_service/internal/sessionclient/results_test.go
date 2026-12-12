@@ -57,11 +57,15 @@ func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T
 		turnEntry(5, completedTurn("provider:turn-1", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")),
 	}
 	turn2 := []*eventlogpb.EventEntry{
-		turnEntry(6, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "provider:turn-2"}}}),
-		turnEntry(7, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
+		// A child can finish while the parent is idle, right after a page boundary.
+		turnEntry(6, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+			ItemId: "child-finished", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "subAgentActivity",
+		}}}),
+		turnEntry(8, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "provider:turn-2"}}}),
+		turnEntry(9, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
 			TurnId: "provider:turn-2", Text: "second task", OriginCommandIds: []string{secondInputID},
 		}}}),
-		turnEntry(9, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+		turnEntry(10, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
 			ItemId: "call/not-a-uuid", Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "shell",
 		}}}),
 		turnEntry(11, completedTurn("provider:turn-2", eventpb.TurnStatus_TURN_STATUS_FAILED, "shell exited 1")),
@@ -110,7 +114,7 @@ func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T
 	if err != nil {
 		t.Fatalf("ReadTurns(second page) error = %v", err)
 	}
-	if len(second.Turns) != 1 || second.Turns[0].TurnID != "provider:turn-2" || second.ThroughCursor != "11" || second.NextCursor == "" {
+	if second.Error != nil || len(second.Turns) != 1 || second.Turns[0].TurnID != "provider:turn-2" || second.ThroughCursor != "11" || second.NextCursor == "" {
 		t.Fatalf("second page = %#v", second)
 	}
 	gotSecond := second.Turns[0]
