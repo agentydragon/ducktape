@@ -47,7 +47,7 @@ from constructs import Construct
 from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
 from cluster.cdk8s.agentplane import gaffer_archive
-from cluster.cdk8s.agentplane.egress import FORGEJO_HOST, FORGEJO_HOST_ALIASES, FORGEJO_PUBLIC_HOST, HOME_ASSISTANT_HOST
+from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_READER,
     EXTERNAL_CREDS_STORE,
@@ -81,11 +81,9 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # only here. Exported because a launch preset or a PolicyBinding refers to them by name; as in
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
-FORGEJO_HAKU_POLICY = "forgejo-haku"
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_GITLAB_POLICY = "haku-gitlab"
-HAKU_STATE_POLICY = "haku-state-gitlab-agentplane"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -139,7 +137,6 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         ],
     )
     _gaffer_contributor(construct, namespace=namespace)
-    _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _gitlab_git(
         construct,
@@ -148,14 +145,6 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         credentials_namespace=credentials_namespace,
         project="agentydragon/finance-agent",
         credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
-    )
-    _gitlab_git(
-        construct,
-        reader=reader,
-        namespace=namespace,
-        credentials_namespace=credentials_namespace,
-        project="haku/haku-state",
-        credentials=(HAKU_STATE_POLICY,),
     )
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -371,53 +360,6 @@ def _github_contributor_rules(credential_name: str, repository: str) -> list[Pol
     ]
 
 
-def _forgejo_rules(credential: str) -> list[PolicySetSpecForProviderRules]:
-    # No method or path list. The credential is a whole Forgejo account, so a verb or path list
-    # here would narrow the request without narrowing the authority behind it -- the same reason
-    # the Kubernetes rule carries none. What it does admit is the whole Forgejo surface: git
-    # smart-HTTP (clone, fetch and push), the REST API, and the web UI. That holds under every
-    # name: the host list decides which spellings reach the Service, not what the password may do.
-    return [
-        _rule(credential, FORGEJO_HOST, *FORGEJO_HOST_ALIASES, cluster_internal=True),
-        # The public name is a rule of its own so it stays off `cluster_internal`: it resolves to
-        # public addresses, and were it ever to resolve into the cluster the proxy's refusal of
-        # private addresses should still stop the password going there.
-        _rule(credential, FORGEJO_PUBLIC_HOST),
-    ]
-
-
-def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    source = _copy_secret(
-        scope,
-        "forgejo",
-        reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace="haku-sandbox",
-        source="haku-forgejo-git",
-        key="password",
-    )
-    _present(
-        scope,
-        FORGEJO_HAKU_POLICY,
-        namespace=namespace,
-        credential="forgejo-haku",
-        description=(
-            "The password of the `haku` account on the internal Forgejo, the service user that "
-            "owns haku-state and haku's mirrors. Requests carrying it act as that account with "
-            "its full authority -- it is the account's own password, not a scoped token, so it "
-            "reaches every repository haku can reach and the web UI besides. The proxy narrows "
-            "nothing but the host: treat a sandbox bound to this as holding haku's Forgejo "
-            "account."
-        ),
-        source=source,
-        # Git over HTTP and Forgejo's REST API both authenticate with `Basic
-        # base64(haku:<password>)`, so the placeholder travels as the password half. A client
-        # sends the username itself; only the secret half is substituted here.
-        targets=[_BASIC_PASSWORD],
-        rules=_forgejo_rules("forgejo-haku"),
-    )
-
-
 def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
     source = _copy_secret(
         scope,
@@ -436,7 +378,7 @@ def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
         description=(
             "The api + write_repository personal access token of `haku-agent`, Haku's GitLab "
             "service account (tf/gitops/gitlab). It acts with that account's project memberships, "
-            "the GitLab counterpart of `forgejo-haku`. Git sends it as the Basic password; the API "
+            "Maintainer on haku-state included. Git sends it as the Basic password; the API "
             "takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses."
         ),
         source=source,
@@ -447,7 +389,8 @@ def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
                 header="PRIVATE-TOKEN", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
             ),
         ],
-        # No method or path list, for the reason in _forgejo_rules. The token is account-wide.
+        # No method or path list: the token is account-wide, so a verb or path list would narrow
+        # the request without narrowing the authority behind it.
         rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")],
     )
 
