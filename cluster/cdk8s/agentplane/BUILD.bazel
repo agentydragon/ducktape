@@ -590,7 +590,6 @@ py_library(
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:settings",
         "//agentplane/action_service/orchestration_v1:binding",
-        "//agentplane/action_service/session_delegation:binding",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:cilium",

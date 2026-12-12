@@ -56,16 +56,16 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	actionAddress := freeTCPAddress(t)
 	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), actionAddress, "",
 		func(settings map[string]any, leaf peertls.Config) {
-			group := func(title string, tools ...string) map[string]any {
+			group := func(kind, title string, tools ...string) map[string]any {
 				return map[string]any{
 					"title": title, "description": title + " through caller delegation", "direct_tools": tools,
-					"executor": map[string]string{"kind": "session_delegation", "description": "Use the authenticated caller"},
+					"executor": map[string]string{"kind": kind, "description": "Use the authenticated caller"},
 				}
 			}
 			settings["action_groups"] = map[string]any{
-				"environments": group("Environments", "list", "get"),
-				"sessions":     group("Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
-				"history":      group("History", "read_turns", "wait_for_turn"),
+				"environments": group("environments", "Environments", "list", "get"),
+				"sessions":     group("session_dispatcher", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
+				"history":      group("history", "History", "read_turns", "wait_for_turn"),
 			}
 			peer := func(address, uri string) map[string]any {
 				return map[string]any{"target": address, "request_timeout_s": 5, "tls": map[string]string{
@@ -75,7 +75,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			}
 			settings["environment_service"] = peer(environments, peertls.SandboxControllerURI)
 			settings["session_delegation_dispatcher"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
-			// The shared executor requires a History address; none of these tools calls it.
+			// The History executor requires a History address; none of these tools calls it.
 			settings["session_delegation_history"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
 		})
 	reader := actionpb.NewActionServiceClient(dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI))

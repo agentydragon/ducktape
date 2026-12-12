@@ -234,7 +234,7 @@ func fakeGitHub(t *testing.T) string {
 func (s *served) submissions(t *testing.T) Submissions {
 	t.Helper()
 	s.routes = routes{
-		groups:   map[string]bool{"test-group": true, "test-github": true, "test-offline": true, "test-broken": true},
+		groups:   map[string]bool{"test-group": true, "test-github": true, "test-offline": true, "test-broken": true, "sessions": true},
 		executor: succeeding{},
 	}
 	visibility, err := policies.NewVisibility(fakeGitHub(t), time.Minute)

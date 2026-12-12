@@ -795,7 +795,7 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    once and returns its response. Its `page_token` now matches the RPC. At cutover, in-flight lists
    using the previous `after` field resubmit with the same cursor value under `page_token`. Preserve
    the limit, continuation token and caller-filtered results. `environments/get` is another near match;
-   retain its exact namespace/name/UID check. [Executor](../action_service/session_delegation/executor.go)
+   retain its exact namespace/name/UID check. [Executor](../action_service/environments/executor.go)
    · [Environment RPCs](../environments/v1/environment_service.proto)
 2. **Dispatcher reads.** Done: `sessions/get_dispatch` recovers a command receipt by ID.
    `sessions/list_sessions` pages the Dispatcher's inventory under the selected authority;
@@ -811,7 +811,7 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    translates placement. Service-authority input, interrupt and model or effort changes check
    Environment Service first. `sessions/cancel_input` reads the receipt before cancelling. Decide
    which preconditions belong in Dispatcher and which workflows need a separate Action. Preserve
-   authorization, exact-incarnation checks and retry semantics. [Executor](../action_service/session_delegation/executor.go)
+   authorization, exact-incarnation checks and retry semantics. [Executor](../action_service/session_dispatcher/executor.go)
 
 For each slice, exercise discovery, authorized and foreign-target reads, and the actual result shape
 through the CLI or MCP. A read facade can land while launcher RBAC, workflow composition and
@@ -843,7 +843,7 @@ for direct service calls. Caller Identity delegation and profile-aware Action ap
 
 **Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
 Schema for one unary RPC. Start with [`ListEnvironments`](../environments/v1/environment_service.proto)
-and its [Action input](../action_service/session_delegation/contract/inputs.go). Show the tool an
+and its [Action input](../action_service/environments/contract/inputs.go). Show the tool an
 agent would discover, a sample call, and its result.
 
 - Trace a method comment and a request field comment into MCP tool and JSON Schema `description`

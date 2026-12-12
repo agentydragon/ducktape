@@ -25,13 +25,14 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from agentplane.action_service.catalog import ActionDefinition, ActionGroup
+from agentplane.action_service.catalog import (
+    EXECUTOR_BINDING_BY_GROUP,
+    SERVICE_PROFILE_PEERS_BY_GROUP,
+    ActionDefinition,
+    ActionGroup,
+)
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import (
-    SESSION_DELEGATION_PEERS,
-    SessionDelegationExecutorBinding,
-)
 from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -120,7 +121,9 @@ def service_profile_actions(env: Environment) -> set[tuple[str, str]]:
 
 def service_profile_peers(env: Environment) -> set[str]:
     return {
-        peer for group_key, name in service_profile_actions(env) for peer in SESSION_DELEGATION_PEERS[group_key][name]
+        peer
+        for group_key, name in service_profile_actions(env)
+        for peer in SERVICE_PROFILE_PEERS_BY_GROUP[group_key][name]
     }
 
 
@@ -138,19 +141,16 @@ def _profile_definitions(
 def _session_delegation_groups(props: SessionDelegationProps, *, service_profile: bool) -> dict[str, ActionGroup]:
     """Build the configured delegation groups, with their approved direct tools."""
     _validate_action_profiles(props)
-    executor = SessionDelegationExecutorBinding(
-        kind="session_delegation",
-        description=(
-            "Uses the authority selected for the Action. See its allowed execution profiles."
-            if service_profile
-            else "Forwards the authenticated caller's Identity to the owning Session APIs."
-        ),
+    description = (
+        "Uses the authority selected for the Action. See its allowed execution profiles."
+        if service_profile
+        else "Forwards the authenticated caller's Identity to the owning Session APIs."
     )
     groups = {
         ENVIRONMENTS_GROUP: ActionGroup(
             title="Environments",
             description="Find, refresh, and resume existing environments using each Action's selected authority.",
-            executor=executor,
+            executor=EXECUTOR_BINDING_BY_GROUP[ENVIRONMENTS_GROUP](description=description),
             direct_tools=props.direct_tools_by_group.get(ENVIRONMENTS_GROUP),
             actions=_profile_definitions(
                 props.action_profiles_by_group.get(ENVIRONMENTS_GROUP, {}),
@@ -160,7 +160,7 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
         SESSIONS_GROUP: ActionGroup(
             title="Sessions",
             description="Create and control Sessions using each Action's selected authority. Submit input after creation.",
-            executor=executor,
+            executor=EXECUTOR_BINDING_BY_GROUP[SESSIONS_GROUP](description=description),
             direct_tools=props.direct_tools_by_group.get(SESSIONS_GROUP),
             actions=_profile_definitions(
                 props.action_profiles_by_group.get(SESSIONS_GROUP, {}),
@@ -175,7 +175,7 @@ def _session_delegation_groups(props: SessionDelegationProps, *, service_profile
                 "Read retained Session turns, summaries, and event pages, and wait for a turn to complete, using each "
                 "Action's selected authority."
             ),
-            executor=executor,
+            executor=EXECUTOR_BINDING_BY_GROUP[HISTORY_GROUP](description=description),
             direct_tools=props.direct_tools_by_group.get(HISTORY_GROUP) or None,
             actions=_profile_definitions(
                 props.action_profiles_by_group.get(HISTORY_GROUP, {}),
@@ -190,15 +190,15 @@ def _validate_action_profiles(props: SessionDelegationProps) -> None:
         props.action_profiles_by_group.keys()
         | props.direct_tools_by_group.keys()
         | props.direct_tool_profiles_by_group.keys()
-    ) - set(SESSION_DELEGATION_PEERS)
+    ) - set(SERVICE_PROFILE_PEERS_BY_GROUP)
     if unknown_groups:
         raise ValueError(f"session delegation profiles name unknown groups: {sorted(unknown_groups)}")
     for group_key, actions_by_name in props.action_profiles_by_group.items():
-        unknown_actions = set(actions_by_name) - set(SESSION_DELEGATION_PEERS[group_key])
+        unknown_actions = set(actions_by_name) - set(SERVICE_PROFILE_PEERS_BY_GROUP[group_key])
         if unknown_actions:
             raise ValueError(f"session delegation profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
     for group_key, direct_tools in props.direct_tools_by_group.items():
-        unknown_actions = set(direct_tools) - set(SESSION_DELEGATION_PEERS[group_key])
+        unknown_actions = set(direct_tools) - set(SERVICE_PROFILE_PEERS_BY_GROUP[group_key])
         if unknown_actions:
             raise ValueError(
                 f"session delegation direct tools name unknown {group_key} Actions: {sorted(unknown_actions)}"
@@ -245,6 +245,16 @@ def mcp_oauth_secret(namespace: str) -> SecretRef:
     """The MCP OAuth linkage Secret the Action Service reads: staging's from Terraform
     (tf/gitops/sso-providers), the k3s fixture's its own."""
     return SecretRef(namespace=namespace, name="agentplane-mcp-oauth")
+
+
+def _deployment_yaml(settings: Settings) -> str:
+    # Keep the ConfigMap readable by the pinned Action Service until the new reader rolls out.
+    document = settings.model_dump(mode="json")
+    for key, action_group in settings.action_groups.items():
+        binding = EXECUTOR_BINDING_BY_GROUP.get(key)
+        if binding is not None and isinstance(action_group.executor, binding):
+            document["action_groups"][key]["executor"]["kind"] = "session_delegation"
+    return yaml_config(document)
 
 
 class Actions(Construct):
@@ -300,14 +310,12 @@ class Actions(Construct):
         delegated_dispatcher_peer = None
         delegated_history_peer = None
         groups = dict(props.action_groups)
-        caller_identity_delegation = props.session_delegation is not None or (
-            props.orchestration_v1 is not None
-            and any(
-                props.execution_profiles[profile].mode == "caller_identity"
-                for profiles in props.orchestration_v1.action_profiles.values()
-                for profile in profiles
-            )
+        orchestration_delegation = props.orchestration_v1 is not None and any(
+            props.execution_profiles[profile].mode == "caller_identity"
+            for profiles in props.orchestration_v1.action_profiles.values()
+            for profile in profiles
         )
+        caller_identity_delegation = props.session_delegation is not None or orchestration_delegation
         if props.orchestration_v1 is not None:
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
             dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
@@ -317,6 +325,8 @@ class Actions(Construct):
             )
         if caller_identity_delegation:
             delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
+            if HISTORY_GROUP not in groups and not orchestration_delegation:
+                delegated_history_peer = None
         workload = self._add_workload()
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=ACTIONS_URI
@@ -326,7 +336,7 @@ class Actions(Construct):
             self,
             "settings",
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
-            content=yaml_config(
+            content=_deployment_yaml(
                 Settings(
                     rpc=rpc,
                     service_readers=[NOTIFICATIONS_URI],

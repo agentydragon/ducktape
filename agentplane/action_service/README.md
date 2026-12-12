@@ -96,9 +96,9 @@ ServiceAccount requests keep their recorded `caller_uid`; never reconstruct it f
 ServiceAccount lookup. Caller-delegating executors refuse requests whose required stored incarnation
 proof is absent.
 
-The `session_delegation` executor is the first caller-delegating Action surface. Its approved
+The Environment, Session Dispatcher and History executors share caller delegation. Their approved
 schemas, direct MCP name mapping, typed result shapes and unknown-outcome behavior are documented
-in [`session_delegation/README.md`](session_delegation/README.md); the shared backend trust contract
+in [Service Actions](session_delegation/README.md). The shared backend trust contract
 is [delegated authorization](../docs/delegated_authorization.md).
 
 Ownership reads, PolicySet matching, and request idempotency continue using caller namespace and name.
@@ -411,14 +411,13 @@ attempt from being replayed.
 
 `cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
 `sandbox.Executor` for each `catalog.PodBinding`, an `orchestrationv1.Executor` for each
-`catalog.OrchestrationBinding` and a `sessiondelegation.Executor` for each
-`catalog.SessionDelegationBinding`. The MCP executor discovers upstream tools through
+`catalog.OrchestrationBinding` and the owning service executor for each
+`catalog.ServiceBinding`. The MCP executor discovers upstream tools through
 its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
 startup validation ([sandbox Actions](sandbox/README.md)). The orchestration Actions launch Session
 Sandboxes and drive their Sessions through the Session Dispatcher, a stopgap that acts with this
 service's own authority on each request's Decision ([orchestration Actions](orchestration_v1/README.md)).
-The session delegation Actions forward each request's Identity incarnation to the Environment Service,
-Session Dispatcher and History Service ([session delegation Actions](session_delegation/README.md)).
+[Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
 An empty catalog starts with no offered actions. An explicitly configured missing/non-file YAML

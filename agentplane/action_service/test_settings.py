@@ -62,18 +62,23 @@ def test_service_profile_settings_require_the_peers_used_by_the_action(
         return settings | {"request_timeout_s": 10}
 
     source = _settings_source() | {
-        "session_delegation_dispatcher": peer(SESSION_DISPATCHER_URI),
-        "session_delegation_history": peer(HISTORY_SERVICE_URI),
         "execution_profiles": {"selected": {"mode": "action_service", "description": "Use service authority."}},
         "action_groups": {
             group: {
                 "title": "Existing operations",
                 "description": "Operate on an existing resource.",
-                "executor": {"kind": "session_delegation", "description": "Existing resources"},
+                "executor": {
+                    "kind": "session_dispatcher" if group == "sessions" else group,
+                    "description": "Existing resources",
+                },
                 "actions": {action: {"allowed_profiles": ["selected"]}},
             }
         },
     }
+    if group == "sessions":
+        source["session_delegation_dispatcher"] = peer(SESSION_DISPATCHER_URI)
+    elif group == "history":
+        source["session_delegation_history"] = peer(HISTORY_SERVICE_URI)
     with pytest.raises(ValidationError, match=next(iter(service_peers))):
         Settings.model_validate(source)
     Settings.model_validate(source | {key: peer(uri) for key, uri in service_peers.items()})

@@ -1,4 +1,4 @@
-package sessiondelegation
+package sessiondispatcher
 
 import (
 	"context"
@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -168,9 +168,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
 	environmentServer := grpc.NewServer()
 	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identityName: ownerIdentity.GetName()})
-	executor, err := NewExecutor(contract.GroupSessions,
-		environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), dispatcherpb.NewSessionDispatcherClient(connection),
-		historypb.NewHistoryServiceClient(connection), time.Second)
+	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +202,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 			RequestID: uuid.New(), ExecutionID: uuid.New(), Arguments: encoded, Caller: caller,
 			Action: store.ActionIdentity{Group: contract.GroupSessions, Name: action},
 		}
-		outcome, err := executor.attempt(t.Context(), request)
+		outcome, err := executor.Attempt(t.Context(), request)
 		if err != nil {
 			t.Fatalf("%s: %v", action, err)
 		}

@@ -390,7 +390,6 @@ py_library(
     deps = [
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:settings",
-        "//agentplane/action_service/session_delegation:binding",
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
         "//agentplane/egress/testing:sidecar_process",

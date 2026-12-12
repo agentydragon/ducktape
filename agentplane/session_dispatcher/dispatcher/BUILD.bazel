@@ -26,8 +26,8 @@ go_library(
     visibility = [
         # Cross-service queue-to-Runtime acceptance moved with the proxy.
         "//agentplane/environments/runtimeproxy:__pkg__",
-        # The Session-delegation executor's test runs it against a real Dispatcher.
-        "//agentplane/action_service/session_delegation:__pkg__",
+        # The Dispatcher Action executor's test runs it against a real Dispatcher.
+        "//agentplane/action_service/session_dispatcher:__pkg__",
         "//agentplane/session_dispatcher:__subpackages__",
     ],
     deps = [

@@ -2,6 +2,14 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Retire the shared executor kind in staging settings
+
+After the Action Service image with per-service executors rolls out, switch the staging
+settings writer to emit `environments`, `session_dispatcher` and `history`. Verify that
+every consumer and rollback image can read those settings before changing the ConfigMap.
+Once all deployed settings use the new kinds, remove the legacy `session_delegation`
+case from the Go catalog reader. The public discovery enum is a separate API contract.
+
 ## Provider metadata in historical Action views
 
 Decide what point in time a historical Action should represent. Live provider lookups can return

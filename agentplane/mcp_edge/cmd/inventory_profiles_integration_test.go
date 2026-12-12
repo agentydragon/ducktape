@@ -45,7 +45,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
-				"executor": map[string]string{"kind": "session_delegation", "description": "Read inventory with the selected authority"},
+				"executor": map[string]string{"kind": "environments", "description": "Read inventory with the selected authority"},
 				"actions":  map[string]any{"list": map[string]any{"allowed_profiles": []string{callerProfile, serviceProfile}}},
 			}}
 			settings["execution_profiles"] = map[string]any{
@@ -57,9 +57,6 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				"cert_file": leaf.CertFile, "key_file": leaf.KeyFile, "client_uri": peertls.ActionsURI,
 			}}
 			settings["environment_service"] = peer
-			// The executor requires both peers at startup, but environments/list calls neither API.
-			settings["session_delegation_dispatcher"] = peer
-			settings["session_delegation_history"] = peer
 			settings["operator_services"] = []string{peertls.AppURI}
 			settings["operator_oidc"] = map[string]string{
 				"issuer": upstream.server.URL, "audience": operatorAudience, "jwks_uri": upstream.server.URL + "/jwks",

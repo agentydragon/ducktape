@@ -3,9 +3,23 @@
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
 `agentplane actions guide session_delegation` and MCP `get_guide(name="session_delegation")`.
 
-The `session_delegation` executor routes reads by owning service: `environments/*` to Environment
-Service, `sessions/*` to Session Dispatcher and `history/*` to History Service. Some Session commands
-also check their target with other services. Each execution uses one authority:
+Each Action group has its own executor, input contract and binding.
+
+| Action group   | Executor kind        | Implementation                               |
+| -------------- | -------------------- | -------------------------------------------- |
+| `environments` | `environments`       | [Environment Service](../environments/)      |
+| `sessions`     | `session_dispatcher` | [Session Dispatcher](../session_dispatcher/) |
+| `history`      | `history`            | [History Service](../history/)               |
+
+[Shared execution code](../internal/serviceexec/) selects one authority for all calls in an
+execution, holds the worker lease and classifies RPC failures. The Dispatcher executor also
+checks the Environment and execution Identity when a command requires it.
+
+For caller delegation, History uses `session_delegation_history`. Dispatcher Actions use
+`session_delegation_dispatcher`. Environment RPCs use `environment_service` when configured and
+otherwise share the delegated Dispatcher endpoint. Orchestration with a caller profile still needs both delegated peers.
+During rollout the reader accepts `session_delegation` for the three known groups and resolves it
+to the corresponding executor. The public catalog keeps its existing executor enum.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its
@@ -53,7 +67,7 @@ direct tool as `<group>__<action>`:
 | `history/read_turns`               | `history__read_turns`               |
 | `history/wait_for_turn`            | `history__wait_for_turn`            |
 
-The schemas are defined by the typed Go input records in `contract/inputs.go`; unknown fields are
+The schemas are defined by the typed Go input records in each executor’s `contract/inputs.go`; unknown fields are
 rejected. Target references include namespace, name and immutable UID. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first
