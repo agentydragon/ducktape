@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { dump } from "../frontend/parser.mjs";
+import { acorn, dump } from "../frontend/parser.mjs";
 
 const native = process.env.NATIVE_JS;
 assert.ok(native, "NATIVE_JS must point to the native parser executable");
@@ -77,8 +77,8 @@ function comparePrograms(expected, actual) {
   visit(expected, actual);
 }
 
-function nativeParse(file, command = "parse") {
-  const result = spawnSync(resolve(native), [command, resolve(file)], {
+function nativeParse(file, command = "parse", ...options) {
+  const result = spawnSync(resolve(native), [command, ...options, resolve(file)], {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
@@ -185,6 +185,27 @@ const invalid = new Map([
 let refused = 0;
 const scratch = mkdtempSync(join(process.env.TEST_TMPDIR ?? tmpdir(), "native-js-differential-"));
 try {
+  // Parenthesized callees, optional suffixes, nested declarators and non-BMP text
+  // distinguish the exact UTF-16 ranges from a surrounding statement or call.
+  const source = 'function f() { const x = "😀", y = (a.b)(g(x), h?.(x))(); }';
+  const file = join(scratch, "ranges.mjs");
+  writeFileSync(file, source);
+  const ranged = nativeParse(file, "parse", "--source-ranges");
+  assert.equal(ranged.status, 0, ranged.stderr);
+  const select = (program) => {
+    const [x, y] = program.body[0].body.body[0].declarations;
+    const outer = y.init;
+    const inner = outer.callee;
+    return [x, y, outer, inner, inner.arguments[0], inner.arguments[1].expression].map(({ type, start, end }) => [
+      type,
+      start,
+      end,
+    ]);
+  };
+  assert.deepEqual(
+    select(JSON.parse(ranged.stdout)),
+    select(acorn.parse(source, { ecmaVersion: "latest", sourceType: "module" }))
+  );
   for (const [name, source] of invalid) {
     try {
       assert.throws(() => referenceProgram(source), SyntaxError);

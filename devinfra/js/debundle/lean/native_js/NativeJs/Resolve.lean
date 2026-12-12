@@ -356,9 +356,9 @@ private partial def expr (env : Environment) : Expr → Resolver Expr
   | .member m => .member <$> member env m
   | .call (.identifier { name := "eval", .. }) .. =>
     throw "scope resolution does not support direct `eval`"
-  | .call callee arguments optional => do
+  | .call callee arguments optional span => do
     let callee ← expr env callee
-    return .call callee (← arguments.mapM (element env)) optional
+    return .call callee (← arguments.mapM (element env)) optional span
   | .new callee arguments => do
     let callee ← expr env callee
     return .new callee (← arguments.mapM (element env))

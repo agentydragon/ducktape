@@ -16,7 +16,7 @@ private def check (condition : Bool) (message : String) : IO Unit := do
 private def callStatement (callee argument : String) : ESTree.TopLevel := {
   span := none
   item := .statement (.expression
-    (.call (.identifier { name := callee }) #[.expr (.literal { value := some (.string argument) })] false)
+    (.call (.identifier { name := callee }) #[.expr (.literal { value := some (.string argument) })] false none)
     none)
 }
 
@@ -27,7 +27,7 @@ private def memberCallStatement (property argument : String) : ESTree.TopLevel :
       object := .identifier { name := "api" }
       property := .identifier { name := property }
       optional := false
-    }) #[.expr (.literal { value := some (.string argument) })] false)
+    }) #[.expr (.literal { value := some (.string argument) })] false none)
     none)
 }
 

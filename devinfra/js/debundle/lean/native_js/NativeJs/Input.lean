@@ -11,8 +11,8 @@ structure ResolvedSourceWithConstructorOffsets where
   resolved : ResolvedProgram
   constructorOffsets : Array Nat
 
-def resolveSource (source : String) (identifierSpans := false) : Except String ResolvedProgram :=
-  parse source identifierSpans >>= resolve
+def resolveSource (source : String) (identifierSpans := false) (sourceRanges := false) : Except String ResolvedProgram :=
+  parse source identifierSpans (sourceRanges := sourceRanges) >>= resolve
 
 def resolveSourceWithConstructorOffsets (source : String) (identifierSpans := false) :
     Except String ResolvedSourceWithConstructorOffsets := do
@@ -27,9 +27,9 @@ private def readSource (path : System.FilePath) : IO String := do
   return source
 
 /-- Decode the bytes that supply the typed tree and its source spans. -/
-def readModule (path : System.FilePath) (identifierSpans := false) : IO ResolvedProgram := do
+def readModule (path : System.FilePath) (identifierSpans := false) (sourceRanges := false) : IO ResolvedProgram := do
   let source ← readSource path
-  IO.ofExcept ((resolveSource source identifierSpans).mapError fun why => s!"{path}: {why}")
+  IO.ofExcept ((resolveSource source identifierSpans sourceRanges).mapError fun why => s!"{path}: {why}")
 
 /-- Decode and record constructor offsets in one parser pass. -/
 def readModuleWithConstructorOffsets (path : System.FilePath) (identifierSpans := false) :

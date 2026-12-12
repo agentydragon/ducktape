@@ -187,7 +187,7 @@ partial def textPatches (n : Node) : Array (String × Option String) :=
     | .expr (.assign _ left _) => patternPatch left
     | .expr (.update _ _ argument) => targetPatch argument
     | .expr (.unary .delete argument) => targetPatch argument
-    | .expr (.call callee arguments _) =>
+    | .expr (.call callee arguments _ _) =>
       match unwrap callee with
       | .member { object, property, .. } =>
         (memberName property).bind fun m =>
@@ -602,7 +602,7 @@ partial def shallow (n : Node) : UInt64 :=
   | .identifier id => mixHash t (hash id.name)
   | .literal l => mixHash t (hash l.key)
   | .expr (.member m) => mixHash (mixHash t (shallow (.ofExpr m.object))) (hash (memberKey m))
-  | .expr (.call callee arguments _) | .expr (.new callee arguments) =>
+  | .expr (.call callee arguments _ _) | .expr (.new callee arguments) =>
     mixHash (mixHash t (shallow (.ofExpr callee))) (UInt64.ofNat arguments.size)
   | .expr (.object members) => mixHash t (UInt64.ofNat members.size)
   | .expr (.array elements) => mixHash t (UInt64.ofNat elements.size)
@@ -1839,7 +1839,7 @@ partial def eval (fr : Fr) (e : Expr) : M AV := do
       convert [← eval fr t] fr (shallow node)
       assignToExpr fr t AV.prim
     return AV.prim
-  | .call callee arguments _ =>
+  | .call callee arguments _ _ =>
     evalCall fr node callee arguments false
   | .new callee arguments =>
     evalCall fr node callee arguments true
