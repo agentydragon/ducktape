@@ -548,15 +548,29 @@ def test_property_purchase_omits_an_expense_that_is_zero(
     assert [event for event in detail.rollout.events if isinstance(event, event_type)] == []
 
 
-def test_build_situation_wires_property_expenses_to_payees(augur_config: Config, catalog: CatalogResponse) -> None:
+@pytest.mark.parametrize(
+    ("primary", "fraction", "insurance", "maintenance"),
+    [
+        pytest.param(True, 0.0, 173.33, 433.33, id="owner"),
+        pytest.param(False, 0.0, 173.33, 433.33, id="vacant"),
+        pytest.param(True, 0.25, 182.00, 487.50, id="quarter"),
+        pytest.param(True, 0.5, 190.67, 541.67, id="half"),
+        pytest.param(False, 1.0, 208.00, 650.00, id="landlord"),
+    ],
+)
+def test_build_situation_wires_property_expenses_to_payees(
+    augur_config: Config, catalog: CatalogResponse, primary: bool, fraction: float, insurance: float, maintenance: float
+) -> None:
     primary_agent_id = resolve_primary_agent_id(augur_config)
     scenario = make_scenario_key(
         horizon_months=12,
         property_purchase=PropertyPurchase(
             property_id=PropertyId("location_b_property"),
             financing=CashFinancing(),
-            is_primary_residence=True,
-            initial_rental=RentalIncomePlan(full_property_monthly_rent=Decimal(3_100), fraction_rented=0.25),
+            is_primary_residence=primary,
+            initial_rental=RentalIncomePlan(full_property_monthly_rent=Decimal(3_100), fraction_rented=fraction)
+            if fraction
+            else None,
         ),
     )
 
@@ -577,12 +591,14 @@ def test_build_situation_wires_property_expenses_to_payees(augur_config: Config,
     ] == [("hoa", "checking"), ("insurer", "checking"), ("maintenance_vendor", "checking")]
     assert all(obligation.from_account.agent_id == primary_agent_id for obligation in expense_obligations)
     assert all(obligation.property_id == "location_b_property" for obligation in expense_obligations)
-    assert [obligation.deductible_fraction_ppb for obligation in expense_obligations] == [250_000_000] * 3
+    for obligation in expense_obligations:
+        assert obligation.deductible_fraction_ppb == int(fraction * 1_000_000_000)
+        assert obligation.deduction_category == ("ordinary" if fraction else None)
     expense_amounts: list[int] = []
     for obligation in expense_obligations:
         assert isinstance(obligation.amount_due, IndexedAmount)
         expense_amounts.append(obligation.amount_due.base_amount)
-    assert expense_amounts == [quanta_int(usd_quanta(amount)) for amount in (150, 182, 487.50)]
+    assert expense_amounts == [quanta_int(usd_quanta(amount)) for amount in (150, insurance, maintenance)]
     assert {account.agent_id for account, _ in situation.accounts} >= {"hoa", "insurer", "maintenance_vendor"}
 
 
