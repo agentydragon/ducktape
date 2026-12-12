@@ -21,14 +21,13 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
         items: Annotated[list[CreateItem], ctx.batch_field("Entities to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
-        """Create entities of any writeable type.
+        """Create entities of any writable type.
 
         For products, locations, and quantity units prefer the typed
         `products_create`, `locations_create`, `quantity_units_create` —
         they take named fields and resolve `name | id` references for you.
-        Use this tool for the rest of the writeable surface
-        (`shopping_lists`, `recipes`, `tasks`, …); see `WriteableEntityType`
-        for the full set.
+        Use this tool for other writable types such as `shopping_lists`,
+        `recipes` and `tasks`. For shopping-list items use `shopping_list_items_add`.
 
         Each item is `{entity_type, body}` where `body` is a dict of that
         entity's columns. Failed items return errors without aborting the
@@ -55,8 +54,8 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
         Use this for less common types (`product_barcodes`, `shopping_lists`,
         `quantity_unit_conversions`, …) and for the read-only views
-        (`stock`, `stock_log`, `products_last_purchased`, etc.) — see
-        `ReadableEntityType` for the full set.
+        (`stock`, `stock_log`, `products_last_purchased`, etc.).
+        For the items on one shopping list use `shopping_list_get`.
 
         Returns `{entity_type: [objects, …]}`.
         """
