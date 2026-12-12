@@ -64,6 +64,10 @@ _TEST262_STRING_CODE_POINT_AT_CASES = [
     "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
 ]
 
+_TEST262_CATCH_CASES = [
+    "@test262//:test/language/statements/try/optional-catch-binding-throws.js",
+]
+
 _TEST262_COMMON_DATA = [
     ":test262_conformance",
     "//devinfra/js/debundle/lean:corejs",
@@ -96,6 +100,15 @@ js_test(
     copy_data_to_bin = False,
     data = _TEST262_PROXY_SET_CASES + _TEST262_COMMON_DATA,
     entry_point = "test262_proxy_set_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_catch_throw_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_CATCH_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_CATCH_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_catch_throw_test.mjs",
     env = _TEST262_COMMON_ENV,
 )
 
