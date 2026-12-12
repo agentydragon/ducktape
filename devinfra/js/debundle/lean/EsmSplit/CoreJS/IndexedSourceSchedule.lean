@@ -6,6 +6,8 @@ import EsmSplit.CoreJS.PlanPlacement
 import EsmSplit.CoreJS.SparseProjectedOrder
 import EsmSplit.Split
 
+public section
+
 /-! A checked schedule for source units whose original ordinals include
 non-executable local-export rows. The decoder owns source recognition; this
 layer checks that its classified rows form the exact original schedule and
