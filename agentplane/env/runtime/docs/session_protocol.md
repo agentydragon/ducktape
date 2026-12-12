@@ -341,16 +341,15 @@ what a client that reads `Native` has to work with differs by harness:
   frame outside the wire union parse and then fall through the adapter's dispatch. `<system-reminder>`
   blocks have only ever been observed in the request the harness sends upstream, which the
   recording proxy sees and the Runtime does not; whether the harness also emits them on stdout is
-  unknown. Hook events need `--include-hook-events`, which the Runtime does not pass, and a
-  `hook_callback` control request is refused so the turn cannot block on it.
+  unknown. The Runtime omits `--include-hook-events` for command hooks and refuses
+  `hook_callback` control requests so the turn cannot block on them.
 - **Codex.** Notifications (`thread/compacted`, `hook/started`, `hook/completed`, `warning`,
   `deprecationNotice`) fall through dispatch the same way. Item-shaped ones do not: `contextCompaction`
   and `hookPrompt` reach `UnknownItem` and are emitted as **tool calls** named after the item type,
   so they already appear in a conversation view, mislabelled.
 
-The hook wire surface above is observed live only by the capture probe's `hooks` and `hooks_deny`
-scenarios ([hooks](../../../docs/hooks.md)); the scripted tests and the Runtime run with
-hooks off, so the Runtime's own handling of it is read off the harnesses' schemas.
+The [hook probes and scripted tests](../../../docs/hooks.md) exercise the native CLIs directly.
+The Runtime leaves hooks off, so its handling of these frames is inferred from the adapters.
 
 ## Not covered yet
 

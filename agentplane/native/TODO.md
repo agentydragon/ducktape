@@ -33,30 +33,6 @@ the context. **Unverified**: whether a scripted endpoint can force it — the tr
 token accounting (inflated `usage` in scripted responses may or may not count), and the
 summarisation request must then be recognised and answered by the script.
 
-## Does `--include-hook-events` emit frames for `initialize` hooks?
-
-- Frames appear: `docs/hooks.md:36-37`, `native/claude/scenarios.py:65-66` (the `hooks` launch
-  "has the harness report each firing as `hook_started`/`hook_response`"), and
-  `env/runtime/docs/session_protocol.md` ("Hook events need `--include-hook-events`"); all 2.1.252.
-- None appear: `docs/hooks.md:45-47` (live capture, 2.1.252) and
-  `haku/cli_protocol/protocol.md:267-271` (2.1.233, the compaction run passed the flag), for hooks
-  registered at `initialize`.
-
-Experiment: in `native/claude/test_hooks.py`, which already launches with the flag, assert
-presence or absence of `system` `hook_*` frames; a settings-file command hook as positive control
-would show whether the flag only covers hooks the CLI runs itself.
-
-## What turns `command_lifecycle` on?
-
-- `--replay-user-messages`: `native/claude/wire.py:95`, `native/claude/scenarios.py:62-63`,
-  `native/docs/protocol_roster.md:223-225` (2.1.252). Every agentplane test that asserts lifecycle
-  frames also sets `replay_user_messages=True`.
-- The prompt `uuid` alone: `haku/cli_protocol/protocol.md:184-187` (2.1.220), whose steering probe
-  launched without `--replay-user-messages` and still got `queued`/`started`/`completed`.
-
-Experiment: a scripted test sending uuid-stamped prompts without `replay_user_messages`, with a
-uuid-less prompt as negative control.
-
 ## `UserFrame` does not know the synthetic compaction summary
 
 `native/claude/wire.py:236-237` describes `UserFrame` as "the replay echo of an input, and tool
@@ -64,18 +40,6 @@ results" (2.1.252). On 2.1.233 compaction also emits a non-replay text `user` fr
 `isSynthetic: true` (`haku/cli_protocol/protocol.md:383-388`), a field `UserFrame` does not model.
 By reading, `env/runtime/internal/harnesses/claude/adapter.go` derives nothing from a text-only non-replay frame, so the
 summary would reach only the `Native` log. Settle with the scripted compaction test above.
-
-## Notification ack id for driver-hosted MCP
-
-- `docs/driver_tools.md:38-41` and `native/claude/testing/mcp.py:21-23` (2.1.252, marked confirmed): a
-  notification needs an `mcp_response` with `"id": 0`; a bare `success` leaves the server `failed`.
-- `haku/cli_protocol/protocol.md:300-301` (2.1.220): "an empty JSON-RPC result is the convention".
-  Its probes actually sent `{"jsonrpc": "2.0", "id": null, "result": {}}` (echoing the absent id),
-  and the tool reached the model (capture, 2.1.233).
-
-Agentplane's claim is newer. The open part is whether `id: null` still works on 2.1.252 or `0` is
-required. Experiment: parametrize the ack id (`0`, `null`, omitted) in
-`native/claude/test_driver_tools.py` and assert the server connects and the tool is called.
 
 ## How long does an unanswered control request wait?
 
@@ -89,13 +53,6 @@ required. Experiment: parametrize the ack id (`0`, `null`, omitted) in
 A 60 s observation cannot tell "indefinite" from any budget above 60 s, and `can_use_tool` is not a
 hook. Experiment: a scripted test leaving one `can_use_tool` and one `PreToolUse` `hook_callback`
 unanswered, recording time to `result` or timeout notice with a ceiling above 600 s.
-
-## Capability advertisement on the pinned CLI
-
-The older [source and capture note](docs/claude_source_findings.md#capability-advertisement-capture-of-21220)
-records that 2.1.220 advertised capabilities on `system/init`, including `msg_lifecycle_v1`, and
-that `initialize` had no client-capability field. Whether the pinned 2.1.252 build advertises the
-same set remains untested. Experiment: record `system/init.capabilities` from the pinned binary.
 
 ## Harness-neutral compaction boundaries
 
