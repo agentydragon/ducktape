@@ -142,6 +142,12 @@ class AgentplaneFixture:
             [thread_id, archived],
         )
 
+    async def set_historical_thread(self, thread_id: str, archived: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, archived]) => window.agentplaneVisual.setHistoricalThread(threadId, archived)",
+            [thread_id, archived],
+        )
+
     async def set_required_environment(self, thread_id: str, deleted: bool) -> None:
         await self.page.evaluate(
             "([threadId, deleted]) => window.agentplaneVisual.setRequiredEnvironment(threadId, deleted)",

@@ -1,0 +1,50 @@
+"""Visual states for History-only Thread records."""
+
+import pytest
+import pytest_bazel
+from playwright.async_api import expect
+
+from agentplane.app.frontend.testing.app import DELETED_SANDBOX_THREAD, AgentplaneFixture
+from testing.frontend_visual.capture import VisualPage
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_historical_thread(DELETED_SANDBOX_THREAD, archived=False)
+    await app.mount_app("/")
+    page = view.page
+    thread_list = page.get_by_role("region", name="Sandboxes and threads")
+    await thread_list.get_by_role("textbox", name="Search threads").fill("Read-only thread")
+
+    row = thread_list.locator(".agentplane-thread-list-row.readonly").filter(has_text="Read-only thread")
+    await expect(row).to_be_visible()
+    group = row.locator("xpath=..")
+    await expect(group.locator(".agentplane-thread-list-group-name")).to_have_text("Historical · deleted-sandbox")
+    await expect(group.locator(".agentplane-thread-list-state-icon[data-status='historical']")).to_have_count(1)
+    await expect(group.get_by_role("link")).to_have_count(0)
+    await expect(row.get_by_role("button", name="Archive Read-only thread")).to_be_enabled()
+    await view.capture(name="historical_thread_row", target=group)
+
+    await row.locator(".agentplane-thread-list-row-name").click()
+    await expect(page.get_by_role("textbox", name="Thread name")).to_have_value("Read-only thread")
+    await expect(page.get_by_role("textbox", name="Thread name")).to_be_disabled()
+    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(
+        page.get_by_text("Historical Thread. Showing retained history in read-only mode", exact=False)
+    ).to_be_visible()
+    await expect(page.get_by_text("List the repository files.", exact=True)).to_be_visible()
+    await expect(page.get_by_role("textbox", name="Message")).to_have_attribute("placeholder", "Write a draft…")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
+
+    await page.get_by_role("button", name="More", exact=True).click()
+    menu = page.get_by_role("menu")
+    await expect(menu).to_contain_text("Historical record · no live Session")
+    await expect(menu.get_by_text("Sandbox:", exact=False)).to_have_count(0)
+    await expect(menu.get_by_text("Harness:", exact=False)).to_have_count(0)
+    await expect(menu.get_by_role("menuitem", name="Close Session", exact=True)).to_have_count(0)
+    await view.capture(name="historical_thread_read_only_detail", target=page.locator("#app"))
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()
