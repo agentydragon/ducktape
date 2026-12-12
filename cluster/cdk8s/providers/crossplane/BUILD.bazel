@@ -2,6 +2,7 @@
 # gazelle:resolve py buildbuddy_providerconfig_crds //cluster/cdk8s/providers/crossplane:buildbuddy_providerconfig
 
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
+load("//devinfra/python:defs.bzl", "py_library")
 
 cdk8s_import(
     name = "buildbuddy_secret",
@@ -163,4 +164,15 @@ cdk8s_import(
     module_name = "agentplane_m_standingworkloadregistration_crds",
     module_path = "works/allegedly/m/agentplane",
     visibility = ["//cluster/cdk8s:__subpackages__"],
+)
+
+py_library(
+    name = "deployment_runtime_config",
+    srcs = ["deployment_runtime_config.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
+        "@pypi//cdk8s",
+        "@pypi//constructs",
+    ],
 )
