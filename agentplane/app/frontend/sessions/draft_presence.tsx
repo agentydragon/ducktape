@@ -57,13 +57,16 @@ class DraftPresence extends Listeners {
         busy = false;
       }
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 15000);
-    window.addEventListener("focus", refresh);
+    const onRefresh = (): void => {
+      void refresh();
+    };
+    onRefresh();
+    const timer = window.setInterval(onRefresh, 15000);
+    window.addEventListener("focus", onRefresh);
     return () => {
       controller.abort();
       window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onRefresh);
     };
   };
 }
