@@ -172,10 +172,9 @@ export function sandboxSummary(sandbox: EnvironmentDescriptor): { label: string;
   if (phase === "Quiescing") return { label: "Quiescing", kind: "pending" };
   if (phase === "Suspending") return { label: withReason("Suspending"), kind: "pending" };
   if (phase === "Suspended") return { label: withReason("Suspended"), kind: "suspended" };
-  // Neutral nouns: a VM Sandbox has no Pod of its own to name here. The tooltip carries the Pod's phase.
-  if (pod?.deleting) return { label: "Shutting down", kind: "gone" };
-  if (sandboxReady(sandbox)) return { label: "Ready", kind: "ready" };
   if (!pod) return { label: "Not started", kind: "pending" };
+  if (pod.deleting) return { label: "Shutting down", kind: "gone" };
+  if (sandboxReady(sandbox)) return { label: "Ready", kind: "ready" };
   const currentPodPhase = podPhase(sandbox);
   if (currentPodPhase === "Failed") return { label: "Failed", kind: "failed" };
   if (currentPodPhase === "Succeeded") return { label: "Exited", kind: "gone" };
