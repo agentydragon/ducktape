@@ -13,13 +13,12 @@ export interface Mounted {
 
 const mounted = new Set<Mounted>();
 
-/** Mounts `node` in a new container on `document.body`, under a test-mode `MantineProvider`. */
-export async function mountWithMantine(node: ReactNode): Promise<Mounted> {
+/** Mount a probe without injecting provider styles into its text content. */
+export async function mountReact(node: ReactNode): Promise<Mounted> {
   const container = document.createElement("div");
   const root = createRoot(container);
   document.body.append(container);
-  const rerender = (next: ReactNode): Promise<void> =>
-    act(async () => root.render(<MantineProvider env="test">{next}</MantineProvider>));
+  const rerender = (next: ReactNode): Promise<void> => act(async () => root.render(next));
   const handle: Mounted = {
     container,
     rerender,
@@ -35,6 +34,12 @@ export async function mountWithMantine(node: ReactNode): Promise<Mounted> {
   mounted.add(handle);
   await rerender(node);
   return handle;
+}
+
+export async function mountWithMantine(node: ReactNode): Promise<Mounted> {
+  const wrap = (content: ReactNode) => <MantineProvider env="test">{content}</MantineProvider>;
+  const view = await mountReact(wrap(node));
+  return { ...view, rerender: (next) => view.rerender(wrap(next)) };
 }
 
 export async function renderWithMantine(node: ReactNode): Promise<HTMLDivElement> {

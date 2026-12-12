@@ -28,7 +28,6 @@ import {
 } from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import type { ThreadView } from "../sessions/client";
 import {
   TEST_REASONING_EFFORTS,
@@ -38,9 +37,10 @@ import {
 } from "../sessions/testing/model_catalog";
 import { serveEventStreams, type ServedWatch } from "../testing/watch";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
+import { cleanupMounted } from "../../../../util/frontend/testing/react";
+import { mountWithTopbar } from "../testing/topbar";
 
 import * as sandboxClient from "./client";
 import {
@@ -53,7 +53,6 @@ import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from
 import type { Live } from "../transport/live";
 import { SandboxRoute } from "../shell/app";
 import { SandboxPage } from "./sandbox_page";
-import { TopbarContext } from "../shell/topbar";
 import type * as SandboxLiveModule from "./live";
 import {
   EnvironmentRuntimeLifecycleMode,
@@ -164,7 +163,6 @@ const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
 const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
 const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
@@ -188,8 +186,7 @@ const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSch
 let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.restoreAllMocks();
   live.snapshot.threads = [];
@@ -348,35 +345,24 @@ async function render(
     if (/^\/sandboxes\/(startup-test|other-test)\/sessions/.test(path)) return sessions(request);
     throw new Error(`Unexpected request: ${request.method} ${path}`);
   });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   const onOpenThread = vi.fn();
-  // The shell's topbar slots, which the page portals its title and actions into.
-  const topbarTitle = document.createElement("div");
-  const topbarActions = document.createElement("div");
   const app = () => (
-    <MantineProvider env="test">
-      <TopbarContext.Provider value={{ title: topbarTitle, actions: topbarActions }}>
-        <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
-          {routeNavigation ? (
-            <>
-              <Link to="/sandboxes/other-test">Other sandbox</Link>
-              <Routes>
-                <Route path="/sandboxes/:name" element={<SandboxRoute />} />
-              </Routes>
-            </>
-          ) : (
-            <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
-          )}
-        </MemoryRouter>
-      </TopbarContext.Provider>
-    </MantineProvider>
+    <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
+      {routeNavigation ? (
+        <>
+          <Link to="/sandboxes/other-test">Other sandbox</Link>
+          <Routes>
+            <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+          </Routes>
+        </>
+      ) : (
+        <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
+      )}
+    </MemoryRouter>
   );
-  await act(async () => root.render(app()));
-  // After the first render, which clears whatever the container held.
-  container.append(topbarTitle, topbarActions);
-  rerender = async () => act(async () => root.render(app()));
+  const view = await mountWithTopbar(app());
+  container = view.container;
+  rerender = () => view.rerender(app());
   return onOpenThread;
 }
 
@@ -1248,8 +1234,7 @@ it("reload retains only the Session ID, never the Create spec or bootstrap", asy
   expect(original.spec).toBeDefined();
   expect(sessionStorage.length).toBe(1);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.session_id);
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render(sessions);
   expect(container.textContent).toContain(original.session_id);
   expect(createThreadButton().disabled).toBe(true);

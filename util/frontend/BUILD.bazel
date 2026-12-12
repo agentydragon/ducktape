@@ -242,6 +242,7 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
         "//agentplane/app/frontend/shell:__pkg__",
+        "//agentplane/app/frontend/testing:__pkg__",
         "//agentplane/app/frontend/transport:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
         "//aiquota/frontend:__pkg__",
