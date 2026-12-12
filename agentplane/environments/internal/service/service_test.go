@@ -237,9 +237,10 @@ func serveDiscoveryWithPolicy(t *testing.T, policy *policyservicetesting.Fixture
 func configureDelegatedIdentity(t *testing.T, policy *policyservicetesting.Fixture, objects testObjects, sandboxName, identityName string) auth.Identity {
 	t.Helper()
 	sandbox := objects.sandbox(t, sandboxName)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identityName}
+	identity := policy.CreateIdentityAndWait(t, identityName)
+	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 	objects.record(t, sandbox)
-	return policy.CreateIdentityAndWait(t, identityName)
+	return identity
 }
 
 func sandboxObject(uid types.UID) *sandboxapi.Sandbox {
@@ -407,7 +408,10 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), second, secondAccount)
 	policy := newPolicy(t, objects)
 	identity := policy.CreateIdentityAndWait(t, "agent")
-	policy.CreateIdentityAndWait(t, "other-agent")
+	other := policy.CreateIdentityAndWait(t, "other-agent")
+	first.Spec.Identity.UID, second.Spec.Identity.UID = identity.UID, other.UID
+	objects.record(t, first)
+	objects.record(t, second)
 	// The Action actor is a direct broad reader. Its component grant must not cross the delegation
 	// boundary to the effective Identity.
 	rpc := serveIdentityDiscovery(t, policy, objects, runtimeconfig.Catalog{}, sets.New(peertls.ActionsURI))
@@ -432,10 +436,19 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("Identity GetEnvironment other Identity Sandbox = %v, want NotFound", err)
 	}
-	// The name-based Sandbox reference deliberately follows the current same-name Identity; old
-	// credentials remain fenced by UID at admission and cannot inherit that replacement.
+	// An earlier incarnation cannot act for the Environment or pass delegated admission.
 	if _, err := rpc.GetEnvironment(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: "agent", UID: "agent-uid-old"}), &environmentpb.GetEnvironmentRequest{Target: descriptor.GetTarget()}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("replaced Identity UID GetEnvironment = %v, want PermissionDenied", err)
+	}
+
+	replacement := policy.ReplaceIdentityAndWait(t, identity)
+	replacementContext := delegatedServiceContext(t, peertls.ActionsURI, replacement)
+	if _, err := rpc.GetEnvironment(replacementContext, &environmentpb.GetEnvironmentRequest{Target: descriptor.GetTarget()}); status.Code(err) != codes.NotFound {
+		t.Fatalf("same-name successor GetEnvironment = %v, want NotFound", err)
+	}
+	listed, err = rpc.ListEnvironments(replacementContext, &environmentpb.ListEnvironmentsRequest{Limit: 10})
+	if err != nil || len(listed.GetItems()) != 0 {
+		t.Fatalf("same-name successor list = %v, %v; want no Environments", listed, err)
 	}
 
 	// A direct service reader keeps its broad inventory grant.
@@ -493,7 +506,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 			for i := range count {
 				sandbox := sandboxObject("")
 				sandbox.Name = fmt.Sprintf("workspace-%d", i)
-				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
+				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 				objects.record(t, sandbox)
 			}
 			identities := policyFixture.View()
@@ -1231,7 +1244,10 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), other)
 	policy := newPolicy(t, objects)
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
-	policy.CreateIdentityAndWait(t, "other-identity")
+	otherIdentity := policy.CreateIdentityAndWait(t, "other-identity")
+	first.Spec.Identity.UID, other.Spec.Identity.UID = ownedIdentity.UID, otherIdentity.UID
+	objects.record(t, first)
+	objects.record(t, other)
 	identities := policy.View()
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)}))
 	if err != nil {

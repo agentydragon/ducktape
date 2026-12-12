@@ -41,13 +41,13 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
     policy = await policy_controllers.serving(namespace.name)
     # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
-    for identity in ("test-live-runner-identity", "test-live-shelved-identity"):
-        await policy.create_identity(identity, "Test runner Identity")
-    await namespace.runner("runner-1", identity="test-live-runner-identity")
+    runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
+    shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
+    await namespace.runner("runner-1", identity=runner.identity.name, identity_uid=runner.identity.uid)
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
     )
-    await namespace.sandbox("shelved", identity="test-live-shelved-identity", running=False)
+    await namespace.sandbox("shelved", identity=shelved.identity.name, identity_uid=shelved.identity.uid, running=False)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
@@ -227,7 +227,9 @@ async def test_thread_metadata_watch_follows_replica_commits(
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
             sandbox = await namespace.patch_sandbox_status("shelved", {"stopStage": "Stopped"})
-            await namespace.patch_sandbox_spec("shelved", {"identity": {"name": "test-archive-identity"}})
+            await namespace.patch_sandbox_spec(
+                "shelved", {"identity": {"name": identity.identity.name}}, identity_uid=identity.identity.uid
+            )
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(

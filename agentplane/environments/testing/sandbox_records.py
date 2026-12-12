@@ -30,7 +30,9 @@ class SandboxRecords:
 
     database_url: str
 
-    async def create(self, namespace: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    async def create(
+        self, namespace: str, name: str, spec: dict[str, Any], *, identity_uid: str | None = None
+    ) -> dict[str, Any]:
         """Record a new Sandbox under a new UID with generation 1, as EnvironmentService creates one; return it."""
         async with self._transaction() as connection:
             created_at = await connection.fetchval(_NOW)
@@ -48,12 +50,16 @@ class SandboxRecords:
                 "status": {},
             }
             version = await connection.fetchval(
-                """INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
-                VALUES ($1, $2, $3, $4::json, nextval('sandbox_record_version')) RETURNING resource_version::text""",
+                """INSERT INTO sandbox_record
+                    (uid, namespace, name, object, resource_version, acting_identity_name, acting_identity_uid)
+                VALUES ($1, $2, $3, $4::json, nextval('sandbox_record_version'), $5, $6)
+                RETURNING resource_version::text""",
                 sandbox["metadata"]["uid"],
                 namespace,
                 name,
                 json.dumps(sandbox),
+                _identity_name(spec, identity_uid) if identity_uid is not None else None,
+                identity_uid,
             )
             await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{namespace}/{name}")
         return _with_version(sandbox, version)
@@ -71,10 +77,12 @@ class SandboxRecords:
             await connection.close()
         return None if row is None else _with_version(json.loads(row["object"]), row["resource_version"])
 
-    async def patch_spec(self, namespace: str, name: str, patch: dict[str, Any]) -> dict[str, Any]:
+    async def patch_spec(
+        self, namespace: str, name: str, patch: dict[str, Any], *, identity_uid: str | None = None
+    ) -> dict[str, Any]:
         """Merge `patch` (JSON merge patch semantics) into the recorded spec, as a requester writes it; a changed spec
         takes the next generation."""
-        return await self._write(namespace, name, "spec", patch)
+        return await self._write(namespace, name, "spec", patch, identity_uid=identity_uid)
 
     async def patch_status(self, namespace: str, name: str, patch: dict[str, Any]) -> dict[str, Any]:
         """Merge `patch` (JSON merge patch semantics) into the recorded status, as the Sandbox Controller writes it."""
@@ -93,17 +101,19 @@ class SandboxRecords:
             version = await _update(connection, sandbox)
         return _with_version(sandbox, version)
 
-    async def _write(self, namespace: str, name: str, part: str, patch: dict[str, Any]) -> dict[str, Any]:
+    async def _write(
+        self, namespace: str, name: str, part: str, patch: dict[str, Any], *, identity_uid: str | None = None
+    ) -> dict[str, Any]:
         async with self._transaction() as connection:
             row = await _locked(connection, namespace, name)
             sandbox = json.loads(row["object"])
             changed = _merge(sandbox.get(part, {}), patch)
-            if changed == sandbox.get(part, {}):
+            if changed == sandbox.get(part, {}) and identity_uid is None:
                 return _with_version(sandbox, row["resource_version"])
             sandbox[part] = changed
             if part == "spec":
                 sandbox["metadata"]["generation"] += 1
-            version = await _update(connection, sandbox)
+            version = await _update(connection, sandbox, identity_uid=identity_uid)
         return _with_version(sandbox, version)
 
     async def remove(self, namespace: str, name: str, uid: str) -> None:
@@ -140,18 +150,31 @@ async def _locked(connection: asyncpg.Connection, namespace: str, name: str) -> 
     return row
 
 
-async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any]) -> str:
+async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any], *, identity_uid: str | None = None) -> str:
     """Store `sandbox` over its row under the next resource version and notify the change; return that version."""
     version: str = await connection.fetchval(
         """UPDATE sandbox_record SET object = $2::json,
+            acting_identity_name = CASE WHEN $4::uuid IS NOT NULL OR acting_identity_name = $3::text THEN $3 END,
+            acting_identity_uid = CASE WHEN $4 IS NOT NULL THEN $4 WHEN acting_identity_name = $3 THEN acting_identity_uid END,
             resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
         WHERE uid = $1 RETURNING resource_version::text""",
         sandbox["metadata"]["uid"],
         json.dumps(sandbox),
+        _identity_name(sandbox["spec"], identity_uid),
+        identity_uid,
     )
     metadata = sandbox["metadata"]
     await connection.execute("SELECT pg_notify($1, $2)", _CHANNEL, f"{metadata['namespace']}/{metadata['name']}")
     return version
+
+
+def _identity_name(spec: dict[str, Any], identity_uid: str | None) -> str | None:
+    name = (spec.get("identity") or {}).get("name")
+    if isinstance(name, str) and name:
+        return name
+    if identity_uid is not None:
+        raise ValueError("an Identity UID requires spec.identity.name")
+    return None
 
 
 def _with_version(sandbox: dict[str, Any], version: str) -> dict[str, Any]:

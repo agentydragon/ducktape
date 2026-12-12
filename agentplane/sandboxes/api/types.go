@@ -117,9 +117,16 @@ type SandboxSpec struct {
 	Bootstrap string `json:"bootstrap,omitempty"`
 }
 
-// IdentityRef names an Identity in the Sandbox's namespace.
+// IdentityRef identifies the Sandbox's exact acting Identity. The record store persists the UID
+// in a typed column. An empty UID denotes a legacy binding that needs to be verified.
 type IdentityRef struct {
 	Name string `json:"name"`
+	UID  string `json:"-"`
+}
+
+// Matches reports whether the reference identifies this exact incarnation.
+func (r *IdentityRef) Matches(name, uid string) bool {
+	return r != nil && r.Name == name && r.UID != "" && r.UID == uid
 }
 
 // ResumePolicy contains independent resume permissions for the Sandbox's own principal.

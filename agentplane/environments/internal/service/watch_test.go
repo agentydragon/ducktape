@@ -204,6 +204,8 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
+	sandbox.Spec.Identity.UID = identity.UID
+	recordstoretesting.Record(t, db, sandbox)
 	identities := policy.View()
 	observed := &observedIdentities{inner: identities}
 	if setup.afterLookup != nil {
@@ -742,7 +744,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	}
 	other := sandboxObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
-	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName}
+	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {

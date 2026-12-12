@@ -206,14 +206,14 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
-	receipt, err := encodeCreateIntent(request, actor)
+	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameIntent(receipt, request, actor) {
+	if !sameIntent(receipt, request, actor, nil) {
 		t.Fatal("service could not retry its create")
 	}
-	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}) {
+	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}, nil) {
 		t.Fatal("another service adopted receipt")
 	}
 	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
@@ -224,8 +224,24 @@ func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sameIntent(string(legacy), request, actor) {
+	if sameIntent(string(legacy), request, actor, nil) {
 		t.Fatal("service adopted legacy account receipt")
+	}
+}
+
+func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent", IdentityUid: "former"}
+	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
+	receipt, err := encodeCreateIntent(request, actor, "former")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameIntent(receipt, request, actor, nil) {
+		t.Fatal("the original UID could not recover its create receipt")
+	}
+	request.IdentityUid = "successor"
+	if sameIntent(receipt, request, actor, nil) {
+		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
 }
 

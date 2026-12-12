@@ -151,6 +151,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		}
 		return ctrl.Result{}, err
 	}
+	if err := r.pinLegacyIdentity(ctx, &sandbox); err != nil {
+		return ctrl.Result{}, err
+	}
 	w, err := r.workload(ctx, &sandbox)
 	if err != nil {
 		return ctrl.Result{}, err

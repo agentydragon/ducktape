@@ -79,14 +79,20 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var identityName, identityUID string
+	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+		identityName, identityUID = ref.Name, ref.UID
+	}
 	sandbox.ResourceVersion = notified(t, db, sandbox.Namespace+"/"+sandbox.Name, `INSERT INTO sandbox_record
-		(uid, namespace, name, object, resource_version, template_uid)
-		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')), NULLIF($6, '')::uuid)
+		(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')),
+			NULLIF($6, '')::uuid, NULLIF($7, ''), NULLIF($8, '')::uuid)
 		ON CONFLICT (namespace, name)
 		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version,
-			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END
+			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END,
+			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID)
+		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID)
 }
 
 // Forget deletes the named Sandbox's row and notifies its change as a store write does.

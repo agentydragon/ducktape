@@ -81,10 +81,6 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if err := validateCreate(request); err != nil {
 		return nil, err
 	}
-	intent, err := encodeCreateIntent(request, a.actor)
-	if err != nil {
-		return nil, &InvalidSandboxError{Reason: "create request cannot be recorded"}
-	}
 	if existing, err := a.retry(ctx, request); err != nil {
 		return nil, err
 	} else if existing != nil {
@@ -95,8 +91,15 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if err != nil {
 		return nil, err
 	}
+	if expected := request.GetIdentityUid(); expected != "" && expected != identity.UID {
+		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
+	}
+	intent, err := encodeCreateIntent(request, a.actor, identity.UID)
+	if err != nil {
+		return nil, &InvalidSandboxError{Reason: "create request cannot be recorded"}
+	}
 
-	resource := sandboxForCreate(request, a.namespace, intent)
+	resource := sandboxForCreate(request, a.namespace, intent, identity)
 	if err := a.records.Create(ctx, resource); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
@@ -217,10 +220,10 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = nil }); err != nil {
 				return err
 			}
-			a.releaseFormer(ctx, former)
+			a.releaseFormer(ctx, former, "")
 			return nil
 		}
-		if resource.Spec.Identity != nil && resource.Spec.Identity.Name == expected.GetName() {
+		if resource.Spec.Identity.Matches(expected.GetName(), expected.GetUid()) {
 			return nil
 		}
 		if !stopped(resource) {
@@ -231,14 +234,14 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 		if err := a.claims.Register(ctx, auth.Identity{Name: expected.GetName(), UID: expected.GetUid()}, key); err != nil {
 			return claimError(expected.GetName(), err)
 		}
-		bound := &sandboxapi.IdentityRef{Name: expected.GetName()}
+		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid()}
 		if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = bound }); err != nil {
 			if releaseErr := a.claims.Release(ctx, expected.GetUid(), key); releaseErr != nil {
 				slog.WarnContext(ctx, "release the claim of a rejected Identity change; the next sync repairs it", "sandbox", name, "error", releaseErr)
 			}
 			return err
 		}
-		a.releaseFormer(ctx, former)
+		a.releaseFormer(ctx, former, bound.UID)
 		return nil
 	})
 }
@@ -246,12 +249,17 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 // releaseFormer releases the claim on the Identity the Sandbox named before a committed change. The change stays
 // committed when this fails: the next sync (or the controller's next reconcile) drops the stray claim, which only
 // delays an Identity delete.
-func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox) {
-	if before.Spec.Identity == nil {
+func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, newUID string) {
+	ref := before.Spec.Identity
+	if ref == nil {
 		return
 	}
-	uid, found, err := a.identities.GetIdentityUID(ctx, before.Spec.Identity.Name)
-	if err == nil && found {
+	uid := ref.UID
+	var err error
+	if uid == "" {
+		uid, err = a.claims.ClaimedUID(ctx, before)
+	}
+	if err == nil && uid != "" && uid != newUID {
 		err = a.claims.Release(ctx, uid, sandboxclaims.Key(before))
 	}
 	if err != nil {
@@ -344,7 +352,7 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 	if err != nil {
 		return auth.Identity{}, fmt.Errorf("read Identity: %w", err)
 	}
-	if !found {
+	if !found || uid == "" {
 		return auth.Identity{}, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
 	}
 	return auth.Identity{Name: name, UID: uid}, nil
@@ -362,7 +370,7 @@ func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnviron
 		}
 		return nil, err
 	}
-	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor) {
+	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor, resource.Spec.Identity) {
 		return nil, &SandboxConflictError{Name: name}
 	}
 	return resource, nil
@@ -394,6 +402,7 @@ func sandboxForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
 	intent string,
+	identity auth.Identity,
 ) *sandboxapi.Sandbox {
 	annotations := map[string]string{sandboxapi.CreateIntentAnnotation: intent}
 	labels := map[string]string{}
@@ -407,7 +416,7 @@ func sandboxForCreate(
 			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
 		},
 		Spec: sandboxapi.SandboxSpec{
-			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: request.GetIdentity()},
+			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags, Bootstrap: request.GetBootstrap(),
 		},
 	}
@@ -478,9 +487,10 @@ func isAlphaNumeric(value byte) bool {
 // createIntent is the receipt a create records on its Sandbox: the caller and the request it made.
 // The encoding needs only to be decodable; retries are matched by sameIntent, never by its bytes.
 type createIntent struct {
-	Actor   *intentActor    `json:"actor,omitempty"`
-	Caller  *intentCaller   `json:"caller,omitempty"`
-	Request json.RawMessage `json:"request"`
+	Actor       *intentActor    `json:"actor,omitempty"`
+	Caller      *intentCaller   `json:"caller,omitempty"`
+	Request     json.RawMessage `json:"request"`
+	IdentityUID string          `json:"identity_uid,omitempty"`
 }
 
 type intentActor struct {
@@ -493,13 +503,13 @@ type intentCaller struct {
 	Name      string `json:"name"`
 }
 
-func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor) (string, error) {
+func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
 	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
+	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutIdentityUID(request))
 	if err != nil {
 		return "", err
 	}
-	intent := createIntent{Request: requestJSON}
+	intent := createIntent{Request: requestJSON, IdentityUID: identityUID}
 	intent.Actor = &intentActor{Kind: "service", ServiceSPIFFEID: actor.ServiceSPIFFEID}
 	encoded, err := json.Marshal(intent)
 	if err != nil {
@@ -510,7 +520,7 @@ func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor A
 
 // sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
 // someone else's.
-func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
+func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor, binding *sandboxapi.IdentityRef) bool {
 	var intent createIntent
 	if err := json.Unmarshal([]byte(recorded), &intent); err != nil {
 		return false
@@ -522,7 +532,27 @@ func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest
 	if err := protojson.Unmarshal(intent.Request, &recordedRequest); err != nil {
 		return false
 	}
-	return proto.Equal(&recordedRequest, request)
+	if uid := request.GetIdentityUid(); uid != "" {
+		if intent.IdentityUID == "" {
+			if !binding.Matches(request.GetIdentity(), uid) {
+				return false
+			}
+		} else if intent.IdentityUID != uid {
+			return false
+		}
+	}
+	return proto.Equal(&recordedRequest, withoutIdentityUID(request))
+}
+
+// The confirmed UID lives beside the request so an older replica can still read the request
+// proto in a receipt written by a newer replica.
+func withoutIdentityUID(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
+	if request.GetIdentityUid() == "" {
+		return request
+	}
+	legacy := proto.CloneOf(request)
+	legacy.IdentityUid = ""
+	return legacy
 }
 
 func uniqueSorted(values []string) []string {

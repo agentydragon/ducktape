@@ -21,7 +21,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "row-only", Namespace: ns}, Spec: sandboxapi.SandboxSpec{
-		Template: f.template.Name, Running: true, Identity: &sandboxapi.IdentityRef{Name: agent.Name},
+		Template: f.template.Name, Running: true, Identity: &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID},
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
