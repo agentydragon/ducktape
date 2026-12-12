@@ -153,7 +153,6 @@ js_test(
     data = _NATIVE_PARSE_DATA + [
         "semver_wrapper_controls.mjs",
         "smoke.mjs",
-        ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],

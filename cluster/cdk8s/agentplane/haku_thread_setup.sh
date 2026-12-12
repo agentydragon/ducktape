@@ -21,5 +21,5 @@ hosts:
 EOF
 chmod 600 "$HOME/.config/glab-cli/config.yml"
 printf 'export HAKU_GITLAB_USERNAME=haku-agent\nexport HAKU_GITLAB_TOKEN=agentplane-credential-haku-gitlab\n' >"$HOME/.config/haku/gitlab.env"
-git clone --depth 1 --branch main --single-branch https://oauth2:agentplane-credential-haku-state-gitlab-agentplane@gitlab.allegedly.works/haku/haku-state.git .
+git clone --depth 1 --branch main --single-branch https://haku-agent:agentplane-credential-haku-gitlab@gitlab.allegedly.works/haku/haku-state.git .
 git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git ../ducktape

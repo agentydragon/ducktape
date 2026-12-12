@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as eslintScope from "eslint-scope";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { parseModule } from "../../native_js/parse_module.mjs";
 import { smoke } from "./smoke.mjs";
@@ -19,41 +18,22 @@ const units = topLevelStatements(ast);
 assert.equal(units.length, 59);
 assert.equal(units.length, ast.body.length); // Each unit is a whole statement in this bundle.
 
-// eslint-scope uses range to distinguish parameter initializers from the
-// function body. Lean omits identifier spans, so give the analyzer traversal
-// ordinals (parameters first). Only Lean's start/end are source offsets.
-const calls = [];
-let position = 0;
-function index(node, owner) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) return node.forEach((child) => index(child, owner));
-  if (node.type === "CallExpression" && node.callee.type === "Identifier") calls.push({ owner, callee: node.callee });
-  const start = position++;
-  const children = node.params ? [node.id, node.params, node.body] : Object.values(node);
-  for (const child of children) index(child, owner);
-  node.range = [start, position++];
-}
-ast.body.forEach(index);
-const scopes = eslintScope.analyze(ast, { ecmaVersion: 2022, sourceType: "module" });
-const moduleScope = scopes.scopes.find((scope) => scope.type === "module");
 const declaration = (id) => units[id].node.declarations[0];
 const factory = declaration(6);
 const helper = declaration(3);
 assert.equal(factory.id.name, "__commonJS");
 assert.equal(helper.id.name, "__getOwnPropNames");
-const loaderScope = scopes.acquire(factory.init.body);
-const helperCell = moduleScope.set.get(helper.id.name);
-assert(
-  loaderScope.through.some(({ resolved, identifier }) => resolved === helperCell && identifier.name === helper.id.name)
-);
+assert.equal(helper.id.d, 1);
+assert.equal(factory.id.d, 1);
+assert(factory.init.body.opaqueCaptures.includes(helper.id.name));
 
 const callbacks = new Map();
 const loaderRows = new Map();
 for (const [id, { node }] of units.entries()) {
   const d = node.declarations?.[0];
   if (d?.init?.callee?.name !== factory.id.name) continue;
-  const binding = moduleScope.set.get(factory.id.name);
-  assert(binding.references.some(({ identifier }) => identifier === d.init.callee));
+  assert.equal(d.init.callee.k, "T");
+  assert.equal(d.id.d, 1);
   const [callback] = d.init.arguments[0].properties;
   assert.equal(d.init.arguments[0].properties.length, 1);
   assert(callback.method && typeof callback.key.value === "string");
@@ -69,13 +49,23 @@ assert.equal(declaration(56).init.callee.name, "__toESM");
 
 assert.equal(loaderRows.size, 47);
 const directCalls = [];
-for (const { owner, callee } of calls) {
-  const row = loaderRows.get(callee.name);
-  if (!row) continue;
-  const ref = moduleScope.set.get(row.binding).references.find(({ identifier }) => identifier === callee);
-  assert.equal(Boolean(ref), callee.k === "T");
-  if (ref) directCalls.push({ from: owner, to: row.id, topLevel: ref.from.variableScope === moduleScope });
+function inspectCalls(node, from, topLevel) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+    const loader = loaderRows.get(node.callee.name);
+    if (loader) {
+      assert.equal(node.callee.k, "T", node.callee.name);
+      directCalls.push({ from, to: loader.id, topLevel });
+    }
+  }
+  const nested = ["FunctionExpression", "ArrowFunctionExpression", "FunctionDeclaration"].includes(node.type);
+  for (const child of Object.values(node)) inspectCalls(child, from, topLevel && !nested);
 }
+ast.body.forEach((node, id) => inspectCalls(node, id, true));
+assert.deepEqual(
+  directCalls.filter(({ to }) => to === 9).map(({ from }) => from),
+  [11, 14, 38, 40, 41, 55]
+);
 assert.equal(directCalls.length, 125);
 assert.deepEqual(
   directCalls.filter((call) => call.topLevel),

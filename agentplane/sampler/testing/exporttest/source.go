@@ -159,8 +159,7 @@ func (s *RecoveryScenario) FinishToolCall(ctx context.Context, call protocol.Too
 	if err != nil {
 		return err
 	}
-	return s.source.store.FinishTool(ctx, s.owner, intentID,
-		map[string]any{"call_id": call.CallID, "output": output, "success": true}, call, output)
+	return s.source.store.FinishTool(ctx, s.owner, intentID, call, sessionstore.ToolResult{Output: output, Success: new(true)})
 }
 
 func (s *RecoveryScenario) TranscriptRecords(ctx context.Context) ([]json.RawMessage, error) {

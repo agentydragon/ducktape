@@ -589,6 +589,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatalf("stale retry recovered twice: %v", err)
 	}
 
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
 	for _, intentID := range []string{cellIntent, toolIntent, executorIntent} {
 		result, err := intentResultForDB(t, store, intentID)
 		if err != nil {
@@ -662,6 +663,30 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 }
 
+func assertRecoveredToolFailure(t *testing.T, store *Store, sessionID, callID, want string) {
+	t.Helper()
+	entries, err := store.Events(t.Context(), sessionID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		event := entry.GetEvent()
+		completed := event.GetItemCompleted()
+		if completed.GetItemId() != callID || completed.GetTool() == nil {
+			continue
+		}
+		count++
+		tool := completed.GetTool()
+		if tool.GetSucceeded() || !strings.Contains(tool.GetOutput(), want) || len(event.GetSourceSequences()) != 0 {
+			t.Fatalf("unexpected recovered completion for %s: %v", callID, event)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d tool completions for %s, want one", count, callID)
+	}
+}
+
 func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
@@ -726,6 +751,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	if !strings.Contains(string(output), reason) || !strings.Contains(string(output), "No runtime or executor operation was dispatched") {
 		t.Fatalf("misleading output: %s", output)
 	}
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, reason)
 	var status string
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM sampler_process WHERE id='other-process'`).Scan(&status); err != nil {
 		t.Fatal(err)
@@ -974,6 +1000,28 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 	}
 }
 
+func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	host := uuid.NewString()
+	if err := store.StampCodeHostInstance(t.Context(), owner, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
+		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
+		t.Fatal("host loss must load the retained transcript before modifying it")
+	}
+}
+
 func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages} {
 		t.Run(string(api), func(t *testing.T) {
@@ -1047,6 +1095,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, encoding); err != nil || changed {
 				t.Fatalf("host loss notice duplicated: changed=%v err=%v", changed, err)
 			}
+			assertRecoveredToolFailure(t, store, session.ID, "lost-host-call", "before this call was dispatched")
 			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); err != nil {
 				t.Fatal(err)
 			}
@@ -1302,7 +1351,8 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishTool(t.Context(), successor, toolIntent, map[string]any{"success": false}, calls[0], []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}); err != nil {
+	toolResult := ToolResult{Success: new(false), Output: []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}}
+	if err := store.FinishTool(t.Context(), successor, toolIntent, calls[0], toolResult); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || !changed {
@@ -1480,6 +1530,17 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 	command, err := store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command == nil || command.ID != "after" {
 		t.Fatalf("next command=%+v err=%v", command, err)
+	}
+	// A late completion for the compact command must leave the new input active.
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "compact", TurnCompact); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "missing", TurnCompact); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("unknown command completion: %v", err)
+	}
+	active, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil || active.ActiveCommand == nil || *active.ActiveCommand != "after" {
+		t.Fatalf("late completion displaced the active input: session=%+v err=%v", active, err)
 	}
 }
 
@@ -2084,7 +2145,10 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
-	admitInput(t, store, session.ID, "steer-a", "steering text")
+	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
+	for _, input := range steering {
+		admitInput(t, store, session.ID, input.commandID, input.text)
+	}
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}, "fixture-account", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -2118,33 +2182,26 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, err := responses.Message("user", "steering text")
-	if err != nil {
-		t.Fatal(err)
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	if len(items) < len(steering) {
+		t.Fatalf("missing steering inputs in transcript: %v", items)
 	}
-	// Stored and freshly built items serialize their keys in different orders.
-	normalized := func(item responses.Item) string {
-		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
-			t.Fatal(err)
-		}
-		encoded, err := json.Marshal(fields)
+	for i, input := range steering {
+		index := len(items) - len(steering) + i
+		expected, err := responses.Message("user", input.text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(encoded)
-	}
-	items := testsupport.ResponsesItems(t, conversation.Transcript)
-	if got, want := normalized(items[len(items)-1]), normalized(expected); got != want {
-		t.Fatalf("last conversation item=%s, want %s", got, want)
-	}
-	if origin := conversation.Transcript.OriginAt(len(items) - 1); origin != (protocol.RecordOrigin{
-		Kind: protocol.RecordOriginUserInput, SourceID: "steer-a",
-	}) {
-		t.Fatalf("steering input did not reference its durable command: %+v", origin)
+		if got, want := wiretest.MustMarshalJSON(t, items[index]), wiretest.MustMarshalJSON(t, expected); !sameJSONValue(got, want) {
+			t.Fatalf("conversation item %d=%s, want %s", index, got, want)
+		}
+		if origin := conversation.Transcript.OriginAt(index); origin != (protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: input.commandID}) {
+			t.Fatalf("steering input %s origin=%+v", input.commandID, origin)
+		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
 		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
 		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
@@ -2156,17 +2213,20 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := false
+	var confirmed []userInput
 	for _, entry := range entries {
-		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil && message.GetHarnessMessageId() == "steer-a" {
-			joined = message.GetTurnId() == "turn-1" && message.GetText() == "steering text"
+		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil {
+			if message.GetTurnId() != "turn-1" || !slices.Equal(message.GetOriginCommandIds(), []string{message.GetHarnessMessageId()}) {
+				t.Fatalf("wrong turn or command for confirmed input: %v", message)
+			}
+			confirmed = append(confirmed, userInput{message.GetHarnessMessageId(), message.GetText()})
 		}
-		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() == "steer-a" {
-			t.Fatal("steering input started its own turn")
+		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
+			t.Fatalf("steering input started its own turn: %v", turn)
 		}
 	}
-	if !joined {
-		t.Fatal("steering input was not confirmed into the active turn")
+	if want := append([]userInput{{"turn-1", "start"}}, steering...); !slices.Equal(confirmed, want) {
+		t.Fatalf("confirmed inputs=%v, want %v", confirmed, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)

@@ -411,6 +411,32 @@ test("the reference world runs shared primitive calls", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("string searches use UTF-16 positions through primitive method dispatch", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      const text = "a😀a";
+      if (!text.startsWith("😀", 1.5) || !text.endsWith("😀", 3)) throw 1;
+      if (text.includes("😀", 2) || text.indexOf("a", 1) !== 3) throw 2;
+      if (!text.endsWith("a") || text.endsWith("a", 0)) throw 3;
+      export { marker };`,
+  };
+  const verdict = split(files, [0], []);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+for (const [label, body] of [
+  ["a RegExp query", '"abc".endsWith(/c/);'],
+  ["an object position", '"abc".indexOf("a", { valueOf() { return 1; } });'],
+  ["a prototype replacement", 'String.prototype.endsWith = () => false; "abc".endsWith("c");'],
+]) {
+  test(`string search cannot assume intrinsic behavior with ${label}`, () => {
+    const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
+    const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
+
 test("the reference world recognizes Array.prototype.at in a feature probe", () => {
   const files = {
     "entry.mjs": `const marker = 1;

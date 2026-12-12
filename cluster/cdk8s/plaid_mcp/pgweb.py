@@ -21,7 +21,7 @@ from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.plaid_mcp import db
 from cluster.cdk8s.plaid_mcp.db import NAMESPACE
 from cluster.cdk8s.pod_policy import harden
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
@@ -137,6 +137,6 @@ def chart(app: App) -> Chart:
         endpoint_selector=_LABELS,
         ingress=[cilium.AGENTPLANE_STAGING_PROXY.admit(SERVICE.pod_port)],
         # Cilium exposes Kubernetes pod labels with the k8s: prefix.
-        egress=[cilium.dns_egress(), EgressRule.to_endpoints({"k8s:cnpg.io/cluster": db.POSTGRES.name}, 5432)],
+        egress=[cilium.dns_egress(), db.POSTGRES.rw.k8s_egress(same_namespace=True)],
     )
     return chart

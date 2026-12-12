@@ -386,10 +386,13 @@ def main() -> int:
                 if test_rc == 4 and not selection.full_sweep:
                     print("No runnable tests after tag filtering in the affected set; continuing to build.")
                     test_rc = 0
-                if test_rc == 3 and os.environ.get("GITHUB_EVENT_NAME") == "push":
-                    # Bazel built the tests but some failed. Publishers still need normal-build digests.
+                if test_rc in {1, 3} and os.environ.get("GITHUB_EVENT_NAME") == "push":
+                    # Bazel build/test failures can leave publication inputs unbuilt. Expose completed outputs
+                    # from the normal build, but keep the original test-phase failure as the CI verdict.
                     print(
-                        "Push tests failed. Building publication inputs before returning the test failure.", flush=True
+                        f"Push Bazel test phase failed (exit status {test_rc}). "
+                        "Building publication inputs before returning the failure.",
+                        flush=True,
                     )
                 elif test_rc != 0:
                     return test_rc

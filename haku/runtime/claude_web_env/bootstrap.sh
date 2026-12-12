@@ -7,14 +7,12 @@
 #   2. Read haku-forgejo-git (Forgejo) and haku-gitlab (Haku's GitLab account)
 #      from haku-sandbox and write a ~/.netrc so git needs no inline credentials,
 #      plus glab's config and ~/.config/haku/gitlab.env (HAKU_GITLAB_USERNAME/TOKEN).
-#   3. Read haku-forgejo-tea from haku-sandbox and write tea's config when the
-#      token rotator has published it.
-#   4. Read haku-mail-token and write himalaya's config with the current mail
+#   3. Read haku-mail-token and write himalaya's config with the current mail
 #      JWT embedded (the token rotates; each session materializes it fresh).
 #      The IMAP host is cluster-internal — from the web home read mail via
 #      JMAP, or relay IMAP through kubectl exec; the config is still landed
 #      here so every runtime shares one recipe.
-#   5. Clone (or repoint to GitLab and fast-forward) haku-state into ~/haku-state — outside the
+#   4. Clone (or repoint to GitLab and fast-forward) haku-state into ~/haku-state — outside the
 #      ducktape checkout, so there's no collision. The clone runs into a temp dir
 #      and is atomically swapped into place, so ~/haku-state never exists
 #      half-populated (it's absent until the clone completes). An early echo +
@@ -58,15 +56,6 @@ install -d -m700 "$HOME/.config/glab-cli" "$HOME/.config/haku"
 kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.config\.yml}' | base64 -d >"$HOME/.config/glab-cli/config.yml"
 printf 'export HAKU_GITLAB_USERNAME=%q\nexport HAKU_GITLAB_TOKEN=%q\n' "$gu" "$gp" >"$HOME/.config/haku/gitlab.env"
 
-if kubectl -n "$ns" get secret haku-forgejo-tea >/dev/null 2>&1; then
-  install -d -m700 "$HOME/.config/tea"
-  kubectl -n "$ns" get secret haku-forgejo-tea -o jsonpath='{.data.config\.yml}' \
-    | base64 -d >"$HOME/.config/tea/config.yml"
-  chmod 600 "$HOME/.config/tea/config.yml"
-else
-  echo "haku warning: haku-forgejo-tea secret is absent; tea is installed but not logged in yet"
-fi
-
 # Canonical himalaya config recipe (haku-state's sources/mailbox.md points here),
 # for himalaya 2.x. The token is embedded as a `raw` secret and re-materialized
 # per session as the JWT rotates.
@@ -107,4 +96,4 @@ else
 fi
 git -C "$state_dir" config user.name haku
 git -C "$state_dir" config user.email haku@allegedly.works
-echo "haku ready: ~/.kube/config materialized, haku-state at $state_dir, ~/.netrc set, tea config checked"
+echo "haku ready: ~/.kube/config materialized, haku-state at $state_dir, ~/.netrc set"

@@ -322,6 +322,8 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
+    provider_batch_events: int | None = Field(default=None, ge=1, le=4096, exclude_if=lambda v: v is None)
+    provider_read_buffer_bytes: int | None = Field(default=None, ge=16, le=1 << 20, exclude_if=lambda v: v is None)
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,
         gt=0,

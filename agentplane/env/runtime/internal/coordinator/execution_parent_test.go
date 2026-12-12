@@ -21,6 +21,22 @@ type heldExecutionPublication struct {
 	once     sync.Once
 }
 
+func (p *heldExecutionPublication) wrap(parent executionParent) executionParent {
+	p.executionParent = parent
+	return p
+}
+
+// A native fence can outlive cancellation. Only the test can let it finish.
+func holdExecutionFence() (*controllerExecutionHandle, <-chan struct{}, func()) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	handle := newControllerExecutionHandle(func(context.Context) error {
+		close(entered)
+		<-release
+		return nil
+	})
+	return handle, entered, sync.OnceFunc(func() { close(release) })
+}
+
 func (p *heldExecutionPublication) publishExecutionOwner(uid string, result executionStartResult, requested bool) bool {
 	if result.recovery != p.recovery {
 		return p.executionParent.publishExecutionOwner(uid, result, requested)
@@ -58,21 +74,16 @@ func TestExecutionParentStartPublicationRechecksAdmission(t *testing.T) {
 	for _, revoke := range []string{"caller-cancel", "close"} {
 		t.Run(revoke, func(t *testing.T) {
 			p := &heldExecutionPublication{entered: make(chan struct{}), release: make(chan struct{}), admitted: make(chan bool, 1)}
-			fenceEntered, releaseFence := make(chan struct{}), make(chan struct{})
-			handle := newControllerExecutionHandle(func(context.Context) error {
-				close(fenceEntered)
-				<-releaseFence
-				return nil
-			})
+			handle, fenceEntered, releaseFence := holdExecutionFence()
 			var starts atomic.Int32
 			r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
 				starts.Add(1)
 				return handle, nil
-			}, func(parent executionParent) executionParent { p.executionParent = parent; return p })
-			var publication, fence sync.Once
+			}, p.wrap)
+			releasePublication := sync.OnceFunc(func() { close(p.release) })
 			t.Cleanup(func() {
-				publication.Do(func() { close(p.release) })
-				fence.Do(func() { close(releaseFence) })
+				releasePublication()
+				releaseFence()
 			})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -90,13 +101,13 @@ func TestExecutionParentStartPublicationRechecksAdmission(t *testing.T) {
 				r.changedLocked()
 				r.mu.Unlock()
 			}
-			publication.Do(func() { close(p.release) })
+			releasePublication()
 			waitSignal(t, fenceEntered, "timed out waiting for rejected start fence")
 			if <-p.admitted {
 				t.Fatal("stale start was admitted at owner publication")
 			}
 			assertExecutionOwnerRetained(t, r, handle)
-			fence.Do(func() { close(releaseFence) })
+			releaseFence()
 			if err := waitClose(t, startDone); err == nil || revoke == "caller-cancel" && !errors.Is(err, context.Canceled) {
 				t.Fatalf("superseded start result = %v", err)
 			}
@@ -111,15 +122,9 @@ func TestExecutionParentStartPublicationRechecksAdmission(t *testing.T) {
 }
 
 func TestExecutionParentFenceDrainsCallsBeforeReleasingOwner(t *testing.T) {
-	fenceEntered, releaseFence := make(chan struct{}), make(chan struct{})
-	handle := newControllerExecutionHandle(func(context.Context) error {
-		close(fenceEntered)
-		<-releaseFence
-		return nil
-	})
+	handle, fenceEntered, releaseFence := holdExecutionFence()
 	r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) { return handle, nil })
-	var release sync.Once
-	t.Cleanup(func() { release.Do(func() { close(releaseFence) }) })
+	t.Cleanup(releaseFence)
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +158,7 @@ func TestExecutionParentFenceDrainsCallsBeforeReleasingOwner(t *testing.T) {
 		t.Fatalf("stop completed without fence proof: %v", err)
 	default:
 	}
-	release.Do(func() { close(releaseFence) })
+	releaseFence()
 	if err := waitClose(t, stopDone); err != nil {
 		t.Fatal(err)
 	}
@@ -170,23 +175,18 @@ func TestExecutionParentRecoveryPublicationRechecksBinding(t *testing.T) {
 		t.Run(revoke, func(t *testing.T) {
 			p := &heldExecutionPublication{recovery: true, entered: make(chan struct{}), release: make(chan struct{}), admitted: make(chan bool, 1)}
 			first := newControllerExecutionHandle(nil)
-			fenceEntered, releaseFence := make(chan struct{}), make(chan struct{})
-			second := newControllerExecutionHandle(func(context.Context) error {
-				close(fenceEntered)
-				<-releaseFence
-				return nil
-			})
+			second, fenceEntered, releaseFence := holdExecutionFence()
 			var starts atomic.Int32
 			r := newExecutionControllerRuntime(t, func(context.Context, Config, string) (executionHandle, error) {
 				if starts.Add(1) == 1 {
 					return first, nil
 				}
 				return second, nil
-			}, func(parent executionParent) executionParent { p.executionParent = parent; return p })
-			var publication, fence sync.Once
+			}, p.wrap)
+			releasePublication := sync.OnceFunc(func() { close(p.release) })
 			t.Cleanup(func() {
-				publication.Do(func() { close(p.release) })
-				fence.Do(func() { close(releaseFence) })
+				releasePublication()
+				releaseFence()
 			})
 			if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 				t.Fatal(err)
@@ -208,13 +208,13 @@ func TestExecutionParentRecoveryPublicationRechecksBinding(t *testing.T) {
 				r.changedLocked()
 				r.mu.Unlock()
 			}
-			publication.Do(func() { close(p.release) })
+			releasePublication()
 			waitSignal(t, fenceEntered, "timed out waiting for stale recovery fence")
 			if <-p.admitted {
 				t.Fatal("recovery published an owner after its binding was revoked")
 			}
 			assertExecutionOwnerRetained(t, r, second)
-			fence.Do(func() { close(releaseFence) })
+			releaseFence()
 			current := waitExecutionStatus(t, r, func(s executionStatus) bool {
 				return s.Phase == executionStopped && s.FencedGeneration == 2
 			})
@@ -259,9 +259,9 @@ func TestExecutionParentCloseJoinsRegisteredWorkerBeforeStoreRelease(t *testing.
 	}
 	p := &heldExecutionWorker{executionParent: r, returned: make(chan struct{}), release: make(chan struct{})}
 	r.executionLifecycle.parent = p
-	var release sync.Once
+	releaseWorker := sync.OnceFunc(func() { close(p.release) })
 	t.Cleanup(func() {
-		release.Do(func() { close(p.release) })
+		releaseWorker()
 		ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)
 		defer cancel()
 		if err := r.Close(ctx); err != nil {
@@ -282,7 +282,7 @@ func TestExecutionParentCloseJoinsRegisteredWorkerBeforeStoreRelease(t *testing.
 	default:
 	}
 	requireOwnerRetained(t, config.StateDir, "Runtime released its state store before joining its Execution worker")
-	release.Do(func() { close(p.release) })
+	releaseWorker()
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatal(err)
 	}

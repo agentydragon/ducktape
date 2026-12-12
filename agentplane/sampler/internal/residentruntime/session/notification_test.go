@@ -81,7 +81,8 @@ func TestNotificationFollowsStepOutputsAndTurnEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishTool(t.Context(), owner, cell, map[string]any{}, invocation, []protocol.ContentPart{{Type: "input_text", Text: "final"}}); err != nil {
+	toolResult := sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "final"}}}
+	if err := store.FinishTool(t.Context(), owner, cell, invocation, toolResult); err != nil {
 		t.Fatal(err)
 	}
 	if drained, err := store.DrainNotifications(t.Context(), owner); err != nil || !drained {
@@ -185,7 +186,8 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := store.FinishTool(t.Context(), owner, cell, map[string]any{}, call, []protocol.ContentPart{{Type: "input_text", Text: "session was lost; operation not dispatched"}}); err != nil {
+				toolResult := sessionstore.ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "session was lost; operation not dispatched"}}}
+				if err := store.FinishTool(t.Context(), owner, cell, call, toolResult); err != nil {
 					t.Fatal(err)
 				}
 				if drained, err := store.DrainNotifications(t.Context(), owner); err != nil || !drained {
