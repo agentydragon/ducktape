@@ -220,8 +220,7 @@ func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error
 		if len(held) == 0 {
 			return nil
 		}
-		held := pq.Array(uuidStrings(held))
-		deleted, err := tx.QueryContext(ctx, `SELECT uid, revision FROM identity WHERE deleted_at IS NOT NULL AND uid = ANY($1::uuid[])`, held)
+		deleted, err := tx.QueryContext(ctx, `SELECT uid, revision FROM identity WHERE deleted_at IS NOT NULL AND uid = ANY($1::uuid[])`, pq.Array(held))
 		if err != nil {
 			return fmt.Errorf("read deleted Identities: %w", err)
 		}
@@ -237,12 +236,4 @@ func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error
 		return deleted.Err()
 	})
 	return snapshot, err
-}
-
-func uuidStrings(uids []uuid.UUID) []string {
-	out := make([]string, len(uids))
-	for i, uid := range uids {
-		out[i] = uid.String()
-	}
-	return out
 }

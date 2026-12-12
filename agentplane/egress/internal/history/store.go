@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // decisionsChannel is notified with every committed batch, to every replica listening.
@@ -236,15 +237,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	}
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	args := make([]any, len(eventIDs))
-	placeholders := make([]string, len(eventIDs))
-	for i, eventID := range eventIDs {
-		args[i] = eventID
-		placeholders[i] = fmt.Sprintf("$%d", i+1)
-	}
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
-		"SELECT %s FROM egress_decision WHERE event_id IN (%s)", columns, strings.Join(placeholders, ","),
-	), args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM egress_decision WHERE event_id = ANY($1::uuid[])", pq.Array(eventIDs))
 	if err != nil {
 		return nil, err
 	}

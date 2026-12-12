@@ -246,9 +246,9 @@ func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest,
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	ids := make(pq.StringArray, len(rows))
+	ids := make([]uuid.UUID, len(rows))
 	for i, row := range rows {
-		ids[i] = row.ID.String()
+		ids[i] = row.ID
 	}
 	decisions, err := loadDecisions(ctx, q, ids)
 	if err != nil {
@@ -266,11 +266,11 @@ func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest,
 	return requests, nil
 }
 
-func loadDecisions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid.UUID]*Decision, error) {
+func loadDecisions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Decision, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT request_id, id, verdict, provider, operator_issuer, operator_subject, decision_note, reason_code,
 			reason_description, policy_evidence_proto, idempotency_key, decided_at
-		FROM action_decision WHERE request_id = ANY($1::uuid[])`, ids)
+		FROM action_decision WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -320,10 +320,10 @@ func loadDecisions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid
 	return decisions, rows.Err()
 }
 
-func loadExecutions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid.UUID]*Execution, error) {
+func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Execution, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT request_id, id, state, result, error, created_at, started_at, completed_at, reconciled_at
-		FROM action_execution WHERE request_id = ANY($1::uuid[])`, ids)
+		FROM action_execution WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -613,11 +613,7 @@ func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UU
 	var requests []ActionRequest
 	err := s.read(ctx, func(tx *sql.Tx) error {
 		var q query
-		values := make(pq.StringArray, len(ids))
-		for i, id := range ids {
-			values[i] = id.String()
-		}
-		conditions := append(q.readableBy(principal), "id = ANY("+q.arg(values)+"::uuid[])")
+		conditions := append(q.readableBy(principal), "id = ANY("+q.arg(pq.Array(ids))+"::uuid[])")
 		rows, err := scanRequests(ctx, tx, `SELECT `+requestColumns+` FROM action_request`+where(conditions), q.args...)
 		if err != nil {
 			return err
