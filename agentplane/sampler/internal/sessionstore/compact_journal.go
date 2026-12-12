@@ -41,15 +41,6 @@ type JournalLockBudget struct {
 	Hold time.Duration
 }
 
-func (b JournalLockBudget) Validate() error {
-	for _, d := range []time.Duration{b.Wait, b.Hold} {
-		if err := postgres.ValidateMaintenanceLockDuration(d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // JournalCompactionOptions controls pacing and bounded maintenance runs.
 type JournalCompactionOptions struct {
 	LockBudget JournalLockBudget
@@ -61,6 +52,34 @@ type JournalCompactionOptions struct {
 	PauseFile         string
 	ContentionRetries int
 	RetryDelay        time.Duration
+}
+
+// DefaultJournalCompactionOptions paces maintenance work between batches and retries.
+func DefaultJournalCompactionOptions() JournalCompactionOptions {
+	return JournalCompactionOptions{
+		LockBudget:        JournalLockBudget{Wait: DefaultJournalLockWait, Hold: DefaultJournalLockHold},
+		MaxBlocksPerTxn:   DefaultJournalBlocksPerTxn,
+		BatchDelay:        50 * time.Millisecond,
+		ContentionRetries: 3,
+		RetryDelay:        250 * time.Millisecond,
+	}
+}
+
+// Validate checks explicit values before the CLI opens the database. In-process
+// callers can omit the block limit and lock budget and let the store fill them in.
+func (o JournalCompactionOptions) Validate() error {
+	if o.MaxBlocksPerTxn < 1 || o.MaxBlocksPerTxn > journalRepackBatchEntries {
+		return fmt.Errorf("max-blocks-per-txn must be in [1,%d]", journalRepackBatchEntries)
+	}
+	if o.BatchDelay < 0 || o.BatchDelay > time.Minute || o.ContentionRetries < 0 || o.ContentionRetries > 10 || o.RetryDelay < 0 || o.RetryDelay > time.Minute {
+		return errors.New("batch delay or contention retry settings are outside supported bounds")
+	}
+	for _, d := range []time.Duration{o.LockBudget.Wait, o.LockBudget.Hold} {
+		if err := postgres.ValidateMaintenanceLockDuration(d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // JournalCompactionResult records the fixed opening watermark and the work completed
@@ -125,9 +144,7 @@ func (s *Store) ListJournalSessions(ctx context.Context, after string, limit int
 
 // CompactJournal retains the default paced behavior for in-process callers.
 func (s *Store) CompactJournal(ctx context.Context, sessionID string, apply bool) (JournalCompactionResult, error) {
-	return s.CompactJournalWithOptions(ctx, sessionID, apply, JournalCompactionOptions{
-		BatchDelay: 50 * time.Millisecond, ContentionRetries: 3, RetryDelay: 250 * time.Millisecond,
-	})
+	return s.CompactJournalWithOptions(ctx, sessionID, apply, DefaultJournalCompactionOptions())
 }
 
 // CompactJournalWithOptions captures one fixed cursor watermark and repacks it in
@@ -136,20 +153,17 @@ func (s *Store) CompactJournal(ctx context.Context, sessionID string, apply bool
 // batch. Progress stays in memory; a later invocation safely scans from the start.
 func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string, apply bool, options JournalCompactionOptions) (JournalCompactionResult, error) {
 	var result JournalCompactionResult
+	defaults := DefaultJournalCompactionOptions()
 	if options.LockBudget == (JournalLockBudget{}) {
-		options.LockBudget = JournalLockBudget{Wait: DefaultJournalLockWait, Hold: DefaultJournalLockHold}
-	}
-	if err := options.LockBudget.Validate(); err != nil {
-		return result, err
+		options.LockBudget = defaults.LockBudget
 	}
 	if options.MaxBlocksPerTxn == 0 {
-		options.MaxBlocksPerTxn = DefaultJournalBlocksPerTxn
+		options.MaxBlocksPerTxn = defaults.MaxBlocksPerTxn
 	}
-	if options.MaxBlocksPerTxn < 1 || options.MaxBlocksPerTxn > journalRepackBatchEntries || options.BatchDelay < 0 || options.BatchDelay > time.Minute ||
-		options.ContentionRetries < 0 || options.ContentionRetries > 10 || options.RetryDelay < 0 || options.RetryDelay > time.Minute {
-		return result, protocol.ErrInvalid
+	if err := options.Validate(); err != nil {
+		return result, err
 	}
-	if _, err := eventblock.NewPacker(s.eventBlockProfile); err != nil {
+	if err := s.eventBlockProfile.Validate(); err != nil {
 		return result, err
 	}
 	opening, err := s.CurrentCursor(ctx, sessionID)

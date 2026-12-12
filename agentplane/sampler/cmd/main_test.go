@@ -149,6 +149,22 @@ func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
 	}
 }
 
+func TestCompactJournalRejectsExplicitInvalidLimitsBeforeConnecting(t *testing.T) {
+	t.Setenv(samplerDatabaseURLEnv, "")
+	for _, args := range [][]string{
+		{"--max-blocks-per-txn=0"},
+		{"--lock-wait=0", "--lock-hold=0"},
+		{"--busy-retries=-1"},
+		{"--batch-delay=-1s"},
+		{"--retry-delay=-1s"},
+	} {
+		err := runCompactJournal(t.Context(), append([]string{"--all", "--dry-run"}, args...))
+		if err == nil || strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+			t.Errorf("compact-journal %v: expected invalid limits before database access, got %v", args, err)
+		}
+	}
+}
+
 func TestVerifyJournalRejectsArgumentsAndRequiresDatabaseURL(t *testing.T) {
 	t.Setenv(samplerDatabaseURLEnv, "")
 	if err := runVerifyJournal(t.Context(), []string{"--all"}); err == nil || err.Error() != "verify-journal does not accept arguments" {
