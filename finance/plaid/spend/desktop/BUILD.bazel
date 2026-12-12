@@ -85,10 +85,9 @@ py_test(
         ":daemon",
         ":oauth",
         "//:conftest",
-        "@pypi//httpx",
-        "@pypi//platformdirs",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//respx",
     ],
 )
 
