@@ -6,8 +6,8 @@ import asyncio
 import os
 import subprocess
 import tempfile
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -26,17 +26,10 @@ from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
-from agentplane.testing.go_process import (
-    GoProcess,
-    GrpcHealth,
-    RestartGoProcess,
-    WhileStopped,
-    go_process,
-    restartable_go_process,
-)
+from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -46,15 +39,11 @@ _SESSIONS_BINARY = "ducktape/agentplane/session_dispatcher/cmd/sessions_/session
 _SESSION_DISPATCHER_URI = "spiffe://agentplane/session-dispatcher"
 
 
-def _wire_database_url(database_url: str) -> str:
-    return render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
-
-
 def _migrate(binary: Path, database_url: str, log_path: Path) -> None:
     try:
         result = subprocess.run(
             [binary, "--migrate-only"],
-            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url)},
+            env={"AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url)},
             capture_output=True,
             text=True,
             timeout=60,
@@ -78,7 +67,7 @@ class DispatcherProcess:
     policy_controller: PolicyController
     service_certificates: dict[str, tuple[Path, Path]]
     _restart: RestartGoProcess
-    _close_listener: Callable[[], None]
+    stop: Callable[[], Awaitable[None]]
 
     @property
     def client_tls(self) -> runtime_transport.ClientTLS:
@@ -115,19 +104,6 @@ class DispatcherProcess:
             request_timeout_s=request_timeout_s,
             channel_credentials=self.environment_service.channel_credentials(service),
         )
-
-    async def stop(self) -> None:
-        self._close_listener()
-        if self.process.returncode is None:
-            with suppress(ProcessLookupError):
-                self.process.terminate()
-        try:
-            async with asyncio.timeout(10):
-                await self.process.wait()
-        except TimeoutError:
-            with suppress(ProcessLookupError):
-                self.process.kill()
-            await self.process.wait()
 
     async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
         """Replace the process while retaining its listener, database and deployment settings."""
@@ -177,10 +153,10 @@ async def run_dispatcher(
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
 
-    log_path = undeclared_outputs_dir() / f"go-sessions-{uuid4().hex}.log"
-    async with AsyncExitStack() as listeners:
-        rpc_listener = listeners.enter_context(listen_tcp())
-        with tempfile.TemporaryDirectory() as settings_dir:
+    # Keep client certificates available even when a test stops the Dispatcher early.
+    with tempfile.TemporaryDirectory() as settings_dir:
+        async with AsyncExitStack() as stack:
+            rpc_listener = stack.enter_context(listen_tcp())
             settings_directory = Path(settings_dir)
             environment_runtime_ca_file, _ = write_ca(
                 environment_service.ca, settings_directory, "environment-runtime-ca"
@@ -219,29 +195,21 @@ async def run_dispatcher(
             environment = {
                 **os.environ,
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),
-                "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": _wire_database_url(database_url),
+                "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL": go_postgres_url(database_url),
             }
             credentials = grpc.ssl_channel_credentials(root_certificates=environment_runtime_ca_file.read_bytes())
 
-            def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
-                generation_log = log_path.with_name(f"{log_path.stem}-{generation}{log_path.suffix}")
-                return go_process(
-                    binary,
-                    env=environment,
-                    stderr=generation_log,
-                    readiness=GrpcHealth(port=rpc_listener.port, credentials=credentials),
-                    grace_s=10,
-                    pass_fds=(rpc_listener.socket.fileno(),),
+            started, restart = await stack.enter_async_context(
+                restartable_grpc_service(
+                    binary, env=environment, listener=rpc_listener, credentials=credentials, log_name="go-sessions"
                 )
-
-            async with restartable_go_process(process_context) as (started, restart_process):
-                gateway = DispatcherProcess(
-                    process=started.process,
-                    target=f"localhost:{rpc_listener.port}",
-                    environment_service=environment_service,
-                    policy_controller=policy_controller,
-                    service_certificates=service_certificates,
-                    _restart=restart_process,
-                    _close_listener=rpc_listener.socket.close,
-                )
-                yield gateway
+            )
+            yield DispatcherProcess(
+                process=started.process,
+                target=f"localhost:{rpc_listener.port}",
+                environment_service=environment_service,
+                policy_controller=policy_controller,
+                service_certificates=service_certificates,
+                _restart=restart,
+                stop=stack.aclose,
+            )

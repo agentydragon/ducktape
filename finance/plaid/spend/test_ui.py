@@ -7,7 +7,6 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 import httpx
-import pytest
 import pytest_bazel
 from itsdangerous import TimestampSigner
 from pydantic import SecretStr
@@ -88,7 +87,6 @@ class _Resolver:
         return VerifiedOidcPrincipal(issuer="https://idp.test", subject="example-user")
 
 
-@pytest.mark.asyncio
 async def test_one_api_route_accepts_bearer_or_signed_session() -> None:
     settings = SpendSettings(
         DATABASE_URL="postgres://unused",

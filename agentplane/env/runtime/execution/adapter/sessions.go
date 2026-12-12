@@ -99,7 +99,6 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, 64),
 			}
 			readDone := make(chan struct{})
-			current.done = readDone
 			stopSession := context.AfterFunc(sessionCtx, current.stop)
 			defer stopSession()
 			go func() { current.read(); close(readDone) }()
@@ -150,54 +149,34 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 	if c == nil {
 		return nil
 	}
-	for {
-		select {
-		case payload := <-c.notifications:
-			if err := sendOpenSessionResponse(sessionCtx, stream, &executorpb.OpenSessionResponse{
-				ExecutionSessionId: c.id,
-				NativeFrames:       []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: payload}},
-			}); err != nil {
-				return err
-			}
-		case <-sessionCtx.Done():
-			if err := stream.Context().Err(); err != nil {
-				return status.FromContextError(err).Err()
-			}
-			return status.FromContextError(sessionCtx.Err()).Err()
-		case <-c.done:
-			if sessionCtx.Err() != nil {
-				if err := stream.Context().Err(); err != nil {
-					return status.FromContextError(err).Err()
-				}
-				return status.FromContextError(sessionCtx.Err()).Err()
-			}
-			for {
-				select {
-				case payload := <-c.notifications:
-					if err := sendOpenSessionResponse(sessionCtx, stream, &executorpb.OpenSessionResponse{
-						ExecutionSessionId: c.id,
-						NativeFrames:       []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: payload}},
-					}); err != nil {
-						return err
-					}
-				default:
-					goto notificationsDrained
-				}
-			}
-		notificationsDrained:
-			cause, raw := c.failure()
-			if len(raw) != 0 {
-				if err := sendOpenSessionResponse(sessionCtx, stream, &executorpb.OpenSessionResponse{
-					ExecutionSessionId: c.id,
-					NativeFrames:       []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: raw}},
-				}); err != nil {
-					return err
-				}
-			}
-			if cause == nil {
-				cause = sessionCtx.Err()
-			}
-			return status.Errorf(codes.Unavailable, "local execution session connection ended: %v", cause)
+	return c.forwardNotifications(sessionCtx, stream)
+}
+
+// The reader closes notifications after its last send. Drain that queue before
+// forwarding any frame that caused the connection to fail.
+func (c *connection) forwardNotifications(ctx context.Context, stream executorpb.Executor_OpenSessionServer) error {
+	send := func(payload []byte) error {
+		return sendOpenSessionResponse(ctx, stream, &executorpb.OpenSessionResponse{
+			ExecutionSessionId: c.id,
+			NativeFrames:       []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: payload}},
+		})
+	}
+	for payload := range c.notifications {
+		if err := send(payload); err != nil {
+			return err
 		}
 	}
+	if err := stream.Context().Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	cause, raw := c.failure()
+	if len(raw) != 0 {
+		if err := send(raw); err != nil {
+			return err
+		}
+	}
+	return status.Errorf(codes.Unavailable, "local execution session connection ended: %v", cause)
 }

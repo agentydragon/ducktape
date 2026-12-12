@@ -1128,6 +1128,8 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
@@ -1257,6 +1259,7 @@ lean_library(
 executable_test(
     name = "frame_map_import_test",
     src = "Operations/FrameMapImportTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean/native_js:parser",
@@ -1267,6 +1270,7 @@ lean_library(
     name = "operations_frame_map",
     testonly = False,
     srcs = ["Operations/FrameMap.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:module_files",
@@ -1344,6 +1348,7 @@ executable_test(
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",

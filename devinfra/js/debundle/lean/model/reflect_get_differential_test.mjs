@@ -55,33 +55,39 @@ function evaluate(source) {
   }
 }
 
-const { node, model } = evaluate(source);
-assert.equal(model.end, "normal", JSON.stringify(model));
-assert.equal(model.detail, "");
-assert.equal(model.world, "");
-assert.equal(model.left, 0);
-assert.equal(model.hostLeft, 0);
-assert.deepEqual(model.out, node, JSON.stringify(model));
-assert.deepEqual(node, ["true true true true true true true true"]);
+function checkReads(source, expected) {
+  const { node, model } = evaluate(source);
+  assert.deepEqual(node, expected);
+  assert.equal(model.end, "normal", JSON.stringify(model));
+  assert.equal(model.detail, "");
+  assert.equal(model.world, "");
+  assert.equal(model.left, 0);
+  assert.equal(model.hostLeft, 0);
+  assert.deepEqual(model.out, node, JSON.stringify(model));
+}
 
-// A second Proxy on either prototype chain currently stops the model.
-// When both reads dispatch recursively, compare their normal outputs above.
+checkReads(source, ["true true true true true true true true"]);
+
+// A missing or null trap forwards the original receiver. GetMethod instead
+// reads "get" with the handler as receiver, then invokes the trap on it.
 for (const body of [
+  `const proto = new Proxy({}, { get(target, key, owner) { return owner; } });
+   const wrapper = new Proxy(Object.create(proto), {});
+   console.log(wrapper.answer === wrapper);`,
   `const proto = new Proxy({}, { get(target, key, owner) { return owner; } });
    const wrapper = new Proxy(Object.create(proto), { get: null });
    console.log(Reflect.get(wrapper, "answer", receiver) === receiver);`,
-  `const handler = Object.create(new Proxy({}, {
+  `let lookups = 0;
+   const handler = Object.create(new Proxy({}, {
      get(target, key, owner) {
+       lookups++;
        if (key !== "get" || owner !== handler) throw "wrong handler lookup";
        return function (target, key, actual) {
          return this === handler && key === "answer" && actual === receiver;
        };
      },
    }));
-   console.log(Reflect.get(new Proxy({}, handler), "answer", receiver));`,
+   console.log(Reflect.get(new Proxy({}, handler), "answer", receiver) && lookups === 1);`,
 ]) {
-  const nested = evaluate(`"use strict"; const receiver = {}; ${body}`);
-  assert.deepEqual(nested.node, ["true"]);
-  assert.equal(nested.model.end, "unknown", JSON.stringify(nested.model));
-  assert.equal(nested.model.detail, "unsupported Proxy property operation");
+  checkReads(`"use strict"; const receiver = {}; ${body}`, ["true"]);
 }

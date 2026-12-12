@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +27,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -117,8 +117,9 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	c.PolicyNamespace = noKubePolicyNamespace
 	c.PolicyService = policy.PeerFor(peertls.ActionsURI)
 	c.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
+	bound, addressFD := listenertest.InheritedTCP(t)
 	c.RPC = listener.Config{
-		ListenAddress: freeTCPAddress(t),
+		ListenAddress: addressFD,
 		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
@@ -152,7 +153,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := grpc.NewClient(c.RPC.ListenAddress, grpc.WithTransportCredentials(callerCredentials))
+	connection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(callerCredentials))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignConnection, err := grpc.NewClient(c.RPC.ListenAddress, grpc.WithTransportCredentials(foreignCredentials))
+	foreignConnection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(foreignCredentials))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,19 +262,6 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	if err := stop(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Actions stopped with %v, want context cancellation", err)
 	}
-}
-
-func freeTCPAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return address
 }
 
 func noKubeEchoCatalog(t *testing.T, calls *atomic.Int32) *catalog.Catalog {

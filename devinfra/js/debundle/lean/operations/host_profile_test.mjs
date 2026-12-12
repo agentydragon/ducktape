@@ -66,6 +66,40 @@ test("ecmascript offers no Math.E read", () => {
   assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
 
+test("an unanswered typeof is not an undefined reply, and a reply does not supply the binding", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-guard-"));
+  const source = path.join(dir, "entry.mjs");
+  const move = operationsFile(0, "guard.mjs");
+  const premise = ["--host-promise", "typeof-undefined:deploymentFlag"];
+  const guard = 'const kind = typeof deploymentFlag; export const result = kind === "undefined" ? ';
+  writeFileSync(source, guard + '"fallback" : typeof loaderHook;');
+
+  const unknown = run([], move, 1, source);
+  assert.equal(unknown.verdict.reference.end, "stopped");
+  assert.equal(unknown.verdict.reference.cause, "reference-world");
+  assert.match(unknown.verdict.reference.reason, /typeof deploymentFlag/);
+  assert.equal(existsSync(unknown.out), false);
+
+  // The fallback needs no answer for loaderHook.
+  const { verdict, out } = run(premise, move, 0, source);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const defined = path.join(dir, "defined.mjs");
+  writeFileSync(defined, "globalThis.deploymentFlag = undefined;");
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.equal(observeModule(file).exports.result, "fallback");
+    assert.equal(observeModule(file, defined).exports.result, "fallback");
+  }
+
+  // Same typeof, different value reads: only the absent name throws.
+  writeFileSync(source, guard + "deploymentFlag === undefined : typeof loaderHook;");
+  assert.equal(observeModule(source).error, "ReferenceError");
+  assert.equal(observeModule(source, defined).exports.result, true);
+  const read = run(premise, move, 1, source);
+  assert.equal(read.verdict.reference.end, "stopped");
+  assert.match(read.verdict.reference.reason, /unsupported host reference deploymentFlag/);
+  assert.equal(existsSync(read.out), false);
+});
+
 // Native counterpart of MoveTest.testHostBranch. Give each reply fresh module URLs.
 for (const present of [false, true]) {
   test(`moving the guard preserves the host probes when x is ${present ? "present" : "absent"}`, async () => {

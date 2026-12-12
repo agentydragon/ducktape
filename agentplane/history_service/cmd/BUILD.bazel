@@ -56,11 +56,14 @@ go_test(
     srcs = [
         "compact_history_test.go",
         "config_test.go",
+        "settings_fixture_test.go",
         "settle_history_test.go",
     ],
     embed = [":main_lib"],
     deps = [
         "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/backfill",
+        "//agentplane/history_service/internal/storage",
         "//agentplane/net/peertls",
         "//agentplane/testing/configtest",
     ],
@@ -72,6 +75,7 @@ go_test(
     srcs = [
         "integration_testmain_test.go",
         "main_test.go",
+        "settings_fixture_test.go",
         "svid_test.go",
     ],
     embed = [":main_lib"],
@@ -96,6 +100,7 @@ go_test(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/testing/configtest",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/listenertest",
         "//agentplane/testing/postgres",

@@ -72,11 +72,13 @@ export function SuspendResume({
 export function ConfirmDelete({
   target,
   identityName,
+  identityUid,
   onCancel,
   onDeleted,
 }: {
   target: EnvironmentTarget;
   identityName: string;
+  identityUid?: string;
   onCancel: () => void;
   onDeleted: () => void;
 }): JSX.Element {
@@ -91,7 +93,9 @@ export function ConfirmDelete({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const inventory = useRequiredSandboxesLive();
   const { identities, error: identityError } = useIdentities();
-  const identity = identities?.find((item) => item.identity?.name === identityName) ?? null;
+  const identity = identityUid
+    ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
+    : null;
   const policy = usePolicyResources(
     identity ? { case: "identity", value: identityName } : undefined,
     identity?.identity?.uid
@@ -100,7 +104,8 @@ export function ConfirmDelete({
     (item) =>
       item.target?.namespace === target.namespace && item.target.name === target.name && item.target.uid === target.uid
   );
-  const inventoryReady = sandboxInventoryFresh(inventory) && current?.identityName === identityName;
+  const inventoryReady =
+    sandboxInventoryFresh(inventory) && current?.identityName === identityName && current?.identityUid === identityUid;
   const references =
     identity && policy.resources && sessions && inventoryReady
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
@@ -130,7 +135,10 @@ export function ConfirmDelete({
         item.target.name === target.name &&
         item.target.uid === target.uid
     );
-    if (excludingTarget && selectedSandbox?.identityName !== identityName) {
+    if (
+      excludingTarget &&
+      (selectedSandbox?.identityName !== identityName || selectedSandbox?.identityUid !== identityUid)
+    ) {
       throw new Error("The selected Sandbox or its identity changed; cleanup was not attempted");
     }
     if (!excludingTarget && selectedSandbox) {
@@ -143,11 +151,11 @@ export function ConfirmDelete({
       listed,
       excludingTarget ? target : null
     );
-    if (blockers.length) throw new Error(`Identity is still referenced by ${blockers.join(", ")}`);
+    if (blockers.length) throw new Error(`Identity cleanup is blocked by ${blockers.join(", ")}`);
   }
 
   useEffect(() => {
-    if (!identityName) return;
+    if (!identityUid) return;
     let active = true;
     void listIdentitySessions().then(
       (listed) => {
@@ -160,7 +168,7 @@ export function ConfirmDelete({
     return () => {
       active = false;
     };
-  }, [identityName]);
+  }, [identityUid]);
 
   async function confirm(): Promise<void> {
     if (pending || (selected && !canDeleteIdentity)) return;
@@ -224,7 +232,7 @@ export function ConfirmDelete({
               label={`Delete identity ${identityName} too`}
               description="The identity and bindings it owns have a separate lifetime from this Sandbox."
               checked={selected}
-              disabled={!canDeleteIdentity || sandboxDeleted}
+              disabled={sandboxDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
             {!canDeleteIdentity && !sandboxDeleted && (
@@ -232,13 +240,15 @@ export function ConfirmDelete({
                 {identityError ??
                   policy.error ??
                   sessionError ??
-                  (identities && !identity
-                    ? "The named identity is no longer present; cleanup is unavailable."
-                    : references?.length
-                      ? `Identity cleanup is unavailable while ${references.join(", ")} still references it.`
-                      : identity && identityOrigin(identity) === "git"
-                        ? "Flux manages this identity; remove it in the repository."
-                        : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup.")}
+                  (!identityUid
+                    ? "The Sandbox has no verified Identity binding."
+                    : identities && !identity
+                      ? "The bound Identity incarnation is unavailable."
+                      : references?.length
+                        ? `Identity cleanup is blocked by ${references.join(", ")}.`
+                        : identity && identityOrigin(identity) === "git"
+                          ? "Flux manages this identity; remove it in the repository."
+                          : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup.")}
               </Text>
             )}
           </Stack>

@@ -219,7 +219,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		record := read(kind, obj)
 		change()
 		if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-			return writeIntent(tx, &record, obj)
+			return updatePolicyObject(tx, &record, obj)
 		}); err != nil {
 			t.Fatal(err)
 		}

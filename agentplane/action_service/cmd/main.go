@@ -52,6 +52,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -127,12 +128,12 @@ func run(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", c.RPC.ListenAddress)
+	ln, err := listener.Open(c.RPC.ListenAddress)
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	return serve(ctx, c, cluster, listener)
+	defer ln.Close()
+	return serve(ctx, c, cluster, ln)
 }
 
 func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
@@ -165,24 +166,42 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	return executor, true
 }
 
-// sandboxExecutors builds the Executor of each sandbox group, and gives the group the Actions it offers: they are
-// declared, not discovered, so a direct tool the roster lacks is a typo found now. Each group requests its boxes'
-// WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
-// rather than failing each create.
+type declaredExecutor interface {
+	worker.Executor
+	Actions() map[string]catalog.ActionDefinition
+}
+
+// declaredExecutors checks each group's declared Actions before registering its executor.
+// MCP groups discover their Actions asynchronously.
+func declaredExecutors[B catalog.Binding](groups *catalog.Catalog, build func(string, B) (declaredExecutor, error)) (map[string]worker.Executor, error) {
+	byGroup := map[string]worker.Executor{}
+	for key, group := range groups.Groups() {
+		binding, ok := group.Executor.(B)
+		if !ok {
+			continue
+		}
+		executor, err := build(key, binding)
+		if err != nil {
+			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
+		}
+		if err := offer(key, group, executor, groups); err != nil {
+			return nil, err
+		}
+		byGroup[key] = executor
+	}
+	return byGroup, nil
+}
+
+// Check the offered templates once at startup so a missing or unsafe template stops the service.
 func sandboxExecutors(
 	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Lifecycle,
 ) (map[string]worker.Executor, error) {
-	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	for key, group := range groups.Groups() {
-		binding, isSandbox := group.Executor.(catalog.PodBinding)
-		if !isSandbox {
-			continue
-		}
+	return declaredExecutors(groups, func(_ string, binding catalog.PodBinding) (declaredExecutor, error) {
 		if kubeClient == nil {
 			if kube == nil {
-				return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
+				return nil, errors.New("sandbox executor requires Kubernetes")
 			}
 			var err error
 			if kubeClient, err = kubernetes.NewForConfig(kube); err != nil {
@@ -192,18 +211,10 @@ func sandboxExecutors(
 		}
 		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials)
 		if err := inventory.CheckTemplates(ctx); err != nil {
-			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
-		}
-		executor, err := sandbox.NewExecutor(binding, inventory, patternBudget)
-		if err != nil {
 			return nil, err
 		}
-		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
-			return nil, err
-		}
-		byGroup[key] = executor
-	}
-	return byGroup, nil
+		return sandbox.NewExecutor(binding, inventory, patternBudget)
+	})
 }
 
 type executionProfileSupport interface {
@@ -212,8 +223,8 @@ type executionProfileSupport interface {
 
 // offer gives a group the Actions its executor declares, checks its profile modes, and catches a direct tool the
 // roster lacks at startup.
-func offer(key string, group *catalog.Group, executor worker.Executor, actions map[string]catalog.ActionDefinition, groups *catalog.Catalog) error {
-	offered, err := catalog.ApplyActionProfileOverrides(group, actions)
+func offer(key string, group *catalog.Group, executor declaredExecutor, groups *catalog.Catalog) error {
+	offered, err := catalog.ApplyActionProfileOverrides(group, executor.Actions())
 	if err != nil {
 		return fmt.Errorf("ActionGroup %s: %w", key, err)
 	}
@@ -245,37 +256,17 @@ func offer(key string, group *catalog.Group, executor worker.Executor, actions m
 	return nil
 }
 
-// orchestrationExecutors builds the Executor of each orchestration_v1 group, and gives the group the Actions it
-// offers. They reach Environments through environment, Identities through policy, and call the Session Dispatcher and
-// the History Service.
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, callerPeers ...serviceexec.Peers,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, caller serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
-	var caller serviceexec.Peers
-	if len(callerPeers) > 0 {
-		caller = callerPeers[0]
-	}
-	byGroup := map[string]worker.Executor{}
-	for key, group := range groups.Groups() {
-		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
-		if !isOrchestration {
-			continue
-		}
-		executor, err := orchestrationv1.NewExecutorWithProfiles(
+	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
+		return orchestrationv1.NewExecutorWithProfiles(
 			key, binding, policy, environment, dispatcher, history,
 			caller.Environment, caller.Dispatcher, caller.History, directWait, patternBudget,
 		)
-		if err != nil {
-			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
-		}
-		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
-			return nil, err
-		}
-		byGroup[key] = executor
-	}
-	return byGroup, nil
+	})
 }
 
 // Each service owns both its operations and the direct clients they require.
@@ -293,23 +284,9 @@ func serviceExecutors(
 	delegated, service serviceexec.Peers,
 	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
-	byGroup := map[string]worker.Executor{}
-	for key, group := range groups.Groups() {
-		binding, ok := group.Executor.(catalog.ServiceBinding)
-		if !ok {
-			continue
-		}
-		factory := serviceFactories[binding.Kind]
-		executor, err := factory.newExecutor(delegated, service, patternBudget)
-		if err != nil {
-			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
-		}
-		if err := offer(key, group, executor, executor.Actions(), groups); err != nil {
-			return nil, err
-		}
-		byGroup[key] = executor
-	}
-	return byGroup, nil
+	return declaredExecutors(groups, func(_ string, binding catalog.ServiceBinding) (declaredExecutor, error) {
+		return serviceFactories[binding.Kind].newExecutor(delegated, service, patternBudget)
+	})
 }
 
 func dialDelegated(p peer) (*grpc.ClientConn, error) {

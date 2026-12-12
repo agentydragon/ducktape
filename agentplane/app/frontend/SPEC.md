@@ -149,14 +149,18 @@ policy-watch loading and failures visible. A draft survives switching tabs on th
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
-that Identity and its grants unchanged, including when the launch fails.
+that Identity and its grants unchanged, including when the launch fails. Launch and rebind requests
+carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
+replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 
 ## Sandbox deletion and identity cleanup
 
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
-selected Sandbox names an Identity. The choice starts off and is unavailable for a Flux-owned Identity,
-an incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or any other Sandbox,
-Session, or unowned PolicyBinding still naming that Identity. Deleting the Sandbox alone remains
+selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
+recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
+incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
+still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
+Identity's UID or reports the same name without a UID. Deleting the Sandbox alone remains
 available. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
@@ -166,6 +170,11 @@ currently does not enforce Sandbox or Session references at DeleteIdentity admis
 new Sandbox or Session reference can race cleanup; launch and delivery must fail closed if the named
 Identity no longer exists. Default-on cleanup requires an agreed app-minted origin marker, which is
 not yet present on Identities.
+
+## Sandbox egress log
+
+The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
+Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
 
 ## Thread names
 

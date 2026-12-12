@@ -1376,6 +1376,32 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 	assertNoUnresolvedNestedIntents(t, store, owner)
 }
 
+func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	registerRunningModelProcess(t, store, owner, "lost", 1200, 7, "before ")
+	client := &execfake.Client{}
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		return &executorpb.ReadProcessResponse{
+			Status:  execfake.CompletedStatus(),
+			Chunks:  []*executorpb.ExecutionOutputChunk{{Seq: 8, Stream: "stdout", Data: []byte("close")}},
+			NextSeq: 9,
+			Closed:  true,
+		}, nil
+	}
+	e := newFakeExecutor(t, store, owner, client)
+	if progressed, err := e.ReconcileProcesses(t.Context(), time.Second); err != nil || !progressed {
+		t.Fatalf("progressed=%t error=%v", progressed, err)
+	}
+	process, err := store.Process(t.Context(), owner, "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if process.Status != "abandoned" || process.ExitCode != nil || process.AfterSequence == nil ||
+		*process.AfterSequence != 8 || string(process.BufferedOutput) != "before close" {
+		t.Fatalf("process lost output or claimed a confirmed exit: %+v", process)
+	}
+}
+
 func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	store, owner := claimedExecutorStore(t)
 	for _, id := range []string{"live-process-1", "live-process-2"} {

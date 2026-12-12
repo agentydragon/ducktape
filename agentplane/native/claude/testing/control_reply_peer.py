@@ -1,6 +1,7 @@
 """Pipe peer that interleaves unrelated frames before the control reply to `initialize`."""
 
 import json
+import signal
 import sys
 
 
@@ -28,6 +29,8 @@ def main() -> None:
         )
     for frame in frames:
         print(json.dumps(frame), flush=True)
+    if "--hang" in sys.argv:
+        signal.pause()
 
 
 if __name__ == "__main__":

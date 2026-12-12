@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
@@ -18,20 +19,7 @@ type Draft struct {
 
 // DraftThreads lists only the caller's Threads with a nonblank visible revision.
 func (s *Store) DraftThreads(ctx context.Context, issuer, subject string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT thread_id FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND body ~ '[^[:space:]]'`, issuer, subject)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT DISTINCT thread_id FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND body ~ '[^[:space:]]'`, issuer, subject)
 }
 
 func (s *Store) ListDrafts(ctx context.Context, scope NoticeScope) ([]Draft, error) {

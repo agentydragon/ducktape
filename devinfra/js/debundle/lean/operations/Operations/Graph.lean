@@ -5,6 +5,8 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.OpenCall
+import EsmSplit.CoreJS.Reachability
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
@@ -710,6 +712,16 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
       (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
 
+/-- A successful graph rename leaves both checked CoreJS programs intact.
+Their units, links and runs can be reused at any common display table. -/
+theorem GraphState.rename_programs {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.installed = state.installed ∧ next.layout.installed = state.layout.installed := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  exact ⟨rfl, rfl⟩
+
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
   reason : String
@@ -1083,6 +1095,13 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     rename_i result
     repeat' first | (cases result <;> rfl) | contradiction | split at result
 
+private theorem GraphState.orderedLinks (state : GraphState)
+    (ordered : (state.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
+  cases h : state.layout.proof with
+  | ordered links => exact links
+  | behavioral => simp [h] at ordered
+
 /-- The ordered tag on a successful graph operation certifies the original
 installed graph and the actual resulting layout, including template setup.
 An exact initializer exchange can also prove equal runs but lacks this tag. -/
@@ -1091,12 +1110,34 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     (ordered : (next.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
   rw [← GraphState.apply_installed accepted]
-  cases h : next.layout.proof with
-  | ordered links => exact links
-  | behavioral => simp [h] at ordered
+  exact next.orderedLinks ordered
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+
+/-- The moves an operation makes. -/
+def Operation.moveOps : Operation → List MoveOperation
+  | .phases source stages => stages.map (StartupPhase.move source)
+  | .move m => [m]
+  | .batch moves _ => moves
+  | .rename _ => []
+
+/-- What the check of an accepted move or batch established against the
+original, and its moves. -/
+abbrev Level :=
+  Strength × List MoveOperation
+
+/-- `step`, also recording each accepted operation's `Level` (`none` for a
+rename, which changes no layout). -/
+def leveled {σ : Type} (strength : σ → Strength) (step : σ → Operation → Except Refusal σ) :
+    σ × Array (Option Level) → Operation → Except Refusal (σ × Array (Option Level)) :=
+  fun (state, levels) operation => do
+    let next ← step state operation
+    return (next, levels.push (if operation matches .rename .. then none else some (strength next, operation.moveOps)))
+
+/-- Numbers (from 1) of the operations among `count` that were not refused. -/
+def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat :=
+  (List.range count).filterMap fun i => if refused.any (·.operation == i + 1) then none else some (i + 1)
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/
@@ -1104,6 +1145,65 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
     Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
+
+/-- Each check compares with the original installation. Only the last
+layout needs ordered evidence, even if an earlier step used an exchange. -/
+theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  unfold applyAll at accepted
+  generalize ops.zipIdx = steps at accepted
+  induction steps generalizing state with
+  | nil =>
+    cases accepted
+    exact next.orderedLinks ordered
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      rw [← GraphState.apply_installed h]
+      exact ih accepted
+
+open HoistedFunctionLink in
+/-- An exported terminal call keeps its public cell after a checked log.
+A return writes only that cell, provided the handler left it allocated.
+A throw keeps the handler's entire state. Neither case assumes completion
+of a reference run. -/
+theorem GraphState.applyAll_terminalExport {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {linked : CheckedLink state.installed World.probe []} {site : TerminalCall}
+    (checked : terminalCall? linked = some site) {cells : EntryExports.Bindings} {name : Name}
+    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
+    (exported : (name, site.result) ∈ cells)
+    {w : World} (display : Display) (dispatch : Nat → Call w) (n : Nat) :
+    let output := next.layout.installed
+    let atCall := { linkState w display linked.ready with region := site.id + 1 }
+    let reply := dispatch (n + 2) site.callee .undef [site.argument] atCall
+    let run := (link output >>= fun ms => DirectCallSchedule.run dispatch (n + 4) (unitsOf ms))
+      (initialState w output.regions display)
+    (∃ published, exports w output = some published ∧ (name, site.result) ∈ published) ∧
+    (∀ v after, reply = .ok v after → ∃ final, run = .ok () final ∧
+      final.cellAt site.result = (after.cellAt site.result).map (fun b => { b with value := some v }) ∧
+      ∀ other, other ≠ site.result → final.cellAt other = after.cellAt other) ∧
+    (∀ e after, reply = .throw e after → run = .throw e after) := by
+  have links := GraphState.applyAll_orderedLinks accepted ordered
+  obtain ⟨returns, throws⟩ := links.terminalReplies checked display dispatch n
+  refine ⟨?_, ?_, fun e after h => (throws e after h).2⟩
+  · obtain ⟨before, published, original, output, same⟩ := links.sameExports w
+    rw [exports, link_from_probe linked w [], readExports, resolved] at original
+    cases original
+    exact ⟨published, output, same.mem_iff.mp exported⟩
+  · intro v after h
+    obtain ⟨final, resumed, _, run⟩ := returns v after h
+    refine ⟨final, run, ?_⟩
+    cases resumed
+    exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on
@@ -1116,5 +1216,124 @@ def applyKeepGoing {σ α : Type} (step : σ → α → Except Refusal σ) (init
     | .ok next => (next, refused)
     | .error refusal => (state, refused.push { operation := i + 1, refusal })
   (state, refused.toList)
+
+/-- Select exactly the one-based positions reported by the request-file CLI.
+Identical requests may be refused and accepted at different positions. -/
+def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
+  (acceptedNumbers ops.length refused).filterMap fun n => ops[n - 1]?
+
+/-- Appending a refusal preserves the entire accumulated state, including
+the installed layout, its live cells and the levels recorded so far. -/
+theorem applyKeepGoing_append (step : σ → α → Except Refusal σ) (init : σ) (ops : List α) (op : α) :
+    applyKeepGoing step init (ops ++ [op]) =
+      let (state, refused) := applyKeepGoing step init ops
+      match step state op with
+      | .ok next => (next, refused)
+      | .error why => (state, refused ++ [⟨ops.length + 1, why⟩]) := by
+  unfold applyKeepGoing
+  rw [List.zipIdx_append, List.foldl_append]
+  generalize List.foldl _ _ ops.zipIdx = acc
+  obtain ⟨state, refused⟩ := acc
+  cases h : step state op <;> simp [List.zipIdx_cons, h]
+
+private theorem filterMap_eq_on {xs : List α} {f g : α → Option β}
+    (same : ∀ x ∈ xs, f x = g x) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, same x (by simp), ih (fun y hy => same y (by simp [hy]))]
+
+private theorem acceptedOperations_append (ops : List α) (op : α) (rs : List LogRefusal) :
+    acceptedOperations (ops ++ [op]) rs = acceptedOperations ops rs ++
+      (if rs.any (·.operation == ops.length + 1) then [] else [op]) := by
+  simp only [acceptedOperations, acceptedNumbers, List.length_append, List.length_singleton,
+    List.range_succ, List.filterMap_append]
+  congr 1
+  · apply filterMap_eq_on
+    intro i hi
+    obtain ⟨j, hj, h⟩ := List.mem_filterMap.mp hi
+    have lt := List.mem_range.mp hj
+    split at h <;> cases h
+    exact List.getElem?_append_left lt
+  · split <;> simp_all
+
+private theorem acceptedOperations_refusal (ops : List α) (rs : List LogRefusal) (why : Refusal) :
+    acceptedOperations ops (rs ++ [⟨ops.length + 1, why⟩]) = acceptedOperations ops rs := by
+  unfold acceptedOperations acceptedNumbers
+  congr 1
+  apply filterMap_eq_on
+  intro i hi
+  have lt := List.mem_range.mp hi
+  simp [List.any_append, Nat.ne_of_gt lt]
+
+/-- Strict replay at the reported positions recovers the whole state.
+This also applies when the CLI pairs its graph with the accumulated levels. -/
+theorem applyKeepGoing_replay {step : σ → α → Except Refusal σ} {init final : σ}
+    {ops : List α} {refused : List LogRefusal}
+    (run : applyKeepGoing step init ops = (final, refused)) :
+    applyAll step init (acceptedOperations ops refused) = .ok final := by
+  suffices (∀ r ∈ refused, r.operation ≤ ops.length) ∧
+      applyAll step init (acceptedOperations ops refused) = .ok final from this.2
+  rw [← List.reverse_reverse ops] at run ⊢
+  generalize ops.reverse = rev at run ⊢
+  induction rev generalizing final refused with
+  | nil =>
+    cases run
+    exact ⟨by simp, rfl⟩
+  | cons op rev ih =>
+    rw [List.reverse_cons] at run ⊢
+    rw [applyKeepGoing_append] at run
+    generalize prev : applyKeepGoing step init rev.reverse = result at run
+    obtain ⟨state, rs⟩ := result
+    obtain ⟨bounds, replay⟩ := ih prev
+    cases h : step state op with
+    | error why =>
+      simp only [h, Prod.mk.injEq] at run
+      obtain ⟨hf, hr⟩ := run
+      subst final refused
+      constructor
+      · simp only [List.mem_append, List.mem_singleton, List.length_append, List.length_singleton]
+        rintro r (hr | rfl)
+        · exact Nat.le_succ_of_le (bounds r hr)
+        · exact Nat.le_refl _
+      · rw [acceptedOperations_append, acceptedOperations_refusal]
+        simpa [List.any_append] using replay
+    | ok next =>
+      simp only [h, Prod.mk.injEq] at run
+      obtain ⟨hf, hr⟩ := run
+      subst final refused
+      rw [List.length_append, List.length_singleton]
+      refine ⟨fun r hr => Nat.le_succ_of_le (bounds r hr), ?_⟩
+      have fresh : rs.any (·.operation == rev.reverse.length + 1) = false := by
+        simp only [List.any_eq_false, beq_iff_eq]
+        exact fun r hr => Nat.ne_of_lt (Nat.lt_succ_of_le (bounds r hr))
+      simp only [acceptedOperations_append, fresh, Bool.false_eq_true, ↓reduceIte]
+      unfold applyAll at replay ⊢
+      rw [List.zipIdx_append, List.foldlM_append, replay]
+      simp [List.zipIdx_cons, h, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- Replay the CLI's retained steps through the graph checker without
+requiring any ordered tag on an intermediate layout. -/
+theorem GraphState.applyKeepGoing_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  have replay := applyKeepGoing_replay run
+  refine GraphState.applyAll_orderedLinks (ops := acceptedOperations ops refused) (existing := existing) ?_ ordered
+  clear run
+  unfold applyAll at replay ⊢
+  generalize (acceptedOperations ops refused).zipIdx = steps at replay ⊢
+  generalize (#[] : Array (Option Level)) = initial at replay
+  induction steps generalizing state initial with
+  | nil => cases replay; rfl
+  | cons head rest ih =>
+    obtain ⟨op, i⟩ := head
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
+    | ok next =>
+      simp only [List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind, pure, Except.pure] at replay ⊢
+      exact ih _ replay
 
 end EsmSplit.Approaches.Operations
