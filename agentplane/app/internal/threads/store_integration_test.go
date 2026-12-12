@@ -244,4 +244,17 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	other = scope
 	other.ThreadID = uuid.New()
 	assertTexts(other)
+	ids, err := store.DraftThreads(ctx, scope.Issuer, scope.Subject)
+	if err != nil || len(ids) != 1 || ids[0] != scope.ThreadID.String() {
+		t.Fatalf("draft presence=%v, err=%v", ids, err)
+	}
+	ids, err = store.DraftThreads(ctx, scope.Issuer, "another operator")
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("other operator presence=%v, err=%v", ids, err)
+	}
+	write(right, uuid.New(), "  \t\n", false)
+	ids, err = store.DraftThreads(ctx, scope.Issuer, scope.Subject)
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("blank draft presence=%v, err=%v", ids, err)
+	}
 }

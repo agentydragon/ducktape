@@ -120,6 +120,7 @@ function ThreadRow({
       }}
     >
       <ThreadStatusIndicator
+        threadId={threadId}
         kind={status.kind}
         label={status.label}
         closed={status.closed}

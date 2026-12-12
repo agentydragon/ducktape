@@ -52,7 +52,12 @@ export function SandboxThreadsTable({
           return (
             <Table.Tr key={threadId}>
               <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                <ThreadStatusIndicator kind={status.kind} label={status.label} closed={status.closed} />
+                <ThreadStatusIndicator
+                  threadId={threadId}
+                  kind={status.kind}
+                  label={status.label}
+                  closed={status.closed}
+                />
               </Table.Td>
               <Table.Td>
                 {/* The id is only useful once you're in the Thread's own detail view (which

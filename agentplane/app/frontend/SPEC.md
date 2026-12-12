@@ -188,7 +188,9 @@ Check status and retain their original input.
   chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
   never the text in an open editor. Tabs that have verified the same account share pending edits
   for the Thread through the picker even while server sync is unavailable.
-  The button counts the drafts this tab can switch to, excluding the one open in the editor.
+  The button counts nonblank drafts this tab can switch to, excluding the revision in the editor.
+  A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
+  open Session excludes the draft currently visible in its composer, just like the button.
 - Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
   edits retry sync on reconnect. If a stale tab edits a revision already changed or discarded,
   the edit is saved as a separate draft.

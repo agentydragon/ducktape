@@ -1156,6 +1156,20 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     async with page.expect_response(saved):
         await composer.fill("Original draft from the first tab")
 
+    # Leaving the composer makes its selected draft count. A fresh document gets the same
+    # badge from the signed-in operator's summary, without opening the draft body.
+    original_url = page.url
+    sidebar = page.locator("nav.agentplane-sidebar")
+    pencil = sidebar.get_by_role("img", name="Unsent draft", exact=True)
+    await expect(pencil).to_have_count(0)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await expect(pencil).to_be_visible()
+    await page.reload()
+    await expect(pencil).to_be_visible()
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+
     second = await page.context.new_page()
     try:
         await second.goto(page.url)

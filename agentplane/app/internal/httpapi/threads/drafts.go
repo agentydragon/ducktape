@@ -9,14 +9,17 @@ import (
 	"strings"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type DraftStore interface {
+	DraftThreads(context.Context, string, string) ([]string, error)
 	ListDrafts(context.Context, threadstore.NoticeScope) ([]threadstore.Draft, error)
 	WriteDraft(context.Context, threadstore.NoticeScope, uuid.UUID, uuid.UUID, string) (bool, error)
 }
@@ -25,6 +28,30 @@ func draftAccountKey(scope threadstore.NoticeScope) string {
 	data, _ := json.Marshal([2]string{scope.Issuer, scope.Subject})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func (h *Handler) ListDraftThreads(ctx context.Context, _ *emptypb.Empty) (*apppb.DraftThreads, error) {
+	caller, ok := auth.CallerFromContext(ctx)
+	if !ok || caller.Kind != auth.CallerOperator || caller.Issuer == "" || caller.Subject == "" {
+		return nil, status.Error(codes.Unauthenticated, "Verified operator identity is required")
+	}
+	ids, err := h.store.DraftThreads(ctx, caller.Issuer, caller.Subject)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "Could not list draft presence")
+	}
+	result := &apppb.DraftThreads{AccountKey: draftAccountKey(threadstore.NoticeScope{Issuer: caller.Issuer, Subject: caller.Subject})}
+	for _, id := range ids {
+		if _, err := h.noticeScope(ctx, id); err != nil {
+			switch status.Code(err) {
+			case codes.PermissionDenied, codes.NotFound:
+				continue
+			default:
+				return nil, err
+			}
+		}
+		result.ThreadIds = append(result.ThreadIds, id)
+	}
+	return result, nil
 }
 
 func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadDrafts, error) {
