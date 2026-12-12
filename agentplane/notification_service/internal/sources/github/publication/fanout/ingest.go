@@ -30,13 +30,10 @@ func (c *Coordinator) Ingest(ctx context.Context, ingest githubstate.Ingest) (bo
 	return created && err == nil, err
 }
 
-// CleanupPayloads removes the optional webhook body from bounded batches. JSON null facts mark receipts that
-// predate compact projection; those receipts remain stored but are deliberately not matchable.
+// CleanupPayloads changes only the optional body. Matching reads the fact and redelivery reads the digest.
+// Row locks serialize with receipt deletion and let other cleaners skip our batch without blocking ingress.
 func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
 	return c.runner.Run(ctx, func(tx transaction.Tx) error {
-		if err := githubstate.Lock(ctx, tx); err != nil {
-			return err
-		}
 		_, err := tx.ExecContext(ctx, `
 			WITH expired AS (
 				SELECT position FROM github_delivery

@@ -79,6 +79,8 @@ deadline; retry timers cover storage failures only.
 Webhook ingress verifies and digests the complete signed request before its transaction.
 The receipt identity, digest, compact fact and subject/revision links commit together; with
 zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
+It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion
+serializes on the receipt row. A later batch revisits skipped rows through the partial body index.
 Migration 00033 marks legacy receipts without a compact fact as JSON null, which is not matchable.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
 cleanup at fact retention later removes the whole receipt and its links.

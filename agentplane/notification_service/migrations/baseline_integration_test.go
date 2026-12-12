@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -140,9 +141,8 @@ func assertApplied(t *testing.T, db *sql.DB, version int64) {
 func version35Database(t *testing.T) *sql.DB {
 	t.Helper()
 	db := cloneDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	// Reconstruct the predecessor from the baseline alone, without later migrations or ledger entries.
+	migratetest.UpTo(t, db, schema, 36)
 	postgres.Exec(t, db, `DROP TABLE github_branch_subscription_checkpoint, github_branch_observation;
 		DROP SEQUENCE github_branch_observation_version;
 		UPDATE notification_service_goose_version SET version_id=35 WHERE version_id=36`)
@@ -177,6 +177,11 @@ func TestBaselineAddsBranchObservationsToVersion35(t *testing.T) {
 	}
 	assertApplied(t, db, 35)
 	assertApplied(t, db, 36)
+	assertApplied(t, db, 37)
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_index
+		WHERE indexrelid = 'ix_github_delivery_payload_expiry'::regclass AND indisvalid AND indisready`) != 1 {
+		t.Fatal("payload expiry index is not usable after upgrade")
+	}
 	postgres.Exec(t, db, `INSERT INTO github_branch_subscription_checkpoint(subscription_id,version)
 		VALUES ($1,nextval('github_branch_observation_version'))`, subscription.ID)
 	if postgres.Count(t, db, `SELECT count(*) FROM github_branch_observation`) != 0 {
