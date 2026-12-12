@@ -149,7 +149,11 @@ bazel_dep(name = "rules_conda", version = "0.3.2")
 single_version_override(
     module_name = "aspect_rules_lint",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_lint_no_external_touch.patch"],
+    patches = [
+        # https://github.com/bazel-contrib/rules_lint/commit/2b802e6b48fadbb466520fe0d2a63ebcea0a6604
+        "//patches:aspect_rules_lint_eslint10_formatter.patch",
+        "//patches:aspect_rules_lint_no_external_touch.patch",
+    ],
 )
 
 # Conda epoch versions (e.g. "1!164.3095") contain '!' which is invalid in Bazel
