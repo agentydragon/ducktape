@@ -15,6 +15,7 @@ namespace CoreJS.PlacementConstructor
 open LinkedBehavior
 
 /-- Count authored selectors before the planner deduplicates their units. -/
+@[expose]
 def SelectorsOnce (body : List (Nat × Stmt)) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) : Prop :=
   ∀ unit ∈ body,
     (S.modules.flatMap fun module =>
