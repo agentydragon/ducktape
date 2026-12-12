@@ -109,7 +109,7 @@ export function SandboxStatusTrigger({
           {mode !== null && sandbox.target && (warnings.length > 0 || summary.kind === "ready") && (
             <ResourcePreview target={sandbox.target} warnings={warnings} />
           )}
-          {sandbox.target && (
+          {mode === "activated" && sandbox.target && (
             <Anchor
               size="xs"
               href={`#/sandboxes/${encodeURIComponent(sandbox.target.name)}?tab=status`}

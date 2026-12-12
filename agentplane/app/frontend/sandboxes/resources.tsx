@@ -212,22 +212,30 @@ export function ResourcePreview({
       ? readings.flatMap(({ warning }) => (warning ? [warning] : []))
       : warnings;
   const sorted = [...current].sort((a, b) => Number(b.critical) - Number(a.critical));
-  const rows = sorted.slice(0, 2).map((warning) => {
-    const reading = readings.find(({ id }) => id === warning.resourceId);
-    const resource = reading?.resource;
-    const fraction =
-      warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
-      (resource?.case === "guestFilesystem" || resource?.case === "backingFilesystem")
-        ? usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal)
-        : reading
-          ? resourceUsedFraction(reading)
-          : null;
-    return {
-      id: warning.resourceId,
-      label: `${warningPresentation(warning.reason).text} · ${warning.label}`,
-      fraction,
-    };
-  });
+  const rows = sorted
+    .slice(0, 2)
+    .map<{ id: string; label: string; fraction: number | null; reason?: EnvironmentResourceWarning_Reason }>(
+      (warning) => {
+        const reading = readings.find(({ id }) => id === warning.resourceId);
+        const resource = reading?.resource;
+        const fraction =
+          warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES &&
+          (resource?.case === "guestFilesystem" || resource?.case === "backingFilesystem")
+            ? usedFractionFromFree(resource.value.inodesFree, resource.value.inodesTotal)
+            : reading
+              ? resourceUsedFraction(reading)
+              : null;
+        return {
+          id: warning.resourceId,
+          label:
+            warning.reason === EnvironmentResourceWarning_Reason.LOW_INODES
+              ? `${warning.label} (inodes)`
+              : warning.label,
+          reason: warning.reason,
+          fraction,
+        };
+      }
+    );
   if (!rows.length) {
     const workspace =
       readings.find(({ id }) => id === "guest/fs/state/workspaces") ??
@@ -252,18 +260,32 @@ export function ResourcePreview({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {rows.map(({ id, label, fraction }) => (
-            <Table.Tr key={id}>
-              <Table.Td>
-                <Text size="xs" lineClamp={2}>
-                  {label}
-                </Text>
-              </Table.Td>
-              <Table.Td ta="right" pl="xs" style={{ fontVariantNumeric: "tabular-nums" }}>
-                {fraction === null ? "—" : percent.format(fraction)}
-              </Table.Td>
-            </Table.Tr>
-          ))}
+          {rows.map(({ id, label, fraction, reason }) => {
+            const warning = reason === undefined ? null : warningPresentation(reason);
+            return (
+              <Table.Tr key={id}>
+                <Table.Td>
+                  <Group gap={4} wrap="nowrap">
+                    {warning && (
+                      <warning.Icon
+                        size={14}
+                        color="var(--mantine-color-red-6)"
+                        style={{ flexShrink: 0 }}
+                        role="img"
+                        aria-label={warning.text}
+                      />
+                    )}
+                    <Text size="xs" lineClamp={2}>
+                      {label}
+                    </Text>
+                  </Group>
+                </Table.Td>
+                <Table.Td ta="right" pl="xs" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {fraction === null ? "—" : percent.format(fraction)}
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
         </Table.Tbody>
       </Table>
       {sorted.length > 2 && <Text size="xs">+{sorted.length - 2} more warnings</Text>}

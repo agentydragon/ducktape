@@ -44,10 +44,14 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
     await status.hover()
     preview = view.page.get_by_role("dialog", name="Sandbox status")
     usage = preview.get_by_role("table", name="Resource usage")
-    await expect(usage.get_by_role("row", name="Low memory · codex-executor 90.3%", exact=True)).to_be_visible()
-    await expect(
-        usage.get_by_role("row", name="Low disk space · Workspace backing filesystem 93.2%", exact=True)
-    ).to_be_visible()
+    for resource, warning, used in (
+        ("codex-executor", "Low memory", "90.3%"),
+        ("Workspace backing filesystem", "Low disk space", "93.2%"),
+    ):
+        row = usage.get_by_role("row").filter(has_text=resource)
+        await expect(row.get_by_role("img", name=warning, exact=True)).to_be_visible()
+        await expect(row.get_by_role("cell", name=used, exact=True)).to_be_visible()
+    await expect(preview.get_by_role("link", name="Open Status")).to_have_count(0)
     await expect(preview).to_contain_text("3 of 3 containers running")
     await expect(preview).not_to_contain_text("EnvironmentRuntimeConnected")
     await expect(preview).to_be_in_viewport(ratio=1)
