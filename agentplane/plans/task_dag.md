@@ -30,7 +30,7 @@ The operator listed these directions without ranking them.
   in PostgreSQL. The durable Sandbox record will also move to an Agentplane database. Its shape
   remains open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
-  selected file moves left. Settings parity and test selection have concrete experiments.
+  selected file moves left. Test selection has a concrete experiment.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
   The CLI already demonstrates both views. The next product experiment is a hosted Session using
   an optional Thread attachment chosen at Session startup. Its messenger shows deliberate posts and
@@ -2566,8 +2566,13 @@ Boxes and Sandboxes are to converge into one object type
 
 ### `SERVICE_SETTINGS_RETHINK` — how Agentplane services are configured
 
-**Decision, then migration. Unscheduled (operator, 2026-11-19).** Protobuf is the leading candidate
-for generating Go and Python settings bindings. Compare it with the current typed YAML setup.
+**Decision, then migration. Unscheduled (operator, 2026-12-11).** Use one settings contract
+across Agentplane. Define each service's settings once and derive both the Python deployment
+model and the Go startup model from that schema. Protobuf is the leading candidate. The
+schema choice and on-disk format remain open.
+
+Skip the standalone parity experiment for today's separately maintained Sessions models.
+Test defaults, invalid nested settings and credential-safe errors as part of the migration.
 
 - Compare protobuf-aware YAML, textproto and binary protobuf for the settings file. Check presence,
   defaults, unknown fields, deployment diffs and startup diagnostics.
@@ -4523,10 +4528,9 @@ has empty `ready_filesystem_moves` and `next_prs` lists. Its follow-on inventory
 the execution backend rename in [#19100](https://github.com/agentydragon/ducktape/pull/19100).
 The remaining opportunities have specific gates.
 
-- Compare one set of Sessions configuration examples against Python authoring and Go startup:
-  omitted defaults, invalid nested delegation and credential-safe errors. This is a usable
-  input to the settings decision. The [protocol-shapes audit](https://agentydragon.github.io/ducktape/agentplane-protocol-shapes/)
-  compares 15 corresponding top-level key names. Strict YAML loading already exists.
+- [Shared service settings](#service_settings_rethink--how-agentplane-services-are-configured)
+  owns the schema decision. The [protocol-shapes audit](https://agentydragon.github.io/ducktape/agentplane-protocol-shapes/)
+  compares 15 corresponding top-level key names.
 - For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
   and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
   the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
