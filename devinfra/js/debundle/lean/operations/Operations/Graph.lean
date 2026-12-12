@@ -1,3 +1,6 @@
+import Operations.PhysicalExecution
+import Operations.PhysicalPresentation
+import EsmSplit.CoreJS.ConstructedOutput
 import Operations.ScheduleReport
 import Operations.Move
 import Operations.Rename
@@ -5,6 +8,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.Split
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
@@ -236,9 +240,10 @@ def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
+  let disposition := if r.primaryCause == .dependencyRefused then "blocked" else "unproved"
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
-    [("primaryCause", .str r.primaryCause.label)] ++
+    [("primaryCause", .str r.primaryCause.label), ("disposition", .str disposition)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
@@ -442,9 +447,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.Spec)
         let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base part.file.nodes.size
           | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
         if part.file.nodes[ordinal.toNat]?.any fun node =>
-            let n := ESTree.Node.ofModuleItem node.item
-            ModuleLocation.dependent part.absent n &&
-              !(ModuleLocation.relocatable part.absent part.location n && !stmt matches .opaque ..) then
+            originalPathRequirement part.location part.absent node stmt matches some .locationSensitive then
           throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
   return modules
 
@@ -510,6 +513,16 @@ structure GraphInput where
   absentKeys : List String := []
   emptyMap : Bool := false
 
+/-- Executable units that the move guard keeps at the original module path. -/
+def GraphInput.originalPathUnits (input : GraphInput) (file : GraphModule)
+    (rows : List (FileUnitOrdinal × CoreJS.Stmt)) : List Nat :=
+  let absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
+  let origin : ModuleInput.Location := ⟨file.name, input.emptyMap⟩
+  rows.filterMap fun (ordinal, stmt) => do
+    let node ← file.nodes[ordinal.toNat]?
+    let _ ← originalPathRequirement origin absent node stmt
+    some ordinal.toNat
+
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat input.absentKeys input.emptyMap).mapError
     fun why => s!"{file.name}: {why}"
@@ -551,10 +564,144 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   return (next, deps.toList)).mapError
   fun why => s!"{name}: {why}"
 
+/-- The physical program that readback must reconstruct and the installation
+of its template registry used by the checked linker. -/
+structure OrderedOutput (raw : Program) where
+  baseline : Program
+  templates : List LinkedInput.TemplateSite
+  proof : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    LinkedInput.installTemplates raw templates = .ok candidate ∧ OrderedLinks source candidate
+
+theorem OrderedOutput.readback {raw : Program} (output : OrderedOutput raw)
+    {actual : Except String Program} (read : actual = .ok raw) :
+    ∃ source candidate, LinkedInput.installTemplates output.baseline output.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧ OrderedLinks source candidate := by
+  rw [read]
+  exact output.proof
+
+/-- Equal runs of the installed original and candidate at every bound, in each world that keeps
+`promises`. A run the model stops on is equal only with the same complete state at the stop, so
+an exchange that separates the two orders before a stop does not qualify. -/
+abbrev EqualRuns (promises : List HostPromise) (source candidate : Program) : Prop :=
+  Strength.Holds .runs (HostPromise.Worlds promises) source candidate
+
+/-- The readback target for a layout that changes statement order under an all-outcomes proof. -/
+structure ExactOutput (raw : Program) where
+  promises : List HostPromise
+  baseline : Program
+  templates : List LinkedInput.TemplateSite
+  proof : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    LinkedInput.installTemplates raw templates = .ok candidate ∧ EqualRuns promises source candidate
+
+theorem ExactOutput.readback {raw : Program} (output : ExactOutput raw)
+    {actual : Except String Program} (read : actual = .ok raw) :
+    ∃ source candidate, LinkedInput.installTemplates output.baseline output.templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · output.templates)) = .ok candidate ∧
+      EqualRuns output.promises source candidate := by
+  rw [read]
+  exact output.proof
+
+namespace StockReadback
+
+def originalDecoder (baseline : Program) (templates : List LinkedInput.TemplateSite) (sources : PhysicalContext.Sources)
+    (pinned absentKeys : List String) (emptyMap : Bool) : PhysicalPresentation.Decoder := fun files => do
+  let input ← PhysicalContext.sourceUnits sources files pinned
+  let ⟨_original⟩ ← ConstructedOutput.checkConstructedOutput files baseline .openWorldReferences
+    (some ⟨input.nodes, input.paths⟩) pinned [] absentKeys emptyMap
+  return (baseline, ← LinkedInput.installTemplates baseline templates)
+
+def emittedDecoder (raw : Program) (pinned absentKeys : List String) (emptyMap : Bool) :
+    PhysicalPresentation.Decoder := fun files => do
+  let placement := raw.modules.map fun m => (m.name, m.body.map Prod.fst)
+  let printed ← LinkedInput.decodePhysicalNames files raw.entry placement pinned absentKeys emptyMap
+  return (printed, printed)
+
+/-- Publisher evidence for this actual canonical decode result and these exact source trees.
+`Agrees` relates the installed canonical programs: `OrderedLinks`, or `EqualRuns` for a layout
+that changes statement order. The syntax witness resolves physical names. -/
+structure Certificate (raw baseline : Program) (templates : List LinkedInput.TemplateSite)
+    (Agrees : Program → Program → Prop) (actual : Except String Program)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) : Prop where
+  decoded : actual = .ok raw
+  agreement : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+    (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧ Agrees source candidate
+  physical : PhysicalPresentation.Readback original emitted (originalDecoder baseline templates original pinned absentKeys emptyMap)
+    (emittedDecoder raw pinned absentKeys emptyMap) display policy
+
+def check {raw baseline actual} {templates : List LinkedInput.TemplateSite} {Agrees : Program → Program → Prop}
+    (agreement : ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧ Agrees source candidate)
+    (decoded : actual = .ok raw)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool) :
+    Except String (PLift (Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap)) := do
+  let ⟨physical⟩ ← PhysicalPresentation.checkReadback original emitted (originalDecoder baseline templates original pinned absentKeys emptyMap)
+    (emittedDecoder raw pinned absentKeys emptyMap) display policy
+  return ⟨decoded, agreement, physical⟩
+
+/-- The report can outlive the layout's dependent type. Its counts remain attached to the proof
+of the concrete stock publication that produced them; the proof fields erase at runtime. -/
+structure Receipt where
+  units : Nat
+  modules : Nat
+  authoredNames : Nat
+  witnessed : ∃ (raw baseline : Program) (templates : List LinkedInput.TemplateSite)
+    (Agrees : Program → Program → Prop) (actual : Except String Program)
+    (original emitted : PhysicalContext.Sources) (display : PhysicalPresentation.Display)
+    (policy : PhysicalPresentation.ImportPolicy) (pinned absentKeys : List String) (emptyMap : Bool),
+    Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap ∧
+    units = (raw.modules.map (·.body.length)).sum ∧ modules = emitted.size ∧
+    authoredNames = (display.map (·.2.length)).sum
+
+def Certificate.receipt {raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates Agrees actual original emitted display policy pinned absentKeys emptyMap) : Receipt :=
+  ⟨(raw.modules.map (·.body.length)).sum, emitted.size, (display.map (·.2.length)).sum,
+    raw, baseline, templates, Agrees, actual, original, emitted, display, policy, pinned, absentKeys, emptyMap, proof, rfl, rfl, rfl⟩
+
+/-- Independent of any evaluator: in every world and display the two programs link to the same
+post-hoist state and the same ordered executable statements over the same cells. A statement the
+model cannot evaluate is the same statement on both sides. -/
+theorem Certificate.links {raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates OrderedLinks actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
+      ∀ {w : World} {shown : Display} (a : CoreJS.LinkedBehavior.CheckedLink source w shown)
+        (b : CoreJS.LinkedBehavior.CheckedLink candidate w shown),
+        a.ready = b.ready ∧ (unitsOf a.linked).isEmpty = (unitsOf b.linked).isEmpty ∧
+        CoreJS.HoistedFunctionLink.executableSchedule a.linked =
+          CoreJS.HoistedFunctionLink.executableSchedule b.linked := by
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.agreement
+  exact ⟨source, candidate, hs, ht, fun a b => links.linked a b⟩
+
+/-- CoreJS runs that return or throw agree in every world. The certificate ties both programs to
+the supplied bytes under `display`, so a host that reads a renamed function's `name` or source
+text sees the same answer in both only under that shared display. Says nothing about a run the
+model stops on; `Certificate.links` covers those. -/
+theorem Certificate.execution {raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates OrderedLinks actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
+      PhysicalContext.Execution source candidate := by
+  obtain ⟨source, candidate, hs, ht, links⟩ := proof.agreement
+  exact ⟨source, candidate, hs, ht, PhysicalContext.Execution.ofOrdered links⟩
+
+/-- A layout that changes statement order: equal runs at every bound in each promised world. -/
+theorem Certificate.equalRuns {promises raw baseline templates actual original emitted display policy pinned absentKeys emptyMap}
+    (proof : Certificate raw baseline templates (EqualRuns promises) actual original emitted display policy pinned absentKeys emptyMap) :
+    ∃ source candidate, LinkedInput.installTemplates baseline templates = .ok source ∧
+      (actual >>= (LinkedInput.installTemplates · templates)) = .ok candidate ∧
+      ∀ w, HostPromise.Worlds promises w → ∀ shown n, runProgram w shown n source = runProgram w shown n candidate :=
+  proof.agreement
+
+end StockReadback
+
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
+  ordered : Option (OrderedOutput program) := none
+  exact : Option (ExactOutput program) := none
 
 /-- In the linked graph, each original module's public names resolve to its
 original live cells, including when a generated module now owns a cell. -/
@@ -580,10 +727,13 @@ private theorem preservesPublicExports_refl (originals : List CoreJS.Module) (pr
 world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
-    (originals : List CoreJS.Module) where
+    (originals : List CoreJS.Module) (templates : List LinkedInput.TemplateSite) where
+  raw : Program
   installed : Program
+  installation : LinkedInput.installTemplates raw templates = .ok installed
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+  ordered : Option (PLift (OrderedLinks baseline installed)) := none
   publicExports : PreservesPublicExports originals baseline installed
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
@@ -607,11 +757,12 @@ structure GraphState where
   uses : LocationUses
   before : Program
   installed : Program
+  installation : LinkedInput.installTemplates before templates = .ok installed
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : Except String (OriginalLink installed)
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
-  layout : CheckedLayout promises installed before.modules
+  layout : CheckedLayout promises installed before.modules templates
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -648,8 +799,64 @@ theorem GraphState.preservesPublicExports (state : GraphState) :
     PreservesPublicExports state.before.modules state.installed state.layout.installed :=
   state.layout.publicExports
 
+/-- An ordinary string-keyed read on a module namespace. Each call reads the
+live cell in its current state, including its current initialization status. -/
+def readPublicBinding {w : World} (cells : EntryExports.Bindings) (name : Name) : M w Val :=
+  match cells.lookup name with
+  | some addr => readCell addr
+  | none => pure .undef
+
+private theorem readPublicBinding_perm {w : World} {a b : EntryExports.Bindings}
+    (unique : (a.map Prod.fst).Nodup) (perm : a.Perm b) :
+    readPublicBinding (w := w) a = readPublicBinding b := by
+  funext name
+  have lookup : a.lookup name = b.lookup name := by
+    cases found : a.lookup name with
+    | none =>
+      symm
+      apply lookup_none_iff_not_mem_keys.mpr
+      intro member
+      exact (lookup_none_iff_not_mem_keys.mp found) (((perm.map Prod.fst).mem_iff).mpr member)
+    | some addr =>
+      have member := lookup_mem found
+      exact (lookup_of_mem (perm.mem_iff.mp member)
+        (fun _ other => nodup_keys unique (perm.mem_iff.mpr other) member)).symm
+  simp only [readPublicBinding, lookup]
+
+/-- A client returns a value or throws after effects in its final state. -/
+def clientResult {w : World} {α : Type} (outcome : Except Val α) (final : State w) : Res w α :=
+  match outcome with
+  | .ok value => .ok value final
+  | .error reason => .throw reason final
+
+/-- After successful startup a client of an original module can retain handles,
+call exports, and read bindings again after effects. The continuation receives
+the namespace's live reader and executes in the actual final CoreJS state.
+The correspondence only starts at a normal completion of module evaluation. -/
+theorem GraphState.preservesPublicClient (state : GraphState) {w : World} {display : Display}
+    (admissible : HostPromise.Worlds state.promises w)
+    (before : CheckedLink state.installed w display) (after : CheckedLink state.layout.installed w display)
+    (original : CoreJS.Module) (member : original ∈ state.before.modules) (cells : EntryExports.Bindings)
+    (resolved : EntryExports.resolve original.name before.linked = .ok cells)
+    (unique : (cells.map Prod.fst).Nodup) :
+    ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧
+      ∀ {α : Type} (client : (Name → M w Val) → M w α) (outcome : Except Val α) (final : State w),
+        (∃ s, Ends w display state.installed (.ok () s) ∧ client (readPublicBinding cells) s = clientResult outcome final) ↔
+        (∃ s, Ends w display state.layout.installed (.ok () s) ∧ client (readPublicBinding published) s = clientResult outcome final) := by
+  obtain ⟨published, found, perm⟩ := state.preservesPublicExports before after original member cells resolved
+  refine ⟨published, found, ?_⟩
+  intro α client outcome final
+  rw [readPublicBinding_perm unique perm]
+  exact exists_congr fun s => and_congr_left fun _ => state.preservesBaseline.1 w admissible display s
+
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
+
+private def installForLayout (raw : Program) (templates : List LinkedInput.TemplateSite) :
+    Except String { p // LinkedInput.installTemplates raw templates = .ok p } :=
+  match LinkedInput.installTemplates raw templates with
+  | .ok p => .ok ⟨p, rfl⟩
+  | .error why => .error why
 
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
@@ -677,12 +884,12 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   checkGraph before
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
-  let installed ← LinkedInput.installTemplates before templates.toList
-  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed
+  let ⟨installed, installation⟩ ← installForLayout before templates.toList
+  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, installation
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed
+           layout := { raw := before, installed, installation, strength := .runs, holds := Strength.Holds.refl .runs _ installed
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
@@ -795,10 +1002,10 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules state.templates) := do
   let after := state.together parts
   named (checkGraph after)
-  let candidate ← named (LinkedInput.installTemplates after state.templates)
+  let ⟨candidate, installation⟩ ← named (installForLayout after state.templates)
   -- `checkProbePair state.installed candidate`, with the original side shared.
   let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
@@ -816,9 +1023,12 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
          scheduleFailure := refused.scheduleFailure } : Refused)
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
+    raw := after
     installed := candidate
+    installation
     strength := checked.strength
     holds := checked.holds
+    ordered := checked.ordered
     allOutcomesFailure := checked.allOutcomesFailure
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
@@ -1000,9 +1210,9 @@ private def evaluationUnits (p : Program) : List Nat :=
 def GraphState.startupUnits (state : GraphState) : List Nat :=
   evaluationUnits (state.together state.parts)
 
-/-- Preserve the caller's existing requests and make each startup phase request
-its predecessor, even if their only dependency is the order of their effects.
-Infer named dependencies from the final placement, after all units have owners. -/
+/-- Keep the original source in the chain at its remaining body. The final
+continuation is a new request immediately before each existing request for the
+source, so taking that edge still reaches every member of the chain. -/
 def GraphState.extractPhases (state : GraphState) (existing : List String) (source : String)
     (phases : List StartupPhase) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
   if phases.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
@@ -1013,15 +1223,45 @@ def GraphState.extractPhases (state : GraphState) (existing : List String) (sour
   let (planned, _) ← (state.planAll state.parts existing requests false).mapError
     fun (k, why) => ({ reason := s!"phase {k}: {why}", implicated := some [k], planned := true } : Refusal)
   let graph := state.together planned
+  let units (name : String) := ((graph.find name).map (·.body.map Prod.fst)).getD []
+  let retained := units source
+  let (prefixPhases, continuation) ← match retained with
+    | [] => pure (phases, [])
+    | first :: rest => do
+      let last := rest.getLast?.getD first
+      let prefixPhases := phases.takeWhile fun phase => (units phase.target).all (· < first)
+      let continuation := phases.drop prefixPhases.length
+      if continuation.all (fun phase => (units phase.target).all (· > last)) then
+        unless continuation.isEmpty do
+          if source == state.entry then
+            throw (Refusal.ofReason "a retained startup interval requires a non-entry source")
+          unless state.parts.any (·.file.name == source) do
+            throw (Refusal.ofReason "a retained startup interval requires an original source module")
+        pure (prefixPhases, continuation)
+      else pure (phases, [])
   let dependencies := fun (name : String) =>
     ((graph.find name).map fun m => m.imports.map (·.source)).getD []
+  let chain := prefixPhases.map (·.target) ++ [source] ++ continuation.map (·.target)
   let mut orders := []
   let mut predecessor : Option String := none
-  for phase in phases do
-    orders := (phase.target, (predecessor.toList ++ dependencies phase.target).eraseDups) :: orders
-    predecessor := some phase.target
-  let order := ((fromModule.imports.map (·.source)) ++ predecessor.toList ++ dependencies source).eraseDups
-  let declared ← (declare planned ((source, order) :: orders)).mapError Refusal.ofReason
+  for name in chain do
+    let originalRequests := if name == source then fromModule.imports.map (·.source) else []
+    let order := (originalRequests ++ predecessor.toList ++ dependencies name).eraseDups
+    orders := (name, order) :: orders
+    predecessor := some name
+  if let some last := continuation.getLast? then
+    let mut routed := false
+    let loaded := before.evalOrder
+    for importer in before.modules do
+      let requests := (importer.imports.map (·.source)).eraseDups
+      if importer.name != source && requests.contains source then
+        let order := requests.flatMap fun request =>
+          if request == source then [last.target, source] else [request]
+        orders := (importer.name, (order ++ dependencies importer.name).eraseDups) :: orders
+        routed := routed || loaded.contains importer.name
+    unless routed do
+      throw (Refusal.ofReason "startup continuations require a reachable static importer of the source")
+  let declared ← (declare planned orders).mapError Refusal.ofReason
   let parts ← (state.settle declared).mapError (·.toRefusal .importList)
   let after := state.together parts
   let originalOrder := evaluationUnits before
@@ -1065,7 +1305,15 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       else (attempt true).mapError fun _ => refusal
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
-  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+  { program := state.layout.raw, parts := state.parts.toList, nodes := state.nodes
+    ordered := state.layout.ordered.map fun witness =>
+      ⟨state.before, state.templates, state.installed, state.layout.installed,
+        state.installation, state.layout.installation, witness.down⟩
+    exact := match h : state.layout.strength with
+      | .runs => some ⟨state.promises, state.before, state.templates, state.installed, state.layout.installed,
+          state.installation, state.layout.installation,
+          (h ▸ state.layout.holds : Strength.Holds .runs (HostPromise.Worlds state.promises) state.installed state.layout.installed)⟩
+      | .stops | .endings => none }
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/

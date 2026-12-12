@@ -31,7 +31,7 @@ function observe(tree, entry) {
 }
 
 function split(entry, operations, out) {
-  return spawnSync(process.env.OPERATIONS, ["--placement-only", path.join(fixture, entry), operations, out], {
+  return spawnSync(process.env.OPERATIONS, ["--url-keyed-module-map", path.join(fixture, entry), operations, out], {
     encoding: "utf8",
   });
 }
@@ -144,7 +144,7 @@ export function load() {
 
   for (const frontend of ["acorn", "native"]) {
     const out = path.join(tmp, `import-options-${frontend}`);
-    const result = spawnSync(process.env.OPERATIONS, [entry, operations, out], {
+    const result = spawnSync(process.env.OPERATIONS, ["--url-keyed-module-map", entry, operations, out], {
       encoding: "utf8",
       env: { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend },
     });

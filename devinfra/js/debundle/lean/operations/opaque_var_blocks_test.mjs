@@ -13,7 +13,7 @@ function split(operations, expectedExit) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, log, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, log, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return { out, verdict: JSON.parse(run.stdout) };
@@ -28,10 +28,6 @@ test("the fixture observes vars declared in if, try and their writers", () => {
 test("move an if with its writer and the constants that retained if and try blocks read", () => {
   const { out, verdict } = split(JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")), 0);
   assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);
-  assert.deepEqual(
-    { end: verdict.reference.end, cause: verdict.reference.cause, reason: verdict.reference.reason },
-    { end: "stopped", cause: "reference-world", reason: "opaque code" }
-  );
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

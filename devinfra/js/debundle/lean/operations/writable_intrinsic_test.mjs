@@ -24,7 +24,7 @@ for (const name of process.env.FIXTURES.split(",")) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writable-intrinsic-")), "split");
   const cli = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
+    ["--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   const verdict = JSON.parse(cli.stdout);
@@ -40,8 +40,6 @@ for (const name of process.env.FIXTURES.split(",")) {
       JSON.stringify({
         original: expected,
         emitted: actual,
-        reference: verdict.reference,
-        guarantees: verdict.guarantees,
       })
     );
     assert.deepEqual(actual, expected, "published split changed the exported result");

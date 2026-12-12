@@ -1,45 +1,10 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
 
 # Browser targets select different cases from the shared test source.
 # gazelle:exclude browser_smoke_test.py
-
-lean_library(
-    name = "editor_init_deployment",
-    srcs = ["EditorInit/Deployment.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
-        "//devinfra/js/debundle/lean/operations:operations_deployment",
-    ],
-)
-
-executable_test(
-    name = "editor_init_deployment_test",
-    src = "EditorInit/DeploymentTest.lean",
-    module_system = True,
-    deps = [":editor_init_deployment"],
-)
-
-lean_library(
-    name = "editor_init_react_root",
-    srcs = ["EditorInit/ReactRoot.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        "//devinfra/js/debundle/lean:corejs_runtime",
-    ],
-)
-
-executable_test(
-    name = "editor_init_react_root_test",
-    src = "EditorInit/ReactRootTest.lean",
-    module_system = True,
-    deps = [":editor_init_page"],
-)
 
 test_runner(
     name = "editor_init_text_test_runner",
@@ -209,6 +174,7 @@ js_test(
         "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
+        "--browser-empty-import-map",
     ],
     data = [
         "chunk_paths.mjs",
@@ -228,48 +194,18 @@ js_test(
     tags = ["manual"],
 )
 
-# Exercise default publication against the complete authored placement.
+# Check the verdict emitted by the production materialization action.
 js_test(
     name = "operations_publication_test",
-    size = "large",
-    args = [
-        "--check-publication",
-        "--host-promise",
-        "ecmascript",
-        "--host-promise",
-        "import-meta-absent-env",
-        "--host-promise",
-        "window-startup",
-        "--host-promise",
-        "typeof-require-undefined",
-        "--host-promise",
-        "typeof-undefined:DO_NOT_EXPORT_CRC",
-        "--host-promise",
-        "typeof-undefined:Buffer",
-        "--host-promise",
-        "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
-        "--host-promise",
-        "typeof-undefined:global",
-        "--host-promise",
-        "typeof-undefined:define",
-        "--host-promise",
-        "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
-    ],
+    args = ["--check-publication"],
     data = [
         "chunk_paths.mjs",
-        "operations_accepted_placements.json",
         "//:node_modules/yaml",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/excalidraw:inputs",
-        "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
-        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/excalidraw:operations_report.json",
     ],
     entry_point = "operations_resolved.mjs",
     env = {
-        "EXCALIDRAW_INPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:inputs)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "EXCALIDRAW_SPEC_FILES": "$(rootpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
+        "EXCALIDRAW_OPERATIONS_REPORT": "$(rootpath //devinfra/js/debundle/excalidraw:operations_report.json)",
     },
 )
 
@@ -286,6 +222,7 @@ js_test(
         "ecmascript",
         "--host-promise",
         "import-meta-absent-env",
+        "--browser-empty-import-map",
     ],
     data = [
         "chunk_paths.mjs",
@@ -465,19 +402,15 @@ py_test(
         "test_operations_split_editor",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
-        "operations_accepted_placements.json",
-        ":editor_init_runner",
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+        "//devinfra/js/debundle/excalidraw:operations_report.json",
+        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
         "//devinfra/js/debundle/lean:operations",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
-        EDITOR_INIT_RUNNER = "$(rlocationpath :editor_init_runner)",
-        EXCALIDRAW_ACCEPTED_PLACEMENTS = "$(rlocationpath operations_accepted_placements.json)",
-        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
+        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
         OPERATIONS = "$(rlocationpath //devinfra/js/debundle/lean:operations)",
     ),
@@ -494,14 +427,14 @@ py_test(
         "test_video_state_map_constructor_site",
     ],
     data = _EXCALIDRAW_BROWSER_DATA + [
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview",
-        "//devinfra/js/debundle/excalidraw:operations_placement_preview.json",
+        "//devinfra/js/debundle/excalidraw:operations_report.json",
+        "//devinfra/js/debundle/excalidraw:operations_split",
         "//devinfra/js/debundle/excalidraw:selector_spec_inputs",
     ],
     env = dict(
         _EXCALIDRAW_BROWSER_ENV,
-        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview.json)",
-        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_placement_preview)",
+        EXCALIDRAW_OPERATIONS_REPORT = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_report.json)",
+        EXCALIDRAW_OPERATIONS_TREE = "$(rlocationpath //devinfra/js/debundle/excalidraw:operations_split)",
         EXCALIDRAW_SPEC_FILES = "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)",
     ),
     main = _EXCALIDRAW_BROWSER_PY,
@@ -592,165 +525,4 @@ js_test(
     data = _FONT_SUBSET_DATA,
     entry_point = "operations_font_subset.mjs",
     env = _FONT_SUBSET_ENV,
-)
-
-lean_library(
-    name = "editor_init_page",
-    srcs = ["EditorInit/Page.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_page_reads",
-        ":editor_init_react_root",
-    ],
-)
-
-executable_test(
-    name = "editor_init_object_heritage_test",
-    src = "ObjectHeritageTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_promise_setup_test",
-    src = "PromiseSetupTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_array_registration_test",
-    src = "ArrayRegistrationTest.lean",
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_run",
-    ],
-)
-
-executable_test(
-    name = "editor_init_text_nodes_test",
-    src = "TextNodesTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_function_bind_test",
-    src = "FunctionBindTest.lean",
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_run",
-    ],
-)
-
-executable_test(
-    name = "editor_init_finalization_registry_test",
-    src = "EditorInit/FinalizationRegistryTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-executable_test(
-    name = "editor_init_mutation_observer_test",
-    src = "EditorInit/MutationObserverTest.lean",
-    module_system = True,
-    deps = [
-        ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
-    ],
-)
-
-lean_library(
-    name = "editor_init_page_reads",
-    srcs = ["EditorInit/PageReads.lean"],
-    module_system = True,
-    deps = [
-        ":editor_init_deployment",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
-    ],
-)
-
-executable_test(
-    name = "editor_init_page_reads_test",
-    src = "EditorInit/PageReadsTest.lean",
-    module_system = True,
-    deps = [":editor_init_page_reads"],
-)
-
-lean_library(
-    name = "registration_world",
-    srcs = ["EditorInit/RegistrationWorld.lean"],
-    deps = [":editor_init_page"],
-)
-
-lean_library(
-    name = "registration_probe",
-    srcs = ["EditorInit/RegistrationProbe.lean"],
-    deps = [
-        ":registration_world",
-        "//devinfra/js/debundle/lean/native_js:constructor_sites",
-        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_reference",
-    ],
-)
-
-lean_library(
-    name = "editor_init_modules",
-    srcs = ["EditorInit/Runner.lean"],
-    deps = [
-        ":editor_init_page",
-        ":registration_probe",
-        "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
-        "//devinfra/js/debundle/lean/operations:operations_deployment",
-        "//devinfra/js/debundle/lean/operations:operations_discover",
-        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
-        "//devinfra/js/debundle/lean/operations:operations_reference",
-    ],
-)
-
-lean_binary(
-    name = "editor_init_runner",
-    deps = [":editor_init_modules"],
-)
-
-js_test(
-    name = "editor_init_runner_certificate_test",
-    data = [
-        ":editor_init_runner",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "editor_init_runner_certificate_test.mjs",
-    env = {
-        "EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-    },
-)
-
-js_test(
-    name = "deployment_consumption_test",
-    data = [":editor_init_runner"],
-    entry_point = "deployment_consumption_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
-)
-
-js_test(
-    name = "registration_probe_test",
-    data = [":editor_init_runner"],
-    entry_point = "registration_probe_test.mjs",
-    env = {"EDITOR_INIT_RUNNER": "$(rootpath :editor_init_runner)"},
 )

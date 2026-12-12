@@ -46,12 +46,12 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
     match toStr (args.headD .undef).val with
     | .ok text => return .ret (.num (Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))))
     | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
+    | .error (.unknown reason) | .error (.declined reason) => return .unknown reason
   | .abs | .floor =>
     match toNumber (args.headD .undef).val with
     | .ok n => return .ret (.num (if op == .abs then n.abs else n.floor))
     | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
+    | .error (.unknown reason) | .error (.declined reason) => return .unknown reason
   | .number | .clz32 =>
     let first := args.headD (.num 0)
     match toNumber first.val with
@@ -60,7 +60,7 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
       let word := Num.toUint32 n
       return .ret (.num (Float.ofNat (if word == 0 then 32 else 31 - word.log2)))
     | .error (.error kind message) => return .error kind message
-    | .error (.unknown reason) => return .unknown reason
+    | .error (.unknown reason) | .error (.declined reason) => return .unknown reason
 
 /-- The one-string-argument forms used in browser feature detection. String
 indices are UTF-16 code unit indices, including for isolated surrogates. -/
@@ -114,7 +114,7 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
   let stringResult (result : Except Abort JSString) : HostResult := match result with
     | .ok value => .ret (.str value)
     | .error (.error kind msg) => .error kind msg
-    | .error (.unknown why) => .unknown why
+    | .error (.unknown why) | .error (.declined why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
   | "String.prototype.charCodeAt", .str text, args =>
@@ -124,7 +124,7 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
       some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
-    | .error (.unknown why) => some (.unknown why)
+    | .error (.unknown why) | .error (.declined why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>

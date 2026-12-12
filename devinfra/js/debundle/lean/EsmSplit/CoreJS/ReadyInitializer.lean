@@ -38,14 +38,15 @@ theorem noThrow_pure {α : Type} (a : α) (s : State W) : ((pure a : M W α) s).
 /-- A value operation that can only give up, never raise a language error. -/
 theorem noThrow_lift {α : Type} {x : Except Abort α} (hx : ∀ k msg, x ≠ .error (.error k msg))
     (s : State W) : ((lift x : M W α) s).NoThrow := by
-  rcases x with (⟨k, msg⟩ | why) | a
+  rcases x with (⟨k, msg⟩ | why | why) | a
   · exact (hx k msg rfl).elim
+  · trivial
   · trivial
   · trivial
 
 theorem lift_ok_state {α : Type} {x : Except Abort α} {s s' : State W} {a : α}
     (h : (lift x : M W α) s = .ok a s') : s' = s := by
-  rcases x with (_ | _) | _ <;> simp [lift, throwErr, throwVal, unknown, pure] at h
+  rcases x with (_ | _ | _) | _ <;> simp [lift, throwErr, throwVal, unknown, worldUnknown, pure] at h
   exact h.2.symm
 
 theorem noThrow_alloc (o : Obj) (s : State W) : ((alloc o : M W Addr) s).NoThrow := by
@@ -118,7 +119,7 @@ theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : DisplayName) 
 
 private theorem toBoolean_noError (v : Val) (k : ErrorKind) (msg : String) :
     toBoolean v W.hostObject ≠ .error (.error k msg) := by
-  cases v <;> simp [toBoolean, inspectsHost, pure, Except.pure]
+  cases v <;> simp [toBoolean, unclassifiedHost, pure, Except.pure]
   case host name => split <;> intro impossible <;> cases impossible
 
 /-- A local unary operator on the value its operand gives raises no language error. -/
@@ -130,8 +131,9 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
   · simp only [unop, Functor.map, Except.map]
     cases hb : toBoolean v W.hostObject with
     | error e =>
-      rcases e with ⟨k', msg'⟩ | why
+      rcases e with ⟨k', msg'⟩ | why | why
       · exact (toBoolean_noError (W := W) v k' msg' hb).elim
+      · simp
       · simp
     | ok b => simp
   · simp only [localUnaryOperand, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true] at h

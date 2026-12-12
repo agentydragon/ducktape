@@ -14,7 +14,9 @@ function run(name, source, operations, { flags = [], provider } = {}) {
   writeFileSync(entry, source);
   writeFileSync(log, JSON.stringify(operations));
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--url-keyed-module-map", ...flags, entry, log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   return { entry, out, result };
 }
@@ -29,7 +31,7 @@ console.log("value", value);
     "deferred-import",
     source,
     [{ source: "entry.mjs", target: "value.mjs", units: [0] }],
-    { flags: ["--placement-only"] }
+    { flags: [] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -39,24 +41,6 @@ console.log("value", value);
     execFileSync(process.execPath, [entry], { encoding: "utf8" }),
     execFileSync(process.execPath, [path.join(out, "entry.mjs")], { encoding: "utf8" })
   );
-});
-
-test("stop the reference run when an unresolved import request is reached", () => {
-  const source = `
-const value = 6;
-const load = () => import("../outside.mjs");
-load();
-console.log("unreachable");
-`;
-  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }], {
-    flags: ["--placement-only"],
-  });
-
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.deepEqual({ end: verdict.reference.end, cause: verdict.reference.cause }, { end: "stopped", cause: "model" });
-  assert.match(verdict.reference.reason, /unresolved dynamic import .*outside\.mjs/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
 const emptyMap = ["--browser-empty-import-map"];
@@ -91,14 +75,10 @@ const load = () => import("@fixture/diagram");
 load();
 `,
     [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [0] }],
-    { flags: ["--placement-only", ...emptyMap] }
+    { flags: [...emptyMap] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /browser rejects bare dynamic import @fixture\/diagram/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
 for (const [name, request, flags] of [

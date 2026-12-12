@@ -1,6 +1,6 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. An accepted operation preserves normal completion and uncaught exceptions in every modeled host, and it keeps the same public exports and live bindings. Runs that reach code the model does not define stop there, and nothing after a stop is claimed; the verdict reports the level each check proved and where a reference run of the original stops ([SPEC § Acceptance](SPEC.md#acceptance)). A refused operation names the reason and changes nothing. [Operations CLI](operations/README.md)
+The product here is the **operations CLI**, `//devinfra/js/debundle/lean:operations`. You give it a JavaScript bundle and a log of operations: move these source units into that module, rename this binding. Lean checks each operation against the original program before the CLI publishes any files. The CLI publishes only when the original and the reread output link to the same starting state and the same ordered statements over the same cells, with the same public exports and live bindings. It evaluates no program, so no verdict rests on a run the model could not finish ([SPEC § Acceptance](SPEC.md#acceptance)). A refused operation names the reason and changes nothing. [Operations CLI](operations/README.md)
 
 ```sh
 p=devinfra/js/debundle/lean
@@ -27,7 +27,7 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 
-The shared split constructors and schedule proofs live in `EsmSplit/CoreJS/`. Independent proof experiments live in [CoreJS research](x/corejs_research/README.md).
+The shared split constructors and schedule proofs live in `EsmSplit/CoreJS/`.
 
 ### Modeling an ECMAScript algorithm
 
@@ -51,7 +51,7 @@ Keep realm premises beside the APIs they describe. [`ECMAScript/Premises.lean`](
 
 [Web/DOM.lean](EsmSplit/CoreJS/Runtime/Web/DOM.lean) implements the allocations a modeled document makes: the div from `createElement`, its inline style object, detached canvases and images, text nodes, and AbortController construction. A deployment supplies `DOM.Features` for the Window, Document and inline-style members it observed. A member seen only through `in` supplies a presence result, while resolving both the ambient binding and the Window property to an interface object needs the interface observation. An unobserved member stays unanswered.
 
-Keep captured values, feature observations, and startup world composition in the owning integration, such as [Excalidraw’s startup runner](integration/excalidraw/EditorInit/). Put abstract call-effect summaries and generated member inventories with the effects analysis.
+Keep captured values and feature observations in the owning integration. Put abstract call-effect summaries and generated member inventories with the effects analysis.
 
 ## Checks
 

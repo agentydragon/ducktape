@@ -1,4 +1,5 @@
 import Operations.ScheduleEvidence
+import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HostPromise
 import EsmSplit.CoreJS.HoistedFunctionLink
@@ -26,6 +27,13 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
   | nil => rfl
   | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
 
+abbrev OrderedLinks := HoistedFunctionLink.OrderedLinks
+
+private structure ExactMove (source candidate : Program) where
+  exports : SameExports source candidate
+  runs : ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate
+  ordered : Option (PLift (OrderedLinks source candidate))
+
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
@@ -33,39 +41,54 @@ exchange against the actual linked prefix. -/
 private def checkExactMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (allowInitializerSwap : Bool) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
-      ∀ w display fuel, runProgram w display fuel source = runProgram w display fuel candidate)) := do
+    Except ExactProjectedSwap.ExchangeRefusal (ExactMove source candidate) := do
   let some ⟨ready⟩ := initial |
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
   let b := unitsOf pair.after.linked
   let first := a.filter fun u => !u.stmt.inert
   let second := b.filter fun u => !u.stmt.inert
-  let ⟨runs⟩ ← if allowInitializerSwap then
-      ExactProjectedSwap.checkSchedule pair.before.ready first second
+  let order : Sum (PLift (SameUnits first second)) (PLift (∀ w display n,
+      runUnits n first (linkState w display pair.before.ready) =
+        runUnits n second (linkState w display pair.before.ready))) ←
+    if allowInitializerSwap && !(first.isEqv second fun u v => u.id == v.id) then
+      let ⟨runs⟩ ← ExactProjectedSwap.checkSchedule pair.before.ready first second
+      pure (.inr ⟨runs⟩)
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
-      pure ⟨fun w display n => congrFun (runUnits_same n same) (linkState w display pair.before.ready)⟩
+      pure (.inl ⟨same⟩)
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
     throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
   if exports : exportsMatchFrom pair.before pair.after = true then
-    return ⟨pair.sameExports exports, by
-      intro w display fuel
-      let before := pair.before.forWorld w display
-      let after := pair.after.forWorld w display
-      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
-      have rootFor : before.ready.region = 0 := root
-      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
-      change runUnits fuel a before.ready = runUnits fuel b before.ready
-      cases fuel with
-      | zero => rw [runUnits_zero, runUnits_zero, empty]
-      | succ fuel =>
-        rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
-          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-        exact runs w display (fuel + 1)⟩
+    let exported := pair.sameExports exports
+    match order with
+    | .inl ⟨same⟩ =>
+      let proof := HoistedFunctionLink.OrderedLinks.checked pair ready root empty same exported
+      return {
+        exports := exported, ordered := some ⟨proof⟩
+        runs := fun w display fuel => by
+          simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel }
+    | .inr ⟨runs⟩ =>
+      return {
+        exports := exported, ordered := none
+        runs := by
+          intro w display fuel
+          let before := pair.before.forWorld w display
+          let after := pair.after.forWorld w display
+          have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
+          have rootFor : before.ready.region = 0 := root
+          rw [run_after_link fuel before, run_after_link fuel after]
+          change runUnits fuel a before.ready = runUnits fuel b after.ready
+          rw [← readyFor]
+          cases fuel with
+          | zero => rw [runUnits_zero, runUnits_zero, empty]
+          | succ fuel =>
+            rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
+              HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
+            exact runs w display (fuel + 1) }
   else
     throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
 
@@ -109,6 +132,7 @@ structure Checked (promises : List HostPromise) (source candidate : Program) whe
   strength : Strength
   exports : SameExports source candidate
   holds : strength.Holds (HostPromise.Worlds promises) source candidate
+  ordered : Option (PLift (OrderedLinks source candidate)) := none
   /-- Locations are only needed if the caller reports an exact publication refusal. -/
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
@@ -174,8 +198,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
   match checkExactMove pair initial.get allowInitializerSwap with
-  | .ok ⟨exports, runs⟩ =>
-    return { strength := .runs, exports, holds := fun w _ display n => runs w display n }
+  | .ok exact =>
+    return { strength := .runs, exports := exact.exports, ordered := exact.ordered
+             holds := fun w _ display n => exact.runs w display n }
   | .error refusal => do
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
@@ -234,7 +259,7 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
   let keep := fun (p : HostPromise) => !(p matches .observations .. | .intrinsic .. | .unreplacedBinding ..)
   let checked ← (checkUnder (promises.filter keep) pair allowInitializerSwap incoming).mapError fun refusal =>
     { refusal with reason := s!"cannot justify the Object.defineProperty capture across unit {id} without stable host reads: {refusal.reason}" }
-  return { strength := checked.strength, exports := checked.exports
+  return { strength := checked.strength, exports := checked.exports, ordered := checked.ordered
            holds := checked.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)
            allOutcomesFailure := checked.allOutcomesFailure }
 

@@ -48,6 +48,7 @@ structure Transition (promises : List HostPromise) (source : Program) where
   output : Program
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) source output
+  ordered : Option (PLift (OrderedLinks source output)) := none
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
 theorem Transition.preserves {promises : List HostPromise} {source : Program}
@@ -68,6 +69,7 @@ structure ProvenCoreJS where
   /-- What the last check established against the baseline. -/
   strength : Strength
   holds : strength.Holds (HostPromise.Worlds promises) baseline program
+  ordered : Option (PLift (OrderedLinks baseline program)) := none
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
   private indexed : Option (IndexedBaseline baseline) := none
   private emptyMap : Bool := false
@@ -221,9 +223,9 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw (MoveRefusal.ofReason "plan failed the placement, linkage or scope checks")
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨strength, _, holds, allOutcomesFailure⟩ ←
+    let ⟨strength, _, holds, ordered, allOutcomesFailure⟩ ←
       checkMoveSchedule promises indexed.source.program output (allowInitializerSwap := orderChanged)
-    return { output, strength, holds := indexed.sourceEq ▸ holds, allOutcomesFailure }
+    return { output, strength, holds := indexed.sourceEq ▸ holds, ordered := indexed.sourceEq ▸ ordered, allOutcomesFailure }
   else
     let built ← (PlacementConstructor.constructWithPlan indexed.source indexed.bundle spec plan).mapError
       MoveRefusal.ofReason
@@ -269,6 +271,21 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan promises indexed spec retained).mapError (fun _ => reason)
 
+inductive OriginalPathRequirement where
+  | defaultExpression
+  | locationSensitive
+
+/-- The selection guard and the planner use the same original-path constraints. -/
+def originalPathRequirement (origin : ModuleInput.Location) (absent : List String)
+    (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) : Option OriginalPathRequirement :=
+  if Lower.isDefaultExpression node.item then some .defaultExpression
+  else
+    let item := ESTree.Node.ofModuleItem node.item
+    if ModuleLocation.dependent absent item &&
+        !(ModuleLocation.relocatable absent origin item && !stmt matches .opaque ..) then
+      some .locationSensitive
+    else none
+
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
     (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String) : Except String Unit := do
@@ -285,13 +302,13 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
+    let node := sourceNodes.bind (fun nodes => nodes[unit]?)
+    match node.bind (fun node => originalPathRequirement origin absent node stmt) with
+    | some .defaultExpression =>
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any fun node =>
-        let n := ESTree.Node.ofModuleItem node.item
-        ModuleLocation.dependent absent n &&
-          !(ModuleLocation.relocatable absent origin n && !stmt matches .opaque ..)) then
+    | some .locationSensitive =>
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
+    | none => pure ()
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
@@ -318,7 +335,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     -- schedule check adds uncaught exceptions.
     let checked ←
       checkMoveSchedule state.promises state.baseline built.program (allowInitializerSwap := true)
-    return { output := built.program, strength := checked.strength, holds := checked.holds
+    return { output := built.program, strength := checked.strength, holds := checked.holds, ordered := checked.ordered
              allOutcomesFailure := checked.allOutcomesFailure }
   let result : Transition state.promises state.baseline ←
     match state.indexed with
@@ -353,6 +370,7 @@ def applyCheckedNaming (state : ProvenCoreJS) (operation : MoveOperation) :
     program := result.output
     strength := result.strength
     holds := result.holds
+    ordered := result.ordered
     allOutcomesFailure := result.allOutcomesFailure }
 
 def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :

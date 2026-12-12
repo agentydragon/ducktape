@@ -67,6 +67,7 @@ theorem reachFrame_unop {r R cells A} (away : Away r R A) (op : UnOp) (v : Val)
       cases why with
       | error kind message => exact ⟨(fun _ hn => by cases hn), hs⟩
       | unknown why => exact hs
+      | declined why => exact hs
 
 def RefSafe (A : HeapNode → Prop) : Ref → Prop
   | .name _ | .frozen _ => True

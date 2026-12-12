@@ -51,7 +51,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .host name =>
     match (HostValue.identity name).typeof? W.hostTypeof with
     | some t => pure t
-    | none => inspectsHost name
+    | none => unclassifiedHost name
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
 def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
@@ -61,10 +61,10 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
     if (intrinsicType? a).isSome && (intrinsicType? b).isSome then pure (a == b)
     else match hostObject a, hostObject b with
       | some left, some right => pure (left.identity == right.identity)
-      | none, _ => inspectsHost a
-      | _, none => inspectsHost b
+      | none, _ => unclassifiedHost a
+      | _, none => unclassifiedHost b
   | .host name, _ | _, .host name =>
-    if (hostObject name).isSome then pure false else inspectsHost name
+    if (hostObject name).isSome then pure false else unclassifiedHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)
@@ -89,7 +89,7 @@ def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Ex
   | .host name, .null | .host name, .undef | .null, .host name | .undef, .host name =>
     match hostObject name with
     | some object => pure object.htmlDda
-    | none => inspectsHost name
+    | none => unclassifiedHost name
   | .host _, .host _ => strictEq a b hostObject
   | .host name, _ | _, .host name => inspectsHost name
   | .obj x, .obj y => pure (x == y)
@@ -204,7 +204,7 @@ def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObj
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
   | .nullish, .host name =>
-    if (hostObject name).isSome then pure true else inspectsHost name
+    if (hostObject name).isSome then pure true else unclassifiedHost name
   | .nullish, _ => pure true
   | .and, _ => (!·) <$> toBoolean v hostObject
   | .or, _ => toBoolean v hostObject

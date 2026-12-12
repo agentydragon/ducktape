@@ -184,29 +184,45 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
   have answersPut (s : State W) (H : Array Obj) (C : Array Binding) :
       hostAnswers (s.put r H C) name this args = hostAnswers s name this args :=
     hostAnswers_put away regexpRoot s H C name this args ha
+  let modeledCall : M W Val :=
+    if hostCallExact name then hostCall name this args
+    else
+      modeled? (hostCall name this args) >>= fun answer =>
+        match answer with
+        | some value => pure value
+        | none => worldCall
+  have exactFrame : ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) :=
+    reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha
+  have modeledFrame : ReachFrame G r R cells A (SafeVal A) modeledCall := by
+    by_cases exact : hostCallExact name = true
+    · simp only [modeledCall, exact, ↓reduceIte]
+      exact exactFrame
+    · simp only [modeledCall, exact, Bool.false_eq_true, ↓reduceIte]
+      apply exactFrame.modeled?.bind
+      intro answer safe
+      cases answer with
+      | none => exact worldFrame
+      | some value => exact reachFrame_pure r R cells A value (safe value rfl)
   change ReachFrame G r R cells A (SafeVal A) (fun s =>
-    (if hostAnswers s name this args then hostCall name this args else worldCall) s)
+    (if hostAnswers s name this args then modeledCall else worldCall) s)
   constructor
   · intro s H C hs hr
     rw [answersPut s H C]
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).replace
-        s H C hs hr
+      exact modeledFrame.replace s H C hs hr
     · rw [ite_eq_right h]
       exact worldFrame.replace s H C hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).preserves
-        s hs hr
+      exact modeledFrame.preserves s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.preserves s hs hr
   · intro s hs hr
     by_cases h : hostAnswers s name this args = true
     · rw [ite_eq_left h]
-      exact (reachFrame_hostCall r R cells A name this args outside arrayRoot regexpRoot away ht ha).accessible
-        s hs hr
+      exact modeledFrame.accessible s hs hr
     · rw [ite_eq_right h]
       exact worldFrame.accessible s hs hr
 
@@ -425,7 +441,7 @@ private theorem reachFrame_baseConstructorResult {r R cells A}
     · simp [baseConstructorResult, object]
       exact reachFrame_pure r R cells A _ hs
     · simp [baseConstructorResult, object]
-      exact reachFrame_unknown r R cells A _ _
+      exact reachFrame_worldUnknown r R cells A _ _
   | _ =>
     exact reachFrame_pure r R cells A _ hr
 

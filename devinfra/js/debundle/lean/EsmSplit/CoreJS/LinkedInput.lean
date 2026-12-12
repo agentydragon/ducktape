@@ -660,16 +660,6 @@ structure OriginalUnits where
 def OriginalUnits.single (path : String) (nodes : Array ESTree.TopLevel) : OriginalUnits :=
   { nodes, paths := nodes.map fun _ => path }
 
-/-- Ordered executable slots used by the Operations readback. Import and export
-metadata do not consume a position in the constructed module's body. -/
-def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
-  let mut slots := #[]
-  for (node, i) in nodes.zipIdx do
-    match node.item with
-    | .import_ _ | .exportNamed { declaration := none, .. } => continue
-    | _ => slots := slots.push i
-  return slots
-
 /-- Equal ordered expression trees (including nested constructors) after spelling
 restoration. Relative dynamic imports are compared by their resolved targets.
 Use this before pairing lexical constructor occurrences. -/
@@ -842,8 +832,28 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
     else m
   return { p with modules := registry :: modules }
 
+/-- Lower and link using only physical names, imports, and exports. The
+proposed placement supplies the original ID of each executable slot; it
+supplies no declaration names, import aliases, export names, or code. -/
+def decodePhysicalNames (files : ESTree.Files) (entry : String) (placement : List (String × List Nat))
+    (pinned absentKeys : List String) (emptyMap : Bool) : Except String Program := do
+  unless files.keys == (placement.map Prod.fst).mergeSort (· ≤ ·) do throw "physical module roster differs"
+  let mut modules := #[]
+  let mut templates := #[]
+  for (name, ids) in placement do
+    let some file := files.get? name | throw s!"missing physical module {name}"
+    let nodes ← ESTreeUnits.nodes file
+    let format := BodyFormat.operations ⟨name, emptyMap⟩ (pinned.contains name) (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    let parsed ← (parse format .openWorldReferences name nodes 0 (some ids.toArray)).mapError fun why => s!"{name}: {why.reason}"
+    let units := parsed.units
+    unless units.length == ids.length do throw s!"{name}: physical executable count differs"
+    let body := ids.zip (units.map fun (_, stmt, _) => stmt)
+    modules := modules.push ⟨name, parsed.imports, body, parsed.exports⟩
+    templates := templates ++ parsed.templates.toArray
+  installTemplates ⟨entry, modules.toList⟩ templates.toList
+
 private def explain : Abort → String
-  | .error _ why | .unknown why => why
+  | .error _ why | .unknown why | .declined why => why
 
 private def scopes (p : Program) : Except String (List (Module × Env)) := do
   unless p.evalOrder.Perm (p.modules.map (·.name)) do

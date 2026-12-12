@@ -70,3 +70,40 @@ Numbers are for one production bundle of 9,707 units and its reviewed tree of 2,
 - **Label an estimate as an estimate, and keep it out of the docs until it is checked.** Twice a sentence claimed more than was shown ("cannot have escaped") and had to be corrected.
 - **An independent attempt is cheap and worth repeating** after every change to the interpreter: about half an hour of an agent's time found dozens of wrong accepts each round.
 - **Private inputs, public results.** Reports that reach this repository print only names that are public already and count the rest; fixtures use neutral names.
+
+## Replaying one recorded run is not a proof
+
+Deleted 2026-12-11 (last present at `e3e3fdff`): the reference run (`Operations/Reference.lean`), the deployment startup certificate and trace (`Operations/GraphTrace.lean`), the Window deployment description with its tape of recorded `Math.random` draws, clock values and sort orders (`Operations/Deployment.lean`), `CollectionKind.replayStep`, and the Excalidraw startup runner with its page world and tests (`integration/excalidraw/EditorInit/` except the number and text differential tests).
+
+What it did: run the original and the split in CoreJS inside one concrete world built from values recorded in a browser, and accept when both runs finished with the same observations.
+
+Why it went the wrong way:
+
+- **It asked for facts no equivalence argument should need.** To run at all, the model had to be told the exact random draws, the clock, the device pixel ratio, which `window` properties exist, the engine's sort order. A programmer comparing two arrangements of the same statements does not need any of these: whatever the host answers, both arrangements get the same answer. A proof that needs the answers is proving something about one page load.
+- **It hid model gaps.** Where the model stopped, both runs stopped, and "both stopped at the same place" was reported as agreement. The owner rejected that outcome for every user-level verdict.
+- **It grew the model in the wrong place.** Every stop was fixed by teaching one concrete world another host detail (DOM nodes, React root markers, message channels), not by making the proof independent of the host.
+
+What replaced it: a move is accepted only on a statement about every world ([SPEC](../SPEC.md)). The pivot check already proves reorderings for every world; the open work is that the evaluator must never stop for a reason of its own ([operations plan](../operations/PLAN.md#model-stops)).
+
+Still present and tied to the same idea: the sort operations that replay an observed order (`Prim.replayArraySort`, `sortNumericTuples`, `sortDistinctStringRecords`) and the `entropy`, `clock` and `sortPlan` services of `ECMAScriptStartup`. They sit inside CoreJS with frame lemmas; see the [design review](../plans/design_review.md).
+
+Lost with the runner: the only test that ran the whole Excalidraw startup through CoreJS and compared it with Chromium. That was evidence about model fidelity, separate from certification. If wanted again, build it as a differential test that feeds recorded inputs to a test world, never as an input to a verdict. The Chromium comparison of original against published files stays (`browser_smoke_test.py`).
+
+## Research proofs that nothing ships rot into a tax
+
+Deleted 2026-12-11 (last present at `a1b41959`): `x/corejs_research/` (72 modules, about 12.5k lines), nine tests that existed only to exercise it, and `docs/joint_static.md`. `UndefinedCall.lean` moved to `EsmSplit/CoreJS/` because `bounds_cache_write_test` uses it.
+
+No shipped binary imported any of it, yet it compiled against the evaluator's internals, so each model change had to repair it (the `Abort.declined` change touched three of its files). Much of it also belonged to designs since abandoned: probe replay (`ProbeReplay`, 1,950 lines), terminal plans, static provider boundaries, wrapper moves.
+
+Recover from git if one of these is wanted again, and restate it against the model of that day:
+
+| Theme                                              | Modules                                                                                                                                                           |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Async turns and `await` on primitives              | `Turn`, `CallTurn`, `ProgramTurn`, `TurnUnits`, `TurnPublication`, `PropertyTurn`, `PrimitiveAwait*`, `TwoJobAwait`, `LinkedAsyncMethod`, `LinkedPrimitiveAwait*` |
+| Same call from two call sites, callee unknown      | `OpaqueCaller`                                                                                                                                                    |
+| Worked examples of the frame and footprint lemmas  | `ReachabilityExamples`, `CellFootprintExamples`, `DataProjection`, `Uint8Examples`                                                                                |
+| Stack-trace readers across a rename or move        | `RelocatedStackRegistry`, `StackRead*`, `SharedStackString`                                                                                                       |
+| Metadata cells, wrapper modules, provider boundary | `Metadata*`, `Wrapper*`, `StaticProvider*`, `SharedProviderBoundary`                                                                                              |
+| Terminal plans and entry tables                    | `Terminal*`, `Indexed*`, `EntryExportCells`                                                                                                                       |
+
+Rule going forward: a proof enters the tree with the checker rule or fixture that uses it. An experiment that no plan item names is deleted when its branch closes.

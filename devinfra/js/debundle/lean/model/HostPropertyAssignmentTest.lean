@@ -69,7 +69,7 @@ private def checkStops : IO Unit := do
   let state : State host := { initialState host 1 [] with region := 1 }
   let run (e : Expr) : Res host Val := evalExpr 50 ⟨[], .undef, none⟩ e state
   match run (assign "unmodeled" (.obj [])) with
-  | .unknown (.model "an object is written to a property of host value container") s =>
+  | .unknown (.world "an object is written to a property of host value container") s =>
     unless s.world.state.content.isNone do
       throw (IO.userError "a declined write changed the host slot")
   | _ => throw (IO.userError "an unmodeled object write was accepted")
