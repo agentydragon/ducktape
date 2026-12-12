@@ -264,8 +264,8 @@ async def _capture_codex(args: argparse.Namespace, *, endpoint: str, key: str, h
         **codex.environment(endpoint=endpoint, token=key, codex_home=str(args.workspace / ".codex")),
     }
 
-    def start(*, resume_thread_id: str | None = None) -> CodexRun:
-        return CodexRun(
+    def start(*, resume_thread_id: str | None = None) -> AbstractAsyncContextManager[CodexRun]:
+        return CodexRun.start(
             args.output,
             codex.command(args.binary, endpoint=endpoint, max_retries=codex.MAX_RETRIES),
             cwd=args.workspace,
