@@ -214,12 +214,8 @@ func TestCentralHarnessHostClientUsesSessionsSVIDWithoutBearerMetadata(t *testin
 	harnesshostpb.RegisterHarnessHostServer(server, fixture)
 	serverAddr := grpcserver.Serve(t, server)
 
-	caller := ca.Issue(t, peertls.SessionsURI)
 	runtime := &HarnessHostClient{Timeout: time.Second}
-	target := harnessHostTarget{address: serverAddr, tls: &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.CentralSamplerURI,
-		CertFile: caller.CertFile, KeyFile: caller.KeyFile, ClientURI: peertls.SessionsURI,
-	}}
+	target := harnessHostTarget{address: serverAddr, tls: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.CentralSamplerURI)}
 	err = runtime.withClient(context.Background(), target, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 		_, err := client.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{})
 		return err
@@ -279,13 +275,9 @@ func TestHarnessHostClientUsesSessionsSVIDWithoutBearerMetadata(t *testing.T) {
 	harnesshostpb.RegisterHarnessHostServer(server, fixture)
 	serverAddr := grpcserver.Serve(t, server)
 
-	caller := ca.Issue(t, peertls.SessionsURI)
 	runtime := &HarnessHostClient{
 		Namespace: "agentplane", Timeout: time.Second, TargetTemplate: serverAddr,
-		GatewayTLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-			CertFile: caller.CertFile, KeyFile: caller.KeyFile, ClientURI: peertls.SessionsURI,
-		},
+		GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
 	}
 	sandbox := SandboxSnapshot{Name: "sandbox", Namespace: "agentplane", UID: "sandbox-uid"}
 	target, err := runtime.proxyTarget(sandbox)

@@ -188,11 +188,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientCredentials := ca.Issue(t, transport.CentralSamplerURI)
-	exportTLS := &transport.ClientTLS{
-		CAFile: serverCredentials.CAFile, ServerURI: transport.HistoryIngressURI,
-		CertFile: clientCredentials.CertFile, KeyFile: clientCredentials.KeyFile, ClientURI: transport.CentralSamplerURI,
-	}
+	exportTLS := ca.IssueClientTLS(t, transport.CentralSamplerURI, transport.HistoryIngressURI)
 	service := &Service{
 		History: history, SilenceLimit: 30 * time.Second,
 		SamplerServiceActor: transport.CentralSamplerURI,

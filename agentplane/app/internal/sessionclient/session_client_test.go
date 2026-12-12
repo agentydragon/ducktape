@@ -278,11 +278,7 @@ func TestSessionDispatcherClientAuthenticatesAppSVIDWithoutBearerAndDoesNotFallB
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	address := grpcserver.Serve(t, server)
 
-	appCertificate := ca.Issue(t, peertls.AppURI)
-	clientTLS := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: appCertificate.CertFile, KeyFile: appCertificate.KeyFile, ClientURI: peertls.AppURI,
-	}
+	clientTLS := ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI)
 	client, err := NewSessionDispatcherClient(SessionDispatcherConfig{
 		TLS: clientTLS, Target: address, Timeout: time.Second,
 	})

@@ -136,14 +136,7 @@ func serve(
 	policypb.RegisterPolicyServiceServer(server, service)
 	target := grpcserver.Serve(t, server)
 	peer := func(uri string) identitycache.Peer {
-		svid := ca.Issue(t, uri)
-		return identitycache.Peer{
-			Target: target,
-			TLS: peertls.ClientTLS{
-				CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
-				CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: uri,
-			},
-		}
+		return identitycache.Peer{Target: target, TLS: *ca.IssueClientTLS(t, uri, peertls.PolicyControllerURI)}
 	}
 	serviceURIs := readers
 	if lookup.reader != "" {
