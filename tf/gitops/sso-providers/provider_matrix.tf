@@ -3,7 +3,7 @@
 resource "authentik_application" "matrix" {
   name              = "Element"
   slug              = "matrix"
-  protocol_provider = authentik_provider_oauth2.confidential["matrix"].id
+  protocol_provider = authentik_provider_oauth2.providers["matrix"].id
   meta_description  = "Matrix Chat (Element Web)"
   meta_launch_url   = "https://chat.allegedly.works"
   meta_icon         = "https://cdn.simpleicons.org/element"
