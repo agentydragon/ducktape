@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -82,7 +82,7 @@ def is_retryable_mutation(exc: BaseException) -> bool:
 
 
 async def ordered_batch[T, R](
-    items: list[T], worker: Callable[[T], Awaitable[R]], error: Callable[[T, Exception], R]
+    items: Sequence[T], worker: Callable[[T], Awaitable[R]], error: Callable[[T, Exception], R]
 ) -> list[R]:
     async def _one(item: T) -> R:
         try:
