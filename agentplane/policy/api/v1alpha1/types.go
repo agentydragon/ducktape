@@ -428,6 +428,8 @@ type ServiceAccountGrantSpec struct {
 	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant, which GitOps
 	// would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
+	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
+	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
 }
 
 type ServiceAccountGrantStatus struct {
