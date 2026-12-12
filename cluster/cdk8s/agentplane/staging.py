@@ -155,6 +155,7 @@ from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
 from cluster.cdk8s.haku_ci import egress_gateway, runner
+from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.agentplane.identity import Identity
@@ -937,7 +938,12 @@ def environment(*, identity_catalog: bool) -> Environment:
             ),
             traffic_distribution="PreferClose",
             zones=node_scheduling.HOME_AND_OVH_ZONES,
-            external_workload_namespaces=(public_coder_egress.NAMESPACE, haku_namespace.NAMESPACE, runner.NAMESPACE),
+            external_workload_namespaces=(
+                public_coder_egress.NAMESPACE,
+                haku_namespace.NAMESPACE,
+                runner.NAMESPACE,
+                haku_gitlab_ci.NAMESPACE,
+            ),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, runner.NAMESPACE),
         ),
         app=AppProps(
@@ -1117,7 +1123,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     haku_ui_egress.add_gateway_resources(chart, namespace=STAGING_NAMESPACE)
     haku_ui = haku_ui_egress.add_standing_registrations(chart, policy_namespace=env.namespace)
-    haku_ci = egress_gateway.add_gateway(chart, env, clients=runner.RUNNER_PODS)
+    haku_ci = egress_gateway.add_gateway(
+        chart, env, namespace=runner.NAMESPACE, clients=(runner.RUNNER_PODS, haku_gitlab_ci.JOB_PODS)
+    )
     # Reuse the canonical key via ESO; do not grant the sandbox ServiceAccount get-secrets RBAC. The
     # environment-tools template projects `_BUILDBUDDY_KEY` into its workload containers only.
     credential_external_secret(

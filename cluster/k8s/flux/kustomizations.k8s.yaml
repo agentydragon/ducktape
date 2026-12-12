@@ -3407,6 +3407,26 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: haku-gitlab-ci
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/haku-gitlab-ci
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: haku-gitlab-ci
+    namespace: ducktape-flux
+  timeout: 10m
+  wait: false
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: flux-grafana-secrets
   namespace: ducktape-flux
 spec:
@@ -5514,6 +5534,27 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Delegates managed RoleBinding reconciliation in haku-gitlab-ci.
+  name: agentplane-staging-binding-delegation-haku-gitlab-ci
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: haku-gitlab-ci
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/haku-gitlab-ci
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: ducktape
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Delegates managed RoleBinding reconciliation in haku-sandbox.
   name: agentplane-staging-binding-delegation-haku-sandbox
   namespace: ducktape-flux
@@ -6195,6 +6236,27 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/namespace-rbac/haku-ci
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: ducktape
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Static agent diagnostics in haku-gitlab-ci; policy shared with managed agents.
+  name: agent-namespace-rbac-haku-gitlab-ci
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: claude-rbac
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agents/namespace-rbac/haku-gitlab-ci
   prune: true
   retryInterval: 1m
   sourceRef:

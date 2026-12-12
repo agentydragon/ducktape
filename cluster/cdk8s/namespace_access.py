@@ -38,6 +38,7 @@ NAMESPACE_DIAGNOSTICS = {
     "grocy-vallejo": AgentReadable.LOGS,
     "ha-mcp": AgentReadable.LOGS,
     "haku-ci": AgentReadable.LOGS,
+    "haku-gitlab-ci": AgentReadable.LOGS,
     "kyverno": AgentReadable.LOGS,
     "litellm": AgentReadable.LOGS,
     "loki": AgentReadable.LOGS,

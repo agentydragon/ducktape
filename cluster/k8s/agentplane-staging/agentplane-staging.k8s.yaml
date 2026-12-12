@@ -2862,6 +2862,7 @@ data:
     allowed_service_account_namespaces:
       - agentplane-staging
       - haku-ci
+      - haku-gitlab-ci
       - haku-sandbox
       - public-coder-agent
     tls_passthrough_targets:
@@ -2926,6 +2927,7 @@ data:
     allowed_service_account_namespaces:
       - agentplane-staging
       - haku-ci
+      - haku-gitlab-ci
       - haku-sandbox
       - public-coder-agent
     tls_passthrough_targets:
@@ -3653,6 +3655,7 @@ spec:
             - public-coder-agent
             - haku-sandbox
             - haku-ci
+            - haku-gitlab-ci
 ---
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
@@ -14684,6 +14687,14 @@ spec:
         - ports:
             - port: "3128"
               protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: haku-gitlab-job
+            k8s:io.kubernetes.pod.namespace: haku-gitlab-ci
+      toPorts:
+        - ports:
+            - port: "3128"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -15479,6 +15490,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki
@@ -15514,6 +15526,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki
@@ -15588,6 +15601,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki
@@ -15623,6 +15637,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki
@@ -15727,6 +15742,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki
@@ -15762,6 +15778,7 @@ spec:
           - grocy-vallejo
           - ha-mcp
           - haku-ci
+          - haku-gitlab-ci
           - kyverno
           - litellm
           - loki

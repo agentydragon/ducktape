@@ -50,7 +50,7 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
 
 [Provisioning PR #23640](https://github.com/agentydragon/ducktape/pull/23640) merged. Flux applied the revision and
 Crossplane reconciled it. Verified the private project, protected `main` with Developer pushes and no force
-pushes, and all five Secrets staged in the GitLab namespace. CI and merge requests remain disabled.
+pushes, and all five Secrets staged in the GitLab namespace. Merge requests remain disabled.
 No data or consumers moved during provisioning.
 
 On December 12 the staged credentials were tested over HTTPS with Git configuration isolated from local
@@ -62,9 +62,11 @@ and Claude tokens were refused with HTTP 403 and anonymous access with 401. The 
 matched every ref and all 45,777 reachable objects at `main` `ab69b7db` and passed `git fsck --full`. Forgejo
 remains authoritative, so the GitLab copy drifts until the final sync.
 
-1. Prepare an isolated in-cluster GitLab Runner. Keep private data off external CI and BuildBuddy. Port validation,
-   image builds, link checks and lint from Haku's Forgejo workflows. Preserve the Ducktape mirror and Forgejo
-   registry publishing and pull paths. Verify required checks before enabling merge requests.
+1. Run the ported `.gitlab-ci.yml` on the project runner in `haku-gitlab-ci`
+   ([README](../../cdk8s/haku_gitlab_ci/README.md)). Validate, image, linkcheck and lint must pass, including
+   the Forgejo registry push from `main`. Exercise concurrent and long builds, cancellation, a manager
+   rollout during a build and denied egress. Keep private data off external CI and BuildBuddy.
+   Verify required checks before enabling merge requests.
 2. Refresh the source inventory under the write freeze and resync, including `refs/pull/*` to
    `refs/forgejo-pull/*`. Delete GitLab branches removed on Forgejo since the rehearsal, and never overwrite
    GitLab-owned refs. Pre-existing open haku-state PRs are not recreated (operator, 2026-12-12): their branches

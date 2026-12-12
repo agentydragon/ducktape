@@ -13,6 +13,7 @@ Rendered by the agentplane-staging chart, whose image-pins Component pins the si
 egress proxy release it talks to.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata
@@ -61,10 +62,9 @@ def service(namespace: str) -> ServiceRef:
     )
 
 
-def add_gateway(scope: Construct, env: Environment, *, clients: Pods) -> Identity:
-    """The relay for `clients` (the runner Pods), in their namespace, its admission to the proxy, and
-    the Identity its SVID acts as, which the relay's PolicyBinding names."""
-    namespace = clients.namespace
+def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: Sequence[Pods]) -> Identity:
+    """The relay in `namespace` for `clients` (both runners' build Pods), its admission to the proxy,
+    and the Identity its SVID acts as, which the relay's PolicyBinding names."""
     gateway = service(namespace)
     proxy = egress.proxy(env.namespace)
     account = ServiceAccount(
@@ -211,14 +211,14 @@ def add_gateway(scope: Construct, env: Environment, *, clients: Pods) -> Identit
             selector=k8s.LabelSelector(match_labels=gateway.pods.selector),
         ),
     )
-    # Additive to haku-ci's force-proxy CCNP (haku_ci/runner.py), which already admits DNS and the
-    # runners' hop to this relay.
+    # Additive to the force-proxy CCNPs of haku_ci/runner.py and haku_gitlab_ci/runner.py, which
+    # already admit DNS and the clients' hop to this relay.
     NetworkPolicy(
         scope,
         "haku-ci-egress-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
         endpoint_selector=gateway.pods.selector,
-        ingress=[clients.admit(gateway.pod_port)],
+        ingress=[client.admit(gateway.pod_port) for client in clients],
         egress=[proxy.egress()],
     )
     NetworkPolicy(
