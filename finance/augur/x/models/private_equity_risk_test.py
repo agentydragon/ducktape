@@ -16,7 +16,6 @@ from finance.augur.model.private_equity_bundle import (
     PrivateEquityIntChannel,
 )
 from finance.augur.model.series import IssuerId, PrivateEquityEventKindCode, PrivateEquityRegimeCode
-from finance.augur.model.series_model import derive_stream_rollout_seeds
 from finance.augur.x.models.private_equity_risk import (
     EmployeeMintConfig,
     PrimaryRoundConfig,
@@ -27,11 +26,10 @@ from finance.augur.x.models.private_equity_risk import (
     _dilution_factor,
     _public_market_marginal_cdf,
     _public_market_open_hazard_by_month,
-    _sample_company_valuation_and_shares_with_rounds_vectorized,
-    _sample_company_valuation_vectorized,
     _sample_issuer,
     _sample_latent_paths,
-    _scale_reverting_drift,
+    _sample_valuation_and_shares,
+    _scale_reverting_rate,
 )
 from finance.augur.x.models.provider_config import ProviderConfig
 
@@ -490,18 +488,18 @@ def test_scale_reverting_drift_young_when_small_mature_when_large() -> None:
     )
     # Below onset: full young drift.
     small = np.array([math.log(1.0e9), math.log(5.0e9)])
-    np.testing.assert_allclose(_scale_reverting_drift(small, mu_mature=0.008, reversion=reversion), [0.05, 0.05])
+    np.testing.assert_allclose(_scale_reverting_rate(small, rate_mature=0.008, reversion=reversion), [0.05, 0.05])
     # At onset exactly: still the full young rate (excess factor exp(0) == 1).
     at_onset = np.array([math.log(1.0e10)])
-    np.testing.assert_allclose(_scale_reverting_drift(at_onset, mu_mature=0.008, reversion=reversion), [0.05])
+    np.testing.assert_allclose(_scale_reverting_rate(at_onset, rate_mature=0.008, reversion=reversion), [0.05])
     # One e-folding above onset (s = onset + s_scale): excess (0.05-0.008) decays by 1/e.
     one_efold = np.array([math.log(1.0e10) + 2.0])
     expected = 0.008 + (0.05 - 0.008) / math.e
-    np.testing.assert_allclose(_scale_reverting_drift(one_efold, mu_mature=0.008, reversion=reversion), [expected])
+    np.testing.assert_allclose(_scale_reverting_rate(one_efold, rate_mature=0.008, reversion=reversion), [expected])
     # Many e-foldings above onset ($1e16 is ~7 e-foldings past $1e10 at s_scale=2): essentially
     # fully reverted to mu_mature.
     huge = np.array([math.log(1.0e16)])
-    assert _scale_reverting_drift(huge, mu_mature=0.008, reversion=reversion)[0] == pytest.approx(0.008, abs=1e-4)
+    assert _scale_reverting_rate(huge, rate_mature=0.008, reversion=reversion)[0] == pytest.approx(0.008, abs=1e-4)
 
 
 def test_scale_reversion_degenerate_matches_constant_drift() -> None:
@@ -518,8 +516,9 @@ def test_scale_reversion_degenerate_matches_constant_drift() -> None:
             log_value_scale=2.0,
         ),
     )
-    a = _sample_company_valuation_vectorized(constant, valuation_seeds=seeds, horizon_months=48)
-    b = _sample_company_valuation_vectorized(degenerate, valuation_seeds=seeds, horizon_months=48)
+    request = ExogenousSamplingRequest(horizon_months=48, rollout_seeds=seeds)
+    _, a = _sample_latent_paths(ACME, constant, request)
+    _, b = _sample_latent_paths(ACME, degenerate, request)
     np.testing.assert_allclose(a, b, rtol=1e-12)
 
 
@@ -543,8 +542,9 @@ def test_scale_reversion_curbs_long_horizon_growth_vs_constant_hot_drift() -> No
             log_value_scale=2.0,
         ),
     )
-    v_hot = _sample_company_valuation_vectorized(hot_constant, valuation_seeds=seeds, horizon_months=horizon)
-    v_rev = _sample_company_valuation_vectorized(reverting, valuation_seeds=seeds, horizon_months=horizon)
+    request = ExogenousSamplingRequest(horizon_months=horizon, rollout_seeds=seeds)
+    _, v_hot = _sample_latent_paths(ACME, hot_constant, request)
+    _, v_rev = _sample_latent_paths(ACME, reverting, request)
     v0 = 1.0e9
     # Near term (month 3, still well below the $10B onset): the two track closely.
     assert np.median(v_rev[:, 3]) / v0 == pytest.approx(np.median(v_hot[:, 3]) / v0, rel=0.20)
@@ -635,11 +635,8 @@ def test_valuation_channel_off_is_byte_identical_to_pre_m2_baseline() -> None:
 
 # ---- M2.2-A: per-rollout stochastic dilution rate ----------------------------------------
 
-# A valuation-channel-ON issuer with a non-trivial dilution rate. The dispersion knob is
-# overridden per test; the base leaves it at its inert default (0.0). Mark-overwriting events
-# are suppressed (tenders pushed far beyond any test horizon with zero price noise; no other
-# hazards) so the coupled mark equals current_mark * (V/V0) / dilution at every month -- letting
-# tests compare the mark directly against the dilution formula.
+# Keep tenders outside the horizon by default. Observed marks only refresh at
+# events, so continuous dilution checks use the sampler's latent marks.
 _DILUTION_ISSUER_KWARGS = {
     "current_mark_usd": 100.0,
     "current_valuation_usd": 1_000_000_000.0,
@@ -879,13 +876,8 @@ def test_mint_streams_determinism_under_fixed_seeds() -> None:
 def _sample_mint_shares(
     issuer: PrivateEquityRiskIssuerConfig, *, seeds: tuple[int, ...], horizon_months: int
 ) -> npt.NDArray[np.float64]:
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer,
-        valuation_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_valuation"),
-        round_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_rounds"),
-        mint_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_mint"),
-        horizon_months=horizon_months,
-    )
+    request = ExogenousSamplingRequest(horizon_months=horizon_months, rollout_seeds=seeds)
+    _, shares = _sample_valuation_and_shares(ACME, issuer, request)
     return shares
 
 

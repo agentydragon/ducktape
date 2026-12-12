@@ -520,11 +520,7 @@ def _sample_issuer(
 
     latent_mark, company_valuation_usd = _sample_latent_paths(issuer_id, issuer, request)
 
-    event_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_event")
-    # Per-rollout deterministic event-month masks ((R, T+1) booleans). One Generator
-    # seeded by the hash of all per-rollout event seeds; vectorization gives up the
-    # original property that rollout R's draws depend only on its own seed.
-    event_rng = np.random.default_rng(_seed_from_rollout_seeds(event_seeds))
+    event_rng = _issuer_rng(issuer_id, request, "event")
     # Tender-precursor schedule. The precursor event firing is necessary but not
     # sufficient for an actual tender — execution is gated below by the
     # cancellation draw and by the eligibility mask (terminal/suspended state).
@@ -817,143 +813,92 @@ def _sample_latent_paths(
 ) -> tuple[FloatMatrix, FloatMatrix]:
     """Per-unit marks before observation events, and the corresponding company valuations."""
 
-    seeds = request.rollout_seeds
-    horizon = request.horizon_months
     if issuer.current_valuation_usd is None:
-        level_seeds = derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_level")
-        marks = _sample_latent_marks_vectorized(issuer, level_seeds=level_seeds, horizon_months=horizon)
+        shocks = _monthly_shocks(
+            issuer_id, request, "level", sigma=issuer.monthly_log_return_sigma, nu=issuer.student_t_nu
+        )
+        marks = _log_walk(issuer.current_mark_usd, issuer.monthly_log_return_mu, shocks, label="marks")
         return marks, np.zeros_like(marks)
 
-    valuation_seeds = derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_valuation")
     if issuer.mint_streams_channel_enabled:
         assert issuer.shares_outstanding_initial is not None
-        valuation, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-            issuer,
-            valuation_seeds=valuation_seeds,
-            round_seeds=derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_rounds"),
-            mint_seeds=derive_stream_rollout_seeds(seeds, stream_id=f"{issuer_id}:pe_risk_mint"),
-            horizon_months=horizon,
-        )
+        valuation, shares = _sample_valuation_and_shares(issuer_id, issuer, request)
         dilution = shares / issuer.shares_outstanding_initial
     else:
-        valuation = _sample_company_valuation_vectorized(
-            issuer, valuation_seeds=valuation_seeds, horizon_months=horizon
+        shocks = _valuation_shocks(issuer_id, issuer, request)
+        valuation = _log_walk(
+            issuer.current_valuation_usd,
+            issuer.valuation_monthly_log_return_mu,
+            shocks,
+            label="company valuation",
+            reversion=issuer.valuation_drift_scale_reversion,
         )
         dilution = _dilution_factor(issuer_id, issuer, request)
 
     return issuer.current_mark_usd * (valuation / issuer.current_valuation_usd) / dilution, valuation
 
 
-def _sample_latent_marks_vectorized(
-    issuer: PrivateEquityRiskIssuerConfig, *, level_seeds: tuple[int, ...], horizon_months: int
+def _monthly_shocks(
+    issuer_id: IssuerId, request: ExogenousSamplingRequest, stream: str, *, sigma: float, nu: float
 ) -> FloatMatrix:
-    """Vectorized latent mark sampler: returns (R, horizon_months + 1)."""
+    rng = _issuer_rng(issuer_id, request, stream)
+    shocks = rng.standard_t(df=nu, size=(request.rollout_count, request.horizon_months))
+    shocks *= sigma
+    return shocks
 
-    rollout_count = len(level_seeds)
-    paths = np.empty((rollout_count, horizon_months + 1), dtype=np.float64)
-    paths[:, 0] = issuer.current_mark_usd
-    if horizon_months == 0:
+
+def _valuation_shocks(
+    issuer_id: IssuerId, issuer: PrivateEquityRiskIssuerConfig, request: ExogenousSamplingRequest
+) -> FloatMatrix:
+    return _monthly_shocks(
+        issuer_id,
+        request,
+        "valuation",
+        sigma=issuer.valuation_monthly_log_return_sigma,
+        nu=issuer.valuation_student_t_nu,
+    )
+
+
+def _log_walk(
+    initial: float, mu: float, shocks: FloatMatrix, *, label: str, reversion: ValuationDriftScaleReversion | None = None
+) -> FloatMatrix:
+    """Monthly marks or valuations without discrete financing rounds."""
+
+    rollout_count, horizon = shocks.shape
+    paths = np.empty((rollout_count, horizon + 1), dtype=np.float64)
+    paths[:, 0] = initial
+    if horizon == 0:
         return paths
-    # Single Generator seeded by the hash of all per-rollout level seeds; vectorized
-    # sampling forfeits the original per-rollout-seed independence but stays
-    # deterministic given a fixed sequence of seeds.
-    rng = np.random.default_rng(_seed_from_rollout_seeds(level_seeds))
-    shocks = rng.standard_t(df=issuer.student_t_nu, size=(rollout_count, horizon_months))
-    shocks *= issuer.monthly_log_return_sigma
-    log_path = math.log(issuer.current_mark_usd) + np.cumsum(issuer.monthly_log_return_mu + shocks, axis=1)
-    try:
-        with np.errstate(over="raise", invalid="raise"):
-            paths[:, 1:] = np.exp(log_path)
-    except FloatingPointError as error:
-        raise ValueError("private-equity risk model produced non-finite marks") from error
-    if not np.all(np.isfinite(paths)) or np.any(paths <= 0.0):
-        raise ValueError("private-equity risk model produced invalid marks")
-    return paths
 
-
-def _scale_reverting_drift(
-    log_value: FloatMatrix, *, mu_mature: float, reversion: ValuationDriftScaleReversion
-) -> FloatMatrix:
-    """Monthly log-drift as a function of realized log enterprise value `s = log V`.
-
-        mu(s) = mu_mature + (mu_young - mu_mature) * exp(-max(0, s - s_onset) / s_scale)
-
-    Vectorized over the rollout axis; `log_value` is the per-rollout `s` at a single timestep.
-    Below the onset the company gets the full hot `mu_young`; above it, drift e-folds toward the
-    mature asymptote as it grows.
-    """
-
-    excess = reversion.monthly_log_return_mu_young - mu_mature
-    over_onset = np.maximum(0.0, log_value - reversion.log_value_onset_usd)
-    return mu_mature + excess * np.exp(-over_onset / reversion.log_value_scale)
-
-
-def _sample_company_valuation_vectorized(
-    issuer: PrivateEquityRiskIssuerConfig, *, valuation_seeds: tuple[int, ...], horizon_months: int
-) -> FloatMatrix:
-    """Vectorized company-valuation V(t) sampler: returns (R, horizon_months + 1).
-
-    Log-space Student-t random walk anchored at `current_valuation_usd`, driven by the
-    valuation-specific RW params off an independent seed stream. Column 0 equals
-    `current_valuation_usd` for every rollout. Only called when the valuation channel is
-    enabled, so `current_valuation_usd` is not None.
-
-    With constant drift this is a vectorized `cumsum` (same as the latent-mark RW). With
-    scale-dependent reversion on, the drift at each step depends on the realized `log V` at that
-    step, so V(t) is a genuine SDE and we integrate month by month (still vectorized across the
-    rollout axis). The shocks are drawn identically in both branches, so turning reversion off
-    is byte-identical to the constant-drift path.
-    """
-
-    # Caller only invokes this when the channel is on, so V0 is set; assert to narrow for mypy.
-    current_valuation_usd = issuer.current_valuation_usd
-    assert current_valuation_usd is not None
-    rollout_count = len(valuation_seeds)
-    paths = np.empty((rollout_count, horizon_months + 1), dtype=np.float64)
-    paths[:, 0] = current_valuation_usd
-    if horizon_months == 0:
-        return paths
-    rng = np.random.default_rng(_seed_from_rollout_seeds(valuation_seeds))
-    shocks = rng.standard_t(df=issuer.valuation_student_t_nu, size=(rollout_count, horizon_months))
-    shocks *= issuer.valuation_monthly_log_return_sigma
-
-    log_v0 = math.log(current_valuation_usd)
-    reversion = issuer.valuation_drift_scale_reversion
+    log_start = math.log(initial)
     if reversion is None:
-        # Constant drift: closed-form cumulative sum (drift independent of the realized level).
-        log_path = log_v0 + np.cumsum(issuer.valuation_monthly_log_return_mu + shocks, axis=1)
+        log_path = log_start + np.cumsum(mu + shocks, axis=1)
     else:
-        # Scale-dependent drift: integrate the SDE step-by-step. Each step's drift is evaluated at
-        # the realized log-value at the START of the step (explicit Euler), so the level reverts
-        # as the company grows. Vectorized across rollouts; the month loop is cheap (H ~ 120).
-        log_path = np.empty((rollout_count, horizon_months), dtype=np.float64)
-        log_v = np.full(rollout_count, log_v0, dtype=np.float64)
-        for m in range(horizon_months):
-            drift = _scale_reverting_drift(log_v, mu_mature=issuer.valuation_monthly_log_return_mu, reversion=reversion)
-            log_v = log_v + drift + shocks[:, m]
-            log_path[:, m] = log_v
+        # Evaluate drift at the start of each month (explicit Euler).
+        log_path = np.empty_like(shocks)
+        log_value = np.full(rollout_count, log_start, dtype=np.float64)
+        for m in range(horizon):
+            drift = _scale_reverting_rate(log_value, rate_mature=mu, reversion=reversion)
+            log_value = log_value + drift + shocks[:, m]
+            log_path[:, m] = log_value
 
     try:
         with np.errstate(over="raise", invalid="raise"):
             paths[:, 1:] = np.exp(log_path)
     except FloatingPointError as error:
-        raise ValueError("private-equity risk model produced non-finite company valuation") from error
+        raise ValueError(f"private-equity risk model produced non-finite {label}") from error
     if not np.all(np.isfinite(paths)) or np.any(paths <= 0.0):
-        raise ValueError("private-equity risk model produced invalid company valuation")
+        raise ValueError(f"private-equity risk model produced invalid {label}")
     return paths
 
 
 def _scale_reverting_rate(
     log_value: FloatMatrix, *, rate_mature: float | FloatMatrix, reversion: ValuationDriftScaleReversion
 ) -> FloatMatrix:
-    """Generic scale-reverting rate: `rate(s) = rate_mature + (rate_young - rate_mature) *
-    exp(-max(0, s - s_onset) / s_scale)`, where `rate_young = reversion.monthly_log_return_mu_young`.
+    """Drift, round hazard or employee mint rate at the current log valuation.
 
-    The submodel field is named `monthly_log_return_mu_young` for V-drift semantics, but the
-    shape is reused for hazard / mint rate, where the young value is reinterpreted as
-    `lambda_young` / `mint_rate_young`. Doesn't enforce `rate_young >= rate_mature` here
-    because the issuer-level validator only does so for the V-drift use; the mint-streams
-    consumers documentation tells callers the young rate is the hot end.
+    Each uses monthly_log_return_mu_young as its small-company rate. Above
+    the onset the difference from the mature rate decays exponentially.
     """
 
     excess = reversion.monthly_log_return_mu_young - rate_mature
@@ -961,29 +906,12 @@ def _scale_reverting_rate(
     return rate_mature + excess * np.exp(-over_onset / reversion.log_value_scale)
 
 
-def _sample_company_valuation_and_shares_with_rounds_vectorized(
-    issuer: PrivateEquityRiskIssuerConfig,
-    *,
-    valuation_seeds: tuple[int, ...],
-    round_seeds: tuple[int, ...],
-    mint_seeds: tuple[int, ...],
-    horizon_months: int,
+def _sample_valuation_and_shares(
+    issuer_id: IssuerId, issuer: PrivateEquityRiskIssuerConfig, request: ExogenousSamplingRequest
 ) -> tuple[FloatMatrix, FloatMatrix]:
-    """Mint-streams V(t) and shares(t) sampler. Returns `(V, shares)` both `(R, H+1)`.
+    """Advance valuation, employee mint and primary rounds in that order each month."""
 
-    V(t) integration mirrors `_sample_company_valuation_vectorized` (scale-reverting Student-t SDE
-    between events) but with multiplicative jumps at primary-round event months. Shares evolve
-    as a continuous employee-mint exponential plus the round-event share jumps.
-
-    Three independent seed streams (`:pe_risk_valuation`, `:pe_risk_rounds`, `:pe_risk_mint`)
-    so each generative quantity is uncorrelated with the others; mixing on the same seed
-    stream would couple them artificially. Round events are sampled per-rollout via Bernoulli
-    thinning at a possibly state-dependent hazard.
-
-    `valuation[:, 0] = V0` and `shares[:, 0] = shares0` exactly; the latent_mark `current_mark *
-    (V/V0) / (shares/shares0)` therefore equals `current_mark` at month 0 for every rollout.
-    """
-
+    horizon_months = request.horizon_months
     primary = issuer.primary_round_config
     employee = issuer.employee_mint_config
     assert primary is not None
@@ -992,7 +920,7 @@ def _sample_company_valuation_and_shares_with_rounds_vectorized(
     shares0 = issuer.shares_outstanding_initial
     assert v0 is not None
     assert shares0 is not None
-    rollout_count = len(valuation_seeds)
+    rollout_count = request.rollout_count
     shape = (rollout_count, horizon_months + 1)
     valuation = np.empty(shape, dtype=np.float64)
     shares = np.empty(shape, dtype=np.float64)
@@ -1001,12 +929,9 @@ def _sample_company_valuation_and_shares_with_rounds_vectorized(
     if horizon_months == 0:
         return valuation, shares
 
-    valuation_rng = np.random.default_rng(_seed_from_rollout_seeds(valuation_seeds))
-    round_rng = np.random.default_rng(_seed_from_rollout_seeds(round_seeds))
-    mint_rng = np.random.default_rng(_seed_from_rollout_seeds(mint_seeds))
-
-    v_shocks = valuation_rng.standard_t(df=issuer.valuation_student_t_nu, size=(rollout_count, horizon_months))
-    v_shocks *= issuer.valuation_monthly_log_return_sigma
+    v_shocks = _valuation_shocks(issuer_id, issuer, request)
+    round_rng = _issuer_rng(issuer_id, request, "rounds")
+    mint_rng = _issuer_rng(issuer_id, request, "mint")
 
     # Per-rollout employee mint rate `m_r`, LogNormal-around-mature. `dS/dt = m_r * S` between
     # events, so per-month multiplicative factor is `(1 + m_r) ** (1/12)`. The optional
@@ -1052,8 +977,8 @@ def _sample_company_valuation_and_shares_with_rounds_vectorized(
         if v_reversion is None:
             drift_v = issuer.valuation_monthly_log_return_mu
         else:
-            drift_v = _scale_reverting_drift(
-                log_v, mu_mature=issuer.valuation_monthly_log_return_mu, reversion=v_reversion
+            drift_v = _scale_reverting_rate(
+                log_v, rate_mature=issuer.valuation_monthly_log_return_mu, reversion=v_reversion
             )
         log_v = log_v + drift_v + v_shocks[:, m]
 
@@ -1153,8 +1078,7 @@ def _dilution_factor(
     for every rollout without changing valuation or observation draws.
     """
 
-    dilution_seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_dilution")
-    rng = np.random.default_rng(_seed_from_rollout_seeds(dilution_seeds))
+    rng = _issuer_rng(issuer_id, request, "dilution")
     z = rng.standard_normal(request.rollout_count)
     rate = issuer.annual_dilution_rate * np.exp(issuer.annual_dilution_rate_log_sigma * z)
     months = np.arange(request.horizon_months + 1, dtype=np.float64)
@@ -1194,13 +1118,14 @@ def _noisy_mark_vectorized(
     return values * np.exp(rng.normal(loc=log_noise_mu, scale=log_noise_sigma, size=values.shape))
 
 
-def _seed_from_rollout_seeds(seeds: tuple[int, ...]) -> int:
-    """Deterministic uint64 seed mixed from a sequence of arbitrary-precision ints."""
+def _issuer_rng(issuer_id: IssuerId, request: ExogenousSamplingRequest, stream: str) -> np.random.Generator:
+    """One generator per stream. Each draw depends on the entire ordered batch of seeds."""
 
+    seeds = derive_stream_rollout_seeds(request.rollout_seeds, stream_id=f"{issuer_id}:pe_risk_{stream}")
     digest = hashlib.sha256()
     for seed in seeds:
         digest.update(int(seed).to_bytes(32, "big", signed=False))
-    return int.from_bytes(digest.digest()[:8], "big")
+    return np.random.default_rng(int.from_bytes(digest.digest()[:8], "big"))
 
 
 def _monthly_probability(annual_probability: float) -> float:
