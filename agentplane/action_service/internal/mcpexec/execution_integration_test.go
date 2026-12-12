@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -42,7 +43,7 @@ func TestAnAllowedExecutionCallsTheToolOnceAndKeepsItsWholeAnswer(t *testing.T) 
 	}))
 	f, _, _ := offered(t, server, nil, executorTiming(), "test_echo")
 
-	request := f.await(t, f.allowed(t, "test_echo", `{"text": "test text"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	request := f.Await(t, f.allowed(t, "test_echo", `{"text": "test text"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	jsonassert.SameValue(t, request.Execution.Result, json.RawMessage(`{
 		"_meta": {"test": "test-meta"},
 		"content": [{"type": "text", "text": "test text"}, {"type": "image", "data": "dGVzdA==", "mimeType": "image/png"}],
@@ -74,11 +75,11 @@ func TestAToolsErrorResultIsItsAnswerUnlessItCannotTellTheOutcome(t *testing.T) 
 			server := newServer()
 			server.AddTool(&mcp.Tool{Name: "test_tool", InputSchema: objectSchema}, answering(tool, test.answer))
 			f, _, _ := offered(t, server, nil, executorTiming(), "test_tool")
-			request := f.await(t, f.allowed(t, "test_tool", `{}`), test.state)
+			request := f.Await(t, f.allowed(t, "test_tool", `{}`), test.state)
 			if test.state == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
 				jsonassert.SameValue(t, request.Execution.Result, json.RawMessage(`{"content": [{"type": "text", "text": "test failure"}],
 					"isError": true}`))
-			} else if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
+			} else if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
 				t.Errorf("kind %v", kind)
 			}
 			if made := tool.made(); len(made) != 1 {
@@ -94,7 +95,7 @@ func TestExecutionsReuseSupervisedDiscovery(t *testing.T) {
 	server.AddTool(&mcp.Tool{Name: "test_echo", InputSchema: textSchema}, answering(echo, textResult("ok")))
 	f, u, _ := offered(t, server, &mcp.StreamableHTTPOptions{Stateless: true}, executorTiming(), "test_echo")
 	for range 3 {
-		f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+		f.Await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	}
 	if got, lists := len(echo.made()), u.lists.Load(); got != 3 || lists != 1 {
 		t.Fatalf("tools/call = %d, tools/list = %d, want three calls and only initial discovery", got, lists)
@@ -112,11 +113,11 @@ func TestExecutionChecksTheRediscoveredSchema(t *testing.T) {
 	)}, answering(echo, textResult("ok")))
 	awaitGroup(t, s.groups, func(g *catalog.Group) bool { return g.Actions["test_echo"].Description == "changed" })
 	// The fixture writes directly to the store, as if the arguments were admitted before the change.
-	request := f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA {
+	request := f.Await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA {
 		t.Errorf("kind %v", kind)
 	}
-	f.await(t, f.allowed(t, "test_echo", `{"text":1}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, f.allowed(t, "test_echo", `{"text":1}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	if got, lists := len(echo.made()), u.lists.Load(); got != 1 || lists != 2 {
 		t.Fatalf("tools/call = %d, tools/list = %d, want one call and two discoveries", got, lists)
 	}
@@ -132,7 +133,7 @@ func TestAnExecutionForwardsObjectArgumentsWithThePublishedSchemaWarning(t *test
 	if group(t, s.groups).Actions["test_echo"].InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		t.Fatal("expected an input schema warning")
 	}
-	f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	if got := len(echo.made()); got != 1 {
 		t.Fatalf("the backend received %d calls, want 1", got)
 	}
@@ -162,13 +163,13 @@ func TestASessionThatFailsUnderACallEndsItUnknownAndIsReplaced(t *testing.T) {
 	// The call's connection breaks: the server may have run the tool, so the Execution cannot tell and is never
 	// replayed.
 	u.http.CloseClientConnections()
-	if kind := errorKind(t, f.await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
+	if kind := dispatchtest.ErrorKind(t, f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
 		t.Errorf("kind %v", kind)
 	}
 	// The server closes the failed session once the tool it still runs returns.
 	g.open()
 	awaitGroup(t, s.groups, offering("test_echo", "test_hang"))
-	f.await(t, f.allowed(t, "test_echo", `{"text": "test text"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, f.allowed(t, "test_echo", `{"text": "test text"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	close(sessions)
 	var called []string
 	for session := range sessions {
@@ -221,10 +222,10 @@ func TestALeaseLostDuringValidationStopsTheExecutionBeforeTheCall(t *testing.T) 
 		`UPDATE action_execution SET lease_expires_at = now() WHERE request_id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	f.await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)
+	f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)
 	check.open()
 	// The worker records the Execution's own outcome over the sweep's once Execute has returned.
-	request := f.awaitRequest(t, id, func(request store.ActionRequest) bool { return request.Execution.ReconciledAt != nil })
+	request := f.AwaitRequest(t, id, "reconciliation", func(request store.ActionRequest) bool { return request.Execution.ReconciledAt != nil })
 	if request.State != action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN || len(echo.made()) != 0 {
 		t.Errorf("the request is %s and the tool was called %d times", request.State, len(echo.made()))
 	}
@@ -246,8 +247,8 @@ func TestInvalidationWhileCheckingCredentialsFencesDispatch(t *testing.T) {
 	listing.open()
 	awaitGroup(t, s.groups, offering("test_echo"))
 	check.open()
-	request := f.await(t, id, action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
+	request := f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
 		t.Fatalf("kind %v, calls %d", kind, len(echo.made()))
 	}
 }
@@ -257,14 +258,14 @@ func TestChangedCredentialCannotUsePriorDiscoveryWithoutANotification(t *testing
 	listing := u.holdNextList()
 	defer listing.open()
 	f.link(t, testGroup, "test-new-account", nil, nil)
-	request := f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
+	request := f.Await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_MCP_UNAVAILABLE || len(echo.made()) != 0 {
 		t.Fatalf("kind %v, calls %d", kind, len(echo.made()))
 	}
 	listing.awaitStarted(t)
 	listing.open()
 	awaitGroup(t, s.groups, offering("test_echo"))
-	f.await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, f.allowed(t, "test_echo", `{"text":"hello"}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	if got := len(echo.made()); got != 1 {
 		t.Fatalf("calls after rediscovery = %d", got)
 	}
@@ -284,8 +285,8 @@ func TestAnExecutionPastItsDeadlineEndsUnknown(t *testing.T) {
 	f, _, _ := offered(t, server, nil, timing, "test_hang")
 
 	// The lease renews for as long as the call runs: only the deadline ends it.
-	request := f.await(t, f.allowed(t, "test_hang", `{}`), action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)
-	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
+	request := f.Await(t, f.allowed(t, "test_hang", `{}`), action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN)
+	if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN {
 		t.Errorf("kind %v", kind)
 	}
 }
@@ -308,7 +309,7 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 	awaitGroup(t, groups, offering("test_echo"))
 	timing := workerTiming()
 	timing.Lease = 600 * time.Millisecond
-	timing.Drain = awaitBound
+	timing.Drain = dispatchtest.AwaitBound
 	w := f.work(t, groups, s.Executor, timing)
 
 	id := f.allowed(t, "test_echo", `{"text": "test text"}`)
@@ -323,7 +324,7 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 	s.stop()
 
 	// The call outlives the lease it was claimed with, and the executor keeps proving itself alive.
-	eventually.Within(t, awaitBound, func() (bool, string) {
+	eventually.Within(t, dispatchtest.AwaitBound, func() (bool, string) {
 		var expires, heartbeat time.Time
 		if err := f.db.QueryRowContext(t.Context(), `
 			SELECT
@@ -335,10 +336,10 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 		alive := heartbeat.After(drained)
 		return renewed && alive, fmt.Sprintf("lease renewed past its window: %t; executor heartbeat since: %t", renewed, alive)
 	})
-	if expired, err := f.store.ExpireStaleLeases(t.Context(), time.Second); err != nil || len(expired) != 0 {
+	if expired, err := f.Store.ExpireStaleLeases(t.Context(), time.Second); err != nil || len(expired) != 0 {
 		t.Errorf("the sweep ended %v, %v", expired, err)
 	}
-	if request := f.get(t, id); request.State != action_servicepb.ActionState_ACTION_STATE_RUNNING {
+	if request := f.Get(t, id); request.State != action_servicepb.ActionState_ACTION_STATE_RUNNING {
 		t.Errorf("the request is %s", request.State)
 	}
 	health := group(t, groups).Health
@@ -352,14 +353,14 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 	}
 
 	g.open()
-	request := f.await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	request := f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	jsonassert.SameValue(t, request.Execution.Result, json.RawMessage(`{"content": [{"type": "text", "text": "test text"}]}`))
 	if len(echo.made()) != 1 {
 		t.Errorf("the tool was called %d times", len(echo.made()))
 	}
 	select {
 	case <-s.done:
-	case <-time.After(awaitBound):
+	case <-time.After(dispatchtest.AwaitBound):
 		t.Fatal("the executor did not stop once the call ended")
 	}
 	if health := group(t, groups).Health; health.State != action_servicepb.McpLifecycle_MCP_LIFECYCLE_STOPPED {
@@ -381,8 +382,8 @@ func TestPatternEvaluationFailureIsInternal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := f.await(t, f.allowed(t, "test_tool", string(args)), action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if kind := errorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
+	request := f.Await(t, f.allowed(t, "test_tool", string(args)), action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := dispatchtest.ErrorKind(t, request); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
 		t.Errorf("kind %v, want internal", kind)
 	}
 	if got := calls.made(); len(got) != 0 {

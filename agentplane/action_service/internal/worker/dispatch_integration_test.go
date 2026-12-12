@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
@@ -22,12 +23,12 @@ func TestAnAllowedRequestRunsOnceAndItsOutcomeIsRecorded(t *testing.T) {
 	// Allowed before the worker listens, so only its first read finds it.
 	first := f.allowed(t, "first")
 	e := &executor{step: succeed}
-	run(t, f.store, e, testTiming(), f.dispatches(t))
-	f.await(t, first, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	run(t, f.Store, e, testTiming(), f.dispatches(t))
+	f.Await(t, first, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 
 	// Allowed once the worker waits, so only the dispatch notification wakes it.
 	second := f.allowed(t, "second")
-	got := f.await(t, second, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	got := f.Await(t, second, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	jsonassert.SameValue(t, got.Execution.Result, echoed)
 	if ran := e.ran(); !slices.Equal(ran, []uuid.UUID{first, second}) {
 		t.Errorf("ran %v, want %v", ran, []uuid.UUID{first, second})
@@ -35,11 +36,11 @@ func TestAnAllowedRequestRunsOnceAndItsOutcomeIsRecorded(t *testing.T) {
 	e.mu.Lock()
 	payload := e.runs[1]
 	e.mu.Unlock()
-	if recorded, _ := payload.Caller.(store.ServiceAccountCaller); payload.Action != actionIdentity || recorded.Account != caller.Account {
+	if recorded, _ := payload.Caller.(store.ServiceAccountCaller); payload.Action != actionIdentity || recorded.Account != dispatchtest.Caller.Account {
 		t.Errorf("the executor ran %+v", payload)
 	}
 	jsonassert.SameValue(t, payload.Arguments, json.RawMessage(`{"key": "second"}`))
-	events, err := f.store.Events(t.Context(), second, operator, store.EventsFilter{})
+	events, err := f.Store.Events(t.Context(), second, dispatchtest.Operator, store.EventsFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,16 +65,16 @@ func TestStoredProfileFieldsRemainReadableWithoutDispatchingUnknownModes(t *test
 	}
 
 	e := &executor{step: succeed}
-	run(t, f.store, e, testTiming(), f.dispatches(t))
-	accepted := f.await(t, known, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	run(t, f.Store, e, testTiming(), f.dispatches(t))
+	accepted := f.Await(t, known, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	if got := accepted.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY {
 		t.Fatalf("known mode with additive field = %v", got)
 	}
-	refused := f.await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
+	refused := f.Await(t, future, action_servicepb.ActionState_ACTION_STATE_FAILED)
 	if got := refused.ExecutionProfile.Proto(); got.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_UNSPECIFIED || got.GetId() != "stored-profile" {
 		t.Fatalf("future profile receipt = %v", got)
 	}
-	if got := errorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
+	if got := dispatchtest.ErrorKind(t, refused); got != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
 		t.Fatalf("future profile error = %s", got)
 	}
 	if ran := e.ran(); !slices.Equal(ran, []uuid.UUID{known}) {
@@ -93,17 +94,17 @@ func TestEveryWakeupRereadsEveryPendingRequest(t *testing.T) {
 	f := newFixture(t)
 	wakeups := make(chan struct{}, 1)
 	e := &executor{step: succeed}
-	run(t, f.store, e, testTiming(), wakeups)
+	run(t, f.Store, e, testTiming(), wakeups)
 	seen := f.allowed(t, "seen")
 	wakeups <- struct{}{}
 	// Whichever read found it, the wakeup was spent on it: the worker reads again only on the next.
-	f.await(t, seen, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, seen, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 
 	lost := f.allowed(t, "lost")
 	woken := f.allowed(t, "woken")
 	wakeups <- struct{}{}
-	f.await(t, lost, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
-	f.await(t, woken, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, lost, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, woken, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	if ran := e.ran(); len(ran) != 3 || !slices.Contains(ran, lost) || !slices.Contains(ran, woken) {
 		t.Errorf("ran %v", ran)
 	}
@@ -128,7 +129,7 @@ func TestAFailedClaimIsRetriedWithoutAnotherWakeup(t *testing.T) {
 	f.awaitCount(t, 1, lockWaiters)
 	f.awaitCount(t, 0, lockWaiters)
 	release()
-	f.await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 }
 
 func TestAnExecutionWaitsForItsExecutorToBeReady(t *testing.T) {
@@ -137,16 +138,16 @@ func TestAnExecutionWaitsForItsExecutorToBeReady(t *testing.T) {
 	wakeups := make(chan struct{}, 1)
 	e := &executor{step: succeed}
 	e.unready.Store(true)
-	r := run(t, f.store, e, testTiming(), wakeups)
-	eventually.Within(t, awaitBound, func() (bool, string) { return e.routed.Load() > 0, "the worker never routed the request" })
+	r := run(t, f.Store, e, testTiming(), wakeups)
+	eventually.Within(t, dispatchtest.AwaitBound, func() (bool, string) { return e.routed.Load() > 0, "the worker never routed the request" })
 	r.awaitIdle(t)
-	if got := f.get(t, id); got.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED || !slices.Equal(f.pending(t), []uuid.UUID{id}) {
+	if got := f.Get(t, id); got.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED || !slices.Equal(f.pending(t), []uuid.UUID{id}) {
 		t.Fatalf("a request whose executor is not ready is %s", got.State)
 	}
 
 	e.unready.Store(false)
 	wakeups <- struct{}{}
-	f.await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 }
 
 // The wakeup that says the Executor is ready can come while a dispatch that found it unready is still under way.
@@ -157,16 +158,16 @@ func TestAWakeupDuringADispatchRunsTheRequestOnceTheDispatchEnds(t *testing.T) {
 	e.unready.Store(true)
 	held := &heldRoute{executor: e, routing: make(chan struct{}), resume: make(chan struct{})}
 	wakeups := make(chan struct{}, 1)
-	run(t, f.store, held, testTiming(), wakeups)
+	run(t, f.Store, held, testTiming(), wakeups)
 	<-held.routing
 
 	e.unready.Store(false)
 	probe := f.allowed(t, "probe")
 	wakeups <- struct{}{}
 	// The read after the wakeup found parked under way, then started the younger probe.
-	f.await(t, probe, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, probe, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	close(held.resume)
-	f.await(t, parked, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	f.Await(t, parked, action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 }
 
 // heldRoute routes like its executor, but holds the first Route until resume closes, answering as things stood when
@@ -194,12 +195,12 @@ func (unrouted) Route(store.ActionIdentity) (Executor, bool) { return nil, false
 func TestAnActionNoExecutorRunsFailsOnceStarted(t *testing.T) {
 	f := newFixture(t)
 	id := f.allowed(t, "unsupported")
-	run(t, f.store, unrouted{}, testTiming(), nil)
-	got := f.await(t, id, action_servicepb.ActionState_ACTION_STATE_FAILED)
-	if kind := errorKind(t, got); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
+	run(t, f.Store, unrouted{}, testTiming(), nil)
+	got := f.Await(t, id, action_servicepb.ActionState_ACTION_STATE_FAILED)
+	if kind := dispatchtest.ErrorKind(t, got); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
 		t.Errorf("kind %v", kind)
 	}
-	events, err := f.store.Events(t.Context(), id, operator, store.EventsFilter{})
+	events, err := f.Store.Events(t.Context(), id, dispatchtest.Operator, store.EventsFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,9 +250,9 @@ func TestWhatTheExecutorAnswersIsWhatTheExecutionRecords(t *testing.T) {
 			step := func(context.Context, store.ExecutionRequest, *Lease) (store.ExecutionOutcome, error) {
 				return test.answer()
 			}
-			run(t, f.store, &executor{step: step}, testTiming(), nil)
-			got := f.await(t, id, test.state)
-			if kind := errorKind(t, got); kind != test.kind {
+			run(t, f.Store, &executor{step: step}, testTiming(), nil)
+			got := f.Await(t, id, test.state)
+			if kind := dispatchtest.ErrorKind(t, got); kind != test.kind {
 				t.Errorf("kind %v, want %v", kind, test.kind)
 			}
 		})
