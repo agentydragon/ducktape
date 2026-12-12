@@ -34,8 +34,9 @@ The names below use Prometheus unit and counter suffixes.
   Headers and raw transport reads still commit separately before parsing.
 - `sampler_evidence_phase_seconds` splits writes by phase. begin_and_name includes
   pool acquisition, BEGIN and transaction naming. owner_lock includes the header
-  query. attempt checks the lease and may renew it. session loads session state.
-  append includes journal writes and observation handling. commit includes
+  query. attempt_and_session combines the DB-clock lease check and optional renewal
+  with the narrow session-state lock/read. append includes journal writes and
+  observation handling. commit includes
   transaction teardown. journal_seal measures individual sealing attempts across
   **all** journal writes and overlaps append. Do not sum these histograms.
 - `sampler_sampling_result_to_cell_dispatch_seconds` and
