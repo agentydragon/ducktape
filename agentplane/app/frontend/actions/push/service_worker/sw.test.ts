@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { TextDecoder, TextEncoder } from "node:util";
 import { URLSearchParams } from "node:url";
 import { runInNewContext } from "node:vm";
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -313,50 +313,71 @@ describe("service worker notifications", () => {
     expect(retracted.actions).toHaveLength(2);
   });
 
-  it("shows the exact Environment before approval and rechecks it on click", async () => {
-    const target = { namespace: "test", name: "box", uid: "uid-1" };
-    const pending = actionRequest({
-      action: { group: "environments", name: "get" },
-      title: "Inspect environment",
-      description: "Read its configuration",
-      arguments: { target },
-    });
+  const target = { namespace: "test", name: "box", uid: "uid-1" };
+  it.each<{
+    group: string;
+    name: string;
+    profile: string;
+    input: JsonObject;
+    change: JsonObject;
+    scope: string;
+  }>([
+    {
+      group: "environments",
+      name: "get",
+      profile: "inventory",
+      input: { target },
+      change: { target: { ...target, other: true } },
+      scope: "test/box · UID uid-1",
+    },
+    {
+      group: "environments",
+      name: "list",
+      profile: "inventory",
+      input: { limit: 25, page_token: "opaque-token" },
+      change: { limit: 101 },
+      scope: "Up to 25 environments · next page",
+    },
+    {
+      group: "history",
+      name: "read_session_events",
+      profile: "action_service",
+      input: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
+      change: { all_sessions: true },
+      scope: "Session session-1 · up to 30 events after 9007199254740993",
+    },
+    {
+      group: "sessions",
+      name: "list_sessions",
+      profile: "action_service",
+      input: { limit: 0, page_token: "opaque-next-page" },
+      change: { all_sessions: true },
+      scope: "sessions/list_sessions · Sessions · up to 50 · next page",
+    },
+  ])("rechecks the full scope of $group/$name on approval", async ({ group, name, profile, input, change, scope }) => {
+    const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: input });
     pending.executionProfile = create(ExecutionProfileSchema, {
-      id: "inventory",
+      id: profile,
       mode: ExecutionProfileMode.ACTION_SERVICE,
     });
     const worker = loadWorker();
     worker.setPending([pending]);
     const notice = await show(worker);
-    expect(notice.body).toContain("test/box · UID uid-1");
-    expect(notice.body).toContain("inventory · Agentplane Action Service workload");
-    expect(notice.actions).toBeDefined();
-    await click(worker, notice.data, "approve");
-    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
-    pending.arguments = { target: { ...target, other: true } };
-    await click(worker, notice.data, "approve");
-    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
-  });
+    expect(notice.body).toContain(scope);
+    expect(notice.body).toContain(`${profile} · Agentplane Action Service workload`);
+    if (typeof input.page_token === "string") expect(notice.body).not.toContain(input.page_token);
+    expect(notice.actions).toHaveLength(2);
 
-  it("shows the inventory limit without revealing the opaque cursor", async () => {
-    const pending = actionRequest({
-      action: { group: "environments", name: "list" },
-      title: "List",
-      description: "Read a page",
-      arguments: { limit: 25, page_token: "opaque-token" },
-    });
-    pending.executionProfile = create(ExecutionProfileSchema, {
-      id: "inventory",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
-    const worker = loadWorker();
-    worker.setPending([pending]);
-    const notice = await show(worker);
-    expect(notice.body).toContain("Up to 25 environments · next page");
-    expect(notice.body).not.toContain("opaque-token");
-    expect(notice.actions).toBeDefined();
-    pending.arguments = { limit: 101 };
+    const decisions = () => worker.requests.filter((request) => request.options?.method === "POST");
+    await click(worker, notice.data, "approve");
+    expect(decisions()).toHaveLength(1);
+    expect(worker.windows).toEqual([]);
+
+    pending.arguments = { ...input, ...change };
     expect((await show(worker)).actions).toBeUndefined();
+    await click(worker, notice.data, "approve");
+    expect(decisions()).toHaveLength(1);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
   it("requires full review for a resume even without a profile", async () => {
@@ -364,61 +385,14 @@ describe("service worker notifications", () => {
       action: { group: "environments", name: "resume" },
       title: "Resume",
       description: "Wake the environment",
-      arguments: { target: { namespace: "test", name: "box", uid: "uid-1" }, resume_token: "wake" },
+      arguments: { target, resume_token: "wake" },
     });
     const worker = loadWorker();
     worker.setPending([pending]);
     expect((await show(worker)).actions).toBeUndefined();
   });
 
-  it("approves a profiled History page only while its complete scope is understood", async () => {
-    const pending = actionRequest({
-      action: { group: "history", name: "read_session_events" },
-      title: "Inspect events",
-      description: "Check progress",
-      arguments: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
-    });
-    pending.executionProfile = create(ExecutionProfileSchema, {
-      id: "action_service",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
-    const worker = loadWorker();
-    worker.setPending([pending]);
-    const notice = await show(worker);
-    expect(notice.body).toContain("Session session-1 · up to 30 events after 9007199254740993");
-    expect(notice.body).toContain("action_service · Agentplane Action Service workload");
-    expect(notice.actions).toBeDefined();
-    await click(worker, notice.data, "approve");
-    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
-    pending.arguments = { ...pending.arguments, all_sessions: true };
-    expect((await show(worker)).actions).toBeUndefined();
-    await click(worker, notice.data, "approve");
-    expect(worker.requests.filter((r) => r.options?.method === "POST")).toHaveLength(1);
-  });
-
-  it("approves a profiled Session read only while its complete scope is understood", async () => {
-    const pending = actionRequest({
-      action: { group: "sessions", name: "list_sessions" },
-      title: "Review Sessions",
-      description: "Check the visible Session records.",
-      arguments: { limit: 0, page_token: "opaque-next-page" },
-    });
-    pending.executionProfile = create(ExecutionProfileSchema, {
-      id: "action_service",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
-    const worker = loadWorker();
-    worker.setPending([pending]);
-
-    const notice = await show(worker);
-    expect(notice.body).toContain("sessions/list_sessions · Sessions · up to 50 · next page");
-    expect(notice.actions).toBeDefined();
-
-    pending.arguments = { limit: 0, page_token: "opaque-next-page", all_sessions: true };
-    expect((await show(worker)).actions).toBeUndefined();
-  });
-
-  it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
+  function profiledModelChange(): ActionRequest {
     const pending = actionRequest({
       action: { group: "sessions", name: "change_model" },
       title: "Use the operator model",
@@ -430,6 +404,11 @@ describe("service worker notifications", () => {
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
     });
+    return pending;
+  }
+
+  it("shows profile approvals without push decision buttons and opens that request for full review", async () => {
+    const pending = profiledModelChange();
     const worker = loadWorker();
     worker.setPending([pending]);
 
@@ -472,17 +451,7 @@ describe("service worker notifications", () => {
   });
 
   it("routes an old profile notification to full review instead of posting its stale decision", async () => {
-    const pending = actionRequest({
-      action: { group: "sessions", name: "change_model" },
-      title: "Use the operator model",
-      description: "Set the Session model for the next turns.",
-      arguments: { session_id: "session-1", model: "model-1" },
-    });
-    pending.executionProfile = create(ExecutionProfileSchema, {
-      id: "action_service",
-      description: "Use the Action Service workload authority.",
-      mode: ExecutionProfileMode.ACTION_SERVICE,
-    });
+    const pending = profiledModelChange();
     const worker = loadWorker();
     worker.setPending([pending]);
     await click(worker, { ...showMessage, action_id: pending.id }, "approve");
