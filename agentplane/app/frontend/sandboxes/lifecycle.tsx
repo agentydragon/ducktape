@@ -35,16 +35,18 @@ export function deleting(sandbox: EnvironmentDescriptor): boolean {
 }
 
 export function SuspendResume({
+  stale = false,
   sandbox,
   onAct,
 }: {
   sandbox: EnvironmentDescriptor;
+  stale?: boolean;
   onAct: (action: "suspend" | "resume") => void;
 }): JSX.Element {
   const mode = sandboxOperatingMode(sandbox);
   const resume = mode === "Suspended";
   const modeUnknown = mode === null;
-  const disabled = deleting(sandbox) || modeUnknown;
+  const disabled = stale || deleting(sandbox) || modeUnknown;
   const label = deleting(sandbox)
     ? "Sandbox deleting"
     : modeUnknown

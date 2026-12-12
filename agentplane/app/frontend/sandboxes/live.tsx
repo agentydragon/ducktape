@@ -83,7 +83,7 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
   const stream = useStreamStatus("Sandboxes", connection, stalled);
   const live: Live<EnvironmentDescriptor[]> = {
     snapshot,
-    health: snapshot === null ? null : { healthy: true, failing: {} },
+    health: snapshot === null ? null : { healthy: ready, failing: {} },
     stream,
   };
   return (

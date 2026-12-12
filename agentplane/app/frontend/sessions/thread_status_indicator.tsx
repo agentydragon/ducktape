@@ -15,15 +15,22 @@ export function ThreadStatusIndicator({
   status,
   live = false,
   closed = false,
+  stale = false,
 }: {
   kind: ThreadStatusKind;
   label: string;
   status?: MailboxStatus;
   live?: boolean;
   closed?: boolean;
+  stale?: boolean;
 }): JSX.Element {
   return (
-    <span className="agentplane-thread-status-indicator" data-status={kind} aria-label={label}>
+    <span
+      className="agentplane-thread-status-indicator"
+      data-status={kind}
+      data-stale={stale || undefined}
+      aria-label={label}
+    >
       <IconWithBadges
         lowerStart={
           closed && (

@@ -314,10 +314,32 @@ it("watches activity only for the open Thread and switches it when navigation ch
 });
 
 it("marks Dispatcher activity stale when the inventory watch reconnects", async () => {
-  const { probe, inventory } = await liveThread((live) => String(live.snapshot?.activity_current));
-  expect(probe.textContent).toBe("true");
+  const { probe, inventory, value } = await liveThread((live) =>
+    [
+      live.snapshot?.activity_current,
+      live.snapshot?.threads[0]?.session?.identity?.name ??
+        (live.snapshot?.threads[0]?.session ? "original" : "missing"),
+    ].join(":")
+  );
+  expect(probe.textContent).toBe("true:original");
   await act(async () =>
     inventory.onConnection({ phase: "reconnecting", since: 0, attempt: 1, lastError: "disconnected" })
   );
-  expect(probe.textContent).toBe("false");
+  expect(probe.textContent).toBe("false:original");
+  await act(async () => {
+    inventory.onOpen(true);
+    inventory.onConnection({ phase: "live", since: 1 });
+  });
+  await act(async () =>
+    inventory.onFrame(
+      create(WatchSessionsResponseSchema, {
+        frame: { case: "session", value: { sessionId: value.metadata.threadId, identity: { name: "updated" } } },
+      })
+    )
+  );
+  expect(probe.textContent).toBe("false:original");
+  await act(async () =>
+    inventory.onFrame(create(WatchSessionsResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+  );
+  expect(probe.textContent).toBe("true:updated");
 });
