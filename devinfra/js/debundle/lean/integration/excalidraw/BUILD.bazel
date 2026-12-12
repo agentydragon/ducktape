@@ -93,54 +93,50 @@ js_test(
     },
 )
 
+_STATEMENT_DATA = [
+    "//devinfra/js/debundle/excalidraw:bundle",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
+    "//devinfra/js/debundle/lean/native_js:native_js",
+    "//devinfra/js/debundle/lean/native_js:parse_module",
+]
+
+_STATEMENT_ENV = {
+    "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+    "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+}
+
+_ORDER_DATA = _STATEMENT_DATA + [
+    "//devinfra/js/debundle/lean:observe_module",
+    "//devinfra/js/debundle/lean:operations",
+]
+
+_OPERATIONS_ENV = dict(
+    _STATEMENT_ENV,
+    OPERATIONS = "$(rootpath //devinfra/js/debundle/lean:operations)",
+)
+
 js_test(
     name = "react_interop_order_test",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _ORDER_DATA,
     entry_point = "react_interop_order_test.mjs",
-    env = {
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-    },
+    env = _OPERATIONS_ENV,
 )
 
 js_test(
     name = "bounds_cache_write_test",
-    data = [
-        ":field_helper_test_runner",
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _ORDER_DATA + [":field_helper_test_runner"],
     entry_point = "bounds_cache_write_test.mjs",
-    env = {
-        "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-    },
+    env = dict(
+        _OPERATIONS_ENV,
+        FIELD_HELPER_TEST = "$(rootpath :field_helper_test_runner)",
+    ),
 )
 
 js_test(
     name = "icon_exception_order_test",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _ORDER_DATA,
     entry_point = "icon_exception_order_test.mjs",
-    env = {
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-    },
+    env = _OPERATIONS_ENV,
 )
 
 js_test(
@@ -158,17 +154,9 @@ js_test(
 js_test(
     name = "operations_browser_entry_test",
     size = "medium",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _STATEMENT_DATA + ["//devinfra/js/debundle/lean:operations"],
     entry_point = "operations_browser_entry_test.mjs",
-    env = {
-        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-    },
+    env = _OPERATIONS_ENV,
 )
 
 test_runner(
@@ -360,14 +348,10 @@ js_test(
 js_test(
     name = "roughjs_terminal_exports_test",
     size = "medium",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _STATEMENT_DATA,
     entry_point = "roughjs_terminal_exports_test.mjs",
     env = dict(
-        EXCALIDRAW_OUTPUTS = "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        _STATEMENT_ENV,
         NODE_OPTIONS = "--experimental-vm-modules",
     ),
 )

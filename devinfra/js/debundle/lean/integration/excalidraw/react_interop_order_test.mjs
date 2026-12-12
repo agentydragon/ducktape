@@ -4,20 +4,19 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
 
 function readChunk(file) {
-  const text = readFileSync(path.join(bundle, file), "utf8");
-  const { ast } = parseModule(text, acorn.parse);
+  const ast = parseModule(path.join(bundle, file));
   const units = topLevelStatements(ast);
   const decl = (ordinal) => units[ordinal].node.declarations[0];
   const emit = (ordinal) => {
     const { start, end } = decl(ordinal);
-    return `${units[ordinal].node.kind} ${text.slice(start, end)};`;
+    return `${units[ordinal].node.kind} ${ast.sourceText.slice(start, end)};`;
   };
   return { ast, decl, emit };
 }

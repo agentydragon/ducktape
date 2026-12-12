@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { acorn, eslintScope } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const entry = "chunk-X4ON7R5K.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -15,7 +15,7 @@ assert.equal(
   createHash("sha256").update(bytes).digest("hex"),
   "385d6b35fb88d57a77c6e3b6e85fbf21cd308fc75ce139da2cf0103f414cba92"
 );
-const units = topLevelStatements(parseModule(bytes.toString(), acorn.parse, eslintScope).ast);
+const units = topLevelStatements(parseModule(source));
 assert.equal(units.length, 73);
 const { node } = units[72];
 assert.equal(node.type, "ExportNamedDeclaration");
