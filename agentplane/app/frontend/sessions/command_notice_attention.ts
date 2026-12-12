@@ -11,6 +11,23 @@ import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./co
 import type { LocalCommand } from "./local_commands";
 import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 
+/** Read immediately and on return to the tab. Superseded reads must ignore late results. */
+export function refreshNoticeReads(read: (signal: AbortSignal) => void): () => void {
+  let request = new AbortController();
+  read(request.signal);
+  const refresh = () => {
+    if (document.visibilityState !== "visible") return;
+    request.abort();
+    request = new AbortController();
+    read(request.signal);
+  };
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    document.removeEventListener("visibilitychange", refresh);
+    request.abort();
+  };
+}
+
 type Receipt = { commandId: string; receiptVersion?: bigint };
 
 export function noticeKey(receipt: Receipt): string {
@@ -134,14 +151,10 @@ export function useNoticeAcknowledgements(
           : { commandId, outcomeCursor: BigInt(outcomeCursor) }
       );
     });
-    let request: AbortController | undefined;
-    const refresh = () => {
-      request?.abort();
-      const controller = new AbortController();
-      request = controller;
-      getCommandNoticeAcknowledgements(sessionId, notices, controller.signal)
+    return refreshNoticeReads((signal) => {
+      getCommandNoticeAcknowledgements(sessionId, notices, signal)
         .then((acknowledgements) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setAcknowledged((previous) => {
             // Recorded acknowledgements are additive. A lookup started before a successful
             // mutation can return a page that does not yet include it.
@@ -154,19 +167,10 @@ export function useNoticeAcknowledgements(
           setLookupError(null);
         })
         .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setLookupError(`Could not load acknowledgements. ${displayableError(error)}`);
         });
-    };
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    refresh();
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => {
-      request?.abort();
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
+    });
   }, [sessionId, revisions]);
 
   return {
