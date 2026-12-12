@@ -36,8 +36,8 @@ class CodexMetadataProjector:
     def process_snapshot(self, snapshot: ResticSnapshot, *, refresh_completed: bool = False) -> None:
         refresh_kinds = False
         with self._session_factory() as db, db.begin():
-            row = ensure_snapshot(db, self._machine_id, snapshot, lock=False)
-            if row.codex_metadata_status in FINISHED_METADATA:
+            initial = ensure_snapshot(db, self._machine_id, snapshot, lock=False)
+            if initial.codex_metadata_status in FINISHED_METADATA:
                 if not refresh_completed:
                     return
                 refresh_kinds = bool(
