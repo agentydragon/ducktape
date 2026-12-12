@@ -1,7 +1,7 @@
 //! Guarded native summaries describe both call timing and returned values.
 
 use analysis_vocabulary::provenance::InferenceRule;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 fn split_opts<'a>(source: &'a str, members: &[Member], anonymous: &[&str]) -> FixtureOpts<'a> {
@@ -30,12 +30,7 @@ console.log(typeof registry);
     assert_preserved_entry_output(&fixture, "object\n");
 
     let graph = fixture.dependency_graph();
-    let registry_id = source_unit_for_binding(&graph, "registry");
-    let registry = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == registry_id)
-        .expect("registry source unit");
+    let registry = node_declaring(&graph, "registry");
     let purity = serde_json::to_value(&registry.purity).unwrap();
     assert_eq!(purity["kind"], "not_pure");
 }

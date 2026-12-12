@@ -397,15 +397,7 @@ fn asserted_pure_field_calls_do_not_supply_a_heap_certificate() {
         .with_import_order(&["registry", "residual"]),
     );
     let graph = rejected.dependency_graph();
-    let construction = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "b")
-        })
-        .unwrap();
+    let construction = node_declaring(&graph, "b");
     assert!(construction.purity.is_pure());
     assert!(graph.edges.iter().any(|edge| edge.source == construction.id
         && edge.edge_kind == analysis_model::DepKind::Sequenced));
@@ -433,15 +425,7 @@ fn certified_new_keeps_other_same_statement_constructor_and_argument_effects() {
         .iter()
         .find(|node| node.statement_ordinal.0 == 4)
         .unwrap();
-    let observation = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "missing")
-        })
-        .unwrap();
+    let observation = node_declaring(&graph, "missing");
     assert!(graph.edges.iter().any(|edge| edge.source == mutation.id
         && edge.target == observation.id
         && edge.edge_kind == analysis_model::DepKind::Sequenced));

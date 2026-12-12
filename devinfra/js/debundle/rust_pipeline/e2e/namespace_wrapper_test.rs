@@ -1,7 +1,7 @@
 //! Neutral real-CLI reproducer for imported namespace wrapping.
 
 use analysis_vocabulary::provenance::InferenceRule;
-use debundle_e2e_graph_support::FixtureGraphExt;
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 use std::collections::BTreeSet;
 
@@ -83,15 +83,7 @@ console.log(
 
     assert_preserved_entry_output(&fixture, "0 true true true default,delayed,label ready 1\n");
     let graph = fixture.dependency_graph();
-    let first = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|binding| binding.binding == "first")
-        })
-        .unwrap();
+    let first = node_declaring(&graph, "first");
     let uses = &first.synchronous_execution.as_ref().unwrap().inference_uses;
     let wrapper = uses
         .iter()

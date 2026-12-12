@@ -275,15 +275,7 @@ fn cut_names_the_opaque_barrier_and_its_unknown_call() {
         "adding heap endpoint context must not change the gate verdict: {pure_cycles:#?}"
     );
     let pure_graph = pure_rejected.dependency_graph();
-    let pure_node = pure_graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|b| b.binding == "observed")
-        })
-        .expect("declared-pure wrapper source unit");
+    let pure_node = node_declaring(&pure_graph, "observed");
     let pure_endpoint = serde_json::to_value(pure_node).expect("source unit serializes");
     assert_eq!(pure_endpoint["purity"]["kind"], "pure", "{pure_endpoint}");
     assert_eq!(

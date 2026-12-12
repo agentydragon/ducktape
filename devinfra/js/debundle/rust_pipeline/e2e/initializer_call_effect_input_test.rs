@@ -2,7 +2,7 @@
 //! barrier while unrelated heap writes and retained callback use remain live.
 
 use analysis_vocabulary::provenance::InferenceRule;
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::saved_analysis::staged;
 use debundle_e2e_support::*;
 use spec::input_contracts::InitializerCallEffectiveReplacement;
@@ -511,12 +511,7 @@ fn ordered_imported_callback_factory_transfers_a_retained_result() {
     assert_preserved_entry_output(&without_factory, "initial later 2\n");
     let inferred_graph = without_factory.dependency_graph();
     for binding in ["first", "second"] {
-        let owner_id = source_unit_for_binding(&inferred_graph, binding);
-        let owner = inferred_graph
-            .nodes
-            .iter()
-            .find(|node| node.id == owner_id)
-            .expect("source-inferred wrapper owner");
+        let owner = node_declaring(&inferred_graph, binding);
         assert!(
             owner
                 .synchronous_execution

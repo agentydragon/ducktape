@@ -2,7 +2,7 @@
 //! coercion of operands whose types cannot throw is pure.
 use analysis_model::DepKind;
 use analysis_vocabulary::report_schema::{BindingEffectAuthorityReport, LexicalBindingEffectBody};
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
 use debundle_e2e_support::*;
 
 fn source(import: &str, expression: &str) -> String {
@@ -45,7 +45,7 @@ fn assert_primitive(peer: &str, import: &str, expression: &str, expected: &str) 
         run_fixture_with_graphs(primitive_fixture_opts(&source).with_extra_chunks(&peers));
     assert_preserved_entry_output(&fixture, expected);
     let graph = fixture.dependency_graph();
-    let computed = source_unit_for_binding(&graph, "computed");
+    let computed = node_declaring(&graph, "computed");
     let later = source_unit_for_binding(&graph, "later");
     // External import targets have no node in the single-chunk graph. The emit
     // must retain the import and binary initializer rather than fold its value.
@@ -72,27 +72,22 @@ fn assert_primitive(peer: &str, import: &str, expression: &str, expected: &str) 
         ],
     );
     assert!(!graph.edges.iter().any(|edge| {
-        edge.source == computed
+        edge.source == computed.id
             && edge.target == later
             && edge.edge_kind == DepKind::EagerUse
             && edge.constrains_init_order
     }));
-    let node = graph.nodes.iter().find(|node| node.id == computed).unwrap();
     assert!(
-        node.purity.is_pure(),
+        computed.purity.is_pure(),
         "a coercion of non-throwing imported primitives is pure: {:?}",
-        node.purity
+        computed.purity
     );
     fixture
 }
 
 fn assert_root_read_receipt(fixture: &Fixture, binding: &str) {
     let graph = fixture.dependency_graph();
-    let node = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit_for_binding(&graph, binding))
-        .unwrap();
+    let node = node_declaring(&graph, binding);
     let execution = node
         .synchronous_execution
         .as_ref()
@@ -115,11 +110,7 @@ fn assert_root_read_receipt(fixture: &Fixture, binding: &str) {
 
 fn assert_called_operation_receipt(fixture: &Fixture, binding: &str, callee: &str) {
     let graph = fixture.dependency_graph();
-    let owner = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit_for_binding(&graph, binding))
-        .unwrap();
+    let owner = node_declaring(&graph, binding);
     let execution = owner.synchronous_execution.as_ref().unwrap();
     assert!(execution.complete, "{execution:#?}");
     let Some(BindingEffectAuthorityReport::OperationReceipt { receipt }) =
@@ -136,11 +127,7 @@ fn assert_called_operation_receipt(fixture: &Fixture, binding: &str, callee: &st
         Some(call.call_span),
         "{receipt:#?}"
     );
-    let target = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit_for_binding(&graph, callee))
-        .expect("called function source unit");
+    let target = node_declaring(&graph, callee);
     assert!(
         matches!(
             &call.target,
@@ -162,14 +149,7 @@ fn assert_accepted_actual_inversion(fixture: &Fixture, operation: &str, moved_bi
     );
     let graph = fixture.dependency_graph();
     let position = |binding| {
-        let unit = source_unit_for_binding(&graph, binding);
-        let ordinal = graph
-            .nodes
-            .iter()
-            .find(|node| node.id == unit)
-            .unwrap()
-            .statement_ordinal
-            .0 as u64;
+        let ordinal = node_declaring(&graph, binding).statement_ordinal.0 as u64;
         assessment["emitted_order"]
             .as_array()
             .unwrap()
@@ -240,11 +220,7 @@ fn imported_primitive_read_uses_only_admitted_builtin_provider_closures() {
         "the effect assessment must retain uncovered havoc without the primitive-read proof: {conservative_assessment:#}"
     );
     let graph = conservative.dependency_graph();
-    let computed = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit_for_binding(&graph, "computed"))
-        .expect("computed owner");
+    let computed = node_declaring(&graph, "computed");
     let execution = computed
         .synchronous_execution
         .as_ref()
@@ -299,11 +275,7 @@ fn called_primitive_template_return_has_a_receipt_for_an_actual_inversion() {
 
 fn assert_uncovered_root_read(fixture: &Fixture, binding: &str) {
     let graph = fixture.dependency_graph();
-    let node = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == source_unit_for_binding(&graph, binding))
-        .unwrap();
+    let node = node_declaring(&graph, binding);
     let execution = node
         .synchronous_execution
         .as_ref()
@@ -451,8 +423,7 @@ fn local_copies_preserve_imported_primitive_callback_timing() {
     );
     assert_preserved_entry_output(&fixture, "264 42\n");
     let graph = fixture.dependency_graph();
-    let computed = source_unit_for_binding(&graph, "computed");
-    let node = graph.nodes.iter().find(|node| node.id == computed).unwrap();
+    let node = node_declaring(&graph, "computed");
     assert!(node.synchronous_execution.as_ref().unwrap().complete);
     assert!(
         node.purity.is_pure(),
@@ -603,8 +574,7 @@ fn primitive_copies_keep_mixed_numeric_throws() {
     );
     assert_preserved_entry_error(&fixture, "TypeError");
     let graph = fixture.dependency_graph();
-    let computed = source_unit_for_binding(&graph, "computed");
-    let node = graph.nodes.iter().find(|node| node.id == computed).unwrap();
+    let node = node_declaring(&graph, "computed");
     assert!(
         !node.purity.is_pure(),
         "BigInt times Number throws, so the coercion stays: {:?}",
@@ -651,8 +621,7 @@ fn throwing_primitive_kinds_keep_the_coercion() {
             Ok(stdout) => assert_preserved_entry_output(&fixture, stdout),
         }
         let graph = fixture.dependency_graph();
-        let settled = source_unit_for_binding(&graph, "settled");
-        let node = graph.nodes.iter().find(|node| node.id == settled).unwrap();
+        let node = node_declaring(&graph, "settled");
         assert!(
             !node.purity.is_pure(),
             "{expression} with a {literal} operand can throw: {:?}",
@@ -690,10 +659,10 @@ fn imported_template_and_numeric_values_survive_copy_and_reexport_chains() {
     assert_preserved_entry_output(&fixture, "coerce\ntool_notes_tool_notes_280 42\n");
 
     let graph = fixture.dependency_graph();
-    let computed = source_unit_for_binding(&graph, "computed");
+    let computed = node_declaring(&graph, "computed");
     let later = source_unit_for_binding(&graph, "later");
     assert!(!graph.edges.iter().any(|edge| {
-        edge.source == computed
+        edge.source == computed.id
             && edge.target == later
             && edge.edge_kind == DepKind::EagerUse
             && edge.constrains_init_order
@@ -701,13 +670,7 @@ fn imported_template_and_numeric_values_survive_copy_and_reexport_chains() {
     // The provider's own template coerces an object; the importer's
     // substitutions are Strings and a Number expression.
     assert!(
-        graph
-            .nodes
-            .iter()
-            .find(|node| node.id == computed)
-            .unwrap()
-            .purity
-            .is_pure(),
+        computed.purity.is_pure(),
         "imported String and Number substitutions convert without user code"
     );
 }
