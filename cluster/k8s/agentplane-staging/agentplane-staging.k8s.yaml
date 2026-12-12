@@ -4861,6 +4861,7 @@ data:
       "history_export_pages_per_turn": 4,
       "provider_response_header_timeout_seconds": 120,
       "provider_idle_timeout_seconds": 600,
+      "provider_read_buffer_bytes": 524288,
       "provider_retry_initial_backoff_seconds": 1,
       "provider_retry_max_backoff_seconds": 30,
       "provider_capacity_retry_window_seconds": 600,

@@ -772,6 +772,9 @@ def environment(*, identity_catalog: bool) -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            # Staging Responses terminal events can exceed 400 KiB. Each raw
+            # read commits separately, so let buffered events fit in one read.
+            provider_read_buffer_bytes=512 * 1024,
             provider_response_header_timeout_seconds=120,
             provider_idle_timeout_seconds=600,
             provider_retry_initial_backoff_seconds=1,
