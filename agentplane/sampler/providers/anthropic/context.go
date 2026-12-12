@@ -154,7 +154,7 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if err != nil {
 		return err
 	}
-	found, err := findToolCall(calls, call.CallID)
+	found, err := protocol.FindToolCall(calls, call.CallID)
 	if err != nil {
 		return err
 	}
@@ -233,16 +233,7 @@ func (c *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
 	if err != nil {
 		return protocol.ToolInvocation{}, err
 	}
-	return findToolCall(calls, callID)
-}
-
-func findToolCall(calls []protocol.ToolInvocation, callID string) (protocol.ToolInvocation, error) {
-	for _, call := range calls {
-		if call.CallID == callID {
-			return call, nil
-		}
-	}
-	return protocol.ToolInvocation{}, protocol.ErrMissing
+	return protocol.FindToolCall(calls, callID)
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {

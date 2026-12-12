@@ -151,11 +151,10 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if err != nil {
 		return err
 	}
-	index := slices.IndexFunc(calls, func(known protocol.ToolInvocation) bool { return known.CallID == call.CallID })
-	if index < 0 {
-		return protocol.ErrMissing
+	known, err := protocol.FindToolCall(calls, call.CallID)
+	if err != nil {
+		return err
 	}
-	known := calls[index]
 	if !call.MatchesRecord(known) {
 		return protocol.ErrInvalid
 	}
@@ -178,12 +177,7 @@ func (c *Context) FindCall(id string) (protocol.ToolInvocation, error) {
 	if err != nil {
 		return protocol.ToolInvocation{}, err
 	}
-	for _, call := range calls {
-		if call.CallID == id {
-			return call, nil
-		}
-	}
-	return protocol.ToolInvocation{}, protocol.ErrMissing
+	return protocol.FindToolCall(calls, id)
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {

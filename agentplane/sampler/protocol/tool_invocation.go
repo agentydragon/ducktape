@@ -13,6 +13,15 @@ type ToolInvocation struct {
 	SourceRecord int          `json:"source_record,omitempty"`
 }
 
+func FindToolCall(calls []ToolInvocation, callID string) (ToolInvocation, error) {
+	for _, call := range calls {
+		if call.CallID == callID {
+			return call, nil
+		}
+	}
+	return ToolInvocation{}, ErrMissing
+}
+
 // MatchesRecord checks a result against its native call. A result without
 // a source position can use the position resolved by call ID.
 func (call ToolInvocation) MatchesRecord(record ToolInvocation) bool {
