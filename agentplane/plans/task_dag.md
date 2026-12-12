@@ -217,7 +217,6 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[Roll out the unified mailbox append RPC]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
@@ -357,23 +356,6 @@ membership and auto-merge unless the reviewed design establishes an equivalent g
 **Exit:** decide whether to extract a service, share code or keep the current boundaries. For
 anything shared, name the owner and consumers, define credential scope and freshness, and specify
 failure and revocation behavior. Create implementation and rollout nodes only for the chosen design.
-
-### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
-
-**Rollout.** The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
-adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
-before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
-[Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
-supported rollback images and CLIs in running Sandboxes no longer need `AppendMailboxEvent` or
-`AppendMailboxMessage`. Roll back the clients before reverting Dispatcher support.
-This does not change who may send mail.
-
-Keep event deduplication and subscription matching separate from sender authorization,
-idempotency and quota. Check concurrent appends, duplicate events, conflicting sender keys,
-quota exhaustion and cursor continuity across restart.
-
-**Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
-their distinct provenance or retry semantics.
 
 ### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
 

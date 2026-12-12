@@ -102,17 +102,6 @@ func (s *Service) AcknowledgeMailbox(ctx context.Context, request *dispatcherpb.
 	return &dispatcherpb.AcknowledgeMailboxResponse{Mailbox: describeMailbox(mailbox)}, nil
 }
 
-func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	response, err := s.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{
-		SessionId: request.GetSessionId(),
-		Content:   &dispatcherpb.AppendMailboxEntryRequest_Event{Event: request.GetEvent()},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &dispatcherpb.AppendMailboxEventResponse{Entry: response.GetEntry()}, nil
-}
-
 func mailboxAppendError(err error) error {
 	base := apiError(err)
 	var reason dispatcherpb.MailboxAppendRefusal_Reason
@@ -129,17 +118,6 @@ func mailboxAppendError(err error) error {
 		return base
 	}
 	return detailed.Err()
-}
-
-func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
-	response, err := s.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{
-		SessionId: request.GetSessionId(),
-		Content:   &dispatcherpb.AppendMailboxEntryRequest_Message{Message: request.GetMessage()},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &dispatcherpb.AppendMailboxMessageResponse{Entry: response.GetEntry()}, nil
 }
 
 func (s *Service) AppendMailboxEntry(ctx context.Context, request *dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.AppendMailboxEntryResponse, error) {
