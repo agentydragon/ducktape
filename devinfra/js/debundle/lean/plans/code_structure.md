@@ -39,7 +39,7 @@ Glossary line for "pivot" (a unit moved earlier across framed units) in the oper
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
 - **"Certificate" on checkers:** reserve _certificate_ for an untrusted input the checker verifies (README § Certificates for expensive transitions). `BindingCertificate`/`bindingCertificate` → `…Check`/`bindingSummaryOk`; same for `HeritageCertificate`, `StructuralCertificate`, `Declaration/Certificate`.
-- **"Structural"** (only path left): `StructuralProof` → `ScheduleMethod`, `checkStructuralSchedule` → `checkSchedule`, drop the `structural_` prefix from refusal codes (no Ducktape or gaffer reader).
+- **"Structural"** (only path left): `checkStructuralSchedule` → `checkSchedule`, drop the `structural_` prefix from refusal codes (no Ducktape or gaffer reader).
 - **`World.probe`/`StateMatch.probe`** (the one concrete world the link check runs in) → `World.linkCheck`; fix the docstring that still cites the linked certificate.
 - **Kernel-era constraints** in docstrings (`Split.lean`, `ModulePath.lean`, `Bundle.lean`, `Fast.lean`, `LinkedBehavior.lean`): confirm no proof test reduces these definitions in the kernel, then delete the comments. They can block `lean-perf` optimizations.
 - **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
