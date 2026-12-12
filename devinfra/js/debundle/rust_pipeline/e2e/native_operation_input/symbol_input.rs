@@ -9,8 +9,6 @@ use debundle_e2e_graph_support::{
 };
 use debundle_e2e_support::*;
 
-const BASELINE_CONFLICT_MODULES: &[&str] = &["marker", "later"];
-
 fn symbol_input(source: &str, declaration: &str, binding: &str) -> NativeOperationInputContract {
     native_operation_input(
         source,
@@ -56,18 +54,7 @@ fn selected_symbol_call_removes_only_its_synthetic_reentry_barrier() {
     let control = run_rejection_fixture_with_graphs(split_opts(None));
     let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
     unknown_receiver_witness(&serde_json::to_value(control.program_graph()).unwrap());
-    let conflicts = control.atomic_group_conflicts();
-    assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            BASELINE_CONFLICT_MODULES.iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            })
-        }),
-        "unexpected no-input atomic-group conflicts: {conflicts:#?}"
-    );
+    control.assert_atomic_conflict(&["marker", "later"], &[]);
     assert!(
         json_has_unknown_call_target(json_node_declaring(&control_graph, "marker")),
         "without the input, the selected initializer retains its unknown-call precision loss: {control_graph}"
@@ -308,18 +295,7 @@ fn unselected_symbol_site_keeps_the_strict_fallback() {
     .with_extra_files(REFLECT_FILES)
     .with_native_operation_inputs("static/app", vec![marker_input(source)]);
     let rejected = run_rejection_fixture_with_graphs(opts);
-    let conflicts = rejected.atomic_group_conflicts();
-    assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            ["other", "later"].iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            })
-        }),
-        "unselected Symbol call must retain the synthetic reentry conflict: {conflicts:#?}"
-    );
+    rejected.assert_atomic_conflict(&["other", "later"], &[]);
     let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
     assert!(
         json_has_unknown_call_target(json_node_declaring(&graph, "other")),

@@ -60,18 +60,7 @@ fn selected_primitive_set_construction_removes_its_opaque_frontier() {
     let control = run_rejection_fixture_with_graphs(opts());
     let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
     unknown_receiver_witness(&serde_json::to_value(control.program_graph()).unwrap());
-    let conflicts = control.atomic_group_conflicts();
-    assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            ["made", "later"].iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            })
-        }),
-        "the unproved constructor must block this split: {conflicts:#?}"
-    );
+    control.assert_atomic_conflict(&["made", "later"], &[]);
     assert!(
         json_has_unknown_call_target(json_node_declaring(&control_graph, "made")),
         "unproved Set construction still has a call frontier: {control_graph}"
@@ -136,22 +125,7 @@ fn resolved_members_emit_only_the_selected_set_and_empty_map_sites() {
     );
 
     let absent = run_rejection_fixture_with_graphs(make_opts(vec![]));
-    assert!(
-        absent
-            .atomic_group_conflicts()
-            .iter()
-            .any(
-                |conflict| conflict["claims"].as_array().is_some_and(|claims| {
-                    ["collections", "later"].iter().all(|module| {
-                        claims
-                            .iter()
-                            .any(|claim| claim["module"].as_str() == Some(*module))
-                    })
-                }),
-            ),
-        "without native premises the collection/later split must remain blocked: {:#?}",
-        absent.atomic_group_conflicts()
-    );
+    absent.assert_atomic_conflict(&["collections", "later"], &[]);
 
     for (input, selected_binding, unselected_binding, expected_member) in [
         (&set_input, "made", "cache", "setValues"),
@@ -174,22 +148,7 @@ fn resolved_members_emit_only_the_selected_set_and_empty_map_sites() {
             json_has_unknown_call_target(json_node_declaring(&graph, unselected_binding)),
             "an adjacent unselected constructor must keep its opaque call frontier: {graph}"
         );
-        assert!(
-            rejected
-                .atomic_group_conflicts()
-                .iter()
-                .any(
-                    |conflict| conflict["claims"].as_array().is_some_and(|claims| {
-                        ["collections", "later"].iter().all(|module| {
-                            claims
-                                .iter()
-                                .any(|claim| claim["module"].as_str() == Some(*module))
-                        })
-                    }),
-                ),
-            "certifying an adjacent site must not admit this split: {:#?}",
-            rejected.atomic_group_conflicts()
-        );
+        rejected.assert_atomic_conflict(&["collections", "later"], &[]);
     }
 
     let fixture = run_fixture_with_graphs(make_opts(vec![set_input, map_input]));

@@ -122,11 +122,7 @@ fn exact_encoder_input_removes_only_selected_reentry_constraint() {
         .with_extra_chunks(REFLECT_CHUNKS)
         .with_extra_files(REFLECT_FILES)
     };
-    assert!(
-        !run_rejection_fixture_with_graphs(opts())
-            .atomic_group_conflicts()
-            .is_empty()
-    );
+    run_rejection_fixture_with_graphs(opts()).assert_atomic_conflict(&["encoder", "later"], &[]);
     let fixture = run_fixture_with_graphs(
         opts().with_native_operation_inputs("static/app", vec![encoder_input(source)]),
     );
