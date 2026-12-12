@@ -118,7 +118,8 @@ func (s *Store) writeDraft(ctx context.Context, scope NoticeScope, base, first, 
 	var separated bool
 	if count == 0 {
 		err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT separated FROM thread_draft_revision WHERE thread_id=$1
-			AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4), draft_replay($1,$2,$3,$4))`,
+			AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4),
+			draft_replay($1,$2,$3,$4), legacy_draft_replay($1,$2,$3,$4))`,
 			scope.ThreadID, scope.Issuer, scope.Subject, revision).Scan(&separated)
 		return separated, err
 	}
@@ -137,7 +138,8 @@ func (s *Store) writeDraft(ctx context.Context, scope NoticeScope, base, first, 
 			// of its parent and leave both visible. The client retries in parent-first order.
 			var known bool
 			err := tx.QueryRowContext(ctx, `UPDATE thread_draft_revision SET separated=$6 WHERE thread_id=$1
-				AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4 AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
+				AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4
+				AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR legacy_draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
 					SELECT 1 FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
 					AND operator_subject=$3 AND revision_id=$5
 				)) RETURNING separated`, scope.ThreadID, scope.Issuer, scope.Subject, revision, base, first == uuid.Nil).Scan(&known)
