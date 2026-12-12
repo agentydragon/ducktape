@@ -206,3 +206,10 @@ remains outside this JavaScript-level subset: CoreJS cannot inspect the host
 [`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
 The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.
+
+The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
+as `unsupported`; these still fail for every selected case. Node control failures
+and broken parser/CoreJS invocations are reported as `harness error`. If Node's
+strict and sloppy controls pass but CoreJS throws or returns another completion,
+the runner reports a `genuine mismatch`. The
+[`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.

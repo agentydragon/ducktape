@@ -96,6 +96,12 @@ js_test(
 )
 
 js_test(
+    name = "test262_conformance_diagnostics_test",
+    data = [":test262_conformance"],
+    entry_point = "test262_conformance_diagnostics_test.mjs",
+)
+
+js_test(
     name = "error_allocation_host_test",
     entry_point = "error_allocation_host_test.mjs",
 )
