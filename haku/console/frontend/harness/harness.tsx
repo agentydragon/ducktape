@@ -55,6 +55,12 @@ function CapabilityRequestFixture() {
           data: { type: "requestGeolocation", id: "visual-geolocation", options: { enableHighAccuracy: true } },
         })
       );
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: UI_ORIGIN,
+          data: { type: "requestScreenshot", id: "visual-screenshot" },
+        })
+      );
     }, 0);
     return () => window.clearTimeout(timeout);
   }, []);
