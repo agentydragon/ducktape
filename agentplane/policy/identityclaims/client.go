@@ -36,6 +36,8 @@ type Claims interface {
 	// object naming the Identity, and Release if that commit fails. Errors wrap ErrIdentityGone when the
 	// incarnation is dead and ErrUnavailable when the answer is unknown; a bind fails closed on any error.
 	Register(ctx context.Context, identity auth.Identity, claimKey string) error
+	// ClaimedUID reads an existing claim for this name and owner key, without creating one.
+	ClaimedUID(ctx context.Context, name, claimKey string) (uid string, found bool, err error)
 	// Release removes the claim, idempotently: an unknown claim and the claim of a deleted Identity succeed.
 	// Owners release after the object naming the Identity is gone.
 	Release(ctx context.Context, identityUID, claimKey string) error
@@ -75,6 +77,20 @@ func (c *Client) Register(ctx context.Context, identity auth.Identity, claimKey 
 		return fmt.Errorf("register claim %q on Identity %+v: %w", claimKey, identity, classify(err))
 	}
 	return nil
+}
+
+func (c *Client) ClaimedUID(ctx context.Context, name, claimKey string) (string, bool, error) {
+	identity, err := c.policy.GetClaimedIdentity(ctx, &policypb.GetClaimedIdentityRequest{IdentityName: name, ClaimKey: claimKey})
+	if status.Code(err) == codes.NotFound {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read claim %q: %w", claimKey, classify(err))
+	}
+	if identity.GetName() != name || identity.GetUid() == "" {
+		return "", false, fmt.Errorf("read claim %q: PolicyService returned an invalid Identity", claimKey)
+	}
+	return identity.GetUid(), true, nil
 }
 
 func (c *Client) Release(ctx context.Context, identityUID, claimKey string) error {
