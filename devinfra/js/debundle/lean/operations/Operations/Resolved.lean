@@ -1,8 +1,12 @@
-import Lean.Util.SCC
-import Operations.Graph
-import Operations.Placement
-import EsmSplit.Bundle
-import EsmSplit.ResolverExport
+module
+
+public import Lean.Util.SCC
+public import Operations.Graph
+public import Operations.Placement
+public import EsmSplit.Bundle
+public import EsmSplit.ResolverExport
+
+public section
 
 /-!
 # Moves from authored selector ownership
@@ -361,3 +365,5 @@ def Step.batch (steps : List Step) : Operation :=
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
 
 end EsmSplit.Approaches.Operations.Resolved
+
+end

@@ -52,6 +52,7 @@ private def Stop.report : Stop → String × String
 
 /-- The actual linked original completes startup in a modeled world that
 satisfies the promises used by the layout checker. -/
+@[expose]
 def StartupCompletes (promises : List HostPromise) (original : Program) : Prop :=
   ∃ (world : World) (fuel : Nat) (final : State world),
     HostPromise.Worlds promises world ∧ runProgram world [] fuel original = .ok () final
@@ -63,6 +64,7 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) where
   units : Nat
   certificate : Except String (PLift (StartupCompletes promises original))
 
+@[expose]
 def referenceFuel : Nat :=
   100000
 

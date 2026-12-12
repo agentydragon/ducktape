@@ -1,3 +1,5 @@
+module
+
 import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
@@ -9,6 +11,7 @@ import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
+
 
 open CoreJS CoreJS.LinkedBehavior ESTree
 
@@ -391,7 +394,7 @@ private def checkedLayoutTest : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
-def main : IO Unit := do
+public def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.scheduleTest
   EsmSplit.Approaches.Operations.publicationTest

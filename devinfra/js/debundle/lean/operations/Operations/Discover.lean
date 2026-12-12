@@ -1,5 +1,10 @@
-import Operations.Graph
-import EsmSplit.ModuleFiles
+module
+
+public import Operations.Graph
+public import EsmSplit.ModuleFiles
+
+public section
+
 
 open EsmSplit.ModuleFiles
 
@@ -66,3 +71,5 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
   return result
 
 end EsmSplit.Approaches.Operations
+
+end
