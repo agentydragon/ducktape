@@ -17,7 +17,7 @@ public import EsmSplit.LocalExportUnit
 public import EsmSplit.ModulePath
 public import EsmSplit.Plan
 
-public section
+@[expose] public section
 
 /-! Lower the original and emitted module trees, with shared, unchanged
 providers. The parser's AST, scope annotations and literals are frontend premises.
