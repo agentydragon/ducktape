@@ -403,7 +403,63 @@ private def testMovedOpenCall : IO Unit := do
     | _ => throw (IO.userError "expected a direct initializer between two executable units")
   else throw (IO.userError "link did not finish in the root region")
 
+open CoreJS.HoistedFunctionLink in
+/-- Move the functions, then the first of two identical calls. A handler
+that observes the first result cell distinguishes the opposite order. -/
+private def testMovedPrefix : IO Unit := do
+  let text := "function pass(x) { return x; } function seed() { return 7; } " ++
+    "const first = pass(seed); const result = pass(seed); export { first, result };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
+  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
+  let input ← IO.ofExcept (initialDecoded [] decoded)
+  let state ← IO.ofExcept (applyChecked input (extract "functions.mjs" [0, 1]))
+  let move (id : Nat) := extract "call.mjs" [id] ["functions.mjs"]
+  let .error refusal := applyCheckedNaming state (move 3)
+    | throw (IO.userError "accepted the second call ahead of the first")
+  let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
+  unless failure.movedUnits.map (·.id) == [3] && failure.crossedUnits.map (·.id) == [2] do
+    throw (IO.userError s!"wrong call order witness: {repr failure}")
+  match accepted : applyCheckedNaming state (move 2) with
+  | .error why => throw (IO.userError why.reason)
+  | .ok moved =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.proof matches .ordered _) = true))
+      | throw (IO.userError "the first call lost ordered links")
+    unless (moved.program.find "call.mjs").map (fun m => m.body.map Prod.fst) == some [2] do
+      throw (IO.userError "the first call did not move")
+    let linked ← IO.ofExcept (checkLink state.baseline)
+    let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0))
+      | throw (IO.userError "link did not finish in the root region")
+    match cut : executableUnits linked with
+    | [a, b] =>
+      match found : directInitializer? linked.ready a with
+      | none => throw (IO.userError "missing first initializer")
+      | some first =>
+        let dispatch : Nat → Call World.probe := fun _ _ _ _ s =>
+          if ((s.cellAt first.result).bind Binding.value).isSome then .ok (.num 22) s else .ok (.num 11) s
+        have start : AfterPrefix state.baseline [] dispatch 20 [a, b] linked.ready := by
+          rw [← cut]
+          exact .start linked root
+        match reply : first.pending.invoke (dispatch 22) { linked.ready with region := first.id + 1 } with
+        | .ok () after =>
+          have cursor := applyCheckedNaming_afterPrefix accepted ordered (start.resume found reply)
+          match second : directInitializer? after b with
+          | some site =>
+            have _next := cursor.reaches second
+            let output ← IO.ofExcept (checkLink moved.program)
+            let .ok () final := DirectCallSchedule.run dispatch 24 (unitsOf output.linked) output.ready
+              | throw (IO.userError "the moved calls did not complete")
+            let some cells := exports World.probe moved.program | throw (IO.userError "missing exports")
+            unless cells.lookup "first" == some first.result && cells.lookup "result" == some site.result &&
+                (final.cellAt first.result).bind Binding.value == some (.num 11) &&
+                (final.cellAt site.result).bind Binding.value == some (.num 22) do
+              throw (IO.userError "dispatch observed the wrong live cells")
+          | none => throw (IO.userError "missing second initializer after the reply")
+        | _ => throw (IO.userError "the first reply failed")
+    | _ => throw (IO.userError "expected two executable calls")
+
 def test : IO Unit := do
+  testMovedPrefix
   testMovedOpenCall
   testHostBranch
   testDirectCallContinuation

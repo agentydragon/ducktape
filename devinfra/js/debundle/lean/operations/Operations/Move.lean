@@ -359,6 +359,43 @@ def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
   (applyCheckedNaming state operation).mapError (·.reason)
 
 open CoreJS.HoistedFunctionLink in
+/-- The standalone checker relates the latest placement directly to the
+original input. The ordered constructor selects this path because an
+initializer exchange can also prove equal runs. -/
+theorem applyCheckedNaming_orderedLinks {state moved : ProvenCoreJS} {operation : MoveOperation}
+    (accepted : applyCheckedNaming state operation = .ok moved)
+    (ordered : (moved.proof matches .ordered _) = true) :
+    OrderedLinks state.baseline moved.program := by
+  have baseline : moved.baseline = state.baseline := by
+    unfold applyCheckedNaming at accepted
+    cases h : checkedMove state operation <;> rw [h] at accepted <;> cases accepted
+    rfl
+  rw [← baseline]
+  cases h : moved.proof with
+  | ordered links => exact links
+  | behavioral => simp [h] at ordered
+
+open CoreJS.HoistedFunctionLink in
+/-- After any number of checked direct initializer replies, the moved
+program has the same live state and the same remaining executable units.
+The next call and the suffix need not have returned. -/
+theorem applyCheckedNaming_afterPrefix {state moved : ProvenCoreJS} {operation : MoveOperation}
+    (accepted : applyCheckedNaming state operation = .ok moved)
+    (ordered : (moved.proof matches .ordered _) = true)
+    {w : World} {display : Display} {dispatch : Nat → Call w} {n : Nat}
+    {rest : List LinkedUnit} {s : State w}
+    (before : AfterPrefix state.baseline display dispatch n rest s) :
+    AfterPrefix moved.program display dispatch n rest s := by
+  obtain ⟨pair, ready, root, _, same, _⟩ := applyCheckedNaming_orderedLinks accepted ordered
+  induction before with
+  | start linked =>
+    have eq := linked.equation.symm.trans (link_from_probe pair.before w display)
+    simp only [Res.ok.injEq] at eq
+    rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
+    exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
+  | resume _ checked reply ih => exact ih.resume checked reply
+
+open CoreJS.HoistedFunctionLink in
 /-- An ordered move checks the cumulative layout against the original baseline.
 If that baseline reaches dispatch, the actual output reaches the identical
 call, including its live state and continuation, without a host premise. -/
@@ -369,14 +406,13 @@ theorem applyChecked_openCall {state moved : ProvenCoreJS} {operation : MoveOper
     {call : OpenCall w} {s : State w}
     (hit : Reaches state.baseline display dispatch n id call s) :
     Reaches moved.program display dispatch n id call s := by
-  have baseline : moved.baseline = state.baseline := by
-    unfold applyChecked applyCheckedNaming at accepted
-    cases h : checkedMove state operation <;> rw [h] at accepted <;> cases accepted
-    rfl
-  rw [← baseline] at hit
-  cases h : moved.proof with
-  | ordered links => exact links.openCall hit
-  | behavioral => simp [h] at ordered
+  unfold applyChecked at accepted
+  cases h : applyCheckedNaming state operation with
+  | error => rw [h] at accepted; cases accepted
+  | ok result =>
+    rw [h] at accepted
+    cases accepted
+    exact (applyCheckedNaming_orderedLinks h ordered).openCall hit
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS)
     (transition : Transition state.promises state.program) :
