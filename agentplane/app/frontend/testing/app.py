@@ -187,6 +187,9 @@ class AgentplaneFixture:
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
 
+    async def mount_debug_history(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
+
     async def mount_message(
         self, *, width: int, author: Literal["user", "assistant"], text: str, streaming: bool = True
     ) -> None:
