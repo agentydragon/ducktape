@@ -7,8 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"k8s.io/apimachinery/pkg/types"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -368,6 +373,41 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 		if _, err := delegator.ReadSessionEvents(delegated, request(sessionID)); status.Code(err) != codes.NotFound {
 			t.Errorf("delegated read of other Identity or legacy Session %s = %v, want NotFound", sessionID, err)
 		}
+	}
+}
+
+func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
+	parent := storage.Identity{Name: "parent", UID: uuid.NewString()}
+	worker := storage.Identity{Name: "worker", UID: uuid.NewString()}
+	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(parent, worker))
+	id := server.recordAs(t, worker)
+	var revoked atomic.Bool
+	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
+		scope := sessionaccess.Resolve(nil, caller)
+		if caller.Name == parent.Name && !revoked.Load() {
+			scope[reader.Identity{Name: worker.Name, UID: types.UID(worker.UID)}] = sessionaccess.Read
+		}
+		return scope
+	}
+	client := connect(t, peertls.ActionsURI)
+	ctx := serviceDelegatedIdentity(t, parent)
+	stream, err := client.FollowSession(ctx, &historypb.FollowSessionRequest{SessionId: id.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 0}, Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := stream.Recv()
+	if err != nil || frame.GetCaughtUp() == nil {
+		t.Fatalf("opening snapshot: %v, %v", frame, err)
+	}
+	revoked.Store(true)
+	if _, err := server.history.Append(t.Context(), id, []*eventlogpb.EventEntry{testEntry(1)}); err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("follow after revocation: %v, %v", frame, err)
+	}
+	if _, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: id.String(), Limit: 1}); status.Code(err) != codes.NotFound {
+		t.Fatalf("read after revocation: %v", err)
 	}
 }
 

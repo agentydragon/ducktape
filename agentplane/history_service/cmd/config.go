@@ -27,6 +27,7 @@ const (
 //
 // The database URL is a Secret, so it is an environment value.
 type config struct {
+	PolicyNamespace         string  `mapstructure:"policy_namespace"`
 	DatabaseURL             string  `mapstructure:"-"`
 	MigrationTimeoutSeconds float64 `mapstructure:"migration_timeout_s"`
 	// ReaderServiceCallers are exact component SPIFFE IDs admitted as backend-wide History readers.

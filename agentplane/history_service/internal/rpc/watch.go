@@ -38,7 +38,8 @@ func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummaries
 		}
 	}
 	ctx := stream.Context()
-	reader, err := s.scopedReader(ctx)
+	reader, current, err := s.scopedReader(ctx)
+	stream = scopedStream[historypb.WatchSessionSummariesResponse]{stream, current}
 	if err != nil {
 		return failure(ctx, err)
 	}

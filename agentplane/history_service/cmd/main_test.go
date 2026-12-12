@@ -317,7 +317,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View()); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View(), nil); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }

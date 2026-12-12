@@ -4161,6 +4161,7 @@ data:
       auth:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    policy_namespace: agentplane-staging
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
