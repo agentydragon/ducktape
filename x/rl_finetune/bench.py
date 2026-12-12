@@ -413,29 +413,16 @@ def main() -> int:
     ]
     rows = [headers]
     for name, probe in KNOWN_PROBES.items():
+        settings = [
+            name,
+            probe.suite,
+            probe.mode,
+            _arg_value(probe.vllm_args, "--max-model-len", "--max_model_len"),
+            _arg_value(probe.train_args, "--max-completion-length"),
+        ]
         path = LOGDIR / f"{name}.metrics.json"
         if not path.exists():
-            rows.append(
-                [
-                    name,
-                    probe.suite,
-                    probe.mode,
-                    _arg_value(probe.vllm_args, "--max-model-len", "--max_model_len"),
-                    _arg_value(probe.train_args, "--max-completion-length"),
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                    "MISSING",
-                ]
-            )
+            rows.append(settings + ["MISSING"] * (len(headers) - len(settings)))
             continue
         m = json.loads(path.read_text())
         if "last_step_log" not in m:
@@ -452,11 +439,7 @@ def main() -> int:
         peak = m.get("gpu_memory_peak_mib", {})
         rows.append(
             [
-                name,
-                probe.suite,
-                probe.mode,
-                _arg_value(probe.vllm_args, "--max-model-len", "--max_model_len"),
-                _arg_value(probe.train_args, "--max-completion-length"),
+                *settings,
                 fmt(runtime),
                 fmt(_metric(m, "completions/mean_length")),
                 fmt(_metric(m, "completions/max_length")),
