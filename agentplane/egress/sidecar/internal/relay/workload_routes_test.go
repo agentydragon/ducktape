@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -373,17 +374,10 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	}
 	serverTLS.NextProtos = []string{"h2"}
 	clientCredential := ca.Issue(t, uri)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	probe := &workloadRouteHealth{expectedURI: uri}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	healthpb.RegisterHealthServer(server, probe)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-
-	destination := listener.Addr().String()
+	destination := grpcserver.Serve(t, server)
 	central, observed := workloadCentral(t, ca, uri, destination)
 	target := "session-dispatcher.test.invalid:8080"
 	proxyAddress := workloadSidecarFor(t, central, clientCredential, target, workloadRouteConfig{
