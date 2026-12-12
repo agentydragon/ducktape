@@ -3,8 +3,10 @@ import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphTrace
 import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
+import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior ESTree
 
@@ -110,9 +112,48 @@ private def hostApplyTest : IO Unit := do
     world.talk (.host Function.prototypeApplyHandle target [receiver] false) after |
     throw (IO.userError "apply did not recover for the next call")
 
+open CoreJS.HoistedFunctionLink in
+/-- Move both hoisted functions to a provider. The entry still calls the
+same function with the same callback, even before dispatch has replied. -/
+private def orderedGraphTest : IO Unit := do
+  let text := "function invoke(fn) { return fn(); } function callback() { return 7; } export const result = invoke(callback);"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] file.name input)
+  let original ← IO.ofExcept graph.originalLink
+  match found : terminalCall? original.link with
+  | none => throw (IO.userError "the graph did not link the callback argument")
+  | some site =>
+    let op := Operation.move ⟨file.name, "worker.mjs", [0, 1], .exact []⟩
+    match accepted : graph.apply op [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok moved =>
+      if ordered : (moved.layout.proof matches .ordered _) = true then
+        have links := GraphState.apply_orderedLinks accepted ordered
+        have _replies := links.terminalReplies found [] (w := World.probe) callFn 96
+        let output := moved.layout.installed
+        let .ok () final := runProgram World.probe [] 100 output
+          | throw (IO.userError "the moved callback did not complete")
+        let .ok (.num 7) _ := readCell site.result final
+          | throw (IO.userError "the reply missed the original result cell")
+        -- Point the callback import at invoke itself. The program still links
+        -- and has the same direct call syntax and order.
+        let wrong := { output with modules := output.modules.map fun m =>
+          if m.name != file.name then m else
+            { m with imports := [⟨"worker.mjs", [("invoke", "invoke"), ("invoke", "callback")]⟩] } }
+        let some changed := terminalCall? (← IO.ofExcept (checkLink wrong))
+          | throw (IO.userError "the changed callback failed to link")
+        unless changed.callee == site.callee && changed.argument != site.argument do
+          throw (IO.userError "expected only the callback argument to change")
+        if (checkMoveSchedule [] graph.installed wrong true).isOk then
+          throw (IO.userError "accepted a different callback capture")
+      else throw (IO.userError "the graph move lost its ordered links")
+
 end EsmSplit.Approaches.Operations
 
 def main : IO Unit := do
   EsmSplit.Approaches.Operations.test
   EsmSplit.Approaches.Operations.publicationTest
   EsmSplit.Approaches.Operations.hostApplyTest
+  EsmSplit.Approaches.Operations.orderedGraphTest

@@ -1069,6 +1069,32 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
+/-- Every operation updates the layout against the same installed baseline,
+including the retry that retains earlier imports. -/
+private theorem GraphState.apply_installed {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next) : next.installed = state.installed := by
+  cases op <;>
+    simp only [GraphState.apply, GraphState.rename, GraphState.batch, GraphState.extractPhases,
+      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted <;>
+    repeat' first | (cases accepted <;> rfl) | split at accepted
+  -- The remaining arms return the successful result of a nested operation.
+  all_goals
+    cases accepted
+    rename_i result
+    repeat' first | (cases result <;> rfl) | contradiction | split at result
+
+/-- The ordered tag on a successful graph operation certifies the original
+installed graph and the actual resulting layout, including template setup.
+An exact initializer exchange can also prove equal runs but lacks this tag. -/
+theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  rw [← GraphState.apply_installed accepted]
+  cases h : next.layout.proof with
+  | ordered links => exact links
+  | behavioral => simp [h] at ordered
+
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
