@@ -500,6 +500,23 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "catch and rethrow preserves a built-in Error identity",
+    source: `
+      const original = Error("same payload");
+      function rethrow(value) {
+        try { throw value; }
+        catch (caught) { throw caught; }
+      }
+      let escaped;
+      try { rethrow(original); }
+      catch (caught) { escaped = caught; }
+      const samePayload = Error("same payload");
+      console.log(escaped === original, escaped !== samePayload);
+      console.log(escaped.message, samePayload.message);
+    `,
+    end: "normal",
+  },
+  {
     name: "RegExp slots survive prototype changes while flags observes overridden properties",
     source: `
       const rx = /ab/dgimsy;
