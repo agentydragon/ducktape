@@ -349,7 +349,7 @@ Known weirdness:
 
 Nested Plasma probe:
 
-- A helper script exists at `nix/debug/rugged/osk_window_avoidance/start_nested_plasma.sh`.
+- A helper script exists at `nix/debug/rugged/osk/start_nested_plasma.sh`.
 - It starts nested KWin/Plasma from the current GNOME Wayland session with:
   - stable inner socket name: `nested-plasma-osk`
   - `--inputmethod /run/current-system/sw/bin/plasma-keyboard` by default
@@ -358,20 +358,20 @@ Nested Plasma probe:
 - Run:
 
   ```bash
-  nix/debug/rugged/osk_window_avoidance/start_nested_plasma.sh
+  nix/debug/rugged/osk/start_nested_plasma.sh
   ```
 
 - Test Maliit instead with:
 
   ```bash
   NESTED_PLASMA_INPUTMETHOD=/run/current-system/sw/bin/maliit-keyboard \
-    nix/debug/rugged/osk_window_avoidance/start_nested_plasma.sh
+    nix/debug/rugged/osk/start_nested_plasma.sh
   ```
 
 - Disable the automatic KWrite launch, if needed, with:
 
   ```bash
-  NESTED_PLASMA_TEST_APP= nix/debug/rugged/osk_window_avoidance/start_nested_plasma.sh
+  NESTED_PLASMA_TEST_APP= nix/debug/rugged/osk/start_nested_plasma.sh
   ```
 
 How to make the OSK appear during the nested test:
