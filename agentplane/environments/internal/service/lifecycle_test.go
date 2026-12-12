@@ -904,6 +904,37 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 	}
 }
 
+func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
+	base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID)
+	patches := 0
+	objects := base.withFaults(func(ctx context.Context) error {
+		patches++
+		if patches > 1 {
+			return nil
+		}
+		// Disable automatic wake after the broker is authorized, without advancing the generation.
+		current, err := base.rows.Get(ctx, sandboxKey)
+		if err != nil {
+			return err
+		}
+		current.Spec.WakeOnSend = false
+		return base.rows.WriteSpec(ctx, current)
+	}, nil)
+	h := newHarness(t, objects, nil)
+	response, err := h.service.WakeEnvironment(t.Context(), wakeRequest(9, serviceRequester(peertls.NotificationsURI)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake := response.GetWake()
+	if wake.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED ||
+		wake.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED || wake.GetTargetGeneration() != 9 {
+		t.Fatalf("wake after policy change = %+v", wake)
+	}
+	if current := base.sandbox(t); patches != 1 || current.Spec.WakeGeneration != 9 || current.Spec.WakeOnSend {
+		t.Fatalf("got %d patches, generation %d, wakeOnSend %t", patches, current.Spec.WakeGeneration, current.Spec.WakeOnSend)
+	}
+}
+
 func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing.T) {
 	patches := 0
 	var rpc environmentpb.EnvironmentServiceClient
