@@ -212,16 +212,14 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
           Sandboxes
         </Title>
       </TopbarTitle>
-      {confirmingDelete !== null &&
-        fresh &&
-        rows.some((row) => row.target?.uid === confirmingDelete.target.uid && deletable(row)) && (
-          <ConfirmDelete
-            target={confirmingDelete.target}
-            identityName={confirmingDelete.identityName}
-            onCancel={() => setConfirmingDelete(null)}
-            onDeleted={() => setConfirmingDelete(null)}
-          />
-        )}
+      {confirmingDelete !== null && (
+        <ConfirmDelete
+          target={confirmingDelete.target}
+          identityName={confirmingDelete.identityName}
+          onCancel={() => setConfirmingDelete(null)}
+          onDeleted={() => setConfirmingDelete(null)}
+        />
+      )}
       {error && <Text c="red">{error}</Text>}
       <Select
         clearable

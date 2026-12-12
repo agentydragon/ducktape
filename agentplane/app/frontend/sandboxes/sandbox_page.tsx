@@ -435,7 +435,7 @@ export function SandboxPage({
           </Menu>
         </TopbarActions>
       )}
-      {confirmingDelete && sandbox?.target?.uid === confirmingDelete.target.uid && deletable(sandbox) && (
+      {confirmingDelete && (
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
