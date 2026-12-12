@@ -17,8 +17,6 @@ Test flow:
 from __future__ import annotations
 
 import asyncio
-import logging
-from uuid import uuid4
 
 import pytest_bazel
 
@@ -29,13 +27,11 @@ from props.agents.grader.tools import ClusterMemberSpec
 from props.db.database import Database
 from props.db.models import GradingEdge, IssueCluster
 from props.testing.assertions import assert_no_pending
-from props.testing.fixtures.runs import make_fake_critic_run, make_reported_issues
+from props.testing.fixtures.runs import make_critic_report
 from props.testing.models import DEFAULT_TEST_MODEL
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
 pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
-
-logger = logging.getLogger(__name__)
 
 
 async def test_grader_picks_up_drift(e2e_stack, test_snapshot, all_files_scope, grader_image, db: Database):
@@ -77,18 +73,14 @@ async def test_grader_picks_up_drift(e2e_stack, test_snapshot, all_files_scope, 
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
         # Create drift BEFORE starting grader so it finds drift on first check.
-        critic_run_id = uuid4()
         with db.session() as session:
-            critic_run = make_fake_critic_run(
-                session=session, example=all_files_scope, model=stack.model, agent_run_id=critic_run_id
+            critic_run_id = make_critic_report(
+                session=session,
+                example=all_files_scope,
+                model=stack.model,
+                issue_id="test-issue-1",
+                location_file="subtract.py",
             )
-            session.add(critic_run)
-            session.flush()
-
-            make_reported_issues(agent_run_id=critic_run_id, issue_ids=["test-issue-1"], session=session)
-            session.commit()
-
-            logger.info(f"Created critic run {critic_run_id} with reported issue")
 
         # Precondition: verify grading_pending has rows before starting grader
         drift = get_drift(test_snapshot, db)

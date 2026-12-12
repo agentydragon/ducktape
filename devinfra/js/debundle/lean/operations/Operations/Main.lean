@@ -115,30 +115,6 @@ private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref 
   if keepGoing then pure (applyKeepGoing step init operations)
   else return (← ofLog refusal (applyAll step init operations), [])
 
-/-- The moves an operation makes. -/
-private def Operation.moveOps : Operation → List MoveOperation
-  | .phases source stages => stages.map (StartupPhase.move source)
-  | .move m => [m]
-  | .batch moves _ => moves
-  | .rename _ => []
-
-/-- What the check of an accepted move or batch established against the
-original, and its moves. -/
-private abbrev Level :=
-  Strength × List MoveOperation
-
-/-- `step`, also recording each accepted operation's `Level` (`none` for a
-rename, which changes no layout). -/
-private def leveled {σ : Type} (strength : σ → Strength) (step : σ → Operation → Except Refusal σ) :
-    σ × Array (Option Level) → Operation → Except Refusal (σ × Array (Option Level)) :=
-  fun (state, levels) operation => do
-    let next ← step state operation
-    return (next, levels.push (if operation matches .rename .. then none else some (strength next, operation.moveOps)))
-
-/-- Numbers (from 1) of the operations among `count` that were not refused. -/
-private def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat :=
-  (List.range count).filterMap fun i => if refused.any (·.operation == i + 1) then none else some (i + 1)
-
 /-- Pair the levels of the accepted operations with their numbers. -/
 private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
   (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)

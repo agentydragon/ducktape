@@ -23,7 +23,6 @@ from props.db.models import (
     LLMRequest,
     ReportedIssue,
     ReportedIssueOccurrence,
-    Snapshot,
     TruePositiveOccurrenceORM,
 )
 from props.db.snapshots import LocationAnchor
@@ -168,6 +167,19 @@ def make_reported_issues(
     return issues
 
 
+def make_critic_report(
+    *, session: Session, example: ExampleSpec, issue_id: str, location_file: str, model: str = DEFAULT_TEST_MODEL
+) -> UUID:
+    """Stage one completed critic run and its issue. The caller commits when the grader should see it."""
+    run = make_fake_critic_run(session=session, example=example, model=model)
+    session.add(run)
+    session.flush()
+    make_reported_issues(
+        agent_run_id=run.agent_run_id, issue_ids=[issue_id], session=session, location_file=location_file
+    )
+    return run.agent_run_id
+
+
 def _add_credited_issue(
     *,
     session: Session,
@@ -280,15 +292,6 @@ def _make_example_with_runs(slug: SnapshotSlug, credit: float, db: Database) -> 
         session.commit()
 
         return (example_spec, critic_run, grader_run)
-
-
-@pytest.fixture
-def test_trivial_snapshot(synced_db: Database) -> Snapshot:
-    """Provide the train1 snapshot (train split)."""
-    with synced_db.session() as session:
-        snapshot = session.query(Snapshot).filter_by(slug="test-fixtures/train1").one()
-        session.expunge(snapshot)
-        return snapshot
 
 
 @pytest.fixture

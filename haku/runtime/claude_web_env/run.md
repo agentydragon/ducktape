@@ -12,8 +12,9 @@ at `memory/procedures/run.md`.
 
 - Your kubeconfig is materialized — you are group `haku` in the `haku-sandbox`
   namespace. Sanity check: `kubectl -n haku-sandbox get secret`.
-- Your **state repo is already cloned at `~/haku-state`**, and `~/.netrc` is set
-  for `git.allegedly.works`, so you can `git -C ~/haku-state pull/commit/push`
+- Your **state repo is already cloned at `~/haku-state`** from
+  `gitlab.allegedly.works`, and `~/.netrc` is set for it and for `git.allegedly.works`
+  (Forgejo), so you can `git -C ~/haku-state pull/commit/push`
   with no credentials to manage. (If `~/haku-state` is somehow missing, re-run
   `haku/runtime/claude_web_env/bootstrap.sh`.)
 - `tea` is installed and should be logged in as the `haku` Forgejo account via

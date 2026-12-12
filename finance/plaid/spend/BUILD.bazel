@@ -234,7 +234,6 @@ py_test(
         "@pypi//httpx",
         "@pypi//itsdangerous",
         "@pypi//pydantic",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -263,7 +262,6 @@ py_test(
         "@pypi//asyncpg",
         "@pypi//httpx",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -373,10 +371,8 @@ py_library(
         "//finance/plaid/db:testing",
         "//testing:postgres_fixtures",
         "//util:db_url",
-        "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//sqlalchemy",
     ],
 )

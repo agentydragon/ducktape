@@ -5,6 +5,7 @@ calling `workers.agentplane_index` from `generate_manifests.py` again (Kustomiza
 `namespace_dependencies`) and restoring the `agentplane-index` entries in `namespace_access.py`,
 `loki_read_proxy.py`, the `kubernetes-forgejo-images-secret-store` namespaces
 (`external_secrets/config.py`) and the `haku-forgejo-git` mirror (`haku/workspaces.py`).
+haku-state has moved to GitLab: give the haku-state worker a GitLab reader token and URL first.
 
 The image target `//agentplane/x/indexing:image` remains buildable, but CI no longer publishes
 it and Flux no longer scans or updates it. Before restoring the deployment, run
