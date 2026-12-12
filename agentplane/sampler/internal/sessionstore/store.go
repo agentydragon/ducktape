@@ -275,9 +275,9 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 		currentOwner sql.NullString
 		pending      pendingIntentColumns
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id::text,generation,owner::text,pending_intent_id::text,pending_intent_kind
+	err := tx.QueryRowContext(ctx, `SELECT id::text,generation,owner::text,pending_intent_id::text,pending_intent_kind,stopped,api
 		FROM sampler_conversation WHERE id=$1 FOR UPDATE`, owner.ConversationID).Scan(
-		&conversation.ID, &conversation.Generation, &currentOwner, &pending.id, &pending.kind,
+		&conversation.ID, &conversation.Generation, &currentOwner, &pending.id, &pending.kind, &conversation.Stopped, &conversation.API,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &LostOwnershipError{Reason: "conversation no longer exists"}

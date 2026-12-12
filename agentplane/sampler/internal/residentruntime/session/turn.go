@@ -96,14 +96,18 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 }
 
 func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
-	conversation, err := r.store.Read(ctx, owner)
+	state, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
 	if err != nil {
+		var providerRead *sessionstore.ProviderAdvanceReadError
+		if errors.As(err, &providerRead) {
+			return "", &deferredProviderError{cause: providerRead.Cause}
+		}
 		return "", err
 	}
-	if conversation.Stopped && conversation.Pending == nil {
+	if state.Stopped && state.Pending == nil {
 		return sessionstore.TurnInterrupted, nil
 	}
-	frontier, err := r.providerFrontier(ctx, owner, session)
+	frontier, err := r.providerFrontier(ctx, owner, session, state)
 	if err != nil {
 		return "", err
 	}
@@ -117,23 +121,36 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if !configured {
 		return "", &protocol.KnownFailureError{Message: "The selected model route is no longer configured. Choose an available model to continue."}
 	}
-	if conversation.API != config.API {
+	if state.API != config.API {
 		return "", protocol.ErrPrecondition
 	}
 
-	if conversation.Pending != nil {
+	if state.Pending != nil {
 		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
 	}
-	if conversation.Stopped {
+	if state.Stopped {
 		return sessionstore.TurnInterrupted, nil
 	}
-	if err := r.store.CheckLiveCells(ctx, owner, live != nil); err != nil {
+	if err := state.CheckLiveCells(live != nil); err != nil {
 		return "", err
 	}
 	if live != nil {
 		if err := live.code.Err(); err != nil {
 			return "", err
 		}
+	}
+	conversation, err := r.store.Read(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	if conversation.API != config.API {
+		return "", protocol.ErrPrecondition
+	}
+	if conversation.Pending != nil {
+		return "", &protocol.UnknownEffectError{Reason: "unresolved provider or executor intent blocks continuation; automatic replay is unsafe"}
+	}
+	if conversation.Stopped {
+		return sessionstore.TurnInterrupted, nil
 	}
 	calls, err := conversation.Transcript.PendingCalls()
 	if err != nil {

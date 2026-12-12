@@ -117,24 +117,27 @@ func (r *Driver) failProviderFrontier(ctx context.Context, owner sessionstore.Ow
 }
 
 // This runs only between joined provider calls, never alongside an upstream request.
-func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session) (*sessionstore.ProviderAttempt, error) {
-	current, err := r.store.CurrentProviderAttempt(ctx, owner, session.ID)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
-	if current != nil {
+func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session,
+	state *sessionstore.ProviderAdvanceState,
+) (*sessionstore.ProviderAttempt, error) {
+	if state.Current != nil {
 		window := r.settings.ProviderRetryWindow()
-		if err := r.store.AbandonProviderAttempt(ctx, owner, current.IntentID, sessionstore.ProviderAttemptFailure{
+		if err := r.store.AbandonProviderAttempt(ctx, owner, state.Current.IntentID, sessionstore.ProviderAttemptFailure{
 			Class: sessionstore.ProviderAttemptTransient, Reason: "provider attempt ended without a committed result",
-			RetryAfter: r.settings.ProviderRetryBackoff(current.Number, 0), RetryWindow: window,
+			RetryAfter: r.settings.ProviderRetryBackoff(state.Current.Number, 0), RetryWindow: window,
 		}); err != nil {
 			return nil, &deferredProviderError{cause: err}
 		}
+		refreshed, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
+		if err != nil {
+			return nil, &deferredProviderError{cause: err}
+		}
+		state.Current = refreshed.Current
+		state.Frontier = refreshed.Frontier
+		state.LiveCellsPresent = refreshed.LiveCellsPresent
+		state.LiveCellGenerationMismatch = refreshed.LiveCellGenerationMismatch
 	}
-	frontier, err := r.store.ProviderRecoveryFrontier(ctx, owner, session.ID)
-	if err != nil {
-		return nil, &deferredProviderError{cause: err}
-	}
+	frontier := state.Frontier
 	if frontier == nil {
 		return nil, nil
 	}
