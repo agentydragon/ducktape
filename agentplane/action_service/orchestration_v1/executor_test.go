@@ -417,11 +417,20 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 			},
 		},
 		&dispatcherpb.SubmitInputRequest{
-			CommandId: command, SessionId: session, ExpectedSandboxUid: string(launched.UID), Text: "hello",
+			CommandId: command, SessionId: session, Text: "hello",
 		},
 	}
 	if received := f.dispatcher.received(); !slices.EqualFunc(received, want, proto.Equal) {
 		t.Errorf("the Dispatcher received %v, want %v", received, want)
+	}
+
+	// Both Sandboxes are live. Approval for the other one cannot authorize
+	// a command on this Session, even when the caller knows its ID.
+	other := f.launch(t, "other-worker")
+	mismatched := fmt.Sprintf(`{"sandbox":{"name":%q,"uid":%q},"session_id":%q,"command_id":%q,"text":"wrong placement"}`,
+		other.Name, other.UID, session, uuid.NewString())
+	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, mismatched).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND {
+		t.Fatalf("input with another live Sandbox: %v", kind)
 	}
 
 	replaced := fmt.Sprintf(`{"name": %q, "uid": "00000000-0000-0000-0000-000000000000"}`, launched.Name)
@@ -459,8 +468,10 @@ func TestCentralSamplerHarnessReachesDispatcher(t *testing.T) {
 func TestADispatcherRefusalFailsAndAnyOtherErrorLeavesTheOutcomeUnknown(t *testing.T) {
 	f := newFixture(t)
 	launched := f.launch(t, "test-worker")
+	session := uuid.NewString()
+	f.dispatcher.hold(&dispatcherpb.Session{SessionId: session, Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}})
 	arguments := fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q, "command_id": %q, "text": "hello"}`,
-		launched.Name, launched.UID, uuid.NewString(), uuid.NewString())
+		launched.Name, launched.UID, session, uuid.NewString())
 	f.dispatcher.refuse(status.Error(codes.AlreadyExists, "command_id was used for other work"))
 	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED {
 		t.Errorf("a refused submit_input failed %q, want id_reused", kind)

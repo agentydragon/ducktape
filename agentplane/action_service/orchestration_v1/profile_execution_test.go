@@ -251,7 +251,7 @@ func (p *orchestrationProfilePeer) ListEnvironments(context.Context, *environmen
 
 func (p *orchestrationProfilePeer) SubmitInput(_ context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
-		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), SandboxUid: request.GetExpectedSandboxUid(),
+		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
 		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
 }

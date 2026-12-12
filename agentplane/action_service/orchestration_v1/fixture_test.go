@@ -293,6 +293,7 @@ func (d *recordingDispatcher) CreateSession(_ context.Context, request *dispatch
 		SessionId: request.GetSessionId(), Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
 	}
 	opening.Placement = request.GetSpec().GetPlacement()
+	d.hold(opening)
 	return &dispatcherpb.CreateSessionResponse{Session: opening}, nil
 }
 
@@ -302,7 +303,7 @@ func (d *recordingDispatcher) SubmitInput(_ context.Context, request *dispatcher
 	}
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
 		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
-		SandboxUid: request.GetExpectedSandboxUid(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
 }
 

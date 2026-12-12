@@ -37,8 +37,6 @@ class Session:
         self._dispatcher = dispatcher
         self._history = history
         self.session_id = session_id
-        # Keep the immutable placement, even if the caller later mutates its protobuf object.
-        self._sandbox_uid = environment.uid
         self._cursor = cursor
         self._history_attached = False
 
@@ -76,7 +74,7 @@ class Session:
         return session
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
-        return await self._dispatcher.submit_input(str(self.session_id), command_id, self._sandbox_uid, text)
+        return await self._dispatcher.submit_input(str(self.session_id), command_id, text)
 
     async def run(self, prompt: str) -> Turn:
         command_id = f"input-{uuid4().hex[:8]}"

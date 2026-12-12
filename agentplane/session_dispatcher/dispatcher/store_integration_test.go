@@ -301,19 +301,13 @@ func TestRPCAdmissionReturnsSameQueuedReceiptAndConflicts(t *testing.T) {
 	if err != nil || again.GetDispatch().GetCreatedAt().AsTime() != first.GetDispatch().GetCreatedAt().AsTime() {
 		t.Fatalf("retry: %+v %v", again, err)
 	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", ExpectedSandboxUid: sandboxUID, Text: "different"})
+	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", Text: "different"})
 	if status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("conflict status: %v", err)
 	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-b", SessionId: "missing", ExpectedSandboxUid: sandboxUID})
+	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-b", SessionId: "missing"})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("missing Sandbox status: %v", err)
-	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-		CommandId: "api-replacement", SessionId: "api-session", ExpectedSandboxUid: "old-sandbox-uid", Text: "must not cross",
-	})
-	if status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("replacement Sandbox status: %v", err)
 	}
 }
 
@@ -553,7 +547,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", ExpectedSandboxUid: sandboxUID, TurnId: "turn-stale"}
+	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", TurnId: "turn-stale"}
 	empty := proto.CloneOf(request)
 	empty.TurnId = ""
 	if _, err := service.InterruptTurn(ctx, empty); status.Code(err) != codes.InvalidArgument {
@@ -1379,7 +1373,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 		t.Fatalf("central command readiness %v %v", ready, err)
 	}
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}}
-	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, ExpectedSandboxUid: sandboxUID, TurnId: "active-turn"})
+	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, TurnId: "active-turn"})
 	if err != nil || result.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("central interrupt: %v %v", result, err)
 	}
@@ -1496,7 +1490,7 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 				t.Fatalf("opening after cleanup: %v", err)
 			}
 			_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-				CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: uid, Text: "hello",
+				CommandId: uuid.NewString(), SessionId: sessionID, Text: "hello",
 			})
 			if status.Code(err) != codes.NotFound {
 				t.Fatalf("privileged command after cleanup: %v", err)
@@ -1782,19 +1776,19 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
 	for _, invoke := range []func() error{
 		func() error {
-			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Text: "input"})
+			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", Text: "input"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: "missing-model", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Model: "model"})
+			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: "missing-model", SessionId: "missing", Model: "model"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: "missing-effort", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Effort: "high"})
+			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: "missing-effort", SessionId: "missing", Effort: "high"})
 			return err
 		},
 		func() error {
-			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "missing-interrupt", SessionId: "missing", ExpectedSandboxUid: sandboxUID, TurnId: "turn"})
+			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "missing-interrupt", SessionId: "missing", TurnId: "turn"})
 			return err
 		},
 	} {
@@ -1810,7 +1804,7 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	}
 }
 
-func TestPrivilegedCommandsCannotCrossSessionPlacement(t *testing.T) {
+func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	sessionID := uuid.NewString()
@@ -1820,23 +1814,23 @@ func TestPrivilegedCommandsCannotCrossSessionPlacement(t *testing.T) {
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
 	for _, invoke := range []func() error{
 		func() error {
-			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Text: "input"})
+			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, Text: "input"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Model: "model"})
+			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: uuid.NewString(), SessionId: sessionID, Model: "model"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Effort: "high"})
+			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: uuid.NewString(), SessionId: sessionID, Effort: "high"})
 			return err
 		},
 		func() error {
-			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, TurnId: "turn"})
+			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: uuid.NewString(), SessionId: sessionID, TurnId: "turn"})
 			return err
 		},
 	} {
-		if err := invoke(); status.Code(err) != codes.PermissionDenied {
+		if err := invoke(); status.Code(err) != codes.NotFound {
 			t.Fatalf("cross-placement command: %v", err)
 		}
 	}
@@ -1927,7 +1921,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	}
 	inventory := &deletingSessionInventory{queueStore: queueStore, sessionID: sessionID, identity: identity}
 	service := &Service{Store: queueStore, Sandboxes: inventory}
-	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, ExpectedSandboxUid: sandboxUID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
+	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("deleted Session interrupt: %v", err)
 	}
 	if inventory.calls != 1 {

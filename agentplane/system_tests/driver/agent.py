@@ -75,7 +75,6 @@ class Agent:
         self._dispatcher = dispatcher
         self._thread_id = thread_id
         self._cursor = cursor
-        self._sandbox_uid = sandbox_uid
 
     @property
     def thread_id(self) -> UUID:
@@ -135,10 +134,8 @@ class Agent:
         return await self._collect(after=after, awaiting_command_id=command_id)
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
-        """Send one command directly to Dispatcher with this Session's pinned target."""
-        if self._sandbox_uid is None:
-            self._sandbox_uid = await self._dispatcher.session_sandbox_uid(str(self._thread_id))
-        return await self._dispatcher.submit_input(str(self._thread_id), command_id, self._sandbox_uid, text)
+        """Send one command by Session ID; Dispatcher resolves the placement."""
+        return await self._dispatcher.submit_input(str(self._thread_id), command_id, text)
 
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         """Collect the next turn after the last one collected, whatever started it: an inbox notice

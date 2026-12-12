@@ -151,7 +151,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)
 	}
-	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input", ExpectedSandboxUid: sandboxUID})
+	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input"})
 	if err != nil || queued.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || queued.GetDispatch().GetAdmission() != nil {
 		t.Fatalf("queue receipt: %+v %v", queued, err)
 	}

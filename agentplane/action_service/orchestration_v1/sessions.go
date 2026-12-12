@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -87,41 +89,41 @@ func (e *Executor) sandboxIdentity(ctx context.Context, backend backendClients, 
 
 // submitInput queues user text for a Session and answers with its Dispatch.
 func (e *Executor) submitInput(ctx context.Context, backend backendClients, args contract.SubmitInputArgs) (json.RawMessage, error) {
-	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
+	if err := e.checkCommandPlacement(ctx, backend, args.Sandbox, args.SessionID.String()); err != nil {
 		return nil, err
 	}
 	return dispatchResult(backend.dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Text: args.Text,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Text: args.Text,
 	}))
 }
 
 // interruptTurn queues an exact-turn interrupt and answers with its Dispatch.
 func (e *Executor) interruptTurn(ctx context.Context, backend backendClients, args contract.InterruptTurnArgs) (json.RawMessage, error) {
-	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
+	if err := e.checkCommandPlacement(ctx, backend, args.Sandbox, args.SessionID.String()); err != nil {
 		return nil, err
 	}
 	return dispatchResult(backend.dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), TurnId: args.TurnID,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), TurnId: args.TurnID,
 	}))
 }
 
 // changeModel queues a Session model change and answers with its Dispatch.
 func (e *Executor) changeModel(ctx context.Context, backend backendClients, args contract.ChangeModelArgs) (json.RawMessage, error) {
-	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
+	if err := e.checkCommandPlacement(ctx, backend, args.Sandbox, args.SessionID.String()); err != nil {
 		return nil, err
 	}
 	return dispatchResult(backend.dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Model: args.Model,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Model: args.Model,
 	}))
 }
 
 // changeReasoningEffort queues a Session reasoning-effort change and answers with its Dispatch.
 func (e *Executor) changeReasoningEffort(ctx context.Context, backend backendClients, args contract.ChangeReasoningEffortArgs) (json.RawMessage, error) {
-	if _, err := e.requireSandbox(ctx, backend, args.Sandbox); err != nil {
+	if err := e.checkCommandPlacement(ctx, backend, args.Sandbox, args.SessionID.String()); err != nil {
 		return nil, err
 	}
 	return dispatchResult(backend.dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: string(args.Sandbox.UID), Effort: args.Effort,
+		CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Effort: args.Effort,
 	}))
 }
 
@@ -214,4 +216,21 @@ func dispatcherError(err error) error {
 		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_REFUSED, "%s", refused.Message())
 	}
 	return fmt.Errorf("%w: Session Dispatcher: %w", worker.ErrOutcomeUnknown, err)
+}
+
+// Previously approved broker requests name an exact Sandbox. Verify that
+// restriction against the immutable Session placement before issuing a command.
+func (e *Executor) checkCommandPlacement(ctx context.Context, backend backendClients, ref contract.SandboxRef, id string) error {
+	if _, err := e.requireSandbox(ctx, backend, ref); err != nil {
+		return err
+	}
+	session, err := backend.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id})
+	if err != nil {
+		return readError("Session Dispatcher", err)
+	}
+	placement := sessionplacement.Target(session.GetSession().GetPlacement())
+	if placement.GetName() != ref.Name || placement.GetUid() != string(ref.UID) {
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "Session does not belong to the approved Sandbox")
+	}
+	return nil
 }

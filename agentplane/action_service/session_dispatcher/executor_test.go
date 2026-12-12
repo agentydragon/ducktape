@@ -97,7 +97,7 @@ func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 	if backend.GotSubmit == nil || backend.GotSubmit.GetSessionId() != serviceexectest.SessionID || backend.GotSubmit.GetCommandId() != serviceexectest.CommandID ||
-		backend.GotSubmit.GetExpectedSandboxUid() != "" || backend.GotSubmit.GetText() != "Do the requested work." {
+		backend.GotSubmit.GetText() != "Do the requested work." {
 		t.Fatalf("SubmitInput request = %v", backend.GotSubmit)
 	}
 	var result struct {

@@ -102,7 +102,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
 
     # One caller submission causes two actual, authenticated Runtime handler calls. The first
     # handler commits and returns an admission before the test-only interceptor discards it.
-    first_dispatch = await dispatcher.submit_input(session_id, command_id, sandbox.uid, "Reply LOST-REPLY")
+    first_dispatch = await dispatcher.submit_input(session_id, command_id, "Reply LOST-REPLY")
     attempts = await _read_attempts(fault_directory, 2)
     assert len(attempts) == 2
     assert attempts[0]["request"] == attempts[1]["request"]
@@ -129,7 +129,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
 
     # This later repeat is the Dispatcher receipt-replay control. It cannot account for the two
     # Runtime handler calls above and must not trigger a third call.
-    receipt_replay = await dispatcher.submit_input(session_id, command_id, sandbox.uid, "Reply LOST-REPLY")
+    receipt_replay = await dispatcher.submit_input(session_id, command_id, "Reply LOST-REPLY")
     assert receipt_replay.command_id == final_dispatch.command_id
     assert receipt_replay.admission == final_dispatch.admission
     assert len((await asyncio.to_thread(_load_attempts, fault_directory))[0]) == 2
@@ -140,7 +140,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
     await recorded(history_service, session_id, responses[0].admission.cursor - 1, timeout_s=30)
 
     next_id = str(uuid4())
-    next_dispatch = await dispatcher.submit_input(session_id, next_id, sandbox.uid, "Reply NEXT")
+    next_dispatch = await dispatcher.submit_input(session_id, next_id, "Reply NEXT")
     next_admission = await admitted(dispatcher, next_dispatch)
     next_model_request = await model.request()
     assert next_model_request.user_texts == ["Reply LOST-REPLY", "Reply NEXT"]

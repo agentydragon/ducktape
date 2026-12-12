@@ -266,10 +266,7 @@ async def dispatcher_central_setup_tool_and_retained_answer(
             assert await _read_code_mode_host_pid(host_pid_file) == host_pid
             interruption = await deployed.dispatcher.InterruptTurn(
                 session_dispatcher_pb2.InterruptTurnRequest(
-                    command_id=str(uuid4()),
-                    session_id=interrupted_session_id,
-                    expected_sandbox_uid=deployed.sandbox_uid,
-                    turn_id=interrupted_command_id,
+                    command_id=str(uuid4()), session_id=interrupted_session_id, turn_id=interrupted_command_id
                 ),
                 timeout=15,
             )

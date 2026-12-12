@@ -19,8 +19,7 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   other Session RPCs operate on them. `GetDispatch`, `ListDispatches`, `WatchDispatches`, and
   `CancelDispatch` read or cancel command receipts
   ([proto](api/session/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
-  A broker with an incarnation-scoped grant supplies `expected_sandbox_uid` as an authorization
-  precondition. `command_id` is the idempotency key across every command RPC.
+  `command_id` is the idempotency key across every command RPC.
 - **Watching**: `WatchDispatches` sends the current Dispatches and retained deletion receipts in scope,
   ordered by version, then a `CaughtUp` checkpoint. It replays versions after the request's opaque,
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later

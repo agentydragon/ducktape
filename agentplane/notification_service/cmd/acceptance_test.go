@@ -77,7 +77,7 @@ func (a ownedActions) ListActionRequestEvents(_ context.Context, request *action
 }
 
 // command is what a Dispatcher was asked to deliver.
-type command struct{ expectedSandboxUID, session, id, text string }
+type command struct{ session, id, text string }
 
 // noticeHint is all a notice tells its Session: the inbox to read, and how far it was acknowledged and filled when
 // the notice was prepared.
@@ -141,7 +141,7 @@ func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.G
 func (d *losingDispatcher) SubmitInput(_ context.Context, in *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.submitted = append(d.submitted, command{in.GetExpectedSandboxUid(), in.GetSessionId(), in.GetCommandId(), in.GetText()})
+	d.submitted = append(d.submitted, command{in.GetSessionId(), in.GetCommandId(), in.GetText()})
 	if len(d.submitted) == 1 {
 		return nil, status.Error(codes.Unavailable, "test-lost-response")
 	}

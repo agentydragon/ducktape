@@ -825,7 +825,7 @@ def _input(label: str, text: str) -> command_pb2.Command:
 async def _submit_history_input(
     dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: SandboxCluster, command: command_pb2.Command
 ) -> None:
-    answer = await dispatcher.submit_input(str(thread_id), command.command_id, sandbox.uid, command.submit_input.text)
+    answer = await dispatcher.submit_input(str(thread_id), command.command_id, command.submit_input.text)
     assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
 
 
@@ -885,7 +885,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
     await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
     with pytest.raises(ServiceError) as reused:
-        await session_dispatcher.submit_input(str(thread_id), command.command_id, sandbox.uid, "Something else")
+        await session_dispatcher.submit_input(str(thread_id), command.command_id, "Something else")
     assert reused.value.code == grpc.StatusCode.ALREADY_EXISTS
     await _submit_history_input(session_dispatcher, thread_id, sandbox, command)
     request = await model.request()
