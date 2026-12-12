@@ -1,6 +1,6 @@
 //! The simulator makes one provider completion per player move.
 
-use super::state::{GameResult, LogEntry, Player, SharedGameState};
+use super::state::{GameResult, GameState, LogEntry, Player};
 use super::tool_error::ToolCallError;
 use chrono::Utc;
 use rig::DynModel;
@@ -10,6 +10,7 @@ use rig::operation::Completion;
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
+use tokio::sync::Mutex;
 
 enum SimAction {
     Answer(String),
@@ -28,13 +29,14 @@ struct InvalidInputArgs {
 }
 
 pub(super) struct Simulator {
+    pub(super) state: Mutex<GameState>,
     model: DynModel<Completion>,
     preamble: String,
     tools: [Arc<ToolDefinition>; 3],
 }
 
 impl Simulator {
-    pub(super) fn new(model: DynModel<Completion>, preamble: &str) -> Self {
+    pub(super) fn new(model: DynModel<Completion>, preamble: &str, turn_limit: u32) -> Self {
         let tool = |name: &str, description: &str, parameters| {
             Arc::new(ToolDefinition::new(
                 ToolName::new(name).expect("static simulator tool name"),
@@ -79,6 +81,7 @@ impl Simulator {
             ),
         ];
         Self {
+            state: Mutex::new(GameState::new(turn_limit)),
             model,
             preamble: preamble.to_owned(),
             tools,
@@ -131,78 +134,75 @@ impl Simulator {
         };
         Ok(action)
     }
-}
 
-pub(super) async fn invoke_simulator(
-    sim: &Simulator,
-    game_state: &SharedGameState,
-    player_message: &str,
-) -> Result<String, ToolCallError> {
-    let sim_history = {
-        let gs = game_state
-            .lock()
-            .map_err(|e| ToolCallError(e.to_string()))?;
-        gs.sim_history.clone()
-    };
-    let action = sim
-        .single_turn(player_message, sim_history)
-        .await
-        .map_err(|e| ToolCallError(format!("simulator error: {e}")))?;
-
-    let mut gs = game_state
-        .lock()
-        .map_err(|e| ToolCallError(e.to_string()))?;
-    gs.sim_history.push(Message::user(player_message));
-
-    match action {
-        Some(SimAction::CorrectAnswer) => {
-            gs.turns += 1;
-            gs.game_over = true;
-            gs.result = GameResult::Correct { turns: gs.turns };
-            gs.sim_history.push(Message::assistant("correct_answer"));
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Simulator,
-                content: "correct_answer".into(),
-            });
-            log::info!("Simulator: correct_answer on turn {}", gs.turns);
-            Ok("Correct! You guessed it!".to_string())
+    pub(super) async fn play(&self, player_message: &str) -> Result<String, ToolCallError> {
+        // Rig can submit several moves together. Each must see the previous reply and remaining turns.
+        let mut gs = self.state.lock().await;
+        if gs.game_over {
+            return Err(ToolCallError("game is already over".into()));
         }
-        Some(SimAction::Answer(ref response)) => {
-            gs.turns += 1;
-            if gs.turns >= gs.turn_limit {
+        log::info!("Guesser: {player_message}");
+        gs.log_entries.push(LogEntry {
+            timestamp: Utc::now(),
+            player: Player::Guesser,
+            content: player_message.to_owned(),
+        });
+        let action = self
+            .single_turn(player_message, gs.sim_history.clone())
+            .await
+            .map_err(|e| ToolCallError(format!("simulator error: {e}")))?;
+        gs.sim_history.push(Message::user(player_message));
+
+        match action {
+            Some(SimAction::CorrectAnswer) => {
+                gs.turns += 1;
                 gs.game_over = true;
+                gs.result = GameResult::Correct { turns: gs.turns };
+                gs.sim_history.push(Message::assistant("correct_answer"));
+                gs.log_entries.push(LogEntry {
+                    timestamp: Utc::now(),
+                    player: Player::Simulator,
+                    content: "correct_answer".into(),
+                });
+                log::info!("Simulator: correct_answer on turn {}", gs.turns);
+                Ok("Correct! You guessed it!".to_string())
             }
-            gs.sim_history.push(Message::assistant(response));
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Simulator,
-                content: response.clone(),
-            });
-            log::info!("Simulator: {response} (turn {})", gs.turns);
-            Ok(response.clone())
-        }
-        Some(SimAction::InvalidInput(ref reason)) => {
-            gs.invalid_input_count += 1;
-            let msg = format!("Invalid input: {reason}");
-            gs.sim_history.push(Message::assistant(&msg));
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Simulator,
-                content: msg.clone(),
-            });
-            log::info!("Simulator: invalid_input ({reason}), turn not consumed");
-            Ok(msg)
-        }
-        None => {
-            gs.game_over = true;
-            gs.log_entries.push(LogEntry {
-                timestamp: Utc::now(),
-                player: Player::Simulator,
-                content: "(no tool action)".into(),
-            });
-            log::warn!("Simulator produced no tool action");
-            Err(ToolCallError("simulator produced no tool action".into()))
+            Some(SimAction::Answer(ref response)) => {
+                gs.turns += 1;
+                if gs.turns >= gs.turn_limit {
+                    gs.game_over = true;
+                }
+                gs.sim_history.push(Message::assistant(response));
+                gs.log_entries.push(LogEntry {
+                    timestamp: Utc::now(),
+                    player: Player::Simulator,
+                    content: response.clone(),
+                });
+                log::info!("Simulator: {response} (turn {})", gs.turns);
+                Ok(response.clone())
+            }
+            Some(SimAction::InvalidInput(ref reason)) => {
+                gs.invalid_input_count += 1;
+                let msg = format!("Invalid input: {reason}");
+                gs.sim_history.push(Message::assistant(&msg));
+                gs.log_entries.push(LogEntry {
+                    timestamp: Utc::now(),
+                    player: Player::Simulator,
+                    content: msg.clone(),
+                });
+                log::info!("Simulator: invalid_input ({reason}), turn not consumed");
+                Ok(msg)
+            }
+            None => {
+                gs.game_over = true;
+                gs.log_entries.push(LogEntry {
+                    timestamp: Utc::now(),
+                    player: Player::Simulator,
+                    content: "(no tool action)".into(),
+                });
+                log::warn!("Simulator produced no tool action");
+                Err(ToolCallError("simulator produced no tool action".into()))
+            }
         }
     }
 }
@@ -213,7 +213,6 @@ mod provider_tests {
     use axum::{Json, Router, routing::post};
     use rig::providers::{anthropic::AnthropicConfig, openai::OpenAIConfig};
     use serde_json::Value;
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     async fn run_probe(
@@ -238,17 +237,20 @@ mod provider_tests {
         );
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
 
-        let sim = Simulator::new(model(url), "Answer using exactly one available tool.");
-        let state = Arc::new(Mutex::new(super::super::state::GameState::new(20)));
-        let run = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            invoke_simulator(&sim, &state, "Can it fly?"),
-        )
-        .await;
+        let sim = Simulator::new(model(url), "Answer using exactly one available tool.", 1);
+        let (first, extra) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(biased; sim.play("Can it fly?"), sim.play("Is it a bird?"))
+        })
+        .await
+        .unwrap();
         server.abort();
-        assert_eq!(run.unwrap().unwrap(), "yes");
+        assert_eq!(first.unwrap(), "yes");
+        assert_eq!(extra.unwrap_err().0, "game is already over");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        let state = state.lock().unwrap();
+        let state = sim.state.lock().await;
+        assert_eq!(state.log_entries.len(), 2);
+        assert_eq!(state.log_entries[0].content, "Can it fly?");
+        assert_eq!(state.log_entries[1].content, "yes");
         assert_eq!(state.turns, 1);
         assert_eq!(state.sim_history.len(), 2);
     }

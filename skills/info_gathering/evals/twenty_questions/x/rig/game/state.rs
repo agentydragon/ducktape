@@ -1,8 +1,7 @@
-//! Logging and summary types, and the mutable state shared between guesser tools and the game loop.
+//! Transcript, run summary and per-game simulator state.
 
 use rig::message::Message;
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Player {
@@ -39,11 +38,6 @@ pub struct RunSummary {
     pub result: GameResult,
 }
 
-// ---------------------------------------------------------------------------
-// Shared game state
-// ---------------------------------------------------------------------------
-
-/// Mutable game state shared between guesser tools and the game loop.
 pub(crate) struct GameState {
     pub(crate) turns: u32,
     pub(crate) turn_limit: u32,
@@ -67,5 +61,3 @@ impl GameState {
         }
     }
 }
-
-pub(crate) type SharedGameState = Arc<Mutex<GameState>>;
