@@ -2592,6 +2592,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.certifiedStartup",
         "EsmSplit.Approaches.Operations.certifiedThrow",
         "EsmSplit.Approaches.Operations.certified_normal_of_trace",
+        "EsmSplit.Approaches.Operations.standaloneStartup_readback",
         "EsmSplit.Approaches.Operations.GraphState.apply",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
