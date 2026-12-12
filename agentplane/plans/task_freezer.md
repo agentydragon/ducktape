@@ -470,6 +470,20 @@ Hosted Agent/Thread capstone only if that product is selected; lifecycle, surfac
 
 Promote on operator selection, not because a prerequisite happens to have landed.
 
+### `SESSION_SETUP_FAILURE_CAUSE` — show why a Session's setup failed
+
+**Deferred at the operator's request.** Starting a new Session is usually easy. Revisit if
+repeated setup failures make that workaround costly or prevent work from starting.
+
+On 2026-11-17, five Codex Sessions on one Sandbox failed during `git clone`. Runtime journals
+showed exit 128 and `ENOSPC`, while the launcher only reported that setup failed or was interrupted.
+Five-minute PVC samples peaked near 94% byte usage and 92% inode usage. The evidence could not
+distinguish which ran out.
+
+If revisited, surface the exit status or interruption error and a bounded tail of setup output
+in `get_session`, the App and command refusals. Whether to warn or refuse launches near capacity
+is a separate decision.
+
 ### `THREAD_TITLE_GENERATION` — revisit automatic Thread titles
 
 Operator-requested deferral, 2026-10-26. Automatic Thread title generation was removed from the app.
