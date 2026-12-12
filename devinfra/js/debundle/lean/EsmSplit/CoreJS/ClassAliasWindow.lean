@@ -12,22 +12,22 @@ its cell from module instantiation up to and across the retained field call. -/
 
 namespace CoreJS.LinkedBehavior
 
-private def Holds (r : Nat) (src : Addr) (s : State W) : Prop :=
+def Holds (r : Nat) (src : Addr) (s : State W) : Prop :=
   Access [] (ArgumentEnvelope r src) s ∧ CellHolds (SafeVal (ArgumentEnvelope r src)) s src
 
-private theorem Holds.withRegion {r src} {s : State W} (h : Holds r src s) (g : Nat) :
+theorem Holds.withRegion {r src} {s : State W} (h : Holds r src s) (g : Nat) :
     Holds r src { s with region := g } := ⟨Access.withRegion h.1 _, h.2⟩
 
-private def Cross (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
+def Cross (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
   ∀ (w : World) n (s : State w), Holds r src s →
     let step := execStmt n u.env u.stmt
     let start := { s with region := u.id + 1 }
     FramesAt r (· = src) step start ∧ (step start).Accessible [] (ArgumentEnvelope r src) (FlowSafe (ArgumentEnvelope r src))
 
-private def Keep (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
+def Keep (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
   ∀ (w : World) n (s t : State w) f, Holds r src s → unitStep n u s = .ok f t → Holds r src t
 
-private theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
+theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
   intro w n s t f hs run
   obtain ⟨mid, hr, rfl⟩ := runUnit_ok run
   obtain ⟨frame, acc⟩ := h w n s hs
@@ -36,7 +36,7 @@ private theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
   obtain ⟨b, v, hc, hv, hk⟩ := hs.2
   exact ⟨Access.withRegion acc.2 _, b, v, (keep.reads _ rfl).trans hc, hv, hk⟩
 
-private theorem ordinary {r src} (nz : r ≠ 0) (u : PreparedUnit)
+theorem ordinary {r src} (nz : r ≠ 0) (u : PreparedUnit)
     (runs : Runs (· ≠ src.region) r (u.unit.id + 1))
     (safe : u.nodes.get.all (readArgumentAllowed r src) = true) : Cross r src u.unit := by
   intro w n s hs
@@ -131,7 +131,7 @@ private theorem owner {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (x : Name)
         by change (vstate.assign src v).cellAt src = _; rw [State.cellAt_assign_self, hw]; rfl,
         rfl, vsafe⟩
 
-private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
+def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Cross r src u.unit)) := do
   if runs : u.unit.id + 1 ≠ r ∧ u.unit.id + 1 ≠ src.region then
     if safe : u.nodes.get.all (readArgumentAllowed r src) = true then
@@ -151,7 +151,7 @@ private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region �
       | _ => none
   else none
 
-private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
+def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Keep r src u.unit)) := do
   if let some ⟨cx⟩ := cross? r src nz foreign u then return ⟨cx.keep⟩
   match shape : u.unit with

@@ -20,10 +20,10 @@ public import EsmSplit.CoreJS.ThrowPivot
 
 namespace CoreJS.LinkedBehavior
 
-private abbrev original (units : List PreparedUnit) :=
+abbrev original (units : List PreparedUnit) :=
   units.map PreparedUnit.unit
 
-private structure CheckedSchedule (promises : List HostPromise) (ready : State World.probe)
+structure CheckedSchedule (promises : List HostPromise) (ready : State World.probe)
     (source : List PreparedUnit) where
   units : List LinkedUnit
   /-- Whether every step also relates stopping runs. -/
@@ -31,7 +31,7 @@ private structure CheckedSchedule (promises : List HostPromise) (ready : State W
   equivalent : Agrees stops promises ready (source.map (·.unit)) units
 
 /-- A completing pivot preserves all three observations when its read window is framed. -/
-private theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
+theorem readsAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {reads : List Addr}
     (localStep : ∀ w, HostPromise.Worlds promises w → ∀ n,
       Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M w Flow))
@@ -54,7 +54,7 @@ private theorem readsAgree {promises : List HostPromise} {ready : State World.pr
       (fun t ht => completes w hw display n hn t ht) out world view
 
 /-- A checked local pivot that completes agrees on every outcome, stops included. -/
-private theorem pivotAgree {promises : List HostPromise} {ready : State World.probe}
+theorem pivotAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} {A : HeapNode → Prop}
     (localStep : PivotLocalFor promises pivot) (checks : KeptPivot ready pre crossed pivot A)
     (region0 : ready.region = 0) (done : completionChecked promises ready [] pivot = true) :
@@ -66,7 +66,7 @@ private theorem pivotAgree {promises : List HostPromise} {ready : State World.pr
   exact ⟨_, _, empty.window, fun _ _ _ _ h => by simp at h⟩
 
 /-- An inert pivot leaves every reset state as it is. -/
-private theorem inertAgree {promises : List HostPromise} {ready : State World.probe}
+theorem inertAgree {promises : List HostPromise} {ready : State World.probe}
     {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (inert : pivot.stmt.inert = true)
     (region0 : ready.region = 0) :
     Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
@@ -90,7 +90,7 @@ private theorem inertAgree {promises : List HostPromise} {ready : State World.pr
     simp only [List.append_assoc] at e1 e2 ⊢
     simp only [StopsAt, e1, e2]
 
-private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : List LinkedUnit)
+theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : List LinkedUnit)
     (b : LinkedUnit) (hb : PivotLocal w n b)
     (locals : ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a) :
     runUnits n (pre ++ [b] ++ group ++ suffix) s = .ok () final ↔
@@ -105,16 +105,16 @@ private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : Li
       local_units_commute diff.symm localA hb nofun nofun t⟩
 
 /-- The binding rows of `u`'s own region are as in `ready`. -/
-private abbrev OwnCells {w : World} (ready : State World.probe) (u : LinkedUnit) (s : State w) :
+abbrev OwnCells {w : World} (ready : State World.probe) (u : LinkedUnit) (s : State w) :
     Prop :=
   ∀ c, c.region = u.id + 1 → s.cellAt c = (linkState w [] ready).cellAt c
 
 /-- A unit that cannot throw from a state keeping its own binding rows: a quiet
 statement, or a checked `var` declaration, whose binding is writable as linked. -/
-private def rowQuiet (ready : State World.probe) (u : LinkedUnit) : Bool :=
+def rowQuiet (ready : State World.probe) (u : LinkedUnit) : Bool :=
   u.stmt.quietAhead || varPivot ready u
 
-private theorem rowQuiet_noThrow {ready : State World.probe} {u : LinkedUnit}
+theorem rowQuiet_noThrow {ready : State World.probe} {u : LinkedUnit}
     (h : rowQuiet ready u = true) {w : World} (n : Nat) {s : State w}
     (own : u.stmt.quietAhead = false → OwnCells ready u s) : (unitStep n u s).NoThrow := by
   cases hq : u.stmt.quietAhead
@@ -124,7 +124,7 @@ private theorem rowQuiet_noThrow {ready : State World.probe} {u : LinkedUnit}
 
 /-- Local units in distinct regions keep each other's binding rows, so a run of
 row-quiet units that starts with those rows as linked does not throw. -/
-private theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n : Nat} :
+theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n : Nat} :
     ∀ (us : List LinkedUnit), (us.map (·.id)).Nodup → (∀ u ∈ us, PivotLocal w n u) →
       (∀ u ∈ us, rowQuiet ready u = true) → ∀ s : State w,
       (∀ u ∈ us, u.stmt.quietAhead = false → OwnCells ready u s) → (runUnits n us s).NoThrow
@@ -150,7 +150,7 @@ private theorem runUnits_noThrow_own {ready : State World.probe} {w : World} {n 
 
 /-- Local units rotate on every outcome when each is row-quiet and the run
 before them keeps the binding rows of the `var` declarations among them. -/
-private theorem rotateAgree {promises : List HostPromise} {ready : State World.probe}
+theorem rotateAgree {promises : List HostPromise} {ready : State World.probe}
     (pre group suffix : List LinkedUnit) (b : LinkedUnit) (hb : PivotLocalFor promises b)
     (locals : ∀ w, HostPromise.Worlds promises w → ∀ n,
       ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
@@ -183,7 +183,7 @@ private theorem rotateAgree {promises : List HostPromise} {ready : State World.p
 
 /-- Local units in distinct regions that each complete from a reset state
 keeping their own rows as in `ready` run to completion, in any order. -/
-private theorem runUnits_local_completes {w : World} {ready : State w} {n : Nat} :
+theorem runUnits_local_completes {w : World} {ready : State w} {n : Nat} :
     ∀ (us : List LinkedUnit), (us.map (·.id)).Nodup → (∀ u ∈ us, PivotLocal w n u) →
       (∀ u ∈ us, ∀ t : State w, PivotReady ready u [] t →
         ∃ f s, execStmt n u.env u.stmt { t with region := u.id + 1 } = .ok f s) →
@@ -211,7 +211,7 @@ private theorem runUnits_local_completes {w : World} {ready : State w} {n : Nat}
     exact ⟨t, by rw [runUnits_cons_apply, step]; exact rest⟩
 
 /-- Each unit's completion check holds above one common bound. -/
-private theorem completesAll {promises : List HostPromise} {ready : State World.probe} :
+theorem completesAll {promises : List HostPromise} {ready : State World.probe} :
     ∀ us : List LinkedUnit, (∀ u ∈ us, completionChecked promises ready [] u = true) →
       ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n → ∀ u ∈ us,
         ∀ t : State w, PivotReady (linkState w display ready) u [] t →
@@ -228,7 +228,7 @@ private theorem completesAll {promises : List HostPromise} {ready : State World.
 /-- A rotated group whose units all complete never stops, so both orders stop
 with the same effects: a stop lies before the group or after it. `rows`: after
 `pre`, every rotated unit's rows are as linked. -/
-private theorem rotateStops {promises : List HostPromise} {ready : State World.probe}
+theorem rotateStops {promises : List HostPromise} {ready : State World.probe}
     (pre group suffix : List LinkedUnit) (b : LinkedUnit) (hb : PivotLocalFor promises b)
     (locals : ∀ w, HostPromise.Worlds promises w → ∀ n,
       ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
@@ -264,7 +264,7 @@ private theorem rotateStops {promises : List HostPromise} {ready : State World.p
       ok out world view
 
 /-- The window `pre` cannot reach any rotated unit's region. -/
-private def keptAll? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
+def keptAll? (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
     (window : List PreparedUnit) :
     (us : List PreparedUnit) → Option (PLift (∀ u ∈ us, ∃ A, KeptPivot ready (original window) [] u.unit A))
   | [] => some ⟨fun _ h => by simp at h⟩
@@ -277,7 +277,7 @@ private def keptAll? (ready : State World.probe) (incoming : Thunk (Option (Inco
       · exact ks v hv⟩
 
 /-- After a run of window units, a kept unit's rows are as linked. -/
-private theorem kept_rows {ready : State World.probe} {window : List LinkedUnit} {u : LinkedUnit}
+theorem kept_rows {ready : State World.probe} {window : List LinkedUnit} {u : LinkedUnit}
     {A : HeapNode → Prop} (checks : KeptPivot ready window [] u A) (region0 : ready.region = 0)
     {pre : List LinkedUnit} (sub : ∀ v ∈ pre, v ∈ window) (w : World) (display : Display) (n : Nat)
     (t : State w) (run : runUnits n pre (linkState w display ready) = .ok () t) :
@@ -291,7 +291,7 @@ private theorem kept_rows {ready : State World.probe} {window : List LinkedUnit}
 /-- Every prefix of `before` keeps the binding rows of `u`'s region, once the
 observer rows `qs` are masked in order. Each masked row is restored after the
 prefix; the prefix is isolated from it, so it reads nothing there. -/
-private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
+def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
     (s : State World.probe) → List Nat →
       Option (PLift (∀ pre, pre <+: original before → ∀ w display n t,
         runUnits n pre (linkState w display s) = .ok () t → OwnCells s u t))
@@ -326,7 +326,7 @@ private def checkOwnRows? (u : LinkedUnit) (before : List PreparedUnit) :
 /-- The units before a rotation, and every prefix of them, keep the binding
 rows of each rotated `var` declaration. Observer rows into such a region are
 masked as for a move. -/
-private def checkRows? (ready : State World.probe) (before : List PreparedUnit) :
+def checkRows? (ready : State World.probe) (before : List PreparedUnit) :
     (us : List PreparedUnit) →
       Option (PLift (∀ u ∈ us.map (·.unit), u.stmt.quietAhead = false →
         ∀ pre, pre <+: original before → ∀ w display n t,
@@ -354,7 +354,7 @@ private def checkRows? (ready : State World.probe) (before : List PreparedUnit) 
 
 /-- A crossed `const`/`let` function initializer whose deferred body captures a
 binding in the pivot's region. The body is not run while this unit is crossed. -/
-private def deferredClosureCapture (pivot : LinkedUnit) (u : PreparedUnit) : Bool :=
+def deferredClosureCapture (pivot : LinkedUnit) (u : PreparedUnit) : Bool :=
   match u.unit.stmt with
   | .decl kind name (.func fn) =>
     kind != .var &&
@@ -366,7 +366,7 @@ private def deferredClosureCapture (pivot : LinkedUnit) (u : PreparedUnit) : Boo
 the window contains no calls, aliases, or host hand-offs, those closures cannot
 observe the cell until the pivot has initialized it. The actual linked cells,
 regions, completion checks, and prefix reachability are checked here. -/
-private def deferredClosureMove? (promises : List HostPromise) (ready : State World.probe)
+def deferredClosureMove? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) (localStep : PivotLocalFor promises pivot.unit) (region0 : ready.region = 0) :
     Option
@@ -463,7 +463,7 @@ private def deferredClosureMove? (promises : List HostPromise) (ready : State Wo
 
 /-- At zero fuel both nonempty schedules exhaust immediately. At positive
 fuel, linking has already installed the hoists and their body steps are idle. -/
-private theorem agrees_of_same_active {ready : State World.probe} {a b : List LinkedUnit}
+theorem agrees_of_same_active {ready : State World.probe} {a b : List LinkedUnit}
     (root : ready.region = 0) (ha : a ≠ []) (hb : b ≠ [])
     (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
     Agrees true promises ready a b := by
@@ -481,9 +481,9 @@ private theorem agrees_of_same_active {ready : State World.probe} {a b : List Li
     rw [HoistedFunctionLink.runUnits_filter_inert n a (linkState w display ready) root,
       HoistedFunctionLink.runUnits_filter_inert n b (linkState w display ready) root, same]
 
-private def executing (us : List PreparedUnit) := us.filter fun u => !u.unit.stmt.inert
+def executing (us : List PreparedUnit) := us.filter fun u => !u.unit.stmt.inert
 
-private theorem original_executing (us : List PreparedUnit) :
+theorem original_executing (us : List PreparedUnit) :
     original (executing us) = (original us).filter fun u => !u.stmt.inert := by
   induction us with
   | nil => rfl
@@ -493,7 +493,7 @@ private theorem original_executing (us : List PreparedUnit) :
 /-- A linked closure may point into the pivot region even when every path to
 it starts in an inert declaration. Keep the original linked heap, and check the
 whole envelope for every prefix or crossed unit that actually executes. -/
-private def checkExecutingWindow? (promises : List HostPromise) (ready : State World.probe)
+def checkExecutingWindow? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) (localStep : PivotLocalFor promises pivot.unit) (root : ready.region = 0)
     (done : completionChecked promises ready [] pivot.unit = true) (cause : RegionAccessPath) :
@@ -529,7 +529,7 @@ private def checkExecutingWindow? (promises : List HostPromise) (ready : State W
 inert body step, even a crossed unit that calls the function commutes with it.
 An allocating initializer uses the region and capture checks, with one narrow
 deferred-closure case for a closure that cannot run during the crossed window. -/
-private def checkDirectMove (promises : List HostPromise) (ready : State World.probe)
+def checkDirectMove (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Except StructuralRefusal
@@ -596,14 +596,14 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
     | some ⟨agreed⟩ => return ⟨agreed⟩
     | none => throw refusal
 
-private abbrev CheckOne (promises : List HostPromise) (ready : State World.probe) :=
+abbrev CheckOne (promises : List HostPromise) (ready : State World.probe) :=
   (pre crossed suffix : List PreparedUnit) → (pivot : PreparedUnit) →
     Except StructuralRefusal (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
       (original (pre ++ [pivot] ++ crossed ++ suffix))))
 
 /-- Move an ordered run across the same crossed code one declaration at a time.
 Each check sees the prefix produced by the previous one. -/
-private def checkRun? {promises : List HostPromise} {ready : State World.probe} (checkOne : CheckOne promises ready)
+def checkRun? {promises : List HostPromise} {ready : State World.probe} (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) :
     (group : List PreparedUnit) →
       Option
@@ -622,7 +622,7 @@ private def checkRun? {promises : List HostPromise} {ready : State World.probe} 
 /-- Postpone the observers until after the exchange in both orders. Move them
 one at a time in the same order, checking completion and isolation at every
 step; then exchange the pivot with the observers in the suffix. -/
-private def postponeObservers? {promises : List HostPromise} {ready : State World.probe}
+def postponeObservers? {promises : List HostPromise} {ready : State World.probe}
     (checkOne : CheckOne promises ready) (left observers rest crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) :
     Option (PLift (Agrees true promises ready (original (left ++ observers ++ rest ++ crossed ++ [pivot] ++ suffix))
@@ -635,16 +635,16 @@ private def postponeObservers? {promises : List HostPromise} {ready : State Worl
       List.cons_append, List.nil_append] at source exchange candidate ⊢
     exact source.symm.trans (exchange.trans candidate)⟩
 
-private def deferredFunction (u : PreparedUnit) : Bool :=
+def deferredFunction (u : PreparedUnit) : Bool :=
   u.unit.stmt matches .decl _ _ (.func _) | .opaque _ _ _ _ (.closures _)
 
-private def deferredDeclaration (u : PreparedUnit) : Bool :=
+def deferredDeclaration (u : PreparedUnit) : Bool :=
   deferredFunction u || (u.unit.stmt matches .decl _ _ (.cls ..))
 
 /-- If postponing one observer fails, its immediate successor can join it
 when the successor is a deferred declaration capturing that observer. Other
 prefix and crossed units remain subject to both full frame checks. -/
-private def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre crossed suffix : List PreparedUnit)
+def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) (id : Nat) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
       (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
@@ -669,7 +669,7 @@ private def postponePrefixCapture? (checkOne : CheckOne promises ready) (pre cro
 
 /-- Postpone a crossed run in both orders, exchange the pivot, then restore
 the run. Every crossing uses the ordinary checked exchange. -/
-private def postponeCrossedRun? (checkOne : CheckOne promises ready)
+def postponeCrossedRun? (checkOne : CheckOne promises ready)
     (pre left observers right suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Option (PLift (Agrees true promises ready
       (original (pre ++ left ++ observers ++ right ++ [pivot] ++ suffix))
@@ -686,7 +686,7 @@ private def postponeCrossedRun? (checkOne : CheckOne promises ready)
       List.cons_append, List.nil_append] at source exchange candidate ⊢
     exact source.symm.trans (exchange.trans candidate)⟩
 
-private def directAliasOf (alias observer : PreparedUnit) : Bool :=
+def directAliasOf (alias observer : PreparedUnit) : Bool :=
   match alias.unit.stmt with
   | .decl _ _ (.var name) =>
     (alias.unit.env.vars.lookup name).any fun addr => addr.region == observer.unit.id + 1
@@ -695,7 +695,7 @@ private def directAliasOf (alias observer : PreparedUnit) : Bool :=
 /-- An immediately following alias can join its crossed closure in the
 temporary postponement. Its eager read then stays after the observer's
 initialization. Intervening uses of either binding still face the frame checks. -/
-private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
+def postponeCrossedCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (id : Nat) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
       (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
@@ -717,7 +717,7 @@ private def postponeCrossedCapture? (checkOne : CheckOne promises ready)
       let ⟨proof⟩ ← postponeCrossedRun? checkOne pre left [observer, alias] after_ suffix pivot
       return ⟨by simpa only [split, rest, List.append_assoc, List.cons_append, List.nil_append] using proof⟩
 
-private def postponeCapture? (checkOne : CheckOne promises ready)
+def postponeCapture? (checkOne : CheckOne promises ready)
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) (why : StructuralRefusal) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
       (original (pre ++ [pivot] ++ crossed ++ suffix)))) := do
@@ -730,7 +730,7 @@ private def postponeCapture? (checkOne : CheckOne promises ready)
 /-- A temporary exchange may encounter another observer of either the pivot
 or the closure being postponed. Follow the capture witness for that exchange.
 The depth bounds proof search. Every leaf still uses the ordinary move checks. -/
-private def checkNestedCaptures (direct : CheckOne promises ready) : Nat → CheckOne promises ready
+def checkNestedCaptures (direct : CheckOne promises ready) : Nat → CheckOne promises ready
   | 0 => direct
   | depth + 1 => fun pre crossed suffix pivot => do
     match direct pre crossed suffix pivot with
@@ -742,7 +742,7 @@ private def checkNestedCaptures (direct : CheckOne promises ready) : Nat → Che
 
 /-- Applying the same unit after a checked prefix, with its still-undefined
 self read replaced by a padded fallback, preserves every bounded outcome. -/
-private theorem selfFallbackAgree {promises : List HostPromise} {ready : State World.probe}
+theorem selfFallbackAgree {promises : List HostPromise} {ready : State World.probe}
     (pre suffix : List LinkedUnit) (id : Nat) (env : Env) (self : Name) (f : Func) (fallback : Expr)
     {c : Addr} (lk : env.vars.lookup self = some c)
     (kept : ∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
@@ -766,7 +766,7 @@ private theorem selfFallbackAgree {promises : List HostPromise} {ready : State W
 
 /-- Only try a replacement for which the ordinary pivot checker already has
 a proof. Both pivot positions are prefixes of `pre ++ crossed`. -/
-private def selfFallbackMove? (promises : List HostPromise) (ready : State World.probe)
+def selfFallbackMove? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) :
     Option (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
@@ -797,7 +797,7 @@ private def selfFallbackMove? (promises : List HostPromise) (ready : State World
     else none
   | _ => none
 
-private def checkMove (promises : List HostPromise) (ready : State World.probe)
+def checkMove (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed suffix : List PreparedUnit)
     (pivot : PreparedUnit) :
     Except StructuralRefusal (PLift (Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
@@ -821,7 +821,7 @@ The rotations relate stops too when every rotated unit passes the completion
 check and the window before them cannot reach their regions; otherwise they
 relate normal endings and throws only (`stops = false`): a rotated unit may
 stop, and its local frame says nothing about a run that stops. -/
-private def checkGroup? (promises : List HostPromise) (ready : State World.probe)
+def checkGroup? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed group suffix : List PreparedUnit) (b : PreparedUnit) :
     Option
@@ -928,7 +928,7 @@ private def checkGroup? (promises : List HostPromise) (ready : State World.probe
 
 /-- A capturing pivot `p`, gathered with the requested units after it up to the
 first initializer `b` whose region it captures. -/
-private structure Gathered (promises : List HostPromise) (ready : State World.probe)
+structure Gathered (promises : List HostPromise) (ready : State World.probe)
     (pre skipped : List PreparedUnit) (p : PreparedUnit) (members suffix : List PreparedUnit)
     (ids : List Nat) where
   skipped' : List PreparedUnit
@@ -943,7 +943,7 @@ private structure Gathered (promises : List HostPromise) (ready : State World.pr
 /-- Walk the suffix after `p` in requested order up to the first captured
 initializer. A unit not requested next moves before `p` and the members
 gathered so far, by the regular linked move check. -/
-private def gather? (promises : List HostPromise) (ready : State World.probe)
+def gather? (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (pre : List PreparedUnit) (regions : List Nat) (p : PreparedUnit) :
     (skipped members suffix : List PreparedUnit) → (ids : List Nat) →
@@ -974,7 +974,7 @@ private def gather? (promises : List HostPromise) (ready : State World.probe)
 
 /-- Match the requested order from left to right. Each move is checked against
 the prefix already placed, including units moved by previous steps. -/
-private def checkSchedule (promises : List HostPromise) (ready : State World.probe)
+def checkSchedule (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready)))
     (prefixRev remaining : List PreparedUnit) :
     List Nat →
@@ -1046,7 +1046,7 @@ decreasing_by all_goals simp_all <;> omega
 
 /-- The schedule checker also serves proof-local sequences whose executions
 have already been related to the original unit lists. -/
-private def checkRuns (promises : List HostPromise) (ready : State World.probe)
+def checkRuns (promises : List HostPromise) (ready : State World.probe)
     (incoming : Thunk (Option (IncomingRegions ready))) (source candidate : List LinkedUnit) :
     Except StructuralRefusal ((stops : Bool) × PLift (Agrees stops promises ready source candidate)) :=
   do
@@ -1072,7 +1072,7 @@ structure ScheduleResult (promises : List HostPromise) (source candidate : Progr
   exports : SameExports source candidate
   holds : strength.Holds (HostPromise.Worlds promises) source candidate
 
-private def finishProjected {promises : List HostPromise} {source candidate : Program}
+def finishProjected {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (initial : before.ready = after.ready) (exports : SameExports source candidate)
     (a b : List LinkedUnit) (bound : Nat)
@@ -1115,7 +1115,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
-private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
+def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
     (incoming : Thunk (Option (IncomingRegions before.ready)) :=
@@ -1215,7 +1215,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
 
 /-- A top-level property store or deletion has an explicit receiver. Computed keys
 can overwrite any property for that receiver. -/
-private def propertyMutation? : Expr → Option (Expr × Expr)
+def propertyMutation? : Expr → Option (Expr × Expr)
   | .assign (.member base key) _ | .assignOp (.member base key) _ _
   | .assignLogical (.member base key) _ _ | .update (.member base key) _ _
   | .delete base key => some (base, key)
@@ -1223,7 +1223,7 @@ private def propertyMutation? : Expr → Option (Expr × Expr)
 
 /-- Source writes cannot justify a stable property snapshot. Track direct bindings
 and aliases by linked cell, independently of their spelling in different modules. -/
-private def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
+def writtenReads (promises : List HostPromise) (units : List LinkedUnit) : List HostRef := Id.run do
   let refs := (HostPromise.premisesFor promises).refs
   if refs.isEmpty then return []
   let mut aliases : Std.HashMap Addr String := {}
