@@ -138,7 +138,7 @@ class Notifications(Construct):
                 pr_api_request_burst=32,
                 webhook_concurrency=8,
                 webhook_queue_size=16,
-                webhook_queue_wait_ms=250,
+                webhook_queue_wait_ms=500,
                 webhook_timeout_ms=10000,
             )
             if github is not None
