@@ -106,8 +106,7 @@ refused `PERMISSION_DENIED`. Both are idempotent.
 `ArchiveSession` atomically closes admission and marks the Session archived. `UnarchiveSession`
 clears the archive mark without reopening. Reopening an archived Session fails with
 `FAILED_PRECONDITION`; the database also enforces that archived Sessions are closed. Archive and
-unarchive are restricted to the App's service identity, like close and reopen. This Dispatcher
-state is not yet the App's archive state: the App's metadata cutover is separate.
+unarchive are restricted to the App's service identity, like close and reopen.
 
 `ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
 close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices

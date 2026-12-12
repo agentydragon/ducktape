@@ -29,7 +29,7 @@ A Session has no single lifecycle field. Six independent facts describe it:
 | Admission            | `OPEN`, `CLOSED`                                                                                                    | Dispatcher, `session.closed_at`               | `CloseSession` and `ReopenSession`, served to the App's service identity only.                                                                                                                              |
 | Activity             | Observed HarnessHost Session; Unknown (`NOT_YET_OBSERVED`, `STREAM_LOST`); EnvironmentDown (`SUSPENDED`, `DELETED`) | Dispatcher, observed from HarnessHost watches | Observation, not intent. Central Sessions never read EnvironmentDown.                                                                                                                                       |
 | Identity claim       | held or released                                                                                                    | PolicyService claim keyed by Session ID       | Registered by `CreateSession`; released after `EndSandbox`. The claim sync treats a Session as open while `environment_deleted_at IS NULL` ([`claims.go`](../session_dispatcher/internal/store/claims.go)). |
-| Archived             | true or false                                                                                                       | App database, Thread metadata                 | App archive and unarchive. Archive is refused while a turn, a pending command or setup runs, or while activity is Unknown.                                                                                  |
+| Archived             | true or false                                                                                                       | Dispatcher Session archive state              | `ArchiveSession` closes admission; `UnarchiveSession` does not reopen.                                                                                                                                      |
 
 Outside the Session row: the Sandbox (`operatingMode` Running or Suspended, `stopStage`, deletion),
 the Runtime's per-incarnation seal (suspending a Sandbox seals its Sessions' journals; the next
@@ -206,16 +206,12 @@ Dispatcher, not the reverse, and stays optional):
 `SESSION_ARCHIVE_CONTRACT` is deferred; recorded here, not asked now. The operator, 2026-12-05:
 "Right now we have an archived state, TBD how that should relate to stopped sessions, if".
 
-- **Orthogonal** (today). Archive hides a Thread; Stop releases bindings.
-- **Archive implies Stop.** Matches the operator's earlier proposed behavior for archive, "prevent a
-  Session from continuing while archived and release its bindings, including its claim on the
-  Identity" ([`SESSION_ARCHIVE_CONTRACT`](task_dag.md#session_archive_contract--what-archiving-a-session-means)),
-  which is what Stop now does. Unarchive would not restart. The App can do this by calling Stop before
-  it archives, with archive state staying in the App. The three archived Sessions that blocked
-  Identity cleanup on 2026-11-23 would then not have blocked it.
-- **One state.** Archive becomes the backend Stopped state. Loses "stopped but still visible".
+- **Archive implies Stop (implemented).** `ArchiveSession` marks the Session archived and closes
+  admission atomically; `UnarchiveSession` does not reopen it. Archive remains a visible mark on a
+  closed Session. Notification and subscription behavior remains open.
 
-Suggested default when it is taken up: archive implies Stop.
+The remaining archive design questions are tracked in
+[`SESSION_ARCHIVE_CONTRACT`](task_dag.md#session_archive_contract--what-archiving-a-session-means).
 
 ### 4. Stop and start versus Crossplane reconciliation
 

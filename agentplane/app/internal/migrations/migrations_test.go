@@ -31,16 +31,20 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var archived bool
+	var archivedColumnExists bool
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT archived
-		  FROM thread
-		 WHERE id = '00000000-0000-0000-0000-000000000001'
-	`).Scan(&archived); err != nil {
+		SELECT EXISTS (
+			SELECT 1
+			  FROM information_schema.columns
+			 WHERE table_schema = current_schema()
+			   AND table_name = 'thread'
+			   AND column_name = 'archived'
+		)
+	`).Scan(&archivedColumnExists); err != nil {
 		t.Fatal(err)
 	}
-	if archived {
-		t.Fatalf("unexpected current thread defaults: archived=%v", archived)
+	if archivedColumnExists {
+		t.Fatal("current thread schema retains the legacy archived column")
 	}
 
 	if err := Up(t.Context(), db); err != nil {
@@ -101,12 +105,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4, 5, 6, 7) AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id BETWEEN 3 AND 8 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 5 {
-		t.Fatalf("expected Goose versions 3 through 7 applied once, got %d rows", applied)
+	if applied != 6 {
+		t.Fatalf("expected Goose versions 3 through 8 applied once, got %d rows", applied)
 	}
 }
 

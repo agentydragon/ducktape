@@ -620,7 +620,7 @@ export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<stri
   return metadata;
 }
 
-/** Read the App-only archive catalog, including unarchived historical Threads. */
+/** Read the historical Thread catalog, including unarchived entries. */
 export async function listHistoricalThreads(signal?: AbortSignal): Promise<Map<string, HistoricalThread>> {
   const historical = new Map<string, HistoricalThread>();
   const tokens = new Set<string>();
