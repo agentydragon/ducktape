@@ -36,6 +36,22 @@ revocation commits. Work resumes from PostgreSQL on retry, including after leade
 GitOps standing declarations should omit expiry; to recreate a removed record, create a new
 Crossplane declaration with a new UID.
 
+## Reference resolution
+
+PolicyService resolves Identity subjects, PolicySets and KubernetesRoleSets in the same
+transaction that writes the referring record. A supplied UID must match the live target.
+An edit that omits a UID preserves the existing pin for that name. To adopt a replacement,
+submit its UID explicitly. Retrying a keyed create returns the original record.
+
+A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
+nothing, even if a set later appears under that name. This differs from an absent UID
+on a legacy record, which readers temporarily resolve by name.
+
+Deploy readers before writers. Pause target deletion and name reuse during the overlap.
+Once all old writers have drained, backfill legacy records and verify that no references
+lack UIDs. Then remove name-only resolution and redundant stored names in follow-up
+changes. Names remain useful for input and display.
+
 ## Grants
 
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
