@@ -59,7 +59,7 @@ async def _open_plaid_fields(row: Locator) -> Locator:
     return row.get_by_role("region", name="Plaid source fields")
 
 
-async def _expect_shipping_plaid_fields(original: Locator) -> None:
+async def _expect_shipping_plaid_fields(original: Locator) -> Locator:
     await expect(original.get_by_text("Plaid counterparties", exact=True)).to_be_visible()
     counterparties = original.locator(".cm-content")
     await expect(counterparties).to_contain_text('"confidence_level": "HIGH"')
@@ -81,6 +81,7 @@ async def _expect_shipping_plaid_fields(original: Locator) -> None:
     await source.evaluate('editor => editor.scrollIntoView({block: "end"})')
     await expect(source).to_contain_text('"city": "Example City"')
     await expect(source).to_contain_text('"detailed": "TRANSPORTATION_SHIPPING"')
+    return panel
 
 
 async def _open_pending_empty_plaid_fields(page: Page) -> Locator:
@@ -110,7 +111,18 @@ async def _capture_details(
         animations="disabled",
     )
     if theme == "dark":
-        await _expect_shipping_plaid_fields(original)
+        panel = await _expect_shipping_plaid_fields(original)
+        # Center the editor so CodeMirror renders the top and bottom together.
+        source = panel.get_by_role("textbox")
+        await source.evaluate('editor => editor.scrollIntoView({block: "center"})')
+        await expect(source).to_contain_text('"amount": "18.50"')
+        await expect(source).to_contain_text('"detailed": "TRANSPORTATION_SHIPPING"')
+        await view.capture(
+            "transactions-shipping-plaid-fields",
+            label="Populated shipping source fields",
+            target=panel,
+            animations="disabled",
+        )
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     if width == 390:
         pending = await _open_pending_empty_plaid_fields(page)
