@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
-import { moduleBindings } from "./acorn_bindings.mjs";
+import { moduleBindings, publicationFor } from "./acorn_bindings.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -48,20 +48,7 @@ const text = new Map(
     return [id, original.sourceText.slice(start, end)];
   })
 );
-// The pinned bundle has one specifier per line. Check the entire row against
-// Lean's bindings before copying the two unaliased names.
-const clauses = original.sourceText
-  .slice(exportRow.start, exportRow.end)
-  .split("\n")
-  .slice(1, -1)
-  .map((line) => line.trim().replace(/,$/, ""));
-assert.deepEqual(
-  clauses,
-  exportRow.specifiers.map(({ local, exported }) =>
-    local.name === exported.name ? local.name : local.name + " as " + exported.name
-  )
-);
-const publication = "export { " + exports.map((sp) => clauses[exportRow.specifiers.indexOf(sp)]).join(", ") + " };\n";
+const publication = publicationFor(original, exportRow, exports);
 const code = [...text.values()].join("\n") + "\n" + publication;
 assert.equal(digest(code), "c3e458d7a67d6a8b781b7d3ff8052bc135db59b36eeac620c470f9a01b2c83ab");
 const tmp = process.env.TEST_TMPDIR;
