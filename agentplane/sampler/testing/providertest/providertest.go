@@ -99,8 +99,7 @@ func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.Evi
 	return nil
 }
 
-// MemoryContent is a content store held in memory. Reads return copies and do not verify hashes, so
-// a test can tamper with a row and leave the code under test to notice.
+// MemoryContent verifies reads like the database store and returns copies.
 type MemoryContent map[content.ContentID]content.StoredContent
 
 func (m MemoryContent) PutContent(kind content.ContentKind, payload json.RawMessage) (content.ContentID, error) {
@@ -119,6 +118,12 @@ func (m MemoryContent) GetContent(id content.ContentID) (content.StoredContent, 
 	stored, ok := m[id]
 	if !ok {
 		return content.StoredContent{}, fmt.Errorf("missing content %s", id)
+	}
+	if stored.ID != id {
+		return content.StoredContent{}, fmt.Errorf("requested content %s, got %s", id, stored.ID)
+	}
+	if err := content.VerifyContent(stored); err != nil {
+		return content.StoredContent{}, err
 	}
 	stored.Payload = bytes.Clone(stored.Payload)
 	return stored, nil

@@ -264,9 +264,6 @@ func restoreBlock(reader content.ContentReader, id content.ContentID) (json.RawM
 	if err != nil {
 		return nil, fmt.Errorf("load Anthropic block %s: %w", id, err)
 	}
-	if err := content.VerifyContent(stored); err != nil {
-		return nil, err
-	}
 	fields, err := decodeObject(stored.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("decode stored Anthropic block %s: %w", id, err)
@@ -304,9 +301,6 @@ func loadContent(reader content.ContentReader, id content.ContentID, kind conten
 	stored, err := reader.GetContent(id)
 	if err != nil {
 		return content.StoredContent{}, fmt.Errorf("load content %s: %w", id, err)
-	}
-	if err := content.VerifyContent(stored); err != nil {
-		return content.StoredContent{}, err
 	}
 	if stored.Kind != kind {
 		return content.StoredContent{}, fmt.Errorf("content %s has kind %q, want %q", id, stored.Kind, kind)

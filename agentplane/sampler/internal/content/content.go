@@ -40,6 +40,8 @@ func PutJSON(writer ContentWriter, kind ContentKind, value any) (ContentID, erro
 	return writer.PutContent(kind, payload)
 }
 
+// ContentReader returns immutable rows whose kind and payload hash to the
+// requested ID. Readers can verify once when populating a trusted cache.
 type ContentReader interface {
 	GetContent(ContentID) (StoredContent, error)
 }
