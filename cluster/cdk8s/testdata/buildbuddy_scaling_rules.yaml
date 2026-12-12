@@ -121,7 +121,7 @@ tests:
         exp_samples:
           - labels: buildbuddy_kvm:demand
             value: 1
-  - name: a running but unregistered second worker holds the requested count
+  - name: only registered workers contribute backlog during partial registration
     interval: 1m
     input_series:
       - series: kube_customresource_kubevirt_vmpool_desired_replicas{namespace="buildbuddy-executor",name="buildbuddy-kvm-worker"}
@@ -144,12 +144,14 @@ tests:
         values: 0 0
       - series: buildbuddy_remote_execution_queue_length{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",pod="worker-a",group_id="test-group"}
         values: 10 10
+      - series: buildbuddy_remote_execution_queue_length{namespace="buildbuddy-executor",service="buildbuddy-kvm-worker-metrics",endpoint="metrics",pod="worker-b",group_id="test-group"}
+        values: 10 10
     promql_expr_test:
       - expr: buildbuddy_kvm:demand
         eval_time: 1m
         exp_samples:
           - labels: buildbuddy_kvm:demand
-            value: 2
+            value: 11
   - name: backlog can scale up while a requested VM has no pod
     interval: 1m
     input_series:
