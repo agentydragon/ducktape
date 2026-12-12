@@ -15,6 +15,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type archiveMigrationClient interface {
@@ -48,6 +50,81 @@ func RunArchiveMigration(ctx context.Context, config settings.Config, apply bool
 		return err
 	}
 	return migrateArchivedSessions(ctx, db, client, apply, out)
+}
+
+// RunCloseLegacyArchivedSessions closes admission for the App's archived Threads.
+// CloseSession may interrupt an observed turn. It does not delete History or archive
+// Dispatcher state; this command can be retried after a partial failure.
+func RunCloseLegacyArchivedSessions(ctx context.Context, config settings.Config, out io.Writer) error {
+	db, err := postgres.Open(ctx, config.DatabaseURL, 2, 1)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	client, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
+		TLS: config.SessionDispatcherTLS, Target: config.SessionDispatcherTarget, TokenFile: config.SessionDispatcherTokenFile,
+		Timeout: time.Duration(config.SessionDispatcherRequestTimeoutSecs * float64(time.Second)),
+	})
+	if err != nil {
+		return err
+	}
+	return closeLegacyArchivedSessions(ctx, db, client, out)
+}
+
+type legacySessionCloser interface {
+	CloseSession(context.Context, *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error)
+}
+
+// closeLegacyArchivedSessions locks App archive flags during the operation, so a
+// concurrently unarchived Thread cannot be closed from a stale snapshot. Missing
+// Sessions remain in App metadata for reconciliation with retained History.
+func closeLegacyArchivedSessions(ctx context.Context, db *sql.DB, client legacySessionCloser, out io.Writer) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE thread IN SHARE MODE"); err != nil {
+		return fmt.Errorf("lock App Thread metadata: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id::text FROM thread WHERE archived ORDER BY id")
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	encoder := json.NewEncoder(out)
+	for _, id := range ids {
+		result, err := client.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: id})
+		if status.Code(err) == codes.NotFound {
+			if err := encoder.Encode(map[string]string{"session_id": id, "result": "not_found"}); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("close %s (retry after resolving the error): %w", id, err)
+		}
+		if result.GetSession().GetSessionId() != id || result.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
+			return fmt.Errorf("close %s returned an inconsistent Session", id)
+		}
+		if err := encoder.Encode(map[string]string{"session_id": id, "result": "closed"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigrationClient, apply bool, out io.Writer) error {
