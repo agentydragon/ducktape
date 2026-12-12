@@ -519,3 +519,88 @@ resource "kubernetes_secret_v1" "ledger_and_cpap" {
     repo_url = gitlab_project.ledger_and_cpap[each.value.project].http_url_to_repo
   }
 }
+
+# Preserve the existing haku/haku-state path. The Ducktape mirror stays on Forgejo.
+resource "gitlab_group" "haku" {
+  name             = "Haku"
+  path             = "haku"
+  visibility_level = "private"
+}
+
+resource "gitlab_group_membership" "haku_agentydragon" {
+  group_id     = tonumber(gitlab_group.haku.id)
+  user_id      = tonumber(gitlab_user.agentydragon.id)
+  access_level = "owner"
+}
+
+# Seed from Forgejo without an unrelated initial commit. Keep CI and MRs off
+# until the isolated runner and the validate, image, linkcheck and lint gates
+# in tf/gitops/haku-state are available on GitLab.
+resource "gitlab_project" "haku_state" {
+  # checkov:skip=CKV_GLB_1:Required approvals are Premium. Merge requests are disabled during staging.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the state repository private.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
+  name                            = "haku-state"
+  namespace_id                    = tonumber(gitlab_group.haku.id)
+  visibility_level                = "private"
+  initialize_with_readme          = false
+  repository_access_level         = "private"
+  builds_access_level             = "disabled"
+  merge_requests_access_level     = "disabled"
+  container_registry_access_level = "disabled"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Haku writes content directly to main. Flux also pushes image updates.
+resource "gitlab_branch_protection" "haku_state_main" {
+  project          = gitlab_project.haku_state.id
+  branch           = "main"
+  allowed_to_push  = [{ access_level = "developer" }]
+  allowed_to_merge = [{ access_level = "maintainer" }]
+  allow_force_push = false
+}
+
+locals {
+  haku_state_clients = {
+    runtime    = { role = "developer", scope = "write_repository" }
+    agentplane = { role = "developer", scope = "write_repository" }
+    flux-write = { role = "developer", scope = "write_repository" }
+    flux-read  = { role = "reporter", scope = "read_repository" }
+    claude     = { role = "reporter", scope = "read_repository" }
+  }
+}
+
+resource "gitlab_project_access_token" "haku_state" {
+  for_each = local.haku_state_clients
+
+  project      = gitlab_project.haku_state.id
+  name         = "haku-state-gitlab-${each.key}"
+  access_level = each.value.role
+  scopes       = [each.value.scope]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+
+  depends_on = [gitlab_branch_protection.haku_state_main]
+}
+
+# Stage Git credentials without distributing them or switching any consumer.
+resource "kubernetes_secret_v1" "haku_state" {
+  for_each = gitlab_project_access_token.haku_state
+
+  metadata {
+    name      = each.value.name
+    namespace = "gitlab"
+  }
+
+  data = {
+    username = "oauth2"
+    password = each.value.token
+    repo_url = gitlab_project.haku_state.http_url_to_repo
+  }
+}
