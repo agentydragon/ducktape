@@ -103,7 +103,7 @@ ts_library(
     name = "import_progress",
     srcs = [
         "import-progress.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,
@@ -165,7 +165,7 @@ ts_library(
     name = "session_viewer",
     srcs = [
         "session-viewer.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     isolated_typecheck = True,
     tsconfig = TSCONFIG,

@@ -1,7 +1,4 @@
-// Tabler icons via **per-icon subpath imports** — never `import { … } from "@tabler/icons-react"`
-// (the barrel OOMs esbuild on RBE at ~8.7 GB). Types for the
-// `.mjs` subpaths come from the ambient declaration in `tabler_icons.d.ts`. Shell icons default
-// to 20px; renderer-only icons are re-exported directly and sized by their callers.
+// Shell icons default to 20px. Callers size the renderer icons re-exported below.
 
 import IconCamera from "@tabler/icons-react/dist/esm/icons/IconCamera.mjs";
 import IconChecklist from "@tabler/icons-react/dist/esm/icons/IconChecklist.mjs";

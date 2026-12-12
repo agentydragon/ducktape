@@ -62,7 +62,7 @@ ts_library(
     name = "icons",
     srcs = [
         "icons.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//props/frontend:tsconfig",
     deps = [

@@ -84,7 +84,7 @@ ts_library(
     name = "history_recorder_tools",
     srcs = [
         "history_recorder_tools.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
@@ -124,8 +124,8 @@ util_vitest_test(
 ts_library(
     name = "virtualized_history",
     srcs = [
-        "tabler_icons.d.ts",
         "virtualized_history.tsx",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
@@ -295,7 +295,7 @@ ts_library(
     name = "inspection",
     srcs = [
         "inspection.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [

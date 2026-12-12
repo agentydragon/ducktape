@@ -14,13 +14,12 @@ filegroup(
     ]),
 )
 
-# Shared Tabler imports and their ambient subpath types. Feature targets depend on this
-# facade rather than importing the untyped package subpaths themselves.
+# Feature targets import icons from this facade.
 ts_library(
     name = "icons",
     srcs = [
         "icons.tsx",
-        "tabler_icons.d.ts",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
