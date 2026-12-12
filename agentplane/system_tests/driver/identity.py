@@ -113,7 +113,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
                 )
 
         # Delete test-created bindings that still reference the Identity before deleting it.
-        bindings = await client.bindings_for_identity(identity["name"])
+        bindings = await client.bindings_for_identity(identity["uid"])
         foreign = [binding for binding in bindings if binding.labels.get(IDENTITY_UID_LABEL) != identity["uid"]]
         if foreign:
             async with policy_manager_client(cluster) as manager:

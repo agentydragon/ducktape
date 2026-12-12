@@ -95,7 +95,7 @@ func bindingRecordMessage(record identitystore.PolicyRecord) (*policypb.PolicyBi
 	if err := record.Decode(&binding); err != nil {
 		return nil, err
 	}
-	return bindingMessage(&binding)
+	return bindingMessageWithRecord(record, &binding)
 }
 
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {

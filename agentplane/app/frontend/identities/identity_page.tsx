@@ -176,8 +176,9 @@ export function IdentityPage({
   const sandboxes = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, error: identityError } = useIdentities();
   const identity = identities?.find((candidate) => candidate.identity?.name === name) ?? null;
-  // The UID fences the bindings view: a same-name replacement starts a fresh watch.
-  const policy = usePolicyResources({ case: "identity", value: name }, identity?.identity?.uid);
+  // Select the exact Identity incarnation so a same-name replacement starts a separate watch.
+  const identityUID = identity?.identity?.uid;
+  const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const credentials = useCredentialMetadata();
   const error = identityError ?? policy.error;
   const resources = policy.resources;

@@ -95,10 +95,12 @@ func TestGeneratedPolicyFacadeSelectsIdentityBindings(t *testing.T) {
 		query string
 		check func(*policypb.WatchPolicyBindingsRequest) bool
 	}{
-		{"identity=fake-agent", func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetIdentity() == "fake-agent" }},
+		{"identityUid=00000000-0000-4000-8000-000000000001", func(r *policypb.WatchPolicyBindingsRequest) bool {
+			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001"
+		}},
 		{"everyIdentity=true", func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetEveryIdentity() }},
-		{"identity=fake-agent&includeEgressDiagnostics=true", func(r *policypb.WatchPolicyBindingsRequest) bool {
-			return r.GetIdentity() == "fake-agent" && r.GetIncludeEgressDiagnostics()
+		{"identityUid=00000000-0000-4000-8000-000000000001&includeEgressDiagnostics=true", func(r *policypb.WatchPolicyBindingsRequest) bool {
+			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001" && r.GetIncludeEgressDiagnostics()
 		}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
