@@ -584,6 +584,23 @@ private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R 
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
+private theorem reachFrame_checkProxyHandler {r R cells A} (away : Away r R A) {handler : Addr}
+    (hh : A (.obj handler)) :
+    ReachFrame G r R cells A (fun _ => True) (checkProxyHandler handler : M W Unit) := by
+  constructor
+  · intro s H C _ _
+    have excluded : handler.region ≠ r := away.region _ hh
+    simp only [checkProxyHandler, State.objAt_put, ite_eq_right excluded]
+    cases s.objAt handler <;> rfl
+  · intro s _ _
+    unfold checkProxyHandler
+    cases s.objAt handler <;> exact Preserves.refl r R s
+  · intro s hs _
+    unfold checkProxyHandler
+    cases s.objAt handler with
+    | none => exact hs
+    | some _ => exact ⟨trivial, hs⟩
+
 private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
@@ -604,7 +621,7 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
     have hh : A (.obj handler) := safeVal_obj.1 (handlerEq ▸ arg 1)
     apply (reachFrame_getNonProxyObj away ht).bind
     intro object _
-    apply (reachFrame_getNonProxyObj away hh).bind
+    apply (reachFrame_checkProxyHandler away hh).bind
     intro _ _
     apply (allocate (proxyObject target handler object.code.isSome) ?_).bind
     · intro addr h

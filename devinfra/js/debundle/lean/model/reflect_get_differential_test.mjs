@@ -91,3 +91,40 @@ for (const body of [
 ]) {
   checkReads(`"use strict"; const receiver = {}; ${body}`, ["true"]);
 }
+
+checkReads(
+  `"use strict";
+   const target = {};
+   const receiver = {};
+   const handler = new Proxy({}, {
+     get(inner, key, owner) {
+       console.log("lookup", key, owner === handler);
+       return function (object, name, actual) {
+         console.log("trap", this === handler, object === target, name, actual === receiver);
+         return 42;
+       };
+     },
+   });
+   const wrapper = new Proxy(target, handler);
+   console.log("constructed");
+   console.log(Reflect.get(wrapper, "answer", receiver));`,
+  ["constructed", "lookup get true", "trap true true answer true", "42"]
+);
+
+for (const trap of ['throw "lookup";', 'return function () { throw "call"; };']) {
+  checkReads(
+    `"use strict";
+     const handler = new Proxy({}, { get() { ${trap} } });
+     const wrapper = new Proxy({ answer: 42 }, handler);
+     try { console.log(wrapper.answer); } catch (error) { console.log(error); }`,
+    [trap.startsWith("throw") ? "lookup" : "call"]
+  );
+}
+
+// Target descriptor checks still require a non-Proxy target.
+const nestedTarget = evaluate(`"use strict";
+  const target = new Proxy({ answer: 42 }, {});
+  console.log(new Proxy(target, {}).answer);`);
+assert.deepEqual(nestedTarget.node, ["42"]);
+assert.equal(nestedTarget.model.end, "unknown");
+assert.equal(nestedTarget.model.detail, "unsupported Proxy internal method");
