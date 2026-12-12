@@ -1,7 +1,5 @@
 """Stock get, add, consume, set and transfer batch tools."""
 
-from __future__ import annotations
-
 import asyncio
 from collections import defaultdict
 from datetime import date
@@ -12,11 +10,10 @@ from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient, resolve_entity_id
 from grocy_mcp.grocy_types import EntityType
 from grocy_mcp.mcp_types import (
-    MAX_BATCH_SIZE,
     PRODUCT_DESC,
     QU_DESC,
     AddItem,
@@ -206,17 +203,13 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
             return StockOpError(error=format_exc(e))
 
     async def _stock_batch(client: GrocyClient, items: list[Any]) -> list[StockOpOk | StockOpError]:
-        return await ctx.ordered_batch(
-            items,
-            "items",
-            lambda item: _stock_mutate(client, item),
-            lambda _item, exc: StockOpError(error=format_exc(exc)),
+        return await ordered_batch(
+            items, lambda item: _stock_mutate(client, item), lambda _item, exc: StockOpError(error=format_exc(exc))
         )
 
     @mcp.tool()
     async def stock_add(
-        items: Annotated[list[AddItem], Field(description=f"Stock additions. Max {MAX_BATCH_SIZE} per call.")],
-        client: GrocyClient = client_dependency,
+        items: Annotated[list[AddItem], ctx.batch_field("Stock additions.")], client: GrocyClient = client_dependency
     ) -> list[StockOpOk | StockOpError]:
         """Add stock for one or more products.
 
@@ -240,7 +233,7 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def stock_consume(
-        items: Annotated[list[ConsumeItem], Field(description=f"Stock consumptions. Max {MAX_BATCH_SIZE} per call.")],
+        items: Annotated[list[ConsumeItem], ctx.batch_field("Stock consumptions.")],
         client: GrocyClient = client_dependency,
     ) -> list[StockOpOk | StockOpError]:
         """Consume (use up) stock for one or more products.
@@ -256,8 +249,7 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def stock_set(
-        items: Annotated[list[SetItem], Field(description=f"Stock corrections. Max {MAX_BATCH_SIZE} per call.")],
-        client: GrocyClient = client_dependency,
+        items: Annotated[list[SetItem], ctx.batch_field("Stock corrections.")], client: GrocyClient = client_dependency
     ) -> list[StockOpOk | StockOpError]:
         """Set absolute stock amounts for one or more products.
 

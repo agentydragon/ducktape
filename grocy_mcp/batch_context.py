@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import httpx2
+from pydantic import Field
+from pydantic.fields import FieldInfo
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential
 
 from grocy_mcp.client import GrocyClient, resolve_entity_id
@@ -79,6 +81,18 @@ def is_retryable_mutation(exc: BaseException) -> bool:
     return isinstance(exc, (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout))
 
 
+async def ordered_batch[T, R](
+    items: list[T], worker: Callable[[T], Awaitable[R]], error: Callable[[T, Exception], R]
+) -> list[R]:
+    async def _one(item: T) -> R:
+        try:
+            return await worker(item)
+        except Exception as exc:
+            return error(item, exc)
+
+    return await asyncio.gather(*(_one(item) for item in items))
+
+
 @dataclass
 class BatchContext:
     """Settings, request concurrency limit and retry policy shared by the batch tool groups."""
@@ -90,9 +104,10 @@ class BatchContext:
     def __post_init__(self) -> None:
         self.sem = asyncio.Semaphore(self.settings.max_concurrent_requests)
 
-    def check_batch_size(self, items: list[Any] | set[Any], label: str) -> None:
-        if len(items) > self.settings.max_batch_size:
-            raise ValueError(f"batch too large: {len(items)} {label} exceeds maximum of {self.settings.max_batch_size}")
+    def batch_field(self, description: str) -> FieldInfo:
+        """Publish and enforce the server's batch limit on the same MCP argument."""
+        batch: FieldInfo = Field(description=description, max_length=self.settings.max_batch_size)
+        return batch
 
     async def _retry[T](self, fn: Callable[[], Awaitable[T]], *, mutation: bool = False, describe: str = "") -> T:
         retry_predicate = is_retryable_mutation if mutation else is_retryable
@@ -153,19 +168,6 @@ class BatchContext:
             response.raise_for_status()
 
         await self.retry_mutation(send, describe=describe or f"{method} {path}")
-
-    async def ordered_batch[T, R](
-        self, items: list[T], label: str, worker: Callable[[T], Awaitable[R]], error: Callable[[T, Exception], R]
-    ) -> list[R]:
-        self.check_batch_size(items, label)
-
-        async def _one(item: T) -> R:
-            try:
-                return await worker(item)
-            except Exception as exc:
-                return error(item, exc)
-
-        return await asyncio.gather(*(_one(item) for item in items))
 
     async def resolve_id(self, client: GrocyClient, entity_type: EntityType, ref: int | str) -> int:
         return resolve_entity_id(entity_type, ref, await client.entities_by_id(entity_type))
