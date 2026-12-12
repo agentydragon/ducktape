@@ -189,9 +189,9 @@ class SnapshotInventory:
         try:
             while True:
                 with self._session_factory() as db, db.begin():
-                    row = ensure_snapshot(db, self._machine_id, snapshot, lock=True)
-                    assert_snapshot_identity(row, snapshot)
-                    if row.inventory_status == SnapshotInventoryStatus.COMPLETE:
+                    initial = ensure_snapshot(db, self._machine_id, snapshot, lock=True)
+                    assert_snapshot_identity(initial, snapshot)
+                    if initial.inventory_status == SnapshotInventoryStatus.COMPLETE:
                         return
                     comparison_snapshot_id = self._usable_parent(db, snapshot, available_snapshot_ids)
 
