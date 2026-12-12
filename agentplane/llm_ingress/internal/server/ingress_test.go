@@ -165,8 +165,8 @@ func (s *ingressTestServer) client(t *testing.T, uri string) *http.Client {
 func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Client) {
 	t.Helper()
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	ingress := newIngressTestServer(t, newBackendServer(t, backend).URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
@@ -198,26 +198,18 @@ type capturedRequest struct {
 }
 
 type fakeLiteLLM struct {
+	*httptest.Server
 	mu              sync.Mutex
 	requests        []capturedRequest
-	streamStarted   chan struct{}
-	continueStream  chan struct{}
 	streamCancelled chan struct{}
 }
 
-func newFakeLiteLLM() *fakeLiteLLM {
-	return &fakeLiteLLM{
-		streamStarted:   make(chan struct{}, 1),
-		continueStream:  make(chan struct{}),
-		streamCancelled: make(chan struct{}, 1),
-	}
-}
-
-func newBackendServer(t *testing.T, fake *fakeLiteLLM) *httptest.Server {
+func newFakeLiteLLM(t *testing.T) *fakeLiteLLM {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(fake.handle))
-	t.Cleanup(server.Close)
-	return server
+	fake := &fakeLiteLLM{streamCancelled: make(chan struct{}, 1)}
+	fake.Server = httptest.NewServer(http.HandlerFunc(fake.handle))
+	t.Cleanup(fake.Close)
+	return fake
 }
 
 func (f *fakeLiteLLM) handle(writer http.ResponseWriter, request *http.Request) {
@@ -257,15 +249,8 @@ func (f *fakeLiteLLM) handle(writer http.ResponseWriter, request *http.Request) 
 		writer.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(writer, "first\n")
 		writer.(http.Flusher).Flush()
-		f.streamStarted <- struct{}{}
-		select {
-		case <-request.Context().Done():
-			f.streamCancelled <- struct{}{}
-			return
-		case <-f.continueStream:
-			_, _ = io.WriteString(writer, "second\n")
-			writer.(http.Flusher).Flush()
-		}
+		<-request.Context().Done()
+		f.streamCancelled <- struct{}{}
 	case "/truncated":
 		writer.Header().Set("Content-Length", "100")
 		writer.WriteHeader(http.StatusOK)
@@ -319,9 +304,8 @@ func bearer(token string) http.Header {
 func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T) {
 	caller := identityWorkload(t)
 	other := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 	defer client.CloseIdleConnections()
 
@@ -412,9 +396,8 @@ func TestAnthropicStatusErrorBodyAndRequestShapePassUnchanged(t *testing.T) {
 func TestMissingCertificateAndAllBearersFailBeforeBackend(t *testing.T) {
 	_, validBearer := workload(t, "llm-bearer-"+uuid.NewString(), testAudience)
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	for _, uri := range []string{"", caller.URI} {
 		client := ingress.client(t, uri)
 		for _, headers := range []http.Header{
@@ -455,11 +438,6 @@ func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 	first, err := bufio.NewReader(response.Body).ReadString('\n')
 	if err != nil || first != "first\n" {
 		t.Fatalf("first streamed chunk = %q, err=%v", first, err)
-	}
-	select {
-	case <-backend.streamStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("backend stream did not start")
 	}
 	_ = response.Body.Close()
 	select {
@@ -687,9 +665,8 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
 	foreign := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString())
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 	response, body := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", "", http.Header{})
 	if response.StatusCode != 529 || !bytes.Equal(body, anthropicError) {
@@ -861,11 +838,9 @@ func TestForwardSlotCancellationDoesNotWriteGatewayErrorOrWarning(t *testing.T) 
 
 func TestBackendOutageIsSanitizedAndDoesNotForwardWorkloadCredentials(t *testing.T) {
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	backendURL := backendServer.URL
-	backendServer.Close()
-	ingress := newIngressTestServer(t, backendURL)
+	backend := newFakeLiteLLM(t)
+	backend.Close()
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 	response, body := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", "", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) {
@@ -1210,13 +1185,12 @@ func TestIdentityCallerIsLoggedByKindAndNameNotAsAnEmptyAccount(t *testing.T) {
 
 func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	callers, err := auth.NewSVIDResolverWithRecords(unavailableRecords{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newIngressHandler(config{LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution()}, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(config{LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution()}, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
