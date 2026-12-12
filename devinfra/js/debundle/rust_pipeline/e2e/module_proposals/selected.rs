@@ -1,13 +1,15 @@
 //! End-to-end selected-view residual discovery and overlay authoring.
 
-use super::support::unit_id_for_binding;
-use debundle_e2e_graph_support::json_module_path_for_unit;
+use debundle_e2e_graph_support::{
+    module_path_for_unit, source_unit_for_binding, source_unit_for_line,
+};
 use debundle_e2e_support::saved_analysis::{assert_ok, path};
 use debundle_e2e_support::{
     TreeFixture, TreeRun, assert_node_output, debundle_fixture_output, debundler_path,
     parse_stdout_json, process, read_gzip_json, read_tree, runner_path, tree_spec_args,
     write_tree_fixture,
 };
+use graph::report::DependencyGraphReport;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -205,11 +207,9 @@ fn unseeded_selected_residual_peel_checks_previews_applies_and_runs() {
         graph_before["ownership_subset"],
         json!([{"module": "kept"}])
     );
-    let retained_unit = unit_id_for_binding(&graph_before, "b");
-    assert_eq!(
-        json_module_path_for_unit(&graph_before, &retained_unit),
-        "kept"
-    );
+    let graph_before: DependencyGraphReport = serde_json::from_value(graph_before).unwrap();
+    let retained_unit = source_unit_for_binding(&graph_before, "b");
+    assert_eq!(module_path_for_unit(&graph_before, retained_unit), "kept");
     let original_view: Value = serde_json::from_slice(&fs::read(&fixture.subset).unwrap()).unwrap();
     let existing_placement = original_view["placements"]["app"]["existing"].clone();
     let modules_before = read_tree(&fixture.modules);
@@ -240,7 +240,8 @@ fn unseeded_selected_residual_peel_checks_previews_applies_and_runs() {
     for change in changes {
         assert_eq!(change["module"], "fresh");
     }
-    assert_eq!(plan["import_order"], json!(["kept", "existing", "fresh"]));
+    let expected_order = ["kept", "existing", "fresh"];
+    assert_eq!(plan["import_order"], json!(expected_order));
     assert_eq!(read_tree(&fixture.modules), modules_before);
     assert_eq!(fs::read(&fixture.subset).unwrap(), view_before);
     assert_eq!(fs::read(&fixture.config).unwrap(), config_before);
@@ -277,7 +278,7 @@ fn unseeded_selected_residual_peel_checks_previews_applies_and_runs() {
         serde_yaml::from_slice(&fs::read(&fixture.config).unwrap()).unwrap();
     assert_eq!(
         serde_json::to_value(&updated_config["import_order"]["app"]).unwrap(),
-        json!(["kept", "existing", "fresh"])
+        json!(expected_order)
     );
 
     let output_root = fixture.root.join("after-apply");
@@ -298,21 +299,25 @@ console.log(JSON.stringify([Object.keys(kept).sort(), Object.keys(existing).sort
         "0 1 8\n[[\"Kept\"],[\"Existing\"],1,0]\n",
         "",
     );
-    let graph_after: Value =
+    let graph_after: DependencyGraphReport =
         read_gzip_json(&output_root.join("reports/tree/app/dependency_graph.json.gz"));
     assert_eq!(
-        graph_after["import_order"],
-        json!(["kept", "existing", "fresh"])
+        graph_after
+            .import_order
+            .iter()
+            .map(|path| path.as_str())
+            .collect::<Vec<_>>(),
+        expected_order
     );
     for change in changes {
         let id = change["unit_id"].as_str().unwrap();
-        assert_ne!(json_module_path_for_unit(&graph_before, id), "fresh");
-        assert_eq!(json_module_path_for_unit(&graph_after, id), "fresh");
+        assert_ne!(module_path_for_unit(&graph_before, id), "fresh");
+        assert_eq!(module_path_for_unit(&graph_after, id), "fresh");
     }
     for binding in ["a", "b"] {
-        let id = unit_id_for_binding(&graph_before, binding);
+        let id = source_unit_for_binding(&graph_before, binding);
         let expected_owner = if binding == "b" { "kept" } else { "existing" };
-        assert_eq!(json_module_path_for_unit(&graph_after, &id), expected_owner);
+        assert_eq!(module_path_for_unit(&graph_after, id), expected_owner);
     }
 }
 
@@ -334,15 +339,8 @@ fn ambiguous_selected_selector_discovery_has_no_plan_or_writes() {
     let view_before = fs::read(&fixture.subset).unwrap();
     let config_before = fs::read(&fixture.config).unwrap();
 
-    let graph: Value = read_gzip_json(&fixture.graph);
-    let ambiguous_unit = graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|unit| unit["source_location"]["start_line"] == 1)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap();
+    let graph: DependencyGraphReport = read_gzip_json(&fixture.graph);
+    let ambiguous_unit = source_unit_for_line(&graph, 1);
     let report = propose(&fixture, &["--require", ambiguous_unit]);
     assert_eq!(report["status"], "inventory_only", "{report:#}");
     assert!(report["plan"].is_null(), "{report:#}");
@@ -450,14 +448,14 @@ fn selected_plan_cannot_split_an_atomic_group() {
     };
     let fixture = selected_fixture_for_tree(&atom_tree, json!({"modules": []}), &[]);
     assert_node_output(&fixture._run.out_root.join("app/app/entry.js"), "1\n", "");
-    let graph: Value = read_gzip_json(&fixture.graph);
-    let group = graph["atomic_graph"]["nodes"]
-        .as_array()
-        .unwrap()
+    let graph: DependencyGraphReport = read_gzip_json(&fixture.graph);
+    let group = graph
+        .atomic_graph
+        .nodes
         .iter()
-        .find(|group| group["source_unit_ids"].as_array().unwrap().len() > 1)
-        .unwrap_or_else(|| panic!("fixture has no multi-unit atom: {graph:#}"));
-    let first_unit = group["source_unit_ids"][0].as_str().unwrap();
+        .find(|group| group.source_unit_ids.len() > 1)
+        .unwrap_or_else(|| panic!("fixture has no multi-unit atom: {graph:#?}"));
+    let first_unit = &group.source_unit_ids[0];
 
     let proposal = propose(&fixture, &[]);
     assert_eq!(proposal["status"], "found", "{proposal:#}");

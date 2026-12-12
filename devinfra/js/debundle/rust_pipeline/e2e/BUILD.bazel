@@ -30,6 +30,7 @@ debundle_graph_e2e_test(
     ),
     source = "module_proposals/mod.rs",
     deps = [
+        "//devinfra/js/debundle/rust_pipeline/graph",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
     ],
