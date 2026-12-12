@@ -235,25 +235,6 @@ BEGIN
         RETURN NEW;
     END $$;
 
-    CREATE FUNCTION history_entity_mirror_json() RETURNS trigger
-        LANGUAGE plpgsql
-        AS $$
-    BEGIN
-        NEW.state_json := NEW.state::json;
-        RETURN NEW;
-    END;
-    $$;
-
-    CREATE FUNCTION history_summary_mirror_json() RETURNS trigger
-        LANGUAGE plpgsql
-        AS $$
-    BEGIN
-        NEW.attached_json := NEW.attached::json;
-        NEW.end_json := NEW."end"::json;
-        RETURN NEW;
-    END;
-    $$;
-
     CREATE FUNCTION mark_session_fold_pending() RETURNS trigger
         LANGUAGE plpgsql
         AS $$
