@@ -16,6 +16,18 @@ py_library(
     ],
 )
 
+py_library(
+    name = "history",
+    srcs = ["history.py"],
+    deps = [
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
 py_test(
     name = "test_recovery",
     size = "medium",
@@ -33,6 +45,7 @@ py_test(
     ],
     deps = [
         ":conftest",
+        ":history",
         "//:conftest",
         "//agentplane/env:config",
         "//agentplane/env/e2e/testing:claude_transcript",
@@ -76,13 +89,13 @@ py_test(
     ],
     deps = [
         ":conftest",
+        ":history",
         "//:conftest",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
-        "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
@@ -114,6 +127,7 @@ py_test(
     ],
     deps = [
         ":conftest",
+        ":history",
         "//:conftest",
         "//agentplane/env:config",
         "//agentplane/env/e2e/testing:config",
@@ -126,7 +140,6 @@ py_test(
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
-        "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",

@@ -29,26 +29,9 @@ from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
+from agentplane.x.native_contracts.history import recorded
 
 # gazelle:include_dep @pypi//protobuf
-
-
-async def recorded(
-    history: GoHistoryService,
-    session_id: str,
-    after: int,
-    predicate: Callable[[event_log_pb2.EventEntry], bool] = events.turn_completed,
-) -> list[event_log_pb2.EventEntry]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(20), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
-        with attempt:
-            entries = list(
-                (await history.reader.read_session_events(session_id, after_cursor=after, limit=1000)).entries
-            )
-            assert any(predicate(entry) for entry in entries)
-            return entries
-    raise AssertionError("History did not commit turn completion")
 
 
 async def test_runtime_transport_outage_retains_history_and_accepts_next_input(

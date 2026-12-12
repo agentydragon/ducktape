@@ -22,11 +22,12 @@ from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.proto import event_log_pb2, session_pb2
+from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.testing.scripted_model import ScriptedModel, Text
+from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -73,19 +74,6 @@ async def _read_attempts(directory: Path, count: int) -> list[dict[str, object]]
 def _load_attempts(directory: Path) -> tuple[list[Path], list[dict[str, object]]]:
     paths = sorted(directory.glob("attempt-*.json"))
     return paths, [json.loads(path.read_text()) for path in paths]
-
-
-async def _recorded_turn(history: GoHistoryService, session_id: str, after: int) -> list[event_log_pb2.EventEntry]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
-        with attempt:
-            entries = list(
-                (await history.reader.read_session_events(session_id, after_cursor=after, limit=1000)).entries
-            )
-            assert any(events.turn_completed(entry) for entry in entries)
-            return entries
-    raise AssertionError("History did not commit turn completion")
 
 
 def _response(record: dict[str, object]) -> harness_host_pb2.SubmitInputResponse:
@@ -149,7 +137,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
     first_model_request = await model.request()
     assert first_model_request.user_texts == ["Reply LOST-REPLY"]
     await model.reply(first_model_request, Text("RECOVERED ONCE"))
-    await _recorded_turn(history_service, session_id, responses[0].admission.cursor - 1)
+    await recorded(history_service, session_id, responses[0].admission.cursor - 1, timeout_s=30)
 
     next_id = str(uuid4())
     next_dispatch = await dispatcher.submit_input(session_id, next_id, sandbox.uid, "Reply NEXT")
@@ -157,7 +145,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
     next_model_request = await model.request()
     assert next_model_request.user_texts == ["Reply LOST-REPLY", "Reply NEXT"]
     await model.reply(next_model_request, Text("NEXT COMPLETED"))
-    await _recorded_turn(history_service, session_id, next_admission.admission.cursor - 1)
+    await recorded(history_service, session_id, next_admission.admission.cursor - 1, timeout_s=30)
 
     entries = list((await history_service.reader.read_session_events(session_id, limit=1000)).entries)
     admitted_entries = events.of_kind(entries, "command_admitted")
