@@ -23,6 +23,8 @@ Kubectl = Callable[..., str]
 
 KUBEVIRT_NAMESPACE = "kubevirt"
 KYVERNO_NAMESPACE = "kyverno"
+# Kyverno policies expose a boolean under conditionStatus instead of a Ready condition.
+KYVERNO_POLICY_READY = "--for=jsonpath={.status.conditionStatus.ready}=true"
 _KYVERNO_ADMISSION = "kyverno-admission-controller"
 READY_SECONDS = 600
 _KVM_MODE_ENV = "AGENTPLANE_K3S_REQUIRE_KVM"
@@ -186,6 +188,5 @@ def wait_until_ready(kubectl: Kubectl, *, require_cluster_policies: bool = True)
     if require_cluster_policies:
         for resource in ("mutatingpolicies", "validatingpolicies"):
             kubectl(
-                "wait", "--for=jsonpath={.status.conditionStatus.ready}=true", f"{resource}.policies.kyverno.io", "--all",
-                f"--timeout={READY_SECONDS}s",
-            )  # fmt: skip
+                "wait", KYVERNO_POLICY_READY, f"{resource}.policies.kyverno.io", "--all", f"--timeout={READY_SECONDS}s"
+            )

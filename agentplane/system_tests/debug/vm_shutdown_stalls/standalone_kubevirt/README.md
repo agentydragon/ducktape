@@ -12,7 +12,7 @@ short service in `agentplane.slice` exercises the boot-time cgroup controller pa
 without starting Runtime. Its follow-ups are the [two-pair cgroup pilot](cgroup_two_pair_pilot.md)
 and the [five-pair controller stress](cgroup_five_pair_stress.md).
 
-The VMI is direct, so this is not a full-stack reproduction of the Sandbox controller or production sidecar topology. The default arm installs only the production-derived `keep-virtiofs-through-guest-shutdown` ClusterPolicy rule, scoped to the test namespace and direct VMI. The opt-in policy-off arm skips that rule only for this test. It does not modify cluster-wide KubeVirt settings. The test retains serial, launcher, virtiofs, containerd, lifecycle, QEMU, VMI, policy, and cluster evidence and deletes only its UID-owned namespace and policy.
+The direct VMI bypasses the Sandbox controller. By default, the test installs the [virtiofs sidecar mutation](../../../vm/render_tcg_vmi_shutdown_policy.py) from the production Kyverno `MutatingPolicy`, scoped to launcher Pods in the test namespace. It waits for `status.conditionStatus.ready` before creating the VMI. The policy-off arm skips this mutation for the test and leaves cluster-wide KubeVirt settings unchanged. The test retains serial, launcher, virtiofs, containerd, lifecycle, QEMU, VMI, policy, and cluster evidence and deletes only its UID-owned namespace and policy.
 
 ## Early-boot APIC arm
 

@@ -1801,7 +1801,7 @@ def _run_cycle(
             (output / "virtiofs-shutdown-policy.yaml").write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n")
             k3s.kubectl(
                 "wait",
-                "--for=condition=Ready",
+                infrastructure.KYVERNO_POLICY_READY,
                 f"{_POLICY_RESOURCE}/{namespace_name + _POLICY_SUFFIX}",
                 f"--timeout={infrastructure.READY_SECONDS}s",
             )
