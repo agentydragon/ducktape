@@ -13,13 +13,17 @@ def find_resource(
 
     A document without `metadata`, such as a `kustomization.yaml`, never matches.
     """
-    return one(
+    matches = [
         doc
         for doc in documents
         if doc["kind"] == kind
         and doc.get("metadata", {}).get("name") == name
         and (namespace is None or doc["metadata"].get("namespace") == namespace)
-    )
+    ]
+    if len(matches) != 1:
+        location = f" in namespace {namespace}" if namespace is not None else ""
+        raise ValueError(f"Expected one {kind} named {name}{location}, found {len(matches)}")
+    return matches[0]
 
 
 def config_map_yaml(documents: Iterable[dict[str, Any]], name: str, key: str) -> dict[str, Any]:
