@@ -1,19 +1,22 @@
-package serviceexec_test
+package sessiondispatcher_test
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
+	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
+	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -29,11 +32,11 @@ import (
 )
 
 func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
-	backend := &delegatedBackend{testing: t}
-	executor := newDelegatedExecutor(t, backend)
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	request := requestFor("create", map[string]any{
-		"target":                  map[string]string{"namespace": testCallerNamespace, "name": testCallerName, "uid": "sandbox-uid-1"},
-		"session_id":              testSessionID,
+		"target":                  map[string]string{"namespace": serviceexectest.CallerNamespace, "name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
+		"session_id":              serviceexectest.SessionID,
 		"spec":                    map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace/{session_id}"},
 		"additional_instructions": "Investigate the child task.",
 	})
@@ -44,9 +47,9 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome state = %s, want succeeded (%s)", outcome.State, outcome.Error)
 	}
-	if backend.gotOpen == nil || backend.gotOpen.GetSessionId() != testSessionID || backend.gotOpen.GetIdentity().GetName() != "test-identity" || backend.gotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.gotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid-1" ||
-		backend.gotOpen.GetSpec().GetInstructions() != "Investigate the child task." || backend.gotOpen.GetSpec().GetCwd() != "/workspace/"+testSessionID {
-		t.Fatalf("CreateSession request = %v", backend.gotOpen)
+	if backend.GotOpen == nil || backend.GotOpen.GetSessionId() != serviceexectest.SessionID || backend.GotOpen.GetIdentity().GetName() != "test-identity" || backend.GotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid-1" ||
+		backend.GotOpen.GetSpec().GetInstructions() != "Investigate the child task." || backend.GotOpen.GetSpec().GetCwd() != "/workspace/"+serviceexectest.SessionID {
+		t.Fatalf("CreateSession request = %v", backend.GotOpen)
 	}
 	var result struct {
 		Session struct {
@@ -66,37 +69,37 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Session.SessionID != testSessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "SESSION_MATERIALIZATION_WAITING" {
+	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "SESSION_MATERIALIZATION_WAITING" {
 		t.Fatalf("opening result = %+v", result.Session)
 	}
 }
 
 func TestOpenUnknownOutcomeIsNotRetried(t *testing.T) {
-	backend := &delegatedBackend{testing: t, openErr: status.Error(codes.Unavailable, "private backend detail")}
-	executor := newDelegatedExecutor(t, backend)
+	backend := &serviceexectest.RecordingBackend{T: t, OpenErr: status.Error(codes.Unavailable, "private backend detail")}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	_, err := executor.Attempt(t.Context(), requestFor("create", map[string]any{
-		"target":     map[string]string{"namespace": testCallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
-		"session_id": testSessionID,
+		"target":     map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"session_id": serviceexectest.SessionID,
 		"spec":       map[string]any{"harness": "HARNESS_CLAUDE", "model": "model", "cwd": "/workspace"},
 	}))
-	if !errors.Is(err, worker.ErrOutcomeUnknown) || backend.openCalls != 1 {
-		t.Fatalf("open error=%v, calls=%d; want one unknown-outcome attempt", err, backend.openCalls)
+	if !errors.Is(err, worker.ErrOutcomeUnknown) || backend.OpenCalls != 1 {
+		t.Fatalf("open error=%v, calls=%d; want one unknown-outcome attempt", err, backend.OpenCalls)
 	}
 }
 
 func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
-	backend := &delegatedBackend{testing: t}
-	executor := newDelegatedExecutor(t, backend)
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	outcome, err := executor.Attempt(t.Context(), requestFor("submit_input", map[string]any{
-		"target":     map[string]string{"namespace": testCallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
-		"session_id": testSessionID, "command_id": testCommandID, "text": "Do the requested work.",
+		"target":     map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
-	if backend.gotSubmit == nil || backend.gotSubmit.GetSessionId() != testSessionID || backend.gotSubmit.GetCommandId() != testCommandID ||
-		backend.gotSubmit.GetExpectedSandboxUid() != "sandbox-uid-1" || backend.gotSubmit.GetText() != "Do the requested work." {
-		t.Fatalf("SubmitInput request = %v", backend.gotSubmit)
+	if backend.GotSubmit == nil || backend.GotSubmit.GetSessionId() != serviceexectest.SessionID || backend.GotSubmit.GetCommandId() != serviceexectest.CommandID ||
+		backend.GotSubmit.GetExpectedSandboxUid() != "sandbox-uid-1" || backend.GotSubmit.GetText() != "Do the requested work." {
+		t.Fatalf("SubmitInput request = %v", backend.GotSubmit)
 	}
 	var result struct {
 		Dispatch struct {
@@ -107,7 +110,7 @@ func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Dispatch.CommandID != testCommandID || result.Dispatch.State != "DELIVERY_STATE_QUEUED_IN_DISPATCHER" {
+	if result.Dispatch.CommandID != serviceexectest.CommandID || result.Dispatch.State != "DELIVERY_STATE_QUEUED_IN_DISPATCHER" {
 		t.Fatalf("dispatch result = %+v", result.Dispatch)
 	}
 }
@@ -119,43 +122,43 @@ func TestCancelRequiresTheDurableReceiptToMatchTheSuppliedSession(t *testing.T) 
 		wantCancels   int
 		wantSucceeded bool
 	}{
-		{name: "matching receipt", sessionID: testSessionID, wantCancels: 1, wantSucceeded: true},
+		{name: "matching receipt", sessionID: serviceexectest.SessionID, wantCancels: 1, wantSucceeded: true},
 		{name: "different session", sessionID: "55555555-5555-4555-8555-555555555555", wantCancels: 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
-				CommandId: testCommandID, SessionId: testSessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
+			backend := &serviceexectest.RecordingBackend{T: t, Lookup: &dispatcherpb.Dispatch{
+				CommandId: serviceexectest.CommandID, SessionId: serviceexectest.SessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
 				State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 			}}
-			executor := newDelegatedExecutor(t, backend)
+			executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 			outcome, err := executor.Attempt(t.Context(), requestFor("cancel_input", map[string]string{
-				"session_id": test.sessionID, "command_id": testCommandID,
+				"session_id": test.sessionID, "command_id": serviceexectest.CommandID,
 			}))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if backend.cancels != test.wantCancels || (outcome.State == store.ExecutionSucceeded) != test.wantSucceeded {
-				t.Fatalf("outcome=%+v cancel calls=%d, want success %v and %d cancel calls", outcome, backend.cancels, test.wantSucceeded, test.wantCancels)
+			if backend.Cancels != test.wantCancels || (outcome.State == store.ExecutionSucceeded) != test.wantSucceeded {
+				t.Fatalf("outcome=%+v cancel calls=%d, want success %v and %d cancel calls", outcome, backend.Cancels, test.wantSucceeded, test.wantCancels)
 			}
 		})
 	}
 }
 
 func TestRetainedServiceAccountActionDoesNotReattributeOrReachBackend(t *testing.T) {
-	backend := &delegatedBackend{testing: t}
-	executor := newDelegatedExecutor(t, backend)
-	uid := testCallerUID
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
+	uid := serviceexectest.CallerUID
 	request := requestFor("submit_input", map[string]any{
-		"target": map[string]string{"namespace": testCallerNamespace, "name": testCallerName, "uid": "sandbox-uid-1"},
+		"target": map[string]string{"namespace": serviceexectest.CallerNamespace, "name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
 	})
 	request.Caller = store.ServiceAccountCaller{
-		Account: store.ServiceAccount{Namespace: testCallerNamespace, Name: testCallerName}, UID: &uid,
+		Account: store.ServiceAccount{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName}, UID: &uid,
 	}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionFailed ||
 		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE ||
-		backend.submitCalls != 0 || backend.gotSubmit != nil {
-		t.Fatalf("retained ServiceAccount outcome=%+v error=%v backend calls=%d; want failure without re-attribution", outcome, err, backend.submitCalls)
+		backend.SubmitCalls != 0 || backend.GotSubmit != nil {
+		t.Fatalf("retained ServiceAccount outcome=%+v error=%v backend calls=%d; want failure without re-attribution", outcome, err, backend.SubmitCalls)
 	}
 }
 
@@ -163,25 +166,25 @@ func TestRetainedServiceAccountActionDoesNotReattributeOrReachBackend(t *testing
 // namespace, scopes it to what is recorded with the Identity.
 func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 	identity := &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}
-	backend := &delegatedBackend{testing: t, identity: identity}
-	executor := newDelegatedExecutor(t, backend)
+	backend := &serviceexectest.RecordingBackend{T: t, Identity: identity}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	request := requestFor("submit_input", map[string]any{
 		"target":     map[string]string{"namespace": "test-any-namespace", "name": "sandbox-one", "uid": "sandbox-uid-1"},
-		"session_id": testSessionID, "command_id": testCommandID, "text": "Do the requested work.",
+		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "text": "Do the requested work.",
 	})
 	request.Caller = store.IdentityCaller{Identity: store.Identity{Name: identity.GetName(), UID: identity.GetUid()}}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
-	if backend.gotSubmit.GetSessionId() != testSessionID || backend.gotSubmit.GetCommandId() != testCommandID {
-		t.Fatalf("SubmitInput request = %v", backend.gotSubmit)
+	if backend.GotSubmit.GetSessionId() != serviceexectest.SessionID || backend.GotSubmit.GetCommandId() != serviceexectest.CommandID {
+		t.Fatalf("SubmitInput request = %v", backend.GotSubmit)
 	}
 
 	request.Caller = store.UnknownCaller{}
 	outcome, err = executor.Attempt(t.Context(), request)
-	if err != nil || outcome.State != store.ExecutionFailed || backend.submitCalls != 1 {
-		t.Fatalf("a caller of unknown kind: outcome=%+v error=%v submits=%d; want failure before any call", outcome, err, backend.submitCalls)
+	if err != nil || outcome.State != store.ExecutionFailed || backend.SubmitCalls != 1 {
+		t.Fatalf("a caller of unknown kind: outcome=%+v error=%v submits=%d; want failure before any call", outcome, err, backend.SubmitCalls)
 	}
 }
 
@@ -204,7 +207,7 @@ func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatch
 }
 
 func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
-	target := &identitypb.EnvironmentTarget{Namespace: testCallerNamespace, Name: testCallerName, Uid: "original-uid"}
+	target := &identitypb.EnvironmentTarget{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, Uid: "original-uid"}
 	for _, confirmedUID := range []string{"original-uid", "replacement-uid"} {
 		t.Run(confirmedUID, func(t *testing.T) {
 			backend := &serviceProfileBackend{confirmed: proto.CloneOf(target)}
@@ -213,7 +216,7 @@ func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
 			environmentpb.RegisterEnvironmentServiceServer(server, backend)
 			dispatcherpb.RegisterSessionDispatcherServer(server, backend)
 			conn := grpcserver.ConnectInMemory(t, server)
-			executor, err := newExecutor(contract.GroupSessions, serviceexec.Peers{}, serviceexec.Peers{
+			executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 				Environment: environmentpb.NewEnvironmentServiceClient(conn), Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
 			}, time.Second)
 			if err != nil {
@@ -221,7 +224,7 @@ func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
 			}
 			request := requestFor(contract.ActionChangeModel, map[string]any{
 				"target":     envcontract.TargetRef{Namespace: target.Namespace, Name: target.Name, UID: target.Uid},
-				"session_id": testSessionID, "command_id": testCommandID, "model": "test-model",
+				"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
 			})
 			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 			outcome, err := executor.Attempt(t.Context(), request)
@@ -234,7 +237,7 @@ func TestServiceProfileConfirmsTargetBeforeDispatch(t *testing.T) {
 				}
 				return
 			}
-			want := &dispatcherpb.ChangeModelRequest{ExpectedSandboxUid: target.Uid, SessionId: testSessionID, CommandId: testCommandID, Model: "test-model"}
+			want := &dispatcherpb.ChangeModelRequest{ExpectedSandboxUid: target.Uid, SessionId: serviceexectest.SessionID, CommandId: serviceexectest.CommandID, Model: "test-model"}
 			if outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.command, want) {
 				t.Fatalf("command = %v, outcome = %v", backend.command, outcome)
 			}
@@ -254,23 +257,23 @@ func (p *liveIdentityReader) GetIdentity(_ context.Context, request *policypb.Ge
 
 func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	const executionName, executionUID = "target-identity", "target-identity-uid"
-	target := envcontract.TargetRef{Namespace: testCallerNamespace, Name: testCallerName, UID: "sandbox-uid-1"}
+	target := envcontract.TargetRef{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
 	for _, test := range []struct {
 		name     string
 		identity *policypb.Identity
 		dispatch bool
 	}{
-		{"live target Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: testCallerNamespace, Name: executionName, Uid: executionUID}}, true},
-		{"deleting Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: testCallerNamespace, Name: executionName, Uid: executionUID}, DeletionTimestamp: timestamppb.Now()}, false},
+		{"live target Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}}, true},
+		{"deleting Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}, DeletionTimestamp: timestamppb.Now()}, false},
 		{"different namespace", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "other", Name: executionName, Uid: executionUID}}, false},
 		{"absent Identity", nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			backend := &delegatedBackend{testing: t, identity: &identitypb.Identity{Name: executionName}}
+			backend := &serviceexectest.RecordingBackend{T: t, Identity: &identitypb.Identity{Name: executionName}}
 			identities := &liveIdentityReader{response: test.identity}
-			executor := newServiceProfileExecutor(t, contract.GroupSessions, backend, identities)
+			executor := serviceexectest.NewServiceProfileExecutor(t, backend, sessiondispatcher.NewExecutor, identities, false)
 			request := requestFor(contract.ActionCreateSession, map[string]any{
-				"target": target, "session_id": testSessionID, "spec": map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace"},
+				"target": target, "session_id": serviceexectest.SessionID, "spec": map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace"},
 			})
 			request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 			outcome, err := executor.Attempt(t.Context(), request)
@@ -278,38 +281,38 @@ func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 				t.Fatalf("outcome=%+v error=%v Identity lookup=%q", outcome, err, identities.lookup)
 			}
 			if !test.dispatch {
-				if backend.openCalls != 0 {
-					t.Fatalf("created a Session without a live target Identity: %v", backend.gotOpen)
+				if backend.OpenCalls != 0 {
+					t.Fatalf("created a Session without a live target Identity: %v", backend.GotOpen)
 				}
 				return
 			}
-			if backend.openCalls != 1 || !proto.Equal(backend.gotOpen.GetIdentity(), &identitypb.Identity{Name: executionName, Uid: executionUID}) ||
-				backend.gotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != target.UID {
-				t.Fatalf("CreateSession request = %v", backend.gotOpen)
+			if backend.OpenCalls != 1 || !proto.Equal(backend.GotOpen.GetIdentity(), &identitypb.Identity{Name: executionName, Uid: executionUID}) ||
+				backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != target.UID {
+				t.Fatalf("CreateSession request = %v", backend.GotOpen)
 			}
 		})
 	}
 }
 
 func TestServiceProfileCannotCancelAnotherSessionsInput(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
-		CommandId: testCommandID, SessionId: "55555555-5555-4555-8555-555555555555",
+	backend := &serviceexectest.RecordingBackend{T: t, Lookup: &dispatcherpb.Dispatch{
+		CommandId: serviceexectest.CommandID, SessionId: "55555555-5555-4555-8555-555555555555",
 		Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT, State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}
-	executor := newServiceProfileExecutor(t, contract.GroupSessions, backend, nil)
-	request := requestFor(contract.ActionCancelInput, map[string]any{"session_id": testSessionID, "command_id": testCommandID})
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, sessiondispatcher.NewExecutor, nil, false)
+	request := requestFor(contract.ActionCancelInput, map[string]any{"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID})
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	outcome, err := executor.Attempt(t.Context(), request)
-	if err != nil || outcome.State != store.ExecutionFailed || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND || backend.cancels != 0 {
-		t.Fatalf("outcome=%+v error=%v cancel calls=%d", outcome, err, backend.cancels)
+	if err != nil || outcome.State != store.ExecutionFailed || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INPUT_NOT_FOUND || backend.Cancels != 0 {
+		t.Fatalf("outcome=%+v error=%v cancel calls=%d", outcome, err, backend.Cancels)
 	}
 }
 
 // TestQueuedDispatchFactsSurviveTheDirectRead covers recovery from an uncertain submit: the Dispatcher
 // receipt keeps the delivery blocker and wake assessment that explain why the command is still queued.
 func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
-	backend := &delegatedBackend{testing: t, lookup: &dispatcherpb.Dispatch{
-		CommandId: testCommandID, SessionId: testSessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
+	backend := &serviceexectest.RecordingBackend{T: t, Lookup: &dispatcherpb.Dispatch{
+		CommandId: serviceexectest.CommandID, SessionId: serviceexectest.SessionID, Operation: commandpb.Operation_OPERATION_SUBMIT_INPUT,
 		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 		DeliveryBlocker: &environmentlifecyclepb.DeliveryBlocker{
 			Kind: environmentlifecyclepb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED,
@@ -320,8 +323,8 @@ func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 			ObservedAt: timestamppb.Now(),
 		},
 	}}
-	executor := newDelegatedExecutor(t, backend)
-	outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGetDispatch, map[string]any{"command_id": testCommandID}))
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
+	outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGetDispatch, map[string]any{"command_id": serviceexectest.CommandID}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
@@ -345,5 +348,31 @@ func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 		result.Dispatch.WakeAssessment.State != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED.String() ||
 		result.Dispatch.WakeAssessment.Reason != environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED.String() {
 		t.Fatalf("the Dispatcher read lost queued wake facts: %+v", result.Dispatch)
+	}
+}
+
+func requestFor(action string, args any) store.ExecutionRequest {
+	return serviceexectest.RequestForGroup(contract.GroupSessions, action, args)
+}
+
+func TestExecutorOffersOnlySessionActions(t *testing.T) {
+	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
+		Environment: environmentpb.NewEnvironmentServiceClient(nil),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(nil),
+		Identities:  policypb.NewPolicyServiceClient(nil),
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := slices.Sorted(maps.Keys(executor.Actions()))
+	if want := []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
+		t.Fatalf("offered actions = %v, want %v", got, want)
+	}
+	for _, action := range got {
+		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+			if !executor.SupportsExecutionProfile(action, mode) {
+				t.Errorf("action %s does not support %s", action, mode)
+			}
+		}
 	}
 }
