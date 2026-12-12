@@ -22,9 +22,9 @@ use crate::{DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_METADATA_BYTES, DEFAULT_MAX_QUEU
 pub struct ArchiveService {
     store: Arc<dyn ArchiveStore>,
     client: Arc<dyn IaClient>,
-    availability_limiter: Arc<AdaptiveLimiter>,
-    cdx_limiter: Arc<AdaptiveLimiter>,
-    replay_limiter: Arc<AdaptiveLimiter>,
+    availability_limiter: AdaptiveLimiter,
+    cdx_limiter: AdaptiveLimiter,
+    replay_limiter: AdaptiveLimiter,
     queue_wait: Duration,
     metrics: ArchiveMetrics,
     max_body_bytes: usize,
@@ -36,9 +36,9 @@ impl ArchiveService {
         Self {
             store,
             client,
-            availability_limiter: Arc::new(AdaptiveLimiter::new(8, 32)),
-            cdx_limiter: Arc::new(AdaptiveLimiter::new(2, 6)),
-            replay_limiter: Arc::new(AdaptiveLimiter::new(2, 8)),
+            availability_limiter: AdaptiveLimiter::new(8, 32),
+            cdx_limiter: AdaptiveLimiter::new(2, 6),
+            replay_limiter: AdaptiveLimiter::new(2, 8),
             queue_wait: DEFAULT_MAX_QUEUE_WAIT,
             metrics: ArchiveMetrics::default(),
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
@@ -140,7 +140,7 @@ impl ArchiveService {
         crate::metrics::encode(&registry)
     }
 
-    pub(crate) fn limiter(&self, endpoint: Endpoint) -> &Arc<AdaptiveLimiter> {
+    pub(crate) fn limiter(&self, endpoint: Endpoint) -> &AdaptiveLimiter {
         match endpoint {
             Endpoint::Availability => &self.availability_limiter,
             Endpoint::Cdx => &self.cdx_limiter,
@@ -152,7 +152,7 @@ impl ArchiveService {
         let endpoint = request.endpoint();
         let limiter = self.limiter(endpoint);
         let wait_started = Instant::now();
-        let Some(permit) = limiter.clone().acquire(self.queue_wait).await else {
+        let Some(permit) = limiter.acquire(self.queue_wait).await else {
             self.metrics.record_limiter_wait_duration(
                 endpoint,
                 LimiterWaitOutcome::Timeout,

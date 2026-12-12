@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex as StdMutex, MutexGuard as StdMutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
@@ -45,68 +45,41 @@ pub struct LimiterSnapshot {
 #[derive(Debug)]
 pub struct AdaptiveLimiter {
     max: usize,
-    state: StdMutex<LimiterState>,
+    state: Mutex<LimiterState>,
     notify: Notify,
 }
 
 #[derive(Debug)]
 #[must_use = "dropping a limiter permit releases its in-flight slot"]
-pub struct LimiterPermit {
-    limiter: Option<Arc<AdaptiveLimiter>>,
+pub struct LimiterPermit<'a> {
+    limiter: &'a AdaptiveLimiter,
+    outcome: Option<AcquisitionOutcome>,
 }
 
-#[derive(Debug)]
-struct LimiterWaitGuard {
-    limiter: Option<Arc<AdaptiveLimiter>>,
-}
-
-impl LimiterPermit {
-    fn new(limiter: Arc<AdaptiveLimiter>) -> Self {
-        Self {
-            limiter: Some(limiter),
-        }
-    }
-
+impl LimiterPermit<'_> {
     pub fn record(mut self, outcome: AcquisitionOutcome) {
-        if let Some(limiter) = self.limiter.take() {
-            limiter.release(Some(outcome));
-        }
+        self.outcome = Some(outcome);
     }
 }
 
-impl Drop for LimiterPermit {
+impl Drop for LimiterPermit<'_> {
     fn drop(&mut self) {
-        if let Some(limiter) = self.limiter.take() {
-            limiter.release(None);
-        }
+        self.limiter.release(self.outcome);
     }
 }
 
-impl LimiterWaitGuard {
-    fn new(limiter: Arc<AdaptiveLimiter>) -> Self {
-        {
-            let mut state = limiter.lock_state();
-            state.waiters += 1;
-        }
-        Self {
-            limiter: Some(limiter),
-        }
-    }
-}
+struct LimiterWaitGuard<'a>(&'a AdaptiveLimiter);
 
-impl Drop for LimiterWaitGuard {
+impl Drop for LimiterWaitGuard<'_> {
     fn drop(&mut self) {
-        if let Some(limiter) = self.limiter.take() {
-            let mut state = limiter.lock_state();
-            state.waiters = state.waiters.saturating_sub(1);
-        }
+        self.0.lock_state().waiters -= 1;
     }
 }
 
 impl AdaptiveLimiter {
     pub fn new(initial: usize, max: usize) -> Self {
         Self {
-            state: StdMutex::new(LimiterState {
+            state: Mutex::new(LimiterState {
                 current_limit: initial,
                 in_flight: 0,
                 waiters: 0,
@@ -118,10 +91,10 @@ impl AdaptiveLimiter {
         }
     }
 
-    pub async fn acquire(self: Arc<Self>, queue_wait: Duration) -> Option<LimiterPermit> {
+    pub async fn acquire(&self, queue_wait: Duration) -> Option<LimiterPermit<'_>> {
         let deadline = Instant::now() + queue_wait;
         loop {
-            let wait = {
+            let (wait, notified, _waiter) = {
                 let mut state = self.lock_state();
                 let now = Instant::now();
                 if state.backoff_until.is_some_and(|until| until <= now) {
@@ -129,16 +102,17 @@ impl AdaptiveLimiter {
                 }
                 if state.backoff_until.is_none() && state.in_flight < state.current_limit {
                     state.in_flight += 1;
-                    return Some(LimiterPermit::new(self.clone()));
+                    return Some(LimiterPermit {
+                        limiter: self,
+                        outcome: None,
+                    });
                 }
-                deadline.checked_duration_since(now)
+                let wait = deadline.checked_duration_since(now)?;
+                state.waiters += 1;
+                // Subscribe under the same lock as release so a newly free slot cannot go unnoticed.
+                (wait, self.notify.notified(), LimiterWaitGuard(self))
             };
-            let wait = wait?;
-            let waiter = LimiterWaitGuard::new(self.clone());
-            if timeout(wait, self.notify.notified()).await.is_err() {
-                return None;
-            }
-            drop(waiter);
+            timeout(wait, notified).await.ok()?;
         }
     }
 
@@ -237,7 +211,7 @@ impl AdaptiveLimiter {
         }
     }
 
-    fn lock_state(&self) -> StdMutexGuard<'_, LimiterState> {
+    fn lock_state(&self) -> MutexGuard<'_, LimiterState> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -468,7 +468,7 @@ mod tests {
         let replay = worker_service.limiter(Endpoint::Replay);
         let mut held = Vec::new();
         for _ in 0..replay.snapshot().await.current_limit {
-            held.push(replay.clone().acquire(wait).await.expect("replay capacity"));
+            held.push(replay.acquire(wait).await.expect("replay capacity"));
         }
         let key = parse_replay_path("/web/20200115103000id_/https://example.com/").unwrap();
         store.enqueue_fill(FillRequest::Replay(key)).await.unwrap();
@@ -484,9 +484,8 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_reduces_limit_on_failures() {
-        let limiter = Arc::new(AdaptiveLimiter::new(4, 8));
+        let limiter = AdaptiveLimiter::new(4, 8);
         let permit = limiter
-            .clone()
             .acquire(Duration::from_millis(10))
             .await
             .expect("limiter permit");
@@ -497,10 +496,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelled_waiters_leave_the_queue_and_release_wakes_the_next_waiter() {
+        use std::task::{Context, Poll, Waker};
+
+        let limiter = AdaptiveLimiter::new(1, 1);
+        let wait = Duration::from_secs(10);
+        let held = limiter.acquire(wait).await.unwrap();
+        let mut cancelled = Box::pin(limiter.acquire(wait));
+        let mut next = Box::pin(limiter.acquire(wait));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(cancelled.as_mut().poll(&mut cx).is_pending());
+        assert!(next.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(limiter.snapshot().await.waiters, 2);
+        drop(cancelled);
+        assert_eq!(limiter.snapshot().await.waiters, 1);
+        drop(held);
+        assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
+        assert_eq!(limiter.snapshot().await.waiters, 0);
+    }
+
+    #[tokio::test]
     async fn limiter_permit_drop_releases_in_flight_without_health_sample() {
-        let limiter = Arc::new(AdaptiveLimiter::new(1, 1));
+        let limiter = AdaptiveLimiter::new(1, 1);
         let permit = limiter
-            .clone()
             .acquire(Duration::from_millis(10))
             .await
             .expect("first permit");
@@ -512,7 +530,6 @@ mod tests {
         assert_eq!(snapshot.in_flight, 0);
         assert_eq!(snapshot.recent_events, 0);
         let second = limiter
-            .clone()
             .acquire(Duration::from_millis(10))
             .await
             .expect("permit released on drop");
