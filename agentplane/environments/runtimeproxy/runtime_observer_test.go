@@ -416,7 +416,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			t.Fatalf("stale Server holder carried a rebind detail: %v", detail)
 		}
 	}
-	unbound := proto.Clone(scope).(*executorpb.ExecutionScope)
+	unbound := proto.CloneOf(scope)
 	unbound.ExpectedIncarnationUid = ""
 	if _, _, _, err := server.executionConnection(t.Context(), unbound, true); status.Code(err) != codes.Unavailable {
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)

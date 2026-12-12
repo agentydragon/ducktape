@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -24,7 +22,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 	}
 	if row.ExecutionIdentity != nil {
-		result.Identity = proto.Clone(row.ExecutionIdentity).(*identitypb.Identity)
+		result.Identity = proto.CloneOf(row.ExecutionIdentity)
 	}
 	result.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_OPEN
 	if row.ClosedAt != nil {
@@ -38,7 +36,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	if !row.Placement.MatchesSpec(row.Spec) {
 		return nil, fmt.Errorf("stored Session placement disagrees with its spec")
 	}
-	result.Placement = proto.Clone(row.Spec.GetPlacement()).(*sessionpb.SessionPlacement)
+	result.Placement = proto.CloneOf(row.Spec.GetPlacement())
 	if row.Reason != "" {
 		result.Status.Reason = &row.Reason
 	}

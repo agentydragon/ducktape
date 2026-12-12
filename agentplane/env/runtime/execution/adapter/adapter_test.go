@@ -476,7 +476,7 @@ func TestRejectedCallAndValidation(t *testing.T) {
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unsupported signal err=%v", err)
 	}
-	other := proto.Clone(scope).(*executorpb.ExecutionScope)
+	other := proto.CloneOf(scope)
 	other.SessionId = "other-session"
 	_, err = client.TerminateProcess(t.Context(), &executorpb.TerminateProcessRequest{Scope: other, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "cross-scope", ProcessId: "p"})
 	if status.Code(err) != codes.PermissionDenied {

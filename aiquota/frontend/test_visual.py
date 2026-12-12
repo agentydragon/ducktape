@@ -24,6 +24,7 @@ if not _SCENES:
     raise ValueError("the dashboard fixture catalog is empty")
 
 _DESKTOP_VIEWPORT = Viewport(width=1200, height=900, device_scale_factor=2)
+_CARD_VIEWPORT = Viewport(width=580, height=900, device_scale_factor=2)
 _NARROW_VIEWPORT = Viewport(width=420, height=900, device_scale_factor=2)
 _DESKTOP_THEME_VIEWPORTS = [pytest.param(scheme, _DESKTOP_VIEWPORT, id=scheme) for scheme in ("light", "dark")]
 _OBSERVED_ACCOUNT_THEME_VIEWPORTS = [
@@ -58,10 +59,22 @@ async def view(
         )
     ],
 )
-async def test_dashboard(view: VisualPage) -> None:
-    await expect(view.page.locator(".aiquota-card").first).to_be_attached()
-    await expect(view.page.get_by_role("status")).to_have_text("Live updates connected")
-    await view.capture(target=view.page.locator("#app"))
+async def test_dashboard(
+    visual: VisualHarness, scene: str, color_scheme: Literal["light", "dark"], viewport: Viewport
+) -> None:
+    card_only = viewport.width == _DESKTOP_VIEWPORT.width and len(_FIXTURES[scene]["providers"]) == 1
+    page_viewport = _CARD_VIEWPORT if card_only else viewport
+    query = {"scene": scene, **({"card": "1"} if card_only else {})}
+    async with visual.open(query=query, viewport=page_viewport, color_scheme=color_scheme) as view:
+        card = view.page.locator(".aiquota-card")
+        if card_only:
+            await expect(card).to_have_count(1)
+            await expect(card).to_be_visible()
+            await view.capture(target=card)
+        else:
+            await expect(card.first).to_be_attached()
+            await expect(view.page.get_by_role("status")).to_have_text("Live updates connected")
+            await view.capture(target=view.page.locator("#app"))
 
 
 @pytest.mark.parametrize(
@@ -84,7 +97,7 @@ async def test_banked_reset_visibility(view: VisualPage, default_visible: bool, 
     if known and not default_visible:
         await details.get_by_text("Details", exact=True).click()
         await expect(details.get_by_text("Banked resets: 0", exact=True)).to_be_visible()
-        await view.capture("reset-details", target=view.page.locator("#app"))
+        await view.capture("reset-details", target=card)
 
 
 @pytest.mark.parametrize("scene", ["reset_credit_expiry_unavailable"])
@@ -275,7 +288,7 @@ async def test_observed_account_expiries_and_promo_details(view: VisualPage) -> 
     promo = card.locator(".aiquota-reading-row").filter(has=view.page.get_by_text("Promo grant", exact=True))
     await promo.get_by_text("Grant details", exact=True).click()
     await expect(promo.get_by_text("managed-agents-onprem", exact=False)).to_be_visible()
-    await view.capture("promo-details", target=view.page.locator("#app"))
+    await view.capture("promo-details", target=card)
     await promo.get_by_text("Grant details", exact=True).click()
 
 

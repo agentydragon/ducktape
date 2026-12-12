@@ -14,6 +14,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexshim"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -86,7 +87,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 		{name: "companion fence failure", backendErr: errors.Join(backend.ErrContainerOwnershipLost, errors.New("EOF")), fenceErr: errors.New("fresh idle generation not observed")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			endpoint := testExecutorEndpoint(t)
+			endpoint := testExecutorEndpoint(t, readyShim(t))
 			stateDir := t.TempDir()
 			config := Config{
 				Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
@@ -146,7 +147,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 }
 
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
-	endpoint := testExecutorEndpoint(t)
+	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
 		Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
@@ -183,25 +184,15 @@ func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 }
 
 func TestEmbeddedBackendLossDuringReadinessKeepsFenceEvidence(t *testing.T) {
-	attempted := make(chan struct{}, 1)
-	server := testServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		attempted <- struct{}{}
-		connection, err := websocket.Accept(writer, request, nil)
-		if err != nil {
-			return
-		}
-		defer connection.CloseNow()
-		_, _, _ = connection.Read(request.Context())
-		<-request.Context().Done()
-	}))
-	t.Cleanup(server.Close)
+	stall, attempted := stalledProbe()
+	endpoint := testExecutorEndpoint(t, stall)
 	backendDone := make(chan error, 1)
 	stopEntered := make(chan struct{})
 	releaseStop := make(chan struct{})
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(t.Context(), Config{Implementation: backend.ImplementationCodex, ExecutorURL: "ws" + strings.TrimPrefix(server.URL, "http")}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(t.Context(), Config{Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: backendDone, Stop: func(context.Context) error {
 				close(stopEntered)
 				<-releaseStop
@@ -249,50 +240,17 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 	)
 	var probes atomic.Int32
 	probeTimes := make(chan time.Time, 8)
-	firstProbeRead := make(chan struct{})
-	releaseFirstProbe := make(chan struct{})
-	var releaseFirst sync.Once
-	t.Cleanup(func() { releaseFirst.Do(func() { close(releaseFirstProbe) }) })
-	server := testServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	firstProbe, firstProbeRead := stalledProbe()
+	shim := readyShim(t)
+	endpoint := testExecutorEndpoint(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		probe := probes.Add(1)
 		probeTimes <- time.Now()
-		connection, err := websocket.Accept(writer, request, nil)
-		if err != nil {
+		if probe == 1 {
+			firstProbe.ServeHTTP(writer, request)
 			return
 		}
-		defer connection.CloseNow()
-		for {
-			_, payload, err := connection.Read(request.Context())
-			if err != nil {
-				return
-			}
-			if probe == 1 {
-				select {
-				case <-firstProbeRead:
-				default:
-					close(firstProbeRead)
-				}
-				select {
-				case <-releaseFirstProbe:
-					return
-				case <-request.Context().Done():
-					return
-				}
-			}
-			response := ""
-			switch {
-			case strings.Contains(string(payload), `"id":1`):
-				response = `{"id":1,"result":{"sessionId":"health-session"}}`
-			case strings.Contains(string(payload), `"id":2`):
-				response = `{"id":2,"result":{"status":"ready"}}`
-			}
-			if response != "" && connection.Write(request.Context(), websocket.MessageText, []byte(response)) != nil {
-				return
-			}
-		}
+		shim.ServeHTTP(writer, request)
 	}))
-	t.Cleanup(server.Close)
-	endpoint := "ws" + strings.TrimPrefix(server.URL, "http")
 	config := Config{
 		ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 		Readiness: backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
@@ -332,7 +290,6 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 	if delay := second.Sub(first); delay < 250*time.Millisecond || delay > 750*time.Millisecond {
 		t.Fatalf("second backend probe started after %s; want configured probe timeout and interval", delay)
 	}
-	releaseFirst.Do(func() { close(releaseFirstProbe) })
 	select {
 	case <-ready:
 	case err := <-finished:
@@ -353,11 +310,9 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 
 func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 	t.Run("deadline", func(t *testing.T) {
-		server := testServer(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		endpoint := testExecutorEndpoint(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			writer.WriteHeader(http.StatusServiceUnavailable)
 		}))
-		t.Cleanup(server.Close)
-		endpoint := "ws" + strings.TrimPrefix(server.URL, "http")
 		config := Config{
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
@@ -400,19 +355,8 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 	})
 
 	t.Run("caller cancellation", func(t *testing.T) {
-		attempted := make(chan struct{}, 1)
-		server := testServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			attempted <- struct{}{}
-			connection, err := websocket.Accept(writer, request, nil)
-			if err != nil {
-				return
-			}
-			defer connection.CloseNow()
-			_, _, _ = connection.Read(request.Context())
-			<-request.Context().Done()
-		}))
-		t.Cleanup(server.Close)
-		endpoint := "ws" + strings.TrimPrefix(server.URL, "http")
+		stall, attempted := stalledProbe()
+		endpoint := testExecutorEndpoint(t, stall)
 		config := Config{
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
@@ -466,33 +410,20 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	t.Cleanup(func() { _ = core.Close() })
 
 	checks := make(chan struct{}, 4)
-	rpc := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	endpoint := testExecutorEndpoint(t, codexshim.Handler{Server: core}, grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		response, err := handler(ctx, req)
 		if info.FullMethod == healthpb.Health_Check_FullMethodName {
 			checks <- struct{}{}
 		}
 		return response, err
 	}))
-	h := health.NewServer()
-	h.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
-	healthpb.RegisterHealthServer(rpc, h)
-	t.Cleanup(rpc.Stop)
-	shim := codexshim.Handler{Server: core}
-	server := httptest.NewServer(h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
-			rpc.ServeHTTP(w, r)
-			return
-		}
-		shim.ServeHTTP(w, r)
-	}), &http2.Server{}))
-	t.Cleanup(server.Close)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(ctx, Config{Implementation: backend.ImplementationNative, ExecutorURL: "ws" + strings.TrimPrefix(server.URL, "http")}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(ctx, Config{Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
 		}, func(executorpb.ExecutorServer, context.Context) { ready <- struct{}{} })
 	}()
@@ -530,33 +461,14 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 }
 
 func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer c.CloseNow()
-		for {
-			_, payload, err := c.Read(r.Context())
-			if err != nil {
-				return
-			}
-			response := ""
-			switch {
-			case strings.Contains(string(payload), `"id":1`):
-				response = `{"id":1,"result":{"sessionId":"health"}}`
-			case strings.Contains(string(payload), `"id":2`):
-				response = `{"id":2,"result":{"status":"ready"}}`
-			}
-			if response != "" {
-				if c.Write(r.Context(), websocket.MessageText, []byte(response)) != nil {
-					return
-				}
-			}
-		}
-	}))
-	defer server.Close()
-	cfg := Config{ExecutorURL: "ws" + strings.TrimPrefix(server.URL, "http"), Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
+	// Prove that the WebSocket path is ready while typed health is absent.
+	endpoint := webSocketEndpoint(t, readyShim(t))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := adapter.ProbeAt(endpoint)(ctx); err != nil {
+		t.Fatalf("WebSocket readiness: %v", err)
+	}
+	cfg := Config{ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
 	ready := false
 	err := runWithReady(t.Context(), cfg, func(context.Context) (*supervision.Instance, error) {
 		return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
@@ -566,14 +478,14 @@ func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
 	}
 }
 
-func testServer(t *testing.T, ws http.Handler) *httptest.Server {
+func testExecutorEndpoint(t *testing.T, ws http.Handler, options ...grpc.ServerOption) string {
 	t.Helper()
-	rpc := grpc.NewServer()
+	rpc := grpc.NewServer(options...)
 	h := health.NewServer()
 	h.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, h)
 	t.Cleanup(rpc.Stop)
-	return httptest.NewServer(h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return webSocketEndpoint(t, h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)
 			return
@@ -582,33 +494,36 @@ func testServer(t *testing.T, ws http.Handler) *httptest.Server {
 	}), &http2.Server{}))
 }
 
-func testExecutorEndpoint(t *testing.T) string {
+func webSocketEndpoint(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	server := testServer(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		connection, err := websocket.Accept(writer, request, nil)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return "ws" + strings.TrimPrefix(server.URL, "http")
+}
+
+func readyShim(t *testing.T) http.Handler {
+	t.Helper()
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	return codexshim.Handler{Server: core}
+}
+
+// Leave the handshake unanswered until the probe disconnects.
+func stalledProbe() (http.Handler, <-chan struct{}) {
+	attempted := make(chan struct{})
+	var once sync.Once
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connection, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		defer connection.CloseNow()
-		for {
-			_, payload, err := connection.Read(request.Context())
-			if err != nil {
-				return
-			}
-			response := ""
-			switch {
-			case strings.Contains(string(payload), `"id":1`):
-				response = `{"id":1,"result":{"sessionId":"health-session"}}`
-			case strings.Contains(string(payload), `"id":2`):
-				response = `{"id":2,"result":{"status":"ready"}}`
-			}
-			if response != "" && connection.Write(request.Context(), websocket.MessageText, []byte(response)) != nil {
-				return
-			}
+		if _, _, err := connection.Read(r.Context()); err != nil {
+			return
 		}
-	}))
-	t.Cleanup(server.Close)
-	return "ws" + strings.TrimPrefix(server.URL, "http")
+		once.Do(func() { close(attempted) })
+		<-connection.CloseRead(r.Context()).Done()
+	}), attempted
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
@@ -635,7 +550,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			candidate := proto.Clone(scope).(*executorpb.ExecutionScope)
+			candidate := proto.CloneOf(scope)
 			test.change(candidate)
 			accepted := false
 			err := config.admit(t.Context(), candidate, true, func(context.Context) error { accepted = true; return nil })

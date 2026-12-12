@@ -77,7 +77,6 @@ export function ThreadPage(props: ThreadPageProps): JSX.Element {
 
 function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
   const sync = useThreadSync();
-  const drafts = useComposerDrafts(threadId);
   const [historySession, setHistorySession] = useState<string | null>(null);
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
@@ -85,6 +84,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const threadWindowReady = threadsLive.snapshot !== null;
   const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
   const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
+  const drafts = useComposerDrafts(threadId, delivery.local);
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);

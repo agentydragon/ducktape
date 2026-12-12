@@ -182,7 +182,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		if first.ExecutionSessionId == "" || (r.ResumeSessionId != nil && first.ExecutionSessionId != r.GetResumeSessionId()) {
 			return errors.New("backend returned unexpected execution session ID")
 		}
-		current = &session{scope: proto.Clone(r.Scope).(*pb.ExecutionScope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, 64), handles: make(map[string]uint64), id: first.ExecutionSessionId}
+		current = &session{scope: proto.CloneOf(r.Scope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, 64), handles: make(map[string]uint64), id: first.ExecutionSessionId}
 		p.mu.Lock()
 		if p.closed || c.Err() != nil || p.sessions[first.ExecutionSessionId] != nil {
 			p.mu.Unlock()

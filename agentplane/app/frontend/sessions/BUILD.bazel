@@ -375,13 +375,26 @@ ts_library(
     srcs = ["composer_drafts.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":client",
+        ":dispatch_workset",
         ":draft_presence",
+        ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:listeners",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "composer_draft_retirement_test",
+    srcs = ["composer_draft_retirement.test.ts"],
+    deps = [
+        ":composer_drafts",
+        "//:node_modules/vitest",
     ],
 )
 

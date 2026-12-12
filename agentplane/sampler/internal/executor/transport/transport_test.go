@@ -277,7 +277,7 @@ func recordOpens(client *executorfake.Client) func() []*executorpb.OpenSessionRe
 	var opens []*executorpb.OpenSessionRequest
 	defaultOpen := &executorfake.Client{}
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		opens = append(opens, proto.Clone(request).(*executorpb.OpenSessionRequest))
+		opens = append(opens, proto.CloneOf(request))
 		return defaultOpen.OpenSession(ctx, request)
 	}
 	return func() []*executorpb.OpenSessionRequest { return opens }
@@ -287,7 +287,7 @@ func TestReadRetryReusesRequestIdentity(t *testing.T) {
 	client := &executorfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(request).(*executorpb.ReadProcessRequest))
+		reads = append(reads, proto.CloneOf(request))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "fake reply lost after dispatch")
 		}
@@ -317,7 +317,7 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	client := &executorfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(request).(*executorpb.ReadProcessRequest))
+		reads = append(reads, proto.CloneOf(request))
 		return &executorpb.ReadProcessResponse{Status: &executorpb.ExecutionStatus{
 			Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "fake adapter cannot recover read outcome",
 		}}, nil

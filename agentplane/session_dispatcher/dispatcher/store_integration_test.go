@@ -554,7 +554,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", ExpectedSandboxUid: sandboxUID, TurnId: "turn-stale"}
-	empty := proto.Clone(request).(*dispatcherpb.InterruptTurnRequest)
+	empty := proto.CloneOf(request)
 	empty.TurnId = ""
 	if _, err := service.InterruptTurn(ctx, empty); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty turn_id status = %v, want InvalidArgument", err)
@@ -567,7 +567,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	if err != nil || !proto.Equal(first, retry) {
 		t.Fatalf("interrupt retry: %v %v", retry, err)
 	}
-	conflict := proto.Clone(request).(*dispatcherpb.InterruptTurnRequest)
+	conflict := proto.CloneOf(request)
 	conflict.TurnId = "other-turn"
 	if _, err := service.InterruptTurn(ctx, conflict); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("conflicting target: %v", err)
@@ -918,7 +918,7 @@ func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var wake *scriptedWake
 			if tc.assessment != nil {
-				assessment := proto.Clone(tc.assessment).(*environmentlifecyclepb.WakeAssessment)
+				assessment := proto.CloneOf(tc.assessment)
 				assessment.ObservedAt = timestamppb.Now()
 				assessment.TargetGeneration = proto.Int64(7)
 				wake = &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
@@ -1398,7 +1398,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
 	// Simulate a pre-upgrade stored spec containing retired field 6.
-	legacy := proto.Clone(request.Spec).(*sessionpb.SessionSpec)
+	legacy := proto.CloneOf(request.Spec)
 	legacy.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
 	encoded, err := store.Wire(legacy)
 	if err != nil {

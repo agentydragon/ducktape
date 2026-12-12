@@ -199,9 +199,10 @@ Check status and retain their original input.
 - A dot on the Drafts button marks pending changes or save problems. The button tooltip, accessible
   label, and menu explain the status without moving the composer. The dot clears when the App confirms
   the last pending change and there are no save problems.
-- Emptying the editor discards its revision and offers Undo. Send transfers the text to the durable
-  command outbox and retires only the sent revision; the composer stays blank until the next edit
-  or draft selection. The Dispatcher still owns delivery.
+- Emptying the editor discards its revision and offers Undo. Send clears the editor once the browser
+  saves the command. The picker keeps that draft until Dispatcher confirms the same Session, command
+  ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
+  Dispatcher owns delivery.
 
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
 effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay

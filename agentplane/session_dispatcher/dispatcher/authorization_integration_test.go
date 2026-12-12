@@ -462,7 +462,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 			t.Fatalf("%s learned a retained receipt: %v", name, err)
 		}
 	}
-	conflict := proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+	conflict := proto.CloneOf(request)
 	conflict.GetSpec().GetPlacement().GetEnvironmentHosted().Environment.Name += "-other"
 	if _, err := client.CreateSession(authoritySVIDContext(t), conflict); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("backend request conflict = %v, want AlreadyExists", err)

@@ -233,7 +233,7 @@ func TestCreateSubscriptionFollowsAGitHubSubjectUnderTheAccessItWasAuthorizedWit
 	}
 	subscription := response.GetSubscription()
 	// The store keeps event filters in a canonical order, filters by event name and actions alphabetically.
-	canonical := proto.Clone(request.GetSource()).(*notificationspb.Source)
+	canonical := proto.CloneOf(request.GetSource())
 	events := canonical.GetGithub().GetEvents()
 	events[0], events[1] = events[1], events[0]
 	slices.Sort(events[1].Actions)

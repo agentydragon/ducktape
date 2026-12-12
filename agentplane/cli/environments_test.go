@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -22,6 +23,15 @@ type environmentFixture struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	unaryLog
 	resumeErr error
+}
+
+func (f *environmentFixture) GetEnvironmentByName(
+	_ context.Context,
+	request *environmentpb.GetEnvironmentByNameRequest,
+) (*environmentpb.EnvironmentDescriptor, error) {
+	return &environmentpb.EnvironmentDescriptor{
+		Target: &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: request.GetName(), Uid: "sandbox-uid-1"},
+	}, nil
 }
 
 func (f *environmentFixture) GetEnvironment(
@@ -61,6 +71,25 @@ func environmentVars(endpoint string) map[string]string {
 	}
 }
 
+func TestEnvironmentGetByNameShowsResolvedUID(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		fixture := &environmentFixture{}
+		args := []string{"environments", "get", "sandbox-one"}
+		want := "uid=sandbox-uid-1"
+		if asJSON {
+			args = append([]string{"--json"}, args...)
+			want = `"uid":"sandbox-uid-1"`
+		}
+		code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), args...)
+		if code != 0 || stderr != "" || !strings.Contains(stdout, want) {
+			t.Fatalf("get by name: exit %d stdout %q stderr %q; want %s", code, stdout, stderr, want)
+		}
+		if got := onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog).GetName(); got != "sandbox-one" {
+			t.Fatalf("lookup name = %q; want sandbox-one", got)
+		}
+	}
+}
+
 func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -95,6 +124,29 @@ func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
 		t.Fatalf("resume response conflated acceptance and readiness: %q", stdout)
+	}
+}
+
+func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
+	fixture := &environmentFixture{}
+	env := environmentVars(environmentEndpoint(t, fixture))
+	code, _, stderr := invoke(env, "environments", "get", "sandbox-one", "sandbox-uid-1")
+	if code != 0 || stderr != "" {
+		t.Fatalf("get without namespace: exit %d stderr %q", code, stderr)
+	}
+	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetTarget()
+	if get.GetNamespace() != "" || get.GetName() != "sandbox-one" || get.GetUid() != "sandbox-uid-1" {
+		t.Fatalf("get target = %v; want name and UID", get)
+	}
+
+	code, _, stderr = invoke(env, "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "observed")
+	if code != 0 || stderr != "" {
+		t.Fatalf("resume without namespace: exit %d stderr %q", code, stderr)
+	}
+	resume := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
+	if resume.GetTarget().GetNamespace() != "" || resume.GetTarget().GetName() != "sandbox-one" ||
+		resume.GetTarget().GetUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
+		t.Fatalf("resume request = %v; want name, UID and token", resume)
 	}
 }
 
