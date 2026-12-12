@@ -1770,15 +1770,13 @@ py_test(
     name = "test_environment_firecracker",
     size = "medium",
     srcs = ["test_environment_firecracker.py"],
-    data = [
-        "//agentplane/env/images:firecracker_guest_contract.json",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
+    data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":codex_config",
         ":egress",
         ":environment_firecracker",
+        ":guest_contract",
         ":kubernetes_account_ref",
         ":runner_gateway",
         ":staging",
@@ -1786,6 +1784,7 @@ py_test(
         "//agentplane/egress:platform_routes",
         "//agentplane/egress:sidecar_config",
         "//agentplane/net/peertls:config",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s/providers/cilium:network_policy",
@@ -1795,7 +1794,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 

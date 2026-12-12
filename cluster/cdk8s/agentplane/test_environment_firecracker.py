@@ -11,12 +11,12 @@ import yaml
 from cdk8s import App, Chart
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
-from python.runfiles import Runfiles
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
-from cluster.cdk8s.agentplane import environment_firecracker, runner_gateway, staging
+from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
+from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, runner_gateway, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.egress import DEFAULT_POLICIES
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
@@ -43,29 +43,15 @@ def rendered(firecracker: environment_firecracker.EnvironmentFirecrackerTemplate
 
 
 @pytest.fixture(scope="module")
-def runtime(
-    firecracker: environment_firecracker.EnvironmentFirecrackerTemplate, guest_contract: dict[str, Any]
-) -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(firecracker.configuration.data[guest_contract["files"]["runtime_config"]]))
-
-
-@pytest.fixture(scope="module")
-def guest_contract(runfiles: Runfiles) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        json.loads(
-            (runfiles.root() / "ducktape/agentplane/env/images/firecracker_guest_contract.json").read_text(
-                encoding="utf-8"
-            )
-        ),
-    )
+def runtime(firecracker: environment_firecracker.EnvironmentFirecrackerTemplate) -> dict[str, Any]:
+    contract = guest_contract.FIRECRACKER
+    return cast(dict[str, Any], json.loads(firecracker.configuration.data[contract["files"]["runtime_config"]]))
 
 
 def test_firecracker_preserves_host_guest_isolation(
     firecracker: environment_firecracker.EnvironmentFirecrackerTemplate,
     rendered: dict[str, Any],
     runtime: dict[str, Any],
-    guest_contract: dict[str, Any],
 ) -> None:
     pod = pod_spec(rendered)
     host = one(c for c in pod["containers"] if c["name"] == "environment-runtime")
@@ -78,22 +64,24 @@ def test_firecracker_preserves_host_guest_isolation(
     assert host["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": 9092}
     guest_volume = one(volume for volume in pod["volumes"] if volume["name"] == "guest-config")
     assert guest_volume["configMap"]["name"] == firecracker.configuration.name
-    disks = guest_contract["disks"]
+    contract = guest_contract.FIRECRACKER
+    disks = contract["disks"]
     assert runtime["environment"]["block_devices"] == [disks["workspace"]["device"]]
     assert runtime["environment"]["executor"]["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert runtime["state_dir"] == disks["state"]["mount"]
-    assert runtime["workspace_root"] == disks["workspace"]["mount"]
+    assert runtime["workspace_root"] == disks["workspace"]["mount"] == WORKSPACE_ROOT
+    assert WORKSPACE_ROOT == "/state/workspaces"
     assert runtime["initialization_cwd"] == disks["workspace"]["mount"]
     assert runtime["harness_environment"]["values"]["HOME"] == f"{disks['state']['mount']}/home"
     assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{disks['runtime']['mount']}/bin")
-    assert guest_contract["files"]["runtime_config"] in firecracker.configuration.data
-    assert guest_contract["files"]["runtime_environment"] in firecracker.configuration.data
+    assert contract["files"]["runtime_config"] in firecracker.configuration.data
+    assert contract["files"]["runtime_environment"] in firecracker.configuration.data
 
     mounts = {mount["name"]: mount["mountPath"] for mount in host["volumeMounts"]}
     assert mounts["guest-config"] == disks["config"]["mount"]
     assert mounts["guest-trust"] == disks["egress_trust"]["mount"]
     assert runtime["control"]["security"]["tls"]["workload_api_socket"] == (
-        f"unix://{guest_contract['environment_runtime_tls']['runtime_path']}/workload.sock"
+        f"unix://{contract['environment_runtime_tls']['runtime_path']}/workload.sock"
     )
     policy = one(child for child in firecracker.node.find_all() if isinstance(child, NetworkPolicy))
     ingress = one(policy.to_json()["spec"]["ingress"])
@@ -172,7 +160,7 @@ def test_firecracker_launch_presets_use_the_guest_workspace() -> None:
     assert thread.harness == "HARNESS_CODEX"
     runtime = env.runtime_catalog.templates[preset.template]
     assert runtime.workspace_root_enforced
-    assert runtime.workspace_root == "/state/workspaces"
+    assert runtime.workspace_root == WORKSPACE_ROOT
     assert thread.cwd == f"{runtime.workspace_root}/{{session_id}}"
     assert env.actions.orchestration_v1.presets["firecracker"].launch.template == preset.template
 
