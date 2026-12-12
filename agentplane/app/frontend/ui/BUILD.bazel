@@ -1,17 +1,14 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:data_uri.bzl", "data_uri_module")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
     testonly = True,
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
 )
 
 # Feature targets import icons from this facade.
