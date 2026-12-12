@@ -3,13 +3,14 @@ package sessionstore
 import (
 	"bytes"
 	"compress/gzip"
+	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
-func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []pendingJournalFrame {
+func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []packingEntry {
 	t.Helper()
 	frames, err := readLiveTail(t.Context(), store.DB(), sessionID, through, profile)
 	if err != nil {
@@ -86,7 +87,7 @@ func TestLiveTailGuardFallsBackAtThresholdsAndUnknownBoundaries(t *testing.T) {
 			if len(rows) == 0 {
 				t.Fatal("fallback returned no rows")
 			}
-			if rows[0].wire == nil {
+			if rows[0].standaloneWire == nil {
 				t.Fatalf("fallback omitted the first bounded payload: %+v", rows)
 			}
 		})
@@ -159,4 +160,34 @@ func TestLiveTailGuardPreservesRollbackOnMalformedCompressedRow(t *testing.T) {
 	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != 3 {
 		t.Fatalf("failed append cursor=%d err=%v, want cursor 3", cursor, err)
 	}
+}
+
+func TestJournalPackingBoundaries(t *testing.T) {
+	profile := eventblock.Profile{TargetBytes: 1024, TargetEntries: 8, Level: 1}
+	entries := []packingEntry{
+		{sequence: 1, frame: []byte("a")},
+		{sequence: 3, frame: []byte("b")},
+		{sequence: 4, standaloneWire: []byte("opaque")},
+		{sequence: 5, frame: []byte("c")},
+		{sequence: 6, frame: []byte("d")},
+		{sequence: 7, frame: []byte("e")},
+	}
+	type cut struct {
+		first, last uint64
+		block       bool
+	}
+	check := func(through uint64, flush bool, want []cut) {
+		t.Helper()
+		var got []cut
+		err := packJournal(entries, profile, through, flush, func(source []packingEntry, block []byte) error {
+			got = append(got, cut{source[0].sequence, source[len(source)-1].sequence, block != nil})
+			return nil
+		})
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("through %d, flush %t: got %v, %v, want %v", through, flush, got, err, want)
+		}
+	}
+	closed := []cut{{1, 1, true}, {3, 3, true}, {4, 4, false}}
+	check(7, false, closed)
+	check(6, true, append(closed, cut{5, 6, true}, cut{7, 7, true}))
 }

@@ -101,14 +101,6 @@ type repackStorage struct {
 	payload     []byte
 }
 
-type repackEntry struct {
-	sequence       uint64
-	frame          []byte
-	standaloneWire []byte
-}
-
-func (entry repackEntry) packable() bool { return len(entry.frame) > 0 }
-
 type repackPlan struct {
 	sources []repackStorage
 	outputs []repackStorage
@@ -347,7 +339,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		return repackPlan{}, err
 	}
 
-	var entries []repackEntry
+	var entries []packingEntry
 	decodedBytes := 0
 	for i, source := range sources {
 		count := int(source.last - source.first + 1)
@@ -494,7 +486,7 @@ func splitJournalPage(page repackPlan, limit int) ([]repackPlan, error) {
 	return batches, nil
 }
 
-func decodeRepackSource(source repackStorage) ([]repackEntry, error) {
+func decodeRepackSource(source repackStorage) ([]packingEntry, error) {
 	if !source.block {
 		if blockPayloadInEventRow(source.payload) {
 			return nil, fmt.Errorf("block-compressed payload in standalone event at cursor %d", source.first)
@@ -506,101 +498,59 @@ func decodeRepackSource(source repackStorage) ([]repackEntry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("unpack event at cursor %d for repack: %w", source.first, err)
 		}
-		entry := repackEntry{frame: frame, standaloneWire: source.payload}
-		return []repackEntry{entry}, nil
+		entry := packingEntry{frame: frame, standaloneWire: source.payload}
+		return []packingEntry{entry}, nil
 	}
 	frames, _, err := decodeJournalBlock(source.payload, source.first, source.last)
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]repackEntry, len(frames))
+	entries := make([]packingEntry, len(frames))
 	for i, frame := range frames {
 		if len(frame) == 0 {
 			return nil, fmt.Errorf("empty frame at cursor %d", source.first+uint64(i))
 		}
-		entries[i] = repackEntry{frame: frame}
+		entries[i] = packingEntry{frame: frame}
 	}
 	return entries, nil
 }
 
-func repackJournalEntries(entries []repackEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
-	packer, err := eventblock.NewPacker(profile)
+func repackJournalEntries(entries []packingEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
+	var outputs []repackStorage
+	err := packJournal(entries, profile, opening, true, func(source []packingEntry, block []byte) error {
+		// When a candidate includes frames from an existing block, only
+		// the complete page has a comparable stored cost.
+		stored, comparable := standaloneBytes(source)
+		if block != nil && (!comparable || len(block) <= stored) {
+			outputs = append(outputs, repackStorage{
+				first: source[0].sequence, last: source[len(source)-1].sequence,
+				block: true, payload: block,
+			})
+			return nil
+		}
+		for _, entry := range source {
+			payload, err := standaloneJournalPayload(entry)
+			if err != nil {
+				return err
+			}
+			outputs = append(outputs, repackStorage{first: entry.sequence, last: entry.sequence, payload: payload})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var outputs []repackStorage
-	for start := 0; start < len(entries); {
-		if !entries[start].packable() {
-			entry := entries[start]
-			outputs = append(outputs, repackStorage{
-				first: entry.sequence, last: entry.sequence,
-				payload: bytes.Clone(entry.standaloneWire),
-			})
-			start++
-			continue
-		}
-		end := start + 1
-		for end < len(entries) && entries[end].packable() && entries[end].sequence == entries[end-1].sequence+1 && entries[end-1].sequence < opening {
-			end++
-		}
-		stream := entries[start:end]
-		frames := make([][]byte, len(stream))
-		for i := range stream {
-			frames[i] = stream[i].frame
-		}
-		for offset := 0; offset < len(stream); {
-			cut := packer.Next(frames[offset:], true)
-			count := cut.N
-			switch cut.Decision {
-			case eventblock.Standalone:
-				// The frame exceeds the block size limit.
-			case eventblock.Seal:
-				selected := stream[offset : offset+count]
-				payload, err := packer.Encode(frames[offset : offset+count])
-				if err != nil {
-					return nil, err
-				}
-				// Only ordinary rows have independent stored costs. If a candidate
-				// intersects a block, price the complete source below.
-				standaloneBytes := 0
-				fromBlock := false
-				for _, entry := range selected {
-					standaloneBytes += len(entry.standaloneWire)
-					fromBlock = fromBlock || entry.standaloneWire == nil
-				}
-				if fromBlock || len(payload) <= standaloneBytes {
-					outputs = append(outputs, repackStorage{
-						first: selected[0].sequence, last: selected[count-1].sequence,
-						block: true, payload: payload,
-					})
-					offset += count
-					continue
-				}
-			default:
-				return nil, fmt.Errorf("unknown event block decision %d", cut.Decision)
-			}
-			for _, entry := range stream[offset : offset+count] {
-				payload, err := standaloneJournalPayload(entry)
-				if err != nil {
-					return nil, err
-				}
-				outputs = append(outputs, repackStorage{first: entry.sequence, last: entry.sequence, payload: payload})
-			}
-			offset += count
-		}
-		start = end
 	}
 	return outputs, nil
 }
 
-func standaloneJournalPayload(entry repackEntry) ([]byte, error) {
+func standaloneJournalPayload(entry packingEntry) ([]byte, error) {
 	if len(entry.standaloneWire) > 0 {
 		return bytes.Clone(entry.standaloneWire), nil
 	}
 	return eventcodec.Encode(entry.frame)
 }
 
-func validateJournalRepackCoverage(entries []repackEntry, outputs []repackStorage) error {
+func validateJournalRepackCoverage(entries []packingEntry, outputs []repackStorage) error {
 	entryIndex := 0
 	for _, output := range outputs {
 		if output.first > output.last {
@@ -608,17 +558,13 @@ func validateJournalRepackCoverage(entries []repackEntry, outputs []repackStorag
 		}
 		count := int(output.last - output.first + 1)
 		if output.block {
-			decoded, err := decodeAPBJournalBlock(output.payload, output.first, output.last)
-			if err != nil {
-				return fmt.Errorf("verify output block %d–%d: %w", output.first, output.last, err)
+			if count <= 0 || count > len(entries)-entryIndex {
+				return fmt.Errorf("output block %d–%d exceeds source entries", output.first, output.last)
 			}
-			for i := range decoded {
-				if entryIndex >= len(entries) || entries[entryIndex].sequence != output.first+uint64(i) ||
-					!entries[entryIndex].packable() || !bytes.Equal(decoded[i], entries[entryIndex].frame) {
-					return fmt.Errorf("output block %d–%d does not preserve ordered source frame %d", output.first, output.last, output.first+uint64(i))
-				}
-				entryIndex++
+			if err := verifyJournalBlock(output.payload, output.first, output.last, entries[entryIndex:entryIndex+count]); err != nil {
+				return err
 			}
+			entryIndex += count
 			continue
 		}
 		if count != 1 || entryIndex >= len(entries) || entries[entryIndex].sequence != output.first {
