@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/stream"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -21,7 +22,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -86,18 +86,30 @@ func newTestSource(t *testing.T, count int) (Source, ingressTestStore, []*eventl
 	return source, store, entries
 }
 
-func newRPC(t *testing.T, target string) ingresspb.SessionJournalIngressClient {
+func (s ingressTestStore) connect(t *testing.T, service ingresspb.SessionJournalIngressServer) *Client {
 	t.Helper()
-	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
+	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+		ingresspb.RegisterSessionJournalIngressServer(server, service)
+	})
+	conn, err := stream.NewConnection(target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return ingresspb.NewSessionJournalIngressClient(conn)
+	return NewClient(ingresspb.NewSessionJournalIngressClient(conn), s.Store)
 }
 
-func authenticatedContext(ctx context.Context) context.Context {
-	return metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer test-ingress-token"))
+func deliveryContext(t *testing.T, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(stream.Authenticated(t.Context(), "test-ingress-token"), timeout)
+}
+
+func pushOnceAsync(ctx context.Context, client *Client, source Source) <-chan error {
+	delivered := make(chan error, 1)
+	go func() {
+		_, err := client.pushOnce(ctx, source)
+		delivered <- err
+	}()
+	return delivered
 }
 
 func await[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
@@ -196,10 +208,8 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 		authorized: make(chan string, 2),
 		result:     make(chan error, 2),
 	}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 8*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 8*time.Second)
 	defer cancel()
 
 	secondAnnounce := make(chan struct{})
@@ -213,7 +223,6 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 		return &sessionpb.Attached{SessionId: testSessionID, LastCursor: source.Journal.LastCursor()}
 	}
 
-	client := NewClient(newRPC(t, target), store.Store)
 	delivered := make(chan error, 1)
 	go func() { delivered <- client.Deliver(ctx, source) }()
 	if got := await(t, ctx, service.announced, "first announcement"); got != 3 {
@@ -295,13 +304,10 @@ func (s *beyondSentIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushF
 func TestIngressRejectsAcknowledgementBeyondSentCursor(t *testing.T) {
 	source, store, _ := newTestSource(t, inFlightLimit+6)
 	service := &beyondSentIngress{result: make(chan error, 1)}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 8*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 8*time.Second)
 	defer cancel()
 
-	client := NewClient(newRPC(t, target), store.Store)
 	progress, err := client.pushOnce(ctx, source)
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ack beyond sent cursor = progress %t, err %v", progress, err)
@@ -415,17 +421,10 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 		premature:  make(chan receivedFrame, 1),
 		result:     make(chan error, 1),
 	}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 10*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 10*time.Second)
 	defer cancel()
-	client := NewClient(newRPC(t, target), store.Store)
-	delivered := make(chan error, 1)
-	go func() {
-		_, err := client.pushOnce(ctx, source)
-		delivered <- err
-	}()
+	delivered := pushOnceAsync(ctx, client, source)
 	await(t, ctx, service.windowRead, "first in-flight window")
 	await(t, ctx, service.checked, "in-flight cap check")
 	select {
@@ -492,17 +491,10 @@ func (s *liveJournalIngress) Push(stream grpc.BidiStreamingServer[ingresspb.Push
 func TestJournalAppendAndSealWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 	source, store, _ := newTestSource(t, 0)
 	service := &liveJournalIngress{announced: make(chan struct{}), entrySeen: make(chan *eventlogpb.EventEntry, 1), sealSeen: make(chan *sessionpb.Sealed, 1), result: make(chan error, 1)}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 5*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 5*time.Second)
 	defer cancel()
-	client := NewClient(newRPC(t, target), store.Store)
-	delivered := make(chan error, 1)
-	go func() {
-		_, err := client.pushOnce(ctx, source)
-		delivered <- err
-	}()
+	delivered := pushOnceAsync(ctx, client, source)
 	await(t, ctx, service.announced, "empty journal announcement")
 	store.waitForUnsealedCursor(t, ctx, source.ID, 0)
 	appended, err := source.Journal.Append(ctx, &eventpb.Event{
@@ -561,17 +553,10 @@ func (s *emptySealIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFr
 func TestSealWakesDeliveryForAnEmptyJournal(t *testing.T) {
 	source, store, _ := newTestSource(t, 0)
 	service := &emptySealIngress{announced: make(chan struct{}), result: make(chan error, 1)}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 5*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 5*time.Second)
 	defer cancel()
-	client := NewClient(newRPC(t, target), store.Store)
-	delivered := make(chan error, 1)
-	go func() {
-		_, err := client.pushOnce(ctx, source)
-		delivered <- err
-	}()
+	delivered := pushOnceAsync(ctx, client, source)
 	await(t, ctx, service.announced, "empty journal announcement")
 	store.waitForUnsealedCursor(t, ctx, source.ID, 0)
 	if cursor, err := source.Journal.Seal(ctx, "test-incarnation"); err != nil || cursor != 0 {
@@ -591,16 +576,13 @@ func TestSealWakesDeliveryForAnEmptyJournal(t *testing.T) {
 func TestJournalReadFailureStopsDelivery(t *testing.T) {
 	source, store, _ := newTestSource(t, 0)
 	service := &emptySealIngress{announced: make(chan struct{}), result: make(chan error, 1)}
-	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		ingresspb.RegisterSessionJournalIngressServer(server, service)
-	})
-	ctx, cancel := context.WithTimeout(authenticatedContext(context.Background()), 5*time.Second)
+	client := store.connect(t, service)
+	ctx, cancel := deliveryContext(t, 5*time.Second)
 	defer cancel()
 	// The handshake metadata is available after Close, but reading the journal is not.
 	if err := source.Journal.Close(); err != nil {
 		t.Fatal(err)
 	}
-	client := NewClient(newRPC(t, target), store.Store)
 	delivered := make(chan error, 1)
 	go func() { delivered <- client.Deliver(ctx, source) }()
 	await(t, ctx, service.announced, "empty journal announcement")
