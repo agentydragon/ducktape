@@ -49,7 +49,18 @@ when the provider is enabled. The App owns the browser facade.
 An unexpectedly stopped worker ends the process and logs error types without values. Source events
 are appended to the Session's Dispatcher mailbox, which owns notices, acknowledgement and quotas.
 
+Branch-head reconciliation logs changed observations with repository, branch, previous and current head, and
+whether a matching push was visible since the previous poll. The counter
+`agentplane_notifications_github_branch_observations_total` uses only the `webhook` attribute: `seen`,
+`not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
+webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
+
 ### Rollback
+
+Migration 36 adds branch observations without changing existing tables, so an older service image can run with
+the migration still applied. If the migration is explicitly rolled down, it retains the observation version
+sequence: mailbox events can outlive the observation tables, and a later upgrade must not reuse their keys.
+Rolling down discards branch snapshots and checkpoints; a later upgrade emits fresh snapshots.
 
 [Migration 22](migrations/notifications/00022_session_inbox_key_contract.sql) drops the Sandbox key, destination and owner columns that
 images predating it read; it deletes no subscription, entry, acknowledgement or notice. An image rolled back alone
