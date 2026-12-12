@@ -7,13 +7,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -175,12 +175,12 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 		return nil, err
 	}
 	record, err := updatePolicy(ctx, s, identitystore.Set, request.GetRecordUid(), desired, func(current *policyapi.PolicySet) (bool, error) {
-		actual := &resourcepb.PolicySetSpec{}
-		if err := convert(current.Spec, actual); err != nil {
+		actual, err := resourceproto.Encode(current.Spec, &resourcepb.PolicySetSpec{})
+		if err != nil {
 			return false, err
 		}
-		effective := &resourcepb.PolicySetSpec{}
-		if err := convert(desired.Spec, effective); err != nil {
+		effective, err := resourceproto.Encode(desired.Spec, &resourcepb.PolicySetSpec{})
+		if err != nil {
 			return false, err
 		}
 		current.Spec = desired.Spec
@@ -199,12 +199,12 @@ func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.Upd
 		return nil, err
 	}
 	record, err := updatePolicy(ctx, s, identitystore.Binding, request.GetRecordUid(), desired, func(current *policyapi.PolicyBinding) (bool, error) {
-		actual := &resourcepb.PolicyBindingSpec{}
-		requested := &resourcepb.PolicyBindingSpec{}
-		if err := convert(current.Spec, actual); err != nil {
+		actual, err := resourceproto.Encode(current.Spec, &resourcepb.PolicyBindingSpec{})
+		if err != nil {
 			return false, err
 		}
-		if err := convert(desired.Spec, requested); err != nil {
+		requested, err := resourceproto.Encode(desired.Spec, &resourcepb.PolicyBindingSpec{})
+		if err != nil {
 			return false, err
 		}
 		if (len(current.OwnerReferences) != 0 || current.Labels[policyapi.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), requested.GetSubject()) {

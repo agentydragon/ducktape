@@ -10,6 +10,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -159,17 +160,18 @@ func accountRecordMessage(record identitystore.PolicyRecord) (*policypb.ManagedS
 	if err := record.Decode(&object); err != nil {
 		return nil, err
 	}
+	spec, err := resourceproto.Encode(object.Spec, &resourcepb.ManagedServiceAccountSpec{})
+	if err != nil {
+		return nil, err
+	}
 	out := &policypb.ManagedServiceAccount{
-		Identity: identity(object.ObjectMeta), Spec: &resourcepb.ManagedServiceAccountSpec{},
+		Identity: identity(object.ObjectMeta), Spec: spec,
 	}
 	if object.DeletionTimestamp != nil {
 		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
 	}
-	if err := convert(object.Spec, out.Spec); err != nil {
-		return nil, err
-	}
-	wire := &resourcepb.ManagedServiceAccountStatus{}
-	if err := convert(object.Status, wire); err != nil {
+	wire, err := resourceproto.Encode(object.Status, &resourcepb.ManagedServiceAccountStatus{})
+	if err != nil {
 		return nil, err
 	}
 	out.Conditions = wire.Conditions
@@ -228,17 +230,18 @@ func grantRecordMessage(record identitystore.PolicyRecord) (*policypb.ServiceAcc
 	if err := record.Decode(&object); err != nil {
 		return nil, err
 	}
+	spec, err := resourceproto.Encode(object.Spec, &resourcepb.ServiceAccountGrantSpec{})
+	if err != nil {
+		return nil, err
+	}
 	out := &policypb.ServiceAccountGrant{
-		Identity: identity(object.ObjectMeta), Spec: &resourcepb.ServiceAccountGrantSpec{},
+		Identity: identity(object.ObjectMeta), Spec: spec,
 	}
 	if object.DeletionTimestamp != nil {
 		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
 	}
-	if err := convert(object.Spec, out.Spec); err != nil {
-		return nil, err
-	}
-	wire := &resourcepb.ServiceAccountGrantStatus{}
-	if err := convert(object.Status, wire); err != nil {
+	wire, err := resourceproto.Encode(object.Status, &resourcepb.ServiceAccountGrantStatus{})
+	if err != nil {
 		return nil, err
 	}
 	out.Conditions = wire.Conditions
@@ -293,14 +296,15 @@ func roleSetRecordMessage(record identitystore.PolicyRecord) (*policypb.Kubernet
 	if err := record.Decode(&object); err != nil {
 		return nil, err
 	}
+	spec, err := resourceproto.Encode(object.Spec, &resourcepb.KubernetesRoleSetSpec{})
+	if err != nil {
+		return nil, err
+	}
 	out := &policypb.KubernetesRoleSet{
-		Identity: identity(object.ObjectMeta), Spec: &resourcepb.KubernetesRoleSetSpec{},
+		Identity: identity(object.ObjectMeta), Spec: spec,
 	}
 	if object.DeletionTimestamp != nil {
 		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
-	}
-	if err := convert(object.Spec, out.Spec); err != nil {
-		return nil, err
 	}
 	return out, nil
 }

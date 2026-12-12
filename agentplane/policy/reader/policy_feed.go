@@ -2,7 +2,6 @@ package reader
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,10 +10,9 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"github.com/sethvargo/go-retry"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -237,7 +235,7 @@ func convertSnapshot[P, T any](items []P, convert func(P) (*resource[T], error))
 
 func policySet(record *policypb.PolicySet) (*resource[*policyapi.PolicySet], error) {
 	set := &policyapi.PolicySet{ObjectMeta: objectMeta(record.GetIdentity(), record.GetGeneration(), record.GetResourceVersion())}
-	if err := unmarshal(record.GetSpec(), &set.Spec); err != nil {
+	if err := resourceproto.Decode(record.GetSpec(), &set.Spec); err != nil {
 		return nil, err
 	}
 	return &resource[*policyapi.PolicySet]{identity: record.GetIdentity(), value: set}, nil
@@ -251,7 +249,7 @@ func policyBinding(record *policypb.PolicyBinding) (*resource[*policyapi.PolicyB
 			APIVersion: ref.GetApiVersion(), Kind: ref.GetKind(), Name: ref.GetName(), UID: types.UID(ref.GetUid()),
 		})
 	}
-	if err := unmarshal(record.GetSpec(), &binding.Spec); err != nil {
+	if err := resourceproto.Decode(record.GetSpec(), &binding.Spec); err != nil {
 		return nil, err
 	}
 	for _, reported := range record.GetStatus().GetConditions() {
@@ -277,12 +275,4 @@ func objectMeta(identity *policypb.PolicyResourceIdentity, generation int64, res
 		Namespace: identity.GetNamespace(), Name: identity.GetName(), UID: types.UID(identity.GetUid()),
 		Generation: generation, ResourceVersion: resourceVersion,
 	}
-}
-
-func unmarshal(message proto.Message, target any) error {
-	data, err := protojson.Marshal(message)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, target)
 }

@@ -3,10 +3,10 @@ package informer
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"google.golang.org/protobuf/encoding/protojson"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -67,11 +66,7 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 func (i *Informer) putCredential(record *policypb.EgressCredential) {
 	name := record.GetIdentity().GetName()
 	credential := &egressapi.EgressCredential{ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(record.GetIdentity().GetUid())}}
-	data, err := protojson.Marshal(record.GetSpec())
-	if err == nil {
-		err = json.Unmarshal(data, &credential.Spec)
-	}
-	if err == nil {
+	if err := resourceproto.Decode(record.GetSpec(), &credential.Spec); err == nil {
 		parsed, err := resources.CredentialFromAPI(credential)
 		if err == nil {
 			i.index.PutCredential(parsed)
