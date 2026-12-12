@@ -199,9 +199,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
         ),
     )
     await accepted_session(session_dispatcher, UUID(session_id))
-    await admitted(
-        session_dispatcher, await session_dispatcher.submit_input(session_id, "first", SANDBOX, sandbox.uid, "hi")
-    )
+    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", sandbox.uid, "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = sandbox_control.runner(sandbox.destination)
     async for attempt in AsyncRetrying(
