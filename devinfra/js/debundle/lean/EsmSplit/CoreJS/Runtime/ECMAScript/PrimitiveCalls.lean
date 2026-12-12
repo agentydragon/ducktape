@@ -131,6 +131,12 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
       some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
     | .error (.unknown why) => some (.unknown why)
+  | "String.prototype.codePointAt", .str text, args =>
+    match stringCodePointAt text args with
+    | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
+    | .ok none => some (.ret .undef)
+    | .error (.error kind message) => some (.error kind message)
+    | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>
