@@ -227,6 +227,19 @@ def toldOf : Except Val Told → M W Told
   | .error v => do
     pure (.threw (← toW v))
 
+/-- A request continuation sees normal replies and caught throws. Unknown,
+fuel, and sealed-write results bypass it unchanged. -/
+theorem M.attempt_bind_apply (m : M W α) (resume : Except Val α → M W β) (state : State W) :
+    ((attempt m) >>= resume) state =
+      match m state with
+      | .ok value next => resume (.ok value) next
+      | .throw value next => resume (.error value) next
+      | .unknown why next => .unknown why next
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
+  rw [M.bind_apply]
+  cases h : m state <;> simp [attempt, h]
+
 /-- The bindings an opaque statement is handed, in the order of `opaqueNames`. -/
 def opaqueCells (env : Env) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
     (free : List Name) : List (Option Addr) :=
@@ -1264,6 +1277,37 @@ def loop : Nat → Env → List Name → Expr → Expr → Stmt → Bool → M W
           let _ ← evalExpr n env update
           loop n env fresh test update body postTest
 end
+
+/-! ## Stable interfaces for abrupt statement completion -/
+
+/-- `tryCatch` is the evaluator bind of `attempt` and its thrown-value response.
+Unknown, fuel, and sealed-write outcomes stay outside that reply. -/
+theorem execStmt_tryCatch (n : Nat) (env : Env) (body : Stmt) (param : Option Name)
+    (handler : Stmt) :
+    execStmt (n + 1) env (.tryCatch body param handler) =
+      ((attempt (execStmt n env body) : M W (Except Val Flow)) >>= (fun result =>
+        match result with
+        | .ok flow => pure flow
+        | .error value => do
+          let caught ←
+            match param with
+            | some name => declare env [(name, { value := some value, mutable := true })]
+            | none => pure env
+          execStmt n caught handler)) := by
+  funext state
+  cases h : execStmt n env body state <;> simp [execStmt, attempt, h, M.bind_apply]
+  all_goals rfl
+
+/-- `tryFinally` uses the same evaluator completion interface as other
+abrupt-result handlers: a normal finalizer preserves the body's completion;
+a jump or throw from it takes precedence. -/
+theorem execStmt_tryFinally (n : Nat) (env : Env) (body finalizer : Stmt) :
+    execStmt (n + 1) env (.tryFinally body finalizer) =
+      (attempt (execStmt n env body) : M W (Except Val Flow)) >>=
+        finishFinally (execStmt n env finalizer) (fun value => (throwVal value : M W Flow)) := by
+  funext state
+  cases h : execStmt n env body state <;>
+    simp [execStmt, attempt, finishFinally, h, M.bind_apply]
 
 /-- A conditional evaluates its test once. Both truthiness and the chosen branch see
 the state left by the test. Any abrupt result of the test or branch propagates. -/
