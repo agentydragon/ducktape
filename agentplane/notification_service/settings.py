@@ -100,6 +100,15 @@ class GitHubSettings(GitHubRetentionSettings):
         le=3600,
         description="Maximum age of shared GitHub access validation and subject repair, in seconds.",
     )
+    pr_repair_interval_seconds: int = Field(
+        ge=60, le=86400, description="Base interval between periodic PR repairs, before adding up to 20% jitter."
+    )
+    pr_api_requests_per_hour: int = Field(
+        ge=1, le=5000, description="Sustained HTTP requests per hour per installation for PR reconciliation."
+    )
+    pr_api_request_burst: int = Field(
+        ge=1, le=100, description="Requests worth of credit per installation when admitting PR refreshes."
+    )
     max_body_bytes: int = Field(
         default=1024 * 1024, ge=1024, le=25 * 1024 * 1024, description="Maximum raw webhook request body size in bytes."
     )
@@ -112,6 +121,12 @@ class GitHubSettings(GitHubRetentionSettings):
     def webhook_deadlines(self) -> GitHubSettings:
         if self.webhook_queue_wait_ms >= self.webhook_timeout_ms:
             raise ValueError("webhook_queue_wait_ms must leave time for ingestion")
+        return self
+
+    @model_validator(mode="after")
+    def repair_interval(self) -> Self:
+        if self.pr_repair_interval_seconds < self.freshness_seconds:
+            raise ValueError("pr_repair_interval_seconds must be at least freshness_seconds")
         return self
 
 

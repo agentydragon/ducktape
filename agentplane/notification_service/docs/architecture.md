@@ -45,8 +45,11 @@ One PostgreSQL LISTEN connection per replica distributes committed invalidations
 Workers drain durable state at startup and after reconnect. Source claims, generations and
 fenced commits prevent stale workers from overwriting newer work. Listener loss fails readiness.
 Actions history is read through its API, not its database. Pending GitHub retries and page continuations, provider backoff and delivery retries survive process
-restarts. Quiet GitHub subscriptions have no deadline: cache freshness is checked only when another
-event or explicit catch-up job needs the cached answer. Retention does not call GitHub.
+restarts. A successful PR reconciliation persists the earliest jittered subject or selected-resource repair
+deadline and any settling or retry deadlines. A bounded maintenance pass schedules idle followers left by
+older replicas. Each refresh uses the existing subject or resource lease. Request pacing and GitHub backoff
+for PR reconciliations share a durable budget per App and installation. Maintenance itself makes no GitHub API
+requests.
 See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../internal/subscriptionstore/store.go) and
 [`wakeups`](../../postgres/wakeups).
 

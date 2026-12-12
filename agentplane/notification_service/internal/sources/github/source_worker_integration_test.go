@@ -2,20 +2,24 @@ package github
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 )
 
-func TestSourceJobsPublishWithoutADestinationAndStayIdleAfterCacheExpiry(t *testing.T) {
+func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.follow(pullRequestSource(7), "follow")
 	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
 		t.Fatalf("bootstrap = %v, %v; want one processed source job", worked, err)
 	}
-	// Cached access and observations becoming stale does not create new source work.
+	if next := h.subscription(subscription.ID).NextSourceCheckAt; next == nil || !next.After(time.Now()) {
+		t.Fatalf("next repair = %v; want a durably scheduled future deadline", next)
+	}
+	// Aging cached state alone leaves the persisted deadline in the future.
 	postgres.Exec(h.t, h.db, `UPDATE github_repository_access SET valid_until = now() - interval '1 second'`)
 	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 day'`)
 	requests := h.fake.Total()
@@ -37,6 +41,6 @@ func TestSourceJobsPublishWithoutADestinationAndStayIdleAfterCacheExpiry(t *test
 		t.Fatalf("webhook mailbox = %+v; want one durable event before delivery", entries)
 	}
 	if worked, err := w.ProcessOne(t.Context()); err != nil || worked {
-		t.Fatalf("after webhook = %v, %v; want source idle", worked, err)
+		t.Fatalf("after webhook = %v, %v; want no work before the next deadline", worked, err)
 	}
 }

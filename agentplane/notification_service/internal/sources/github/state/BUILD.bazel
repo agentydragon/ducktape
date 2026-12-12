@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/notification_service:__subpackages__
 go_library(
     name = "state",
     srcs = [
+        "api_budget.go",
         "branch.go",
         "commit.go",
         "completion.go",

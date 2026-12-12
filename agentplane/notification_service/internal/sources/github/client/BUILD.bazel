@@ -10,6 +10,7 @@ go_library(
         "pull_requests.go",
         "ratelimit.go",
         "repositories.go",
+        "request_budget.go",
         "resource_page.go",
         "reviews.go",
         "subjects.go",

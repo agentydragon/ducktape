@@ -209,6 +209,26 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Periodic pull request repair
+
+Active PR subscriptions keep a durable source deadline at the earliest of the next repair, mergeability
+settling, and explicit resource retries. The next repair follows the last successful read by
+`github.pr_repair_interval_seconds` plus up to 20% jitter shared by followers of the same PR. Set the interval
+at or above `github.freshness_seconds`. Staging sets both to 600 seconds. Maintenance seeds up to 100 older idle
+PR subscriptions on startup and each minute, spreading their first deadlines over the interval.
+
+Staging allots `github.pr_api_requests_per_hour` of 3,600 and `github.pr_api_request_burst` of 32 to each
+installation's PR reconciliation traffic across replicas. An App-authenticated installation lookup uses a
+separate App bucket. Token mints and subsequent pages count against their request scope. Once admitted, a
+leased multi-page read can consume future credit to finish its collection. GitHub's rate-limit reset and
+`Retry-After` suspend requests within that scope. Ordinary PR reconciliation and periodic repair share
+the pacing budget. The budget applies to worker reconciliation of PRs.
+
+The added budget table and YAML keys support overlapping old and new replicas. An image rollback leaves the
+table in place. Check that webhook-triggered reconciliation still delivers and use a current image to resume
+periodic repair. The current image inherits the freshness setting for the repair interval when reading a
+settings file from before periodic repair.
+
 ### GitHub API transport overrides
 
 The `github` settings also own `api_url` (default `https://api.github.com`),

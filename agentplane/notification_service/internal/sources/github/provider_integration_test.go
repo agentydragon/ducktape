@@ -101,7 +101,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 		t.Fatalf("deferred until %v after %d new requests, want %v after none", waiting.Until, h.fake.Total()-requests, retryAt)
 	}
 
-	// The deadline passes, and a new process recovers from the rows alone.
+	// The deadlines pass, and a new process recovers from the rows alone.
+	postgres.Exec(h.t, h.db, `UPDATE github_pr_api_budget SET blocked_until = now()`)
 	postgres.Exec(h.t, h.db, `UPDATE github_repository_access SET next_attempt = now()`)
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.world.update(func(w *world) { w.limited = false })
@@ -175,7 +176,7 @@ func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) 
 	}
 }
 
-func TestUnknownMergeabilityRetriesStopUntilANewWebhook(t *testing.T) {
+func TestUnknownMergeabilitySettlingStopsUntilThePeriodicRepair(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.follow(pullRequestSource(7), "follow")
 	pullRequestPath := "/repos/owner/repo/pulls/7"
@@ -200,8 +201,9 @@ func TestUnknownMergeabilityRetriesStopUntilANewWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.RetryAt != nil || h.subscription(subscription.ID).NextSourceCheckAt != nil {
-		t.Fatalf("subject state = %+v, subscription = %+v; want UNKNOWN left without a scheduled retry", state, h.subscription(subscription.ID))
+	next := h.subscription(subscription.ID).NextSourceCheckAt
+	if state.RetryAt != nil || next == nil || next.Before(state.LastSuccessAt.Add(h.provider.prRepairInterval)) {
+		t.Fatalf("subject state = %+v, next source check = %v; want only the periodic repair", state, next)
 	}
 	h.reconcileAll(claim)
 	if got := h.fake.Count(pullRequestPath) - authorizationReads; got != 5 {

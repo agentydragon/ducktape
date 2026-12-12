@@ -211,11 +211,13 @@ it does not reconstruct pushes, pusher details or transient changes between poll
 rate limits, unavailability, backoff, or an unavailable Session, and retention and acknowledgement still apply.
 Branch CI and fixed-commit subscriptions do not get periodic CI fact repair from this feature.
 
-The service reads current check-run and commit-status facts for followed PR heads when subscription
-creation/renewal, an ingested webhook, or a specific failed/pending job triggers work. Success leaves the
-subscription idle. For PRs, `github.freshness_seconds` bounds cached state reused by that work; it does not schedule
-periodic repair. Rate limits and transient failures retain explicit retry deadlines. Missed PR webhooks require
-redelivery or a later source trigger; current-state catch-up does not recover a complete action history.
+Active PR subscriptions periodically reconcile the current head, lifecycle and mergeability, as well as
+selected check runs, commit statuses and reviews. The service persists the next deadline and shares refreshes
+between followers of the same PR. Staging sets `github.pr_repair_interval_seconds` to ten minutes, with
+up to 20% additional delay to spread requests across PRs. Earlier settling and resource retry deadlines still
+apply. API budgets, provider backoff, and unavailability can delay repair. Subscription creation, renewal and
+webhooks can still trigger earlier work, which can reuse recent successes under `github.freshness_seconds`.
+Repair discovers current state. Recovering the history of missed webhook actions requires GitHub redelivery.
 The existing PR defaults report completed check-run facts and all commit statuses. An explicitly unfiltered
 `check_run` filter follows all observed states. Explicit `check_run:created` and `check_run:completed` filters
 select actual webhook actions only. Subscription commands and filters are unchanged.
