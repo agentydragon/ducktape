@@ -13660,6 +13660,9 @@ metadata:
 data:
   settings.yaml: |
     namespace: agentplane-staging
+    source_workers: 4
+    database_max_open: 16
+    database_max_idle: 8
     actions:
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13710,6 +13713,9 @@ data:
       freshness_seconds: 600
       max_body_bytes: 1048576
       webhook_concurrency: 8
+      webhook_queue_size: 16
+      webhook_queue_wait_ms: 250
+      webhook_timeout_ms: 10000
 immutable: false
 ---
 apiVersion: cilium.io/v2

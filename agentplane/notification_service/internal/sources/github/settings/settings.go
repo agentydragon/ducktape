@@ -29,9 +29,11 @@ type Settings struct {
 	FreshnessSeconds int `mapstructure:"freshness_seconds"`
 	// MaxBodyBytes bounds a raw webhook request body.
 	MaxBodyBytes int `mapstructure:"max_body_bytes"`
-	// WebhookConcurrency caps concurrent webhook requests per replica, held through durable commit; saturation
-	// returns 503.
+	// WebhookConcurrency bounds buffered requests through durable commit. Queued requests wait before body reads.
 	WebhookConcurrency int `mapstructure:"webhook_concurrency"`
+	WebhookQueueSize   int `mapstructure:"webhook_queue_size"`
+	WebhookQueueWaitMS int `mapstructure:"webhook_queue_wait_ms"`
+	WebhookTimeoutMS   int `mapstructure:"webhook_timeout_ms"`
 }
 
 // DefaultSettings is Settings with every default applied: the settings with no default are AppID, PrivateKey and
@@ -44,6 +46,8 @@ func DefaultSettings() Settings {
 		FreshnessSeconds:      600,
 		MaxBodyBytes:          1024 * 1024,
 		WebhookConcurrency:    8,
+		WebhookQueueWaitMS:    250,
+		WebhookTimeoutMS:      10000,
 	}
 }
 
@@ -74,10 +78,16 @@ func (s Settings) Validate() error {
 		{"freshness_seconds", s.FreshnessSeconds, 60, 3600},
 		{"max_body_bytes", s.MaxBodyBytes, 1024, 25 * 1024 * 1024},
 		{"webhook_concurrency", s.WebhookConcurrency, 1, 64},
+		{"webhook_queue_size", s.WebhookQueueSize, 0, 1024},
+		{"webhook_queue_wait_ms", s.WebhookQueueWaitMS, 1, 10000},
+		{"webhook_timeout_ms", s.WebhookTimeoutMS, 1, 60000},
 	} {
 		if bound.value < bound.low || bound.value > bound.max {
 			return fmt.Errorf("github.%s must be between %d and %d", bound.name, bound.low, bound.max)
 		}
+	}
+	if s.WebhookQueueWaitMS >= s.WebhookTimeoutMS {
+		return errors.New("github.webhook_queue_wait_ms must leave time for ingestion")
 	}
 	return nil
 }

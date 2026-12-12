@@ -103,12 +103,16 @@ class GitHubSettings(GitHubRetentionSettings):
     max_body_bytes: int = Field(
         default=1024 * 1024, ge=1024, le=25 * 1024 * 1024, description="Maximum raw webhook request body size in bytes."
     )
-    webhook_concurrency: int = Field(
-        default=8,
-        ge=1,
-        le=64,
-        description="Maximum concurrent webhook requests per replica, held through durable commit; saturation returns 503.",
-    )
+    webhook_concurrency: int = Field(ge=1, le=64, description="Concurrent webhook bodies through durable commit.")
+    webhook_queue_size: int = Field(ge=0, le=1024, description="Requests waiting before body buffering per replica.")
+    webhook_queue_wait_ms: int = Field(ge=1, le=10000)
+    webhook_timeout_ms: int = Field(ge=1, le=60000, description="Includes admission, body read and commit.")
+
+    @model_validator(mode="after")
+    def webhook_deadlines(self) -> GitHubSettings:
+        if self.webhook_queue_wait_ms >= self.webhook_timeout_ms:
+            raise ValueError("webhook_queue_wait_ms must leave time for ingestion")
+        return self
 
 
 class SessionDispatcherSettings(BaseModel):
@@ -142,6 +146,9 @@ class Settings(BaseModel):
     config_file_env: ClassVar[str] = "AGENTPLANE_NOTIFICATIONS_CONFIG_FILE"
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     namespace: str = Field(description="Workload credential, Identity and destination Sandbox namespace.")
+    source_workers: int = Field(ge=1, le=256)
+    database_max_open: int = Field(ge=1, le=1024)
+    database_max_idle: int = Field(ge=0, le=1024)
     actions: ActionsSettings
     session_dispatcher: SessionDispatcherSettings
     operator_reader_services: list[ServiceSPIFFEID] = Field(
@@ -165,6 +172,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def service_operator_readers(self) -> Settings:
+        if self.database_max_idle > self.database_max_open:
+            raise ValueError("database_max_idle cannot exceed database_max_open")
         if len(set(self.operator_reader_services)) != len(self.operator_reader_services):
             raise ValueError("operator_reader_services must not contain duplicates")
         if not any(isinstance(method, SPIFFEAuth) for method in self.rpc.auth):

@@ -68,6 +68,11 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"a huge body limit":              func(s *Settings) { s.MaxBodyBytes = 25<<20 + 1 },
 		"no webhook concurrency":         func(s *Settings) { s.WebhookConcurrency = 0 },
 		"too much concurrency":           func(s *Settings) { s.WebhookConcurrency = 65 },
+		"negative queue":                 func(s *Settings) { s.WebhookQueueSize = -1 },
+		"large queue":                    func(s *Settings) { s.WebhookQueueSize = 1025 },
+		"no admission time":              func(s *Settings) { s.WebhookQueueWaitMS = 0 },
+		"no time for commit":             func(s *Settings) { s.WebhookQueueWaitMS = s.WebhookTimeoutMS },
+		"long ingress deadline":          func(s *Settings) { s.WebhookTimeoutMS = 60001 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := validSettings()

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -59,10 +58,6 @@ const (
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
-	// workers is how many goroutines claim source work.
-	workers = 4
-	// databaseConnections bounds the pool the workers, the servicers and the webhook handler share.
-	databaseConnections = 16
 )
 
 // run serves on the configured address, authenticating workload and service SVIDs.
@@ -81,14 +76,6 @@ func run(ctx context.Context, c config) error {
 	}
 	defer httpListener.Close()
 	return serve(ctx, c, grpcListener, httpListener)
-}
-
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, databaseConnections, databaseConnections/2)
-	if err != nil {
-		return nil, fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
-	}
-	return db, nil
 }
 
 // newRoutes keeps the HTTP listener for the signed GitHub webhook only. Workload methods are gRPC.
@@ -112,9 +99,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.DatabaseURL)
+	db, err := postgres.Open(ctx, c.DatabaseURL, c.DatabaseMaxOpen, c.DatabaseMaxIdle)
 	if err != nil {
-		return err
+		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
 	poolMetrics, err := registerDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), db.Stats)
@@ -205,6 +192,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
 	// Each worker follows the commits on its own signal.
+	workers := c.SourceWorkers
 	signals := make([]<-chan struct{}, workers)
 	for i := range signals {
 		changes, unsubscribe, err := hub.Subscribe(wakeup.WorkChannel)

@@ -33,8 +33,6 @@ const (
 	// Pattern is the route's ServeMux pattern.
 	Pattern = "POST /v1/webhooks/github"
 
-	// ingressBound limits a delivery from its first request byte through the durable commit.
-	ingressBound = 10 * time.Second
 	// busyRetryAfter is the seconds a saturated replica asks GitHub to wait, which GitHub does not heed.
 	busyRetryAfter = "5"
 	// maxLoggedEvent bounds the event name a rejection logs; the header is untrusted even under a valid signature.
@@ -45,17 +43,17 @@ const (
 	internalFault   = "internal server error"
 )
 
-// Handler accepts signed GitHub webhook deliveries into the Session mailboxes. At most Settings.WebhookConcurrency requests are
-// in flight; each holds its slot through the commit, and one more is refused with 503 instead of queued.
+// Handler bounds both readers holding a body through commit and requests waiting to start a read.
 type Handler struct {
 	appID        int64
 	secret       []byte
 	maxBodyBytes int64
 	payloadHours *int
 	slots        chan struct{}
+	waiting      chan struct{}
+	queueWait    time.Duration
 	database     *fanout.Coordinator
-	// bound is ingressBound; a test shortens it.
-	bound time.Duration
+	bound        time.Duration
 }
 
 // New is the handler for the App that settings name. The settings are validated by their owner.
@@ -66,8 +64,10 @@ func New(appSettings settings.Settings, retention settings.Retention, database *
 		maxBodyBytes: int64(appSettings.MaxBodyBytes),
 		payloadHours: retention.PayloadHours,
 		slots:        make(chan struct{}, appSettings.WebhookConcurrency),
+		waiting:      make(chan struct{}, appSettings.WebhookQueueSize),
+		queueWait:    time.Duration(appSettings.WebhookQueueWaitMS) * time.Millisecond,
 		database:     database,
-		bound:        ingressBound,
+		bound:        time.Duration(appSettings.WebhookTimeoutMS) * time.Millisecond,
 	}
 }
 
@@ -83,18 +83,59 @@ type refusal struct {
 	Detail string `json:"detail"`
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// admit returns an empty reason only when the caller owns a slot. No body has been read yet.
+func (h *Handler) admit(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return admissionFailure(ctx)
+	}
 	select {
 	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
+		return ""
 	default:
-		logRequestFailure(r.Context(), r.Header, http.StatusServiceUnavailable, "ingress_busy", nil)
-		w.Header().Set("Retry-After", busyRetryAfter)
-		respond(r.Context(), w, http.StatusServiceUnavailable, refusal{Detail: "GitHub ingress busy"})
-		return
 	}
+	select {
+	case h.waiting <- struct{}{}:
+		defer func() { <-h.waiting }()
+	default:
+		return "ingress_busy"
+	}
+	wait, cancel := context.WithTimeout(ctx, h.queueWait)
+	defer cancel()
+	count := webhookMetrics().waiting
+	count.Add(ctx, 1)
+	defer count.Add(context.WithoutCancel(ctx), -1)
+	select {
+	case h.slots <- struct{}{}:
+		if wait.Err() == nil {
+			return ""
+		}
+		<-h.slots
+	case <-wait.Done():
+	}
+	return admissionFailure(wait)
+}
+
+func admissionFailure(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return "admission_cancelled"
+	}
+	return "admission_timeout"
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.bound)
 	defer cancel()
+	m := webhookMetrics()
+	m.attempts.Add(ctx, 1)
+	if reason := h.admit(ctx); reason != "" {
+		logRequestFailure(ctx, r.Header, http.StatusServiceUnavailable, reason, nil)
+		w.Header().Set("Retry-After", busyRetryAfter)
+		respond(ctx, w, http.StatusServiceUnavailable, refusal{Detail: "GitHub ingress busy"})
+		return
+	}
+	defer func() { <-h.slots }()
+	m.active.Add(ctx, 1)
+	defer m.active.Add(context.WithoutCancel(ctx), -1)
 	deadline, _ := ctx.Deadline()
 	// The bound covers a body that never finishes, which no context can interrupt.
 	if err := http.NewResponseController(w).SetReadDeadline(deadline); err != nil {
@@ -135,6 +176,7 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 		return http.StatusUnauthorized, refusal{Detail: "invalid GitHub signature"}
 	}
 	if event == "ping" {
+		recordAccepted(ctx, "ping")
 		return http.StatusAccepted, receipt{Accepted: true}
 	}
 	ingest, err := github.ParseDelivery(h.appID, event, deliveryID, raw)
@@ -160,12 +202,20 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 	case errors.Is(err, githubstate.ErrDeliveryReused):
 		logRequestFailure(ctx, header, http.StatusConflict, "delivery_reused", nil)
 		return http.StatusConflict, refusal{Detail: err.Error()}
+	case errors.Is(err, context.DeadlineExceeded) || (err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)):
+		logRequestFailure(ctx, header, http.StatusServiceUnavailable, "ingest_timeout", nil)
+		return http.StatusServiceUnavailable, refusal{Detail: backendDown}
 	case unavailable(ctx, err):
 		logRequestFailure(ctx, header, http.StatusServiceUnavailable, "ingest_unavailable", nil)
 		return http.StatusServiceUnavailable, refusal{Detail: backendDown}
 	case err != nil:
 		logRequestFailure(ctx, header, http.StatusInternalServerError, "ingest_failed", nil)
 		return http.StatusInternalServerError, refusal{Detail: internalFault}
+	}
+	if created {
+		recordAccepted(ctx, "new")
+	} else {
+		recordAccepted(ctx, "duplicate")
 	}
 	return http.StatusAccepted, receipt{Accepted: true, Duplicate: !created}
 }
@@ -189,25 +239,45 @@ func unavailable(ctx context.Context, err error) bool {
 	return timedOut(ctx, err) || errors.Is(err, driver.ErrBadConn) || errors.As(err, &network)
 }
 
-var (
-	webhookFailuresOnce sync.Once
-	webhookFailures     metric.Int64Counter
-)
+type requestMetrics struct {
+	attempts, accepted, failures metric.Int64Counter
+	active, waiting              metric.Int64UpDownCounter
+}
+
+var webhookMetrics = sync.OnceValue(func() requestMetrics {
+	meter := otel.Meter("agentplane/notification_service/github")
+	const prefix = "agentplane_notifications_github_webhook_"
+	counter := func(name, description string) metric.Int64Counter {
+		c, err := meter.Int64Counter(prefix+name, metric.WithDescription(description))
+		if err != nil {
+			slog.Warn("cannot create webhook counter", "name", name, "error", err)
+		}
+		return c
+	}
+	gauge := func(name, description string) metric.Int64UpDownCounter {
+		c, err := meter.Int64UpDownCounter(prefix+name, metric.WithDescription(description))
+		if err != nil {
+			slog.Warn("cannot create webhook occupancy metric", "name", name, "error", err)
+		}
+		return c
+	}
+	return requestMetrics{
+		attempts: counter("attempts_total", "Requests before admission and signature validation"),
+		accepted: counter("accepted_total", "Accepted webhook requests by outcome"),
+		failures: counter("failures_total", "GitHub webhook failures by fixed reason"),
+		active:   gauge("active", "Admitted requests holding capacity"),
+		waiting:  gauge("waiting", "Requests waiting for admission before reading the body"),
+	}
+})
+
+func recordAccepted(ctx context.Context, outcome string) {
+	webhookMetrics().accepted.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
 
 // logRequestFailure records only fixed reasons and bounded, untrusted headers. The
 // payload, signature and raw transport errors never enter logs or metric labels.
 func logRequestFailure(ctx context.Context, header http.Header, status int, reason string, problem error) {
-	webhookFailuresOnce.Do(func() {
-		var err error
-		webhookFailures, err = otel.Meter("agentplane/notification_service/github").Int64Counter(
-			"agentplane_notifications_github_webhook_failures_total", metric.WithDescription("GitHub webhook failures by fixed reason"))
-		if err != nil {
-			slog.Warn("cannot create webhook failure metric", "error", err)
-		}
-	})
-	if webhookFailures != nil {
-		webhookFailures.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("reason", reason)))
-	}
+	webhookMetrics().failures.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("reason", reason)))
 	event, truncated := boundedEvent(header.Get("X-GitHub-Event"))
 	attributes := []any{"event", event, "event_truncated", truncated, "status", status, "reason", reason}
 	if id, err := uuid.Parse(header.Get("X-GitHub-Delivery")); err == nil {
