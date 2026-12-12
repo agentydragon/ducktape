@@ -219,10 +219,12 @@ checks that only the ordinary `--ast` replay can satisfy a deliberately incorrec
 assertion using a recorded result, and that missing entropy stops execution
 even inside a catch clause.
 
-[`test262_string_codepoint_at_test`](BUILD.bazel) runs the pinned
-`String.prototype.codePointAt` case `return-utf16-decode.js` through that path.
-It checks UTF-16 decoding, including unpaired code units. Object-valued index
-coercion remains unsupported.
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
+`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
+checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
+ordinary code units plus isolated lead and trail surrogates. Node runs the same
+sources as an independent strict/sloppy reference. Object-valued index coercion
+remains unsupported.
 
 The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
 as `unsupported`; these still fail for every selected case. Node control failures
