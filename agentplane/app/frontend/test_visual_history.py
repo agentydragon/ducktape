@@ -1332,12 +1332,37 @@ The complete result remains available when expanded."""
 
 
 @DESKTOP_AND_MOBILE
-async def test_shell_call_run_previews(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_shell_call_run_previews(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_shell_call(
+        width=routed_width(viewport), steps=["containerList", "reasoning", "holdings", "failedScript", "streaming"]
+    )
     page = view.page
     await _open_run(page)
     await expect(page.locator(".transcript-step-details .transcript-step-preview").first).to_be_visible()
-    await view.capture()
+    await expect(page.locator(".transcript-step-details [aria-busy='true']")).to_have_count(0)
+    steps = page.locator(".transcript-steps .transcript-step-details .ui-disclosure-summary[aria-expanded='false']")
+    await expect(steps.first).to_be_attached()
+    # Both kinds share the step disclosure control. Its normal mobile min-height
+    # and label padding must not turn every collapsed step into a full-size card.
+    assert await steps.first.evaluate("el => getComputedStyle(el).minHeight") == "24px"
+    assert (
+        await steps.first.locator(".ui-disclosure-summary-content").evaluate(
+            "el => getComputedStyle(el).paddingBlockStart"
+        )
+        == "0px"
+    )
+    await _focus(page, steps.first)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
+
+
+async def _open_isolated_tool_call(page: Page) -> None:
+    call = page.locator(".transcript-step-details").first
+    await expect(call).to_be_visible()
+    control = call.locator(".ui-disclosure-summary").first
+    await control.click()
+    await expect(control).to_have_attribute("aria-expanded", "true")
+    await expect(call.locator('[aria-busy="true"]')).to_have_count(0)
+    await wait_for_stable(page)
 
 
 @DESKTOP_AND_MOBILE
@@ -1511,12 +1536,12 @@ async def test_open_tool_calls_and_output_session_shell_calls_open(shell_calls: 
 
 
 @pytest.mark.parametrize(
-    ("call_text", "tool", "viewport"),
+    ("call_text", "tool", "viewport", "step"),
     [
-        ("List every container and its status", "Bash", DESKTOP),
-        ("List every container and its status", "Bash", MOBILE),
-        ("Test Bank", "Shell", DESKTOP),
-        ("Test Bank", "Shell", MOBILE),
+        ("List every container and its status", "Bash", DESKTOP, "containerList"),
+        ("List every container and its status", "Bash", MOBILE, "containerList"),
+        ("Test Bank", "Shell", DESKTOP, "holdings"),
+        ("Test Bank", "Shell", MOBILE, "holdings"),
     ],
     ids=[
         "list every container and its status-bash-desktop",
@@ -1525,28 +1550,36 @@ async def test_open_tool_calls_and_output_session_shell_calls_open(shell_calls: 
         "test bank-shell-mobile",
     ],
 )
-async def test_shell_call_command_and_output(shell_calls: VisualPage, call_text: str, tool: str) -> None:
-    view = shell_calls
+async def test_shell_call_command_and_output(
+    view: VisualPage,
+    app: AgentplaneFixture,
+    call_text: str,
+    tool: str,
+    viewport: Viewport,
+    step: Literal["containerList", "holdings"],
+) -> None:
+    await app.mount_shell_call(width=routed_width(viewport), steps=[step])
     page = view.page
-    await _open_tool_run(page)
+    await _open_isolated_tool_call(page)
     call = page.locator(".transcript-step-details").filter(has_text=call_text)
     await expect(call.locator(".transcript-step-title")).to_have_text(tool)
     await _focus(page, call.locator(".ui-clamped-block[data-label='Command']"))
     await _in_viewport(call.locator(".agentplane-output-label"))
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_shell_call_raw_arguments_and_json_output(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_shell_call_raw_arguments_and_json_output(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_shell_call(width=routed_width(viewport), steps=["holdings"])
     page = view.page
-    await _open_run(page)
+    await _open_isolated_tool_call(page)
     call = (
         page.locator(".transcript-step-details")
         .filter(has=page.locator(".transcript-step-title:text-is('Shell')"))
         .first
     )
-    await call.locator(".ui-disclosure-summary").first.click()
     await _focus(page, call.locator(".transcript-step-controls"))
     await call.locator("label").filter(has_text=re.compile(r"^Raw$")).click()
     await expect(call.get_by_role("switch", name="Show raw arguments and output")).to_be_checked()
@@ -1558,35 +1591,17 @@ async def test_shell_call_raw_arguments_and_json_output(shell_calls: VisualPage)
     await expect(call.locator(".transcript-step-controls")).to_be_in_viewport(ratio=1)
     await expect(call.locator(".agentplane-output-label")).to_be_in_viewport(ratio=1)
     await page.mouse.move(0, 0)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_collapsed_steps_in_open_run_are_compact(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_expanded_command_uses_heading_to_collapse(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    step: Literal["holdings", "failedScript"] = "holdings" if viewport == MOBILE else "failedScript"
+    await app.mount_shell_call(width=routed_width(viewport), steps=[step])
     page = view.page
-    await _open_run(page)
-    await expect(page.locator(".transcript-step-details [aria-busy='true']")).to_have_count(0)
-    steps = page.locator(".transcript-steps .transcript-step-details .ui-disclosure-summary[aria-expanded='false']")
-    await expect(steps.first).to_be_attached()
-    # Both kinds share the step disclosure control. Its normal mobile min-height
-    # and label padding must not turn every collapsed step into a full-size card.
-    assert await steps.first.evaluate("el => getComputedStyle(el).minHeight") == "24px"
-    assert (
-        await steps.first.locator(".ui-disclosure-summary-content").evaluate(
-            "el => getComputedStyle(el).paddingBlockStart"
-        )
-        == "0px"
-    )
-    await _focus(page, steps.first)
-    await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_expanded_command_uses_heading_to_collapse(shell_calls: VisualPage) -> None:
-    view = shell_calls
-    page = view.page
-    await _open_tool_run(page)
+    await _open_isolated_tool_call(page)
     command = (
         page.locator(".ui-clamped-block[data-label='Command']")
         .filter(has=page.get_by_role("button", name=re.compile("^Show all")))
@@ -1602,7 +1617,7 @@ async def test_expanded_command_uses_heading_to_collapse(shell_calls: VisualPage
     await expect(heading.locator("button")).to_have_count(1)
     await expect(heading.get_by_role("button", name="Command", expanded=True)).to_be_visible()
     await _focus(page, heading)
-    await view.capture()
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE

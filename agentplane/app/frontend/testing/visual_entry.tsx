@@ -214,7 +214,7 @@ import {
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
-import { DisclosureVisual, MessageVisual, ReasoningVisual, ToolRunVisual } from "./disclosure_visual";
+import { DisclosureVisual, MessageVisual, ReasoningVisual, ShellCallVisual, ToolRunVisual } from "./disclosure_visual";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
@@ -3207,6 +3207,9 @@ const visualHarness = {
   },
   mountToolRun(width: number): void {
     mount(<ToolRunVisual width={width} />);
+  },
+  mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
+    mount(<ShellCallVisual {...props} />);
   },
   mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {
     mount(<DisclosureVisual {...props} />);

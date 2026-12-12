@@ -14,6 +14,7 @@ import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { createAppQueryClient } from "../transport/query";
+import { shellCallFixtureData, type ShellCallFixtureName } from "./shell_call_data";
 import { IDLE_THREAD } from "./thread_ids";
 
 function HistoryRowVisual({
@@ -81,7 +82,16 @@ export function ReasoningVisual({
   steps,
 }: {
   width: number;
-  steps: (string | { tool: string; arguments: Record<string, string>; output?: string })[];
+  steps: (
+    | string
+    | {
+        tool: string;
+        arguments: string | Record<string, string>;
+        output?: string;
+        failed?: boolean;
+        complete?: boolean;
+      }
+  )[];
 }): JSX.Element {
   const bodies = new Map<string, string>();
   const entities = steps.map((step, index) => {
@@ -91,12 +101,16 @@ export function ReasoningVisual({
       bodies.set(`${id}:text`, step);
       return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, ThreadPayloadField.TEXT) });
     }
-    bodies.set(`${id}:arguments`, JSON.stringify(step.arguments));
+    bodies.set(`${id}:arguments`, typeof step.arguments === "string" ? step.arguments : JSON.stringify(step.arguments));
     if (step.output !== undefined) bodies.set(`${id}:output`, step.output);
     return testItem(
       cursor,
       ItemKind.TOOL_CALL,
-      { toolName: step.tool, completion: { case: "tool", value: { succeeded: true } } },
+      {
+        toolName: step.tool,
+        completion:
+          step.complete === false ? { case: undefined } : { case: "tool", value: { succeeded: step.failed !== true } },
+      },
       {
         argumentsRef: reference(id, ThreadPayloadField.ARGUMENTS),
         outputRef: step.output === undefined ? undefined : reference(id, ThreadPayloadField.OUTPUT),
@@ -133,6 +147,27 @@ export function ToolRunVisual({ width }: { width: number }): JSX.Element {
     ["test-entity-3:arguments", JSON.stringify({ command: "git diff --stat" })],
   ]);
   return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
+}
+
+export type ShellCallVisualStep = ShellCallFixtureName | "reasoning";
+
+export function ShellCallVisual({ width, steps }: { width: number; steps: ShellCallVisualStep[] }): JSX.Element {
+  const calls = shellCallFixtureData();
+  const visualSteps = steps.map((step) => {
+    if (step === "reasoning") {
+      return "The containers are up, so the holdings query is next.";
+    }
+
+    const call = calls[step];
+    return {
+      tool: call.tool,
+      arguments: call.arguments,
+      output: call.output,
+      failed: call.failed,
+      complete: call.complete,
+    };
+  });
+  return <ReasoningVisual width={width} steps={visualSteps} />;
 }
 
 const ABOVE_COPY = Array.from(
