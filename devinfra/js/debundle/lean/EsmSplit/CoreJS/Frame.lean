@@ -56,15 +56,7 @@ def Res.Keeps {α : Type} (base : State W) : Res W α → Prop
 theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', m s = .ok a s' → Extends base s' → (f a s').Keeps base) :
     ((m >>= f) s).Keeps base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).Keeps
-      base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' h hm
@@ -783,15 +775,7 @@ theorem Inert.keepsBut {α : Type} {m : M W α} (h : Inert m) (c : Option Addr) 
 theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr}
     {base s : State W} (hm : (m s).KeepsBut c base) (hf : ∀ a, Inert (f a)) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm
@@ -812,15 +796,7 @@ theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c :
 theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', Extends base s' → (f a s').KeepsBut c base) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' hm
