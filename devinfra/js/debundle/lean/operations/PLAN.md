@@ -18,7 +18,7 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 
 **CI as last observed, before the squash.** Lint green on the replay deletion. Bazel: on the world-stop change (item 4) exactly the 29 backlog targets failed. The safety net (item 5) and everything after it have no complete Bazel result: two runs ended with "BuildBuddy invocation had disconnected".
 
-"Backlog": 27 Operations tests plus `bounds_cache_write_test` and `roughjs_heritage_test` under `integration/excalidraw`. They ask for reorderings that are proved only up to a stop. They stay red until milestone 5 lands; do not skip or weaken them.
+"Backlog": 27 Operations tests plus `bounds_cache_write_test` and `roughjs_heritage_test` under `integration/excalidraw`. They ask for reorderings that are proved only up to a stop. They stay red until milestone 5 lands; do not skip or weaken them. Three more targets under `integration/excalidraw` need the published tree of the refused spec and cannot build until it publishes: `operations_publication_test`, `excalidraw_operations_split_browser_smoke`, `video_state_map_site_test`. CI builds them only when a change touches them; on 2026-12-12 Bazel reported `excalidraw_operations_split_browser_smoke` as failing to build (the job log did not show the cause, so the refusal is the expected cause, not an observed one).
 
 **Unverified.** Items 5 to 7 under Bazel, including the BUILD edits of the two deletions. Locally Lake builds the `operations` closure and `PrimitiveMapTest` passes; the Node differential tests were not run against the net.
 
