@@ -1,16 +1,21 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+import Std.Data.String.ToNat
+
+public section
 
 namespace CoreJS
 
 namespace ReachabilityExamples
 
-private def external : Addr :=
+@[expose] def external : Addr :=
   ⟨0, 0⟩
 
-private def protectedAddr : Addr :=
+def protectedAddr : Addr :=
   ⟨1, 0⟩
 
-private def objectState (o : Obj) : State readOnceWorld where
+def objectState (o : Obj) : State readOnceWorld where
   heap := #[#[o], #[]]
   cells := #[#[], #[]]
   region := 0
@@ -22,27 +27,27 @@ private theorem fromHanded (o : Obj) (node : HeapNode) (h : node ∈ o.nodes) :
     Reachable (objectState o) [] node :=
   .edge (.handed (a := external) (by simp [objectState])) (.obj rfl h)
 
-private def prototypeObject : Obj :=
+def prototypeObject : Obj :=
   { proto := some protectedAddr, props := [] }
 
-private def accessorObject : Obj :=
+def accessorObject : Obj :=
   { proto := none, props := [("get", .accessor (.obj protectedAddr) .undef true true)] }
 
-private def capturedObject : Obj :=
+def capturedObject : Obj :=
   { proto := none, props := [],
     code :=
       some
         (.closure (.mk (.fixed "callback") .arrow false [] [])
           { vars := [("x", protectedAddr)], this := .undef } []) }
 
-private def capturedThisObject : Obj :=
+def capturedThisObject : Obj :=
   { proto := none, props := [],
     code :=
       some
         (.closure (.mk (.fixed "callback") .arrow false [] []) { vars := [], this := .obj protectedAddr }
           []) }
 
-private def opaqueObject : Obj :=
+def opaqueObject : Obj :=
   { proto := none, props := [], code := some (.opaque 0 1 [some protectedAddr] false) }
 
 /-- Prototype edges count even if no property has yet been read. -/
@@ -75,12 +80,25 @@ private def hoistedProgram (kind : OpaqueHoistKind) (free : List Name) : Program
 private def outsidePivot (node : HeapNode) : Bool :=
   node.addr.region != 1
 
-private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
+def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List Name) :
     Option Bool :=
   let p := hoistedProgram kind free
   match link p (initialState W p.regions []) with
   | .ok _ s => some (accessOk s [] outsidePivot)
   | _ => none
+
+-- The linker sorts a pair of statements and checks rows by their array indices.
+attribute [local cbv_eval] List.mergeSort_pair
+
+@[local cbv_eval] private theorem all_zero {α : Type} (xs : Array α) (p : α → Bool) :
+    xs.all p 0 0 = true := by
+  simp [Array.all_iff_forall]
+
+@[local cbv_eval] private theorem rowsCheck_list {α : Type} (rows : Array (Array α))
+    (check : Addr → α → Bool) :
+    rowsCheck rows check = (rows.toList.zipIdx.all fun (row, region) =>
+      row.toList.zipIdx.all fun (item, index) => check ⟨region, index⟩ item) := by
+  simp only [rowsCheck, ← Array.all_toList, Array.toList_zipIdx]
 
 @[local cbv_eval] private theorem initFunction_opaqueCons {W : World} (id code : Nat)
     (decls : List (Name × DeclKind)) (hoist : OpaqueHoist) (rest : List OpaqueHoist)
@@ -104,7 +122,7 @@ theorem async_hoisted_capture_check (W : World) :
       linkedHoistCheck W .asyncFn ["pivot"] = some false := by
   constructor <;> cbv <;> rfl
 
-private def bindingState (value : Option Val) (mutable : Bool) : State readOnceWorld where
+@[expose] def bindingState (value : Option Val) (mutable : Bool) : State readOnceWorld where
   heap := #[#[], #[]]
   cells := #[#[{ value, mutable }], #[]]
   region := 0
@@ -112,7 +130,7 @@ private def bindingState (value : Option Val) (mutable : Bool) : State readOnceW
   world := { state := false, handed := #[] }
   display := []
 
-private def onlyBinding (node : HeapNode) : Prop :=
+def onlyBinding (node : HeapNode) : Prop :=
   node = .cell external
 
 private theorem bindingAccess :
@@ -196,7 +214,7 @@ theorem missing_binding :
       .unknown (.model "the world names a binding the code was not handed") (bindingState none true) :=
   rfl
 
-private def keysObject : Obj :=
+def keysObject : Obj :=
   { proto := none,
     props :=
       [("z", .data .undef true true true),
@@ -207,12 +225,15 @@ private def keysObject : Obj :=
 theorem keys_without_callback :
     perform (callFn 0) (construct 0) 0 [] (.keys (.handle 0)) (objectState keysObject) =
       .ok (.keys ["z", "accessor", "a"]) (objectState keysObject) := by
-  have hz : arrayIndex? "z" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
-  have haccessor : arrayIndex? "accessor" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
-  have ha : arrayIndex? "a" = none := by
-    simp [arrayIndex?, String.toNat?, String.Slice.toNat?, String.Slice.isNat]
+  have notIndex (key : String) (c : Char) (mem : c ∈ key.toList)
+      (invalid : ¬ (c.isDigit = true ∨ c = '_')) : arrayIndex? key = none := by
+    have h : key.toNat? = none := by
+      rw [String.toNat?_eq_none_iff, ← Bool.not_eq_true, String.isNat_iff]
+      exact fun h => invalid (h.2.1 c mem)
+    simp [arrayIndex?, h]
+  have hz := notIndex "z" 'z' (by decide) (by decide)
+  have haccessor := notIndex "accessor" 'a' (by decide) (by decide)
+  have ha := notIndex "a" 'a' (by decide) (by decide)
   have hkeys : ownPropertyKeys keysObject.props = [.str "z", .str "accessor", .str "a"] := by
     simp [ownPropertyKeys, keysObject, PropertyKey.string?, hz, haccessor, ha]
   have get :
@@ -223,7 +244,7 @@ theorem keys_without_callback :
     rfl
   simp only [perform, M.bind_apply, get, own, hkeys] <;> rfl
 
-private def aliasState (initialized : Bool) : State readOnceWorld where
+@[expose] def aliasState (initialized : Bool) : State readOnceWorld where
   heap := #[#[{ proto := none, props := [] }], #[]]
   cells :=
     #[#[{ value := some (.obj external), mutable := false },
@@ -241,7 +262,7 @@ theorem forged_existing_object :
       .unknown (.model "the world names an object it was not handed") (aliasState false) :=
   rfl
 
-private def outside (node : HeapNode) : Prop :=
+def outside (node : HeapNode) : Prop :=
   node.addr.region = 0
 
 private theorem aliasAccess : Access [some external, some ⟨0, 1⟩] outside (aliasState false) := by
@@ -352,3 +373,5 @@ theorem readOnce_conversation {r R cells A} (away : Away r R A) (n code : Nat) (
 end ReachabilityExamples
 
 end CoreJS
+
+end
