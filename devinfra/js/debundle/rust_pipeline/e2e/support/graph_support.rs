@@ -6,6 +6,7 @@ pub mod reflective_provider;
 pub use graph_fixture::GraphFixture;
 
 use analysis_model::DepKind;
+use analysis_vocabulary::execution_evidence::ExecutionPrecisionLossReason;
 use debundle_e2e_support::saved_analysis::StagedInvocation;
 use debundle_e2e_support::{Fixture, RejectedFixture, read_gzip_json, read_json};
 use graph::report::{DependencyGraphReport, ProgramGraphReport};
@@ -96,30 +97,8 @@ pub fn assert_cycle_edge_source_units(graph: &DependencyGraphReport, edge: &Valu
     let to_id = edge["to_source_unit_id"]
         .as_str()
         .expect("cycle edge target endpoint ID");
-    let from_unit = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == from_id)
-        .unwrap_or_else(|| panic!("source endpoint {from_id} is not a graph node: {edge}"));
-    let to_unit = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == to_id)
-        .unwrap_or_else(|| panic!("target endpoint {to_id} is not a graph node: {edge}"));
-    let from_module = graph
-        .quotient
-        .nodes
-        .iter()
-        .find(|module| module.key == from_unit.destination)
-        .expect("source endpoint destination has a module-table entry");
-    let to_module = graph
-        .quotient
-        .nodes
-        .iter()
-        .find(|module| module.key == to_unit.destination)
-        .expect("target endpoint destination has a module-table entry");
-    assert_eq!(edge["from"], from_module.path.as_str(), "{edge}");
-    assert_eq!(edge["to"], to_module.path.as_str(), "{edge}");
+    assert_eq!(edge["from"], module_path_for_unit(graph, from_id), "{edge}");
+    assert_eq!(edge["to"], module_path_for_unit(graph, to_id), "{edge}");
 
     assert!(
         graph.edges.iter().any(|candidate| {
@@ -217,67 +196,29 @@ pub fn source_unit_for_line(graph: &DependencyGraphReport, line: usize) -> &str 
         .as_str()
 }
 
-/// The serialized dependency-graph node that declares `binding`, for tests that
-/// assert on the report's JSON shape.
-pub fn json_node_declaring<'a>(graph: &'a Value, binding: &str) -> &'a Value {
-    graph["nodes"]
-        .as_array()
-        .expect("dependency graph nodes")
+/// Resolve a reported source-unit ID through its destination in the module table.
+pub fn module_path_for_unit<'a>(graph: &'a DependencyGraphReport, unit_id: &str) -> &'a str {
+    let unit = graph
+        .nodes
         .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|bindings| {
-                    bindings
-                        .iter()
-                        .any(|candidate| candidate["binding"] == binding)
-                })
-        })
-        .unwrap_or_else(|| panic!("no source node for {binding}: {graph}"))
-}
-
-/// Module path for the destination assigned to a serialized source-unit node.
-pub fn json_module_path_for_unit<'a>(graph: &'a Value, unit_id: &str) -> &'a str {
-    let unit = graph["nodes"]
-        .as_array()
-        .expect("dependency graph nodes")
-        .iter()
-        .find(|unit| unit["id"] == unit_id)
-        .unwrap_or_else(|| panic!("graph lacks source unit {unit_id}: {graph}"));
-    let destination = &unit["destination"];
-    graph["module_graph"]["nodes"]
-        .as_array()
-        .expect("module graph nodes")
-        .iter()
-        .find(|module| module["key"] == *destination)
-        .unwrap_or_else(|| panic!("graph lacks module key {destination}: {graph}"))["path"]
+        .find(|unit| unit.id == unit_id)
+        .unwrap_or_else(|| panic!("graph lacks source unit {unit_id}: {graph:#?}"));
+    graph
+        .module(&unit.destination)
+        .unwrap_or_else(|| panic!("missing destination for {unit_id}: {:?}", unit.destination))
+        .path
         .as_str()
-        .expect("module path string")
 }
 
-/// Every serialized node's `synchronous_execution.<field>` rows, in node order.
-pub fn json_execution_rows(graph: &Value, field: &str) -> Vec<Value> {
-    graph["nodes"]
-        .as_array()
-        .expect("dependency graph nodes")
+/// Require execution evidence even when the test expects no unknown call.
+pub fn has_unknown_call_target(graph: &DependencyGraphReport, binding: &str) -> bool {
+    let node = node_declaring(graph, binding);
+    let execution = node
+        .synchronous_execution
+        .as_ref()
+        .unwrap_or_else(|| panic!("missing {binding} execution: {node:#?}"));
+    execution
+        .precision_losses
         .iter()
-        .flat_map(|node| {
-            node["synchronous_execution"][field]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .cloned()
-        })
-        .collect()
-}
-
-/// Whether a serialized node's execution lost precision to an unknown call target.
-pub fn json_has_unknown_call_target(node: &Value) -> bool {
-    node["synchronous_execution"]["precision_losses"]
-        .as_array()
-        .is_some_and(|losses| {
-            losses
-                .iter()
-                .any(|loss| loss["reason"]["code"] == "unknown_call_target")
-        })
+        .any(|loss| loss.reason == ExecutionPrecisionLossReason::UnknownCallTarget)
 }
