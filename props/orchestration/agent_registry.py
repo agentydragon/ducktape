@@ -268,18 +268,21 @@ class AgentRegistry:
 
     async def _start_agent(
         self,
-        agent_run_id: UUID,
+        prepared: PreparedAgentRun,
         *,
-        image: str,
         timeout_seconds: int | None = None,
-        name: str,
         extra_labels: dict[str, str] | None = None,
         annotations: dict[str, str] | None = None,
     ) -> AgentRunHandle:
         """Start a container and its registry-owned exit collector; return a lifecycle handle."""
+        agent_run_id = prepared.agent_run_id
         try:
             handle = await self._create_container(
-                agent_run_id, image=image, name=name, extra_labels=extra_labels, annotations=annotations
+                agent_run_id,
+                image=prepared.image.oci_ref,
+                name=prepared.container_name,
+                extra_labels=extra_labels,
+                annotations=annotations,
             )
         except (asyncio.CancelledError, Exception) as error:
             status = (
@@ -403,25 +406,6 @@ class AgentRegistry:
             )
             session.commit()
 
-    async def _create_and_start(
-        self,
-        prepared: PreparedAgentRun,
-        *,
-        timeout_seconds: int | None = None,
-        extra_labels: dict[str, str] | None = None,
-        annotations: dict[str, str] | None = None,
-    ) -> AgentRunHandle:
-        """Create DB record and start container, returning a handle."""
-        self._create_run(prepared)
-        return await self._start_agent(
-            prepared.agent_run_id,
-            image=prepared.image.oci_ref,
-            name=prepared.container_name,
-            timeout_seconds=timeout_seconds,
-            extra_labels=extra_labels,
-            annotations=annotations,
-        )
-
     async def run_critic(
         self,
         *,
@@ -437,7 +421,8 @@ class AgentRegistry:
             image=image, example=example, model=model, parent_run_id=parent_run_id, budget_usd=budget_usd
         )
         async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
+            self._create_run(prepared)
+            handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
             await handle
         return prepared.agent_run_id
 
@@ -469,12 +454,7 @@ class AgentRegistry:
             handle: AgentRunHandle | None = None
             try:
                 async with self._model_slot(prepared.model):
-                    handle = await self._start_agent(
-                        prepared.agent_run_id,
-                        image=prepared.image.oci_ref,
-                        timeout_seconds=timeout_seconds,
-                        name=prepared.container_name,
-                    )
+                    handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
                     await handle
             except asyncio.CancelledError:
                 self._finalize_run_if_in_progress(
@@ -512,7 +492,8 @@ class AgentRegistry:
             target_metric=target_metric,
         )
         async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
+            self._create_run(prepared)
+            handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
             await handle
         return prepared.agent_run_id
 
@@ -537,7 +518,8 @@ class AgentRegistry:
             critic_model=critic_model,
         )
         async with self._model_slot(prepared.model):
-            handle = await self._create_and_start(prepared, timeout_seconds=timeout_seconds)
+            self._create_run(prepared)
+            handle = await self._start_agent(prepared, timeout_seconds=timeout_seconds)
             await handle
         return prepared.agent_run_id
 
@@ -603,7 +585,8 @@ class AgentRegistry:
             container_name=container_name,
             verify_snapshot=snapshot_slug,
         )
-        return await self._create_and_start(
+        self._create_run(prepared)
+        return await self._start_agent(
             prepared,
             extra_labels={LABEL_AGENT_TYPE: str(AgentType.GRADER), LABEL_SNAPSHOT: slug_seg},
             annotations={ANNOTATION_SNAPSHOT_SLUG: str(snapshot_slug)},
