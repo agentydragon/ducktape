@@ -524,7 +524,6 @@ private def linkedMember (privates : List String) (lower : ESTree.Expr → Excep
 private structure LinkedExprScope where
   inFunction : Bool
   allowClassLocals : Bool
-  deferFieldGlobals : Bool := false
 
 private def linkedIdentifierTarget (cx : Lowering) (scope : LinkedExprScope) (id : ESTree.Identifier) :
     Except LoweringError Target := do
@@ -811,12 +810,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .str (← liftStringError (ESTreeName.stringLiteral l))
     liftStringError (literal key)
   | .identifier id =>
-    match reference imports (scope.inFunction || scope.allowClassLocals) id profile with
-    | .ok e => return e
-    | .error why =>
-      if scope.deferFieldGlobals && id.binding == some .global then
-        return .prim (.opaqueAmbientRef (← liftStringError (ESTreeName.identifier id))) []
-      .error why
+    reference imports (scope.inFunction || scope.allowClassLocals) id profile
   | .this_ =>
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
@@ -1142,7 +1136,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | _ => throw reason
 private partial def linkedExpr (cx : Lowering) (inFunction : Bool) (nameHint : DisplayName) (e : ESTree.Expr) :
     Except LoweringError Expr :=
-  linkedExprScoped cx ⟨inFunction, false, false⟩ nameHint e
+  linkedExprScoped cx ⟨inFunction, false⟩ nameHint e
 private partial def linkedFunction (cx : Lowering) (kind : FuncKind) (name : DisplayName) (self : Bool)
     (f : ESTree.Function) (declaration := false) : Except LoweringError Func := do
   match ← linkedFunctionParts cx kind name self f declaration with
@@ -1463,7 +1457,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .withDefaults name .classCtor false slots arity body)
   /-- Class elements with default or explicit derived constructors. -/
   private partial def linkedClassScoped (cx : Lowering) (scope : LinkedExprScope) (hint : DisplayName)
-      (c : ESTree.Class) (deferInstanceGlobals := false) : Except LoweringError Expr := do
+      (c : ESTree.Class) : Except LoweringError Expr := do
     let name ←
       liftStringError do
         match c.id with
@@ -1580,8 +1574,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
           match value with
           | none => pure .undef
           | some v =>
-            linkedExprScoped cxm
-              { classScope with deferFieldGlobals := deferInstanceGlobals && !static } (.fixed key) v
+            linkedExprScoped cxm classScope (.fixed key) v
         members := members.push (.field static keyExpr init)
       | some kind, some (.function_ fn) =>
         match kind with
@@ -1806,7 +1799,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
     | .declaration (.class_ c) =>
       let some id := c.id | throw "expected an identifier"
       let name ← liftStringError (localBinding id)
-      let classScope : LinkedExprScope := ⟨scope == .function, false, false⟩
+      let classScope : LinkedExprScope := ⟨scope == .function, false⟩
       return .decl .let_ name (← linkedClassScoped cx classScope (.fixed name) c)
     | .empty =>
       return .block []
@@ -1857,7 +1850,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
               .breakScope (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
           pure (head, .decl kind name key)
         | .pattern (.identifier id) =>
-          let target ← linkedIdentifierTarget cx ⟨true, false, false⟩ id
+          let target ← linkedIdentifierTarget cx ⟨true, false⟩ id
           pure ([.decl .const source value], .expr (.assign target key))
         | .pattern _ => throw "unsupported for-in assignment target"
       let body ← linkedStatement cx blockScope body
@@ -1891,7 +1884,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
       let body ← linkedStatement cx blockScope body
       match left with
       | .pattern p =>
-        let target ← linkedTarget cx ⟨true, false, false⟩ (lower (.fixed "")) p
+        let target ← linkedTarget cx ⟨true, false⟩ (lower (.fixed "")) p
         let slot := ":for-of"
         return .forOf .const (.name slot) source (.block [.expr (.assign target (.var slot)), body])
       | .variable declaration =>
@@ -1945,95 +1938,6 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
     throw s!"unsupported statement {stmtType other}"
 end
 
-/-- Pieces of an ordinary async declaration at a single discarded primitive
-await. The combined function body is used for one scope instantiation. -/
-structure PrimitiveAwaitParts where
-  scope : Func
-  before : List Stmt
-  operand : Expr
-  after : List Stmt
-
-private def discardedAwait? : ESTree.Stmt → Option ESTree.Expr
-  | .expression (.await argument) _ => some argument
-  | _ => none
-
-/-- The context of a model-only cut: the empty host profile, no imports. -/
-private def cutLowering : Lowering :=
-  { profile := .empty, imports := [], declaring := {} }
-
-/-- A model-only cut, for a top-level expression statement within the async
-body. The ordinary linked lowerer still retains the original deferred closure. -/
-def primitiveAwaitParts (s : ESTree.Stmt) : Except String PrimitiveAwaitParts := do
-  let .declaration (.function_ f) := s | throw "await cut requires an ordinary async declaration"
-  unless f.async && !f.generator && !needsOpaqueContext (.stmt s) (checkPrivateNames := true) do
-    throw "await cut requires an ordinary async declaration"
-  let some id := f.id | throw "expected an identifier"
-  let name ← moduleBinding id
-  let params ← f.params.toList.mapM (patternIdentifier · >>= localBinding)
-  unless params.Nodup do
-    throw "duplicate async parameter"
-  let .block stmts := f.body | throw "expected an async body block"
-  let stmts := stmts.toList
-  let lead := stmts.takeWhile fun s => (discardedAwait? s).isNone
-  let cut :: tail := stmts.drop lead.length | throw "expected a discarded await"
-  let some operand := discardedAwait? cut | throw "expected a discarded await"
-  if (lead.map Node.stmt ++ Node.ofExpr operand :: tail.map Node.stmt).any hasAsyncSuspension then
-    throw "only one discarded await is supported"
-  let lower (ss : List ESTree.Stmt) :=
-    (linkedBlockBody cutLowering .function ss.toArray (allowFunctions := true)).mapError LoweringError.reason
-  let before ← lower lead
-  let after ← lower tail
-  let operand ← (linkedExpr cutLowering true (.fixed "") operand).mapError LoweringError.reason
-  let combined := before ++ .expr operand :: after
-  let functions := (funDecls combined).map Func.name
-  unless
-    functions.Nodup &&
-      !functions.any (fun x => params.contains x || (varNamesOf combined).contains x) do
-    throw "async function declaration overlaps another binding"
-  return ⟨.mk (.fixed name) .asyncFn false params combined, before, operand, after⟩
-
-/-- The return-await form stores the fulfilled primitive in this internal
-lexical slot. No source identifier can refer to it. -/
-def methodAwaitResult : Name := ":await:method-result"
-
-private def methodAwait? : ESTree.Stmt → Option (ESTree.Expr × Bool)
-  | .expression (.await argument) _ => some (argument, false)
-  | .return_ (some (.await argument)) => some (argument, true)
-  | _ => none
-
-/-- Lower one await cut of a normal method supplied by the public method
-decoder. Use the empty host profile, including for the await operand. -/
-def primitiveMethodAwaitParts (name : Name) (f : ESTree.Function) :
-    Except String (PrimitiveAwaitParts × Option Name) := do
-  unless f.async && !f.generator && !needsOpaqueContext (.expr (.function_ f)) (checkPrivateNames := true) do
-    throw "await cut requires a normal async method"
-  let params ← f.params.toList.mapM (patternIdentifier · >>= localBinding)
-  unless params.Nodup do throw "duplicate async method parameter"
-  let .block stmts := f.body | throw "expected an async method body block"
-  let stmts := stmts.toList
-  let lead := stmts.takeWhile fun stmt => (methodAwait? stmt).isNone
-  let cut :: tail := stmts.drop lead.length | throw "expected a method await"
-  let some (operand, returns) := methodAwait? cut | throw "expected a method await"
-  if (lead.map Node.stmt ++ Node.ofExpr operand :: tail.map Node.stmt).any hasAsyncSuspension ||
-      (returns && !tail.isEmpty) then
-    throw "expected one discarded await or a final return-await"
-  let lower (ss : List ESTree.Stmt) :=
-    (linkedBlockBody cutLowering .function ss.toArray (allowFunctions := true)).mapError LoweringError.reason
-  let before ← lower lead
-  let expr ← (linkedExpr cutLowering true (.fixed "") operand).mapError
-    fun error => "async method await operand: " ++ error.reason
-  let after ← lower tail
-  let (cutStmt, resume, result) :=
-    if returns then
-      (.decl .const methodAwaitResult expr, [.ret (.var methodAwaitResult)], some methodAwaitResult)
-    else (.expr expr, after, none)
-  let combined := before ++ cutStmt :: resume
-  let functions := (funDecls combined).map Func.name
-  unless functions.Nodup &&
-      !functions.any (fun x => params.contains x || (varNamesOf combined).contains x) do
-    throw "async method body declarations overlap another binding"
-  return (⟨.mk (.fixed name) .asyncFn false params combined, before, expr, resume⟩, result)
-
 /-- Lower one module declaration and list its declared names in binding order.
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
 def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
@@ -2049,35 +1953,10 @@ def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (
   | .class_ c =>
     let some id := c.id | throw "expected an identifier"
     let name ← liftStringError (moduleBinding id)
-    return ([name], .decl .let_ name (← linkedClassScoped cx ⟨false, false, false⟩ (cx.bindingName id name) c))
+    return ([name], .decl .let_ name (← linkedClassScoped cx ⟨false, false⟩ (cx.bindingName id name) c))
   | .variable v =>
     let #[d] := v.declarations | throw "expected a single declarator"
     linkedDeclarator (linkedExpr cx false) moduleBinding cx.bindingName v.kind d
-
-/-- Construction-only lowering of a named base class. Keys are names, and
-every member is an instance member. Ambient references in field bodies retain
-their ordinary lookup position, but refuse if evaluation reaches them. This
-entry is separate from the strict linked decoder. -/
-def linkedDeferredInstanceClass (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt) :
-    Except String Stmt := do
-  let .declaration (.class_ c) := s | throw "expected a class declaration"
-  if c.superClass.isSome then throw "class heritage is eager"
-  let some id := c.id | throw "expected an identifier"
-  let name ← moduleBinding id
-  for member in c.body do
-    let (key, static) ←
-      match member with
-      | .staticBlock _ => throw "class block is eager"
-      | .method m => pure (m.key, m.static)
-      | .property p => pure (p.key, p.static)
-    if static then throw "static class member is outside the deferred fragment"
-    if key matches .computed _ then throw "computed class key is eager"
-    unless key matches .identifier _ do
-      throw "expected a public identifier class key"
-  let cx : Lowering := { profile := .empty, imports, declaring }
-  return .decl .let_ name
-    (← (linkedClassScoped cx ⟨false, false, false⟩ (cx.bindingName id name) c true).mapError
-      LoweringError.reason)
 
 /-- `export default …`: the binding the module exports as `default`, and its declaration. A named
 function or class keeps its binding. Otherwise the binding is `default`, a reserved word that no
@@ -2099,7 +1978,7 @@ def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat)
       let ([name], s) ← linkedDeclaration imports declaring (.class_ c) profile location absent
         | throw "expected one default binding"
       return (name, s)
-    return ("default", .decl .let_ "default" (← linkedClassScoped cx ⟨false, false, false⟩ (.fixed "default") c))
+    return ("default", .decl .let_ "default" (← linkedClassScoped cx ⟨false, false⟩ (.fixed "default") c))
   | .expression e =>
     return ("default", .decl .const "default" (← linkedExpr cx false (.fixed "default") e))
 
