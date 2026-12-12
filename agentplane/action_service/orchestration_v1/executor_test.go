@@ -539,7 +539,14 @@ func TestEveryGrantableActionIsOfferedAndTakesItsSandbox(t *testing.T) {
 	if err := json.Unmarshal(offered[contract.ActionLaunchSandbox].InputSchema, &launch); err != nil {
 		t.Fatal(err)
 	}
-	grantable := slices.DeleteFunc(launch.Properties.LauncherGrants.Items.Enum, func(grant string) bool { return grant == contract.GrantSendMessage })
+	capabilities := []string{contract.GrantSendMessage, "session_read", "session_control", "session_create"}
+	offeredGrants := launch.Properties.LauncherGrants.Items.Enum
+	for _, capability := range capabilities {
+		if !slices.Contains(offeredGrants, capability) {
+			t.Errorf("missing launcher capability %s", capability)
+		}
+	}
+	grantable := slices.DeleteFunc(offeredGrants, func(grant string) bool { return slices.Contains(capabilities, grant) })
 	wantActions := f.executor.inputs.SandboxActions()
 	if !slices.Equal(slices.Sorted(slices.Values(grantable)), slices.Sorted(slices.Values(wantActions))) {
 		t.Errorf("launcher_grants offers %q, want this group's Actions on one Sandbox, %q", grantable, wantActions)

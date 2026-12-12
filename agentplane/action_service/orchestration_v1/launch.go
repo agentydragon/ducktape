@@ -83,7 +83,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	case err != nil:
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
 	}
-	if err := e.grant(ctx, caller, target, args.LauncherGrants); err != nil {
+	if err := e.grant(ctx, caller, target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
 		var refused *serviceexec.Refusal
 		if errors.As(err, &refused) {
 			refused.Message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.Message)
@@ -229,12 +229,12 @@ func launchError(err error) error {
 // grant writes the launcher grants on target for caller, when there are any: a PolicySet of their rules and a
 // PolicyBinding of it to caller. The Sandbox owns both; an Identity caller also owns its binding by
 // label, which pins that incarnation and has PolicyService delete the binding with the Identity.
-func (e *Executor) grant(ctx context.Context, caller store.Caller, target *identitypb.EnvironmentTarget, grants []string) error {
+func (e *Executor) grant(ctx context.Context, caller store.Caller, target *identitypb.EnvironmentTarget, executionUID string, grants []string) error {
 	if len(grants) == 0 {
 		return nil
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants,
+		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
 	}
 	switch caller := caller.(type) {
 	case store.ServiceAccountCaller:
