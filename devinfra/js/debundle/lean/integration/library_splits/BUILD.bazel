@@ -152,20 +152,15 @@ js_test(
     name = "semver_wrapper_node_test",
     size = "medium",
     args = ["$(rootpath :real_bundles/semver.mjs)"],
-    data = [
+    data = _NATIVE_PARSE_DATA + [
         "semver_wrapper_controls.mjs",
         "smoke.mjs",
-        ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/lean/frontend:module_io",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
     ],
     entry_point = "semver_wrapper_node_test.mjs",
-    env = {
-        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
-    },
+    env = _NATIVE_PARSE_ENV,
 )
 
 _COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]

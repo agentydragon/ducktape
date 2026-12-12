@@ -94,6 +94,7 @@ lean_library(
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/lean:__pkg__",
+        "//devinfra/js/debundle/lean/frontend:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/operations:__pkg__",
     ],
