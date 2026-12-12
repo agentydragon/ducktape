@@ -6,7 +6,7 @@ Read this first; the 2026-12-06 status below predates the single-mode switch and
 
 **Goal.** Excalidraw debundled by an authored spec, with every reordering proved to have the same outcome in every world, and no accepted verdict resting on a run the model could not finish. Owner decisions are in [SPEC](../SPEC.md) and under [Model stops](#model-stops).
 
-**Stack** (GitHub stack #23464, all draft, bottom first):
+**Stack** (GitHub stack #23470, all draft, bottom first):
 
 | PR     | Content                                                          | CI as last observed                                             |
 | ------ | ---------------------------------------------------------------- | --------------------------------------------------------------- |
