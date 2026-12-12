@@ -13415,6 +13415,10 @@ spec:
                 secretKeyRef:
                   key: uri
                   name: postgres-notifications
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: OTEL_SERVICE_NAME
               value: notifications
             - name: OTEL_RESOURCE_ATTRIBUTES
