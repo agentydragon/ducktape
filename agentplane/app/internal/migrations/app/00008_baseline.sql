@@ -4,8 +4,9 @@
 DO $app_baseline$
 BEGIN
     IF EXISTS (SELECT 1 FROM agentplane_app_goose_version WHERE version_id > 0) OR EXISTS (
-        SELECT 1 FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
-        AND relname NOT IN ('agentplane_app_goose_version', 'agentplane_app_goose_version_id_seq')
+        SELECT 1 FROM pg_class WHERE relnamespace = current_schema()::regnamespace
+            AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+            AND relname NOT IN ('agentplane_app_goose_version', 'agentplane_app_goose_version_id_seq')
     ) THEN
         RAISE EXCEPTION 'app baseline requires an empty database or applied version 8';
     END IF;
@@ -14,16 +15,31 @@ $app_baseline$;
 -- +goose StatementEnd
 
 CREATE TABLE thread (
-    id uuid PRIMARY KEY, name text, created_at timestamptz NOT NULL
+    id uuid PRIMARY KEY,
+    name text,
+    created_at timestamptz NOT NULL
 );
+
 CREATE TABLE operator_browser_session (
-    id text PRIMARY KEY, expires_at timestamptz NOT NULL, payload jsonb NOT NULL,
-    absolute_expires_at timestamptz NOT NULL, operator_issuer text, operator_subject text,
-    operator_username text, access_token text, access_token_expires_at timestamptz, refresh_token text,
-    CONSTRAINT operator_browser_session_operator_whole CHECK ((operator_issuer IS NULL) = (operator_subject IS NULL) AND (operator_issuer IS NULL) = (operator_username IS NULL)),
-    CONSTRAINT operator_browser_session_access_token_whole CHECK ((access_token IS NULL) = (access_token_expires_at IS NULL)),
-    CONSTRAINT operator_browser_session_tokens_logged_in CHECK (access_token IS NULL OR operator_issuer IS NOT NULL),
-    CONSTRAINT operator_browser_session_refresh_token_with_access_token CHECK (refresh_token IS NULL OR access_token IS NOT NULL)
+    id text PRIMARY KEY,
+    expires_at timestamptz NOT NULL,
+    payload jsonb NOT NULL,
+    absolute_expires_at timestamptz NOT NULL,
+    operator_issuer text,
+    operator_subject text,
+    operator_username text,
+    access_token text,
+    access_token_expires_at timestamptz,
+    refresh_token text,
+    CONSTRAINT operator_browser_session_operator_whole
+        CHECK ((operator_issuer IS NULL) = (operator_subject IS NULL)
+            AND (operator_issuer IS NULL) = (operator_username IS NULL)),
+    CONSTRAINT operator_browser_session_access_token_whole
+        CHECK ((access_token IS NULL) = (access_token_expires_at IS NULL)),
+    CONSTRAINT operator_browser_session_tokens_logged_in
+        CHECK (access_token IS NULL OR operator_issuer IS NOT NULL),
+    CONSTRAINT operator_browser_session_refresh_token_with_access_token
+        CHECK (refresh_token IS NULL OR access_token IS NOT NULL)
 );
 CREATE INDEX ix_operator_browser_session_expires_at ON operator_browser_session (expires_at);
 
