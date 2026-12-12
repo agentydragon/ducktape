@@ -49,7 +49,6 @@ re-running inference at deploy time -- mirroring how `vecm.py` persists its fit.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import jax
@@ -60,7 +59,7 @@ import numpyro.distributions as dist
 from numpyro.infer import MCMC, NUTS
 
 from finance.augur.dates import months_between
-from finance.augur.x.models.bayes_valuation import ValuationPriors
+from finance.augur.x.models.bayes_valuation import ValuationPriors, sample_valuation
 from finance.augur.x.models.private_equity_fit import PriceObservation, ValuationObservation
 
 _MONTHS_PER_YEAR = 12.0
@@ -152,55 +151,23 @@ def _generative(
     so cannot identify the shape.
     """
 
-    log_v0 = numpyro.sample("log_v0", dist.Normal(priors.log_v0_usd, priors.log_v0_sigma))
-    if fit_shape:
-        mu_mature = numpyro.sample("mu_mature", dist.Normal(priors.mu_mature_mu, priors.mu_mature_sigma))
-        mu_young_excess = numpyro.sample("mu_young_excess", dist.HalfNormal(priors.mu_young_excess_sigma))
-        log_value_onset = numpyro.sample(
-            "log_value_onset", dist.Normal(priors.log_value_onset_mu, priors.log_value_onset_sigma)
-        )
-        log_value_scale = numpyro.sample(
-            "log_value_scale", dist.LogNormal(jnp.log(priors.log_value_scale_mu), priors.log_value_scale_sigma)
-        )
-    else:
-        # Fixed shape: deterministic at the prior centers (the young excess is the HalfNormal
-        # mode-adjacent prior mean E[HalfNormal(s)] = s*sqrt(2/pi)). Recorded as deterministic so
-        # the same posterior-summary extraction works in both modes.
-        mu_mature = numpyro.deterministic("mu_mature", jnp.asarray(priors.mu_mature_mu))
-        mu_young_excess = numpyro.deterministic(
-            "mu_young_excess", jnp.asarray(priors.mu_young_excess_sigma * math.sqrt(2.0 / math.pi))
-        )
-        log_value_onset = numpyro.deterministic("log_value_onset", jnp.asarray(priors.log_value_onset_mu))
-        log_value_scale = numpyro.deterministic("log_value_scale", jnp.asarray(priors.log_value_scale_mu))
-    sigma_v = numpyro.sample("sigma_v", dist.LogNormal(jnp.log(priors.sigma_v_mu), priors.sigma_v_log_sigma))
-    log_shares0 = numpyro.sample("log_shares0", dist.Normal(priors.log_shares0, priors.log_shares0_sigma))
+    valuation = sample_valuation(priors, fit_shape=fit_shape)
     log1p_r = numpyro.sample(
         "log1p_r", dist.Normal(jnp.log(1.0 + priors.annual_dilution_rate_mu), priors.log1p_r_sigma)
     )
     numpyro.deterministic("annual_dilution_rate", jnp.exp(log1p_r) - 1.0)
-    numpyro.deterministic("mu_young", mu_mature + mu_young_excess)
-
-    # Per-month shocks (non-centered). Integrate the scale-reverting SDE on the dense grid via
-    # scan: each step's drift is evaluated at the realized log-value at the step's start.
-    z = numpyro.sample("z", dist.Normal(jnp.zeros(n_months), 1.0).to_event(1))
-    shocks = sigma_v * z
+    numpyro.deterministic("mu_young", valuation.mu_mature + valuation.mu_young_excess)
 
     def _step(log_v_prev: jax.Array, shock: jax.Array) -> tuple[jax.Array, jax.Array]:
-        over_onset = jnp.maximum(0.0, log_v_prev - log_value_onset)
-        drift = mu_mature + mu_young_excess * jnp.exp(-over_onset / log_value_scale)
-        log_v_next = log_v_prev + drift + shock
+        log_v_next = valuation.advance(log_v_prev, shock)
         return log_v_next, log_v_next
 
-    # `numpyro.sample` is typed as returning the wide `ArrayLike` union; pin the scan carry to a
-    # concrete `jax.Array` so the `Callable[[Carry, X], ...]` carry type matches `_step` and the
-    # `[None]` newaxis index below is valid (matches the lax.scan pattern in vecm.py).
-    log_v0_arr = jnp.asarray(log_v0)
-    _, log_v_path = jax.lax.scan(_step, log_v0_arr, shocks)  # log_v_path[m] = log_V at month m+1
-    log_v_grid = jnp.concatenate([log_v0_arr[None], log_v_path])  # index 0 = month 0
+    _, log_v_path = jax.lax.scan(_step, valuation.log_v0, valuation.shocks(n_months))
+    log_v_grid = jnp.concatenate([valuation.log_v0[None], log_v_path])  # index 0 = month 0
 
     log_v_at_val = log_v_grid[val_month_idx]
     log_v_at_price = log_v_grid[price_month_idx]
-    log_shares_at_price = log_shares0 + (price_t / _MONTHS_PER_YEAR) * log1p_r
+    log_shares_at_price = valuation.log_shares0 + (price_t / _MONTHS_PER_YEAR) * log1p_r
     log_price_model = log_v_at_price - log_shares_at_price
 
     numpyro.sample("val_obs", dist.Normal(log_v_at_val, val_s), obs=val_y)

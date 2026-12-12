@@ -318,6 +318,20 @@ py_test(
 )
 
 py_test(
+    name = "test_bayes_valuation",
+    srcs = ["test_bayes_valuation.py"],
+    deps = [
+        ":bayes_valuation",
+        ":conftest",
+        "//:conftest",
+        "//finance/augur:conftest",
+        "@pypi//jax",
+        "@pypi//numpy",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_bayes_dilution",
     size = "large",
     srcs = ["test_bayes_dilution.py"],
@@ -379,7 +393,11 @@ py_binary(
 py_library(
     name = "bayes_valuation",
     srcs = ["bayes_valuation.py"],
-    deps = ["@pypi//numpy"],
+    deps = [
+        "@pypi//jax",
+        "@pypi//numpy",
+        "@pypi//numpyro",
+    ],
 )
 
 py_library(
