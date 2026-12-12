@@ -64,7 +64,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "2f26a5c98c64b18a70027abb48a8dbe76bffbf6e1c96d55deb896f8d28efe94f";
+        "95e396c61ac744139e4097caa4afa5a6cb221e9bab438974e74ce72f1bdc578a";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -585,7 +585,11 @@
                 inv("c3e16fd4-337a-47a9-b826-db36d478653a", "RBE run"),
                 " for ",
                 pr(23704),
-                " passed once. Repeat under load and reject if missing entities pass. The failed pytest run took 129 s. The trace cannot prove those responses contained the prefix. ",
+                " passed once. Its ",
+                inv("dd766862-298b-5ece-ac5e-0ee7d4f6aa33", "full CI run"),
+                " hit a missing acting_identity_name column during setup. Track ",
+                pr(23707),
+                " separately. Repeat under load and reject if missing entities pass. The failed pytest run took 129 s. The trace cannot prove those responses contained the prefix. ",
                 source(
                   "agentplane/app/browser/test_thread_browser.py#L155",
                   "Assertion",
@@ -684,9 +688,12 @@
                 p(
                   "The ",
                   prior,
-                  " reported 246 / 885 s on 182 greens with a collection gap. Its population differs. Since then ",
+                  " refreshed its headline to 187 / 609 s on 181 greens from 05:00–13:00 UTC on 5 December. That interval overlaps this week and had less follow-up. Its earlier 48-hour study found 246 / 885 s on 182 greens with a collection gap. Removing this week’s 13 arrivals during the lint transition from 04:24:25 to 05:00 on 5 December leaves 1,658 greens at 283 / 809 s.",
+                ),
+                p(
+                  "In the previous report, ",
                   pr(22125),
-                  " fixed module evaluation. A tracked lockfile saved just 1–2 s and cached base hashes had identity problems. Keep both deferred. ",
+                  " fixed module evaluation. Its first graph still cost 33–34 s on two replays. Two Agentplane jobs spent 65 s before testing even with cached K3s results. The empty selection here supports testing incremental graph updates. The earlier resolver cut reduced Rust actions but left the ordinary scroll command at 89.8 s versus 86.4 s. Defer more resolver work without an affected required path. A tracked lockfile saved just 1–2 s and cached base hashes had identity problems. Keep both deferred. ",
                   source(
                     "devinfra/ci/debug/bazel_diff_selection_latency.md",
                     "Selection trials",

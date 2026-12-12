@@ -1,6 +1,6 @@
 {
   "source_devel_commit": "30982266dbeb1d06acd71bd3d1ceb21ad8809a0c",
-  "prior_snapshot": "45551e7a310f6f2f70f7e038f3a9f98315e63261",
+  "prior_snapshot": "927ce2a000e004b4e01a50434f9363ce51d4a614",
   "window": ["2026-12-05T00:00Z", "2026-12-12T00:00Z"],
   "population": [
     2380,
@@ -36524,5 +36524,10 @@
     "both_reported_deduplication_pct": 99.8,
     "week_upload_sec_over_or_equal_60": [20, 641],
     "of_those_imports_strictly_last": 7
+  },
+  "transition_sensitivity": {
+    "omit_arrivals_utc": ["2026-12-05T04:24:25Z", "2026-12-05T05:00:00Z"],
+    "excluded": 13,
+    "green": [1658, 283, 809]
   }
 }
