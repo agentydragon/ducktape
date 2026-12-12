@@ -92,6 +92,13 @@ private theorem reachFrame_hostResultObservation (r R cells A)
         rcases result with ⟨value, state⟩
         cases value <;> rfl)
 
+private theorem reachFrame_worldAnswer (r R cells A) {α : Type}
+    (observe : W.σ → Option (α × W.σ)) (decode : α → M W Val)
+    (hdecode : ∀ value, ReachFrame G r R cells A (SafeVal A) (decode value)) (missing : UnknownReason) :
+    ReachFrame G r R cells A (SafeVal A) (worldAnswer observe decode missing) := by
+  exact reachFrame_hostObservation (G := G) (W := W) r R cells A observe decode hdecode missing
+    (worldAnswer (W := W) observe decode missing) (by intro s; rfl)
+
 /-- The registry symbol is a function of its key: no heap node, no state. -/
 theorem reachFrame_symbolFor (r R cells A) (key : Val) :
     ReachFrame G r R cells A (SafeVal A) (symbolFor key : M W Val) :=
@@ -511,14 +518,9 @@ theorem reachFrame_readHostRef (r R cells A) (ref : HostRef) :
     cases value with
     | inl v => exact reachFrame_pure r R cells A v.val (by cases v <;> simp [SafeVal, HostValue.val, Val.nodes])
     | inr v => exact reachFrame_fromW r R cells A v
-  apply reachFrame_hostObservation r R cells A (W.observeRef ref) decode frame (.unansweredHostRef ref)
-  intro s
   unfold readHostRef
-  cases W.observeRef ref s.world.state with
-  | none => rfl
-  | some result =>
-    rcases result with ⟨value, state⟩
-    cases value <;> rfl
+  exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (W.observeRef ref) decode frame
+    (.unansweredHostRef ref)
 
 theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (ref : HostRef) : ReachFrame G r R cells A (SafeVal A) (readObservedRef ref : M W Val) := by
@@ -557,16 +559,12 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
 theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
     ReachFrame G r R cells A (SafeVal A) (observeHostIn name key : M W Val) := by
   by_cases classified : W.hostInObject name
-  · apply
-      reachFrame_hostObservation r R cells A (W.hostIn name key)
-        (fun present => pure (Val.bool present))
-        (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
-        (.model s!"unsupported host in {key} in {name}")
-    intro s
-    simp only [observeHostIn, classified, ↓reduceIte]
-    cases W.hostIn name key s.world.state with
-    | none => rfl
-    | some pair => cases pair; rfl
+  · unfold observeHostIn
+    simp only [classified, ↓reduceIte]
+    exact reachFrame_worldAnswer (G := G) (W := W) r R cells A (W.hostIn name key)
+      (fun present => pure (Val.bool present))
+      (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
+      (.model s!"unsupported host in {key} in {name}")
   · have unclassified : (observeHostIn name key : M W Val) =
         unknown s!"unclassified host in {key} in {name}" := by
       funext s

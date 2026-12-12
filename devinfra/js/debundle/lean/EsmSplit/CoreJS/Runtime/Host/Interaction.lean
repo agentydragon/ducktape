@@ -155,19 +155,25 @@ def fromW : WVal → M W Val
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
 
-def readHostRef (ref : HostRef) : M W Val := fun s =>
-  match W.observeRef ref s.world.state with
-  | some (.inl value, state) => .ok value.val { s with world := { s.world with state } }
-  | some (.inr value, state) => fromW value { s with world := { s.world with state } }
-  | none => .unknown (.unansweredHostRef ref) s
+/-- Interpret an optional stateful world answer while keeping its state private. -/
+abbrev worldAnswer {α : Type} (observe : W.σ → Option (α × W.σ)) (decode : α → M W Val)
+    (missing : UnknownReason) : M W Val := fun s =>
+  match observe s.world.state with
+  | some (value, state) => decode value { s with world := { s.world with state } }
+  | none => .unknown missing s
+
+def readHostRef (ref : HostRef) : M W Val :=
+  let decode : HostValue ⊕ WVal → M W Val
+    | .inl value => pure value.val
+    | .inr value => fromW value
+  worldAnswer (W.observeRef ref) decode (.unansweredHostRef ref)
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
 def observeHostIn (name key : String) : M W Val := fun s =>
   if W.hostInObject name then
-    match W.hostIn name key s.world.state with
-    | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-    | none => unknown s!"unsupported host in {key} in {name}" s
+    worldAnswer (W.hostIn name key) (fun present => pure (.bool present))
+      (.model s!"unsupported host in {key} in {name}") s
   else
     unknown s!"unclassified host in {key} in {name}" s
 
