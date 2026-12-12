@@ -313,6 +313,7 @@ describe("service worker notifications", () => {
     expect(retracted.actions).toHaveLength(2);
   });
 
+  const pageToken = "opaque-token";
   const target = { namespace: "test", name: "box", uid: "uid-1" };
   it.each<{
     group: string;
@@ -334,7 +335,7 @@ describe("service worker notifications", () => {
       group: "environments",
       name: "list",
       profile: "inventory",
-      input: { limit: 25, page_token: "opaque-token" },
+      input: { limit: 25, page_token: pageToken },
       change: { limit: 101 },
       scope: "Up to 25 environments · next page",
     },
@@ -350,7 +351,7 @@ describe("service worker notifications", () => {
       group: "sessions",
       name: "list_sessions",
       profile: "action_service",
-      input: { limit: 0, page_token: "opaque-next-page" },
+      input: { limit: 0, page_token: pageToken },
       change: { all_sessions: true },
       scope: "sessions/list_sessions · Sessions · up to 50 · next page",
     },
@@ -365,7 +366,7 @@ describe("service worker notifications", () => {
     const notice = await show(worker);
     expect(notice.body).toContain(scope);
     expect(notice.body).toContain(`${profile} · Agentplane Action Service workload`);
-    if (typeof input.page_token === "string") expect(notice.body).not.toContain(input.page_token);
+    expect(notice.body).not.toContain(pageToken);
     expect(notice.actions).toHaveLength(2);
 
     const decisions = () => worker.requests.filter((request) => request.options?.method === "POST");
