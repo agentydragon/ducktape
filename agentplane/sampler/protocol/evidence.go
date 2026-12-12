@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"context"
-	"io"
 	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -63,24 +62,6 @@ type HTTPResponseHead struct {
 
 func (HTTPResponseHead) Kind() eventpb.ExecutionProgress_Kind {
 	return eventpb.ExecutionProgress_KIND_PROVIDER_HTTP
-}
-
-// CaptureReader retains transport bytes before parsing, including incomplete SSE records.
-// JSON represents []byte as base64, preserving split UTF-8 sequences without replacement.
-type CaptureReader struct {
-	Reader   io.Reader
-	Context  context.Context
-	Evidence EvidenceSink
-}
-
-func (r CaptureReader) Read(buffer []byte) (int, error) {
-	n, err := r.Reader.Read(buffer)
-	if n > 0 {
-		if e := RecordProviderEvidence(r.Context, r.Evidence, WireBytes{Bytes: buffer[:n]}, false); e != nil {
-			return 0, e
-		}
-	}
-	return n, err
 }
 
 func DisplayText(value string) string {
