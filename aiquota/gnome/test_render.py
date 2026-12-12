@@ -55,8 +55,6 @@ _SETTINGS_SCHEMA = "org.gnome.shell.extensions.aiquota"
 
 
 def _configure_personal_settings(session: GnomeSession) -> None:
-    # Capture final submenu geometry even when switching between expanded accounts.
-    session.gsettings("set", "org.gnome.desktop.interface", "enable-animations", "false")
     for key, value in (
         ("panel-show-pace-unit", "false"),
         ("popup-use-exhaustion-icon", "true"),
