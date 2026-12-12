@@ -14,9 +14,6 @@ mod util;
 pub use backend::ArchiveFiller;
 pub use frontend::ArchiveInputService;
 pub use ia_client::{IaClient, ReqwestIaClient, UpstreamResponse, UpstreamTimeouts};
-pub use limiter::{
-    AcquisitionOutcome, AdaptiveLimiter, LimiterConfig, LimiterPermit, LimiterSnapshot,
-};
 pub use metrics::metrics_response;
 pub use path::{parse_metadata_request, parse_replay_path};
 pub use response::ArchiveResponse;
@@ -59,6 +56,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
+    use crate::limiter::{AcquisitionOutcome, AdaptiveLimiter};
 
     fn header_value(value: &str) -> HeaderValue {
         HeaderValue::from_str(value).expect("test header value must be valid")
@@ -391,26 +389,11 @@ mod tests {
                 headers,
                 b"try later",
             )]));
-            let availability = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-                queue_wait: Duration::from_millis(100),
-                ..LimiterConfig::availability()
-            }));
-            let replay = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-                queue_wait: Duration::from_millis(100),
-                ..LimiterConfig::replay()
-            }));
-            let limiter = match endpoint {
-                Endpoint::Availability => availability.clone(),
-                Endpoint::Replay => replay.clone(),
-                Endpoint::Cdx => unreachable!("test only covers availability and replay"),
-            };
             let worker_service = Arc::new(
-                ArchiveService::new(store.clone(), client.clone()).with_endpoint_limiters(
-                    availability,
-                    Arc::new(AdaptiveLimiter::new(LimiterConfig::cdx())),
-                    replay,
-                ),
+                ArchiveService::new(store.clone(), client.clone())
+                    .with_queue_wait(Duration::from_millis(100)),
             );
+            let limiter = worker_service.limiter(endpoint);
             let (input, worker) =
                 input_worker(&store, worker_service.clone(), Duration::from_millis(50));
             let input_task = tokio::spawn({
@@ -479,25 +462,14 @@ mod tests {
             content_type_headers("text/html"),
             b"unused",
         )]));
-        let replay_limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-            initial: 1,
-            min: 1,
-            max: 1,
-            queue_wait: Duration::from_millis(1),
-            ..LimiterConfig::replay()
-        }));
-        let held = replay_limiter
-            .clone()
-            .acquire()
-            .await
-            .expect("test holds the replay limiter");
-        let worker_service = Arc::new(
-            ArchiveService::new(store.clone(), client.clone()).with_endpoint_limiters(
-                Arc::new(AdaptiveLimiter::new(LimiterConfig::availability())),
-                Arc::new(AdaptiveLimiter::new(LimiterConfig::cdx())),
-                replay_limiter,
-            ),
-        );
+        let wait = Duration::from_millis(1);
+        let worker_service =
+            Arc::new(ArchiveService::new(store.clone(), client.clone()).with_queue_wait(wait));
+        let replay = worker_service.limiter(Endpoint::Replay);
+        let mut held = Vec::new();
+        for _ in 0..replay.snapshot().await.current_limit {
+            held.push(replay.clone().acquire(wait).await.expect("replay capacity"));
+        }
         let key = parse_replay_path("/web/20200115103000id_/https://example.com/").unwrap();
         store.enqueue_fill(FillRequest::Replay(key)).await.unwrap();
         let worker = ArchiveFiller::new(store, worker_service.clone());
@@ -512,15 +484,12 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_reduces_limit_on_failures() {
-        let limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-            initial: 4,
-            min: 1,
-            max: 8,
-            queue_wait: Duration::from_millis(10),
-            failure_cooldown: Duration::from_millis(1),
-            severe_failure_cooldown: Duration::from_millis(1),
-        }));
-        let permit = limiter.clone().acquire().await.expect("limiter permit");
+        let limiter = Arc::new(AdaptiveLimiter::new(4, 8));
+        let permit = limiter
+            .clone()
+            .acquire(Duration::from_millis(10))
+            .await
+            .expect("limiter permit");
 
         permit.record(AcquisitionOutcome::TransientFailure);
 
@@ -529,15 +498,12 @@ mod tests {
 
     #[tokio::test]
     async fn limiter_permit_drop_releases_in_flight_without_health_sample() {
-        let limiter = Arc::new(AdaptiveLimiter::new(LimiterConfig {
-            initial: 1,
-            min: 1,
-            max: 1,
-            queue_wait: Duration::from_millis(10),
-            failure_cooldown: Duration::from_millis(1),
-            severe_failure_cooldown: Duration::from_millis(1),
-        }));
-        let permit = limiter.clone().acquire().await.expect("first permit");
+        let limiter = Arc::new(AdaptiveLimiter::new(1, 1));
+        let permit = limiter
+            .clone()
+            .acquire(Duration::from_millis(10))
+            .await
+            .expect("first permit");
         assert_eq!(limiter.snapshot().await.in_flight, 1);
 
         drop(permit);
@@ -547,7 +513,7 @@ mod tests {
         assert_eq!(snapshot.recent_events, 0);
         let second = limiter
             .clone()
-            .acquire()
+            .acquire(Duration::from_millis(10))
             .await
             .expect("permit released on drop");
         assert_eq!(limiter.snapshot().await.in_flight, 1);

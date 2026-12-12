@@ -5,55 +5,10 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-use crate::DEFAULT_MAX_QUEUE_WAIT;
-
 const HEALTH_WINDOW: Duration = Duration::from_secs(30);
 const HEALTH_MIN_SAMPLES: usize = 10;
-
-#[derive(Debug, Clone)]
-pub struct LimiterConfig {
-    pub initial: usize,
-    pub min: usize,
-    pub max: usize,
-    pub queue_wait: Duration,
-    pub failure_cooldown: Duration,
-    pub severe_failure_cooldown: Duration,
-}
-
-impl LimiterConfig {
-    pub fn availability() -> Self {
-        Self {
-            initial: 8,
-            min: 1,
-            max: 32,
-            queue_wait: DEFAULT_MAX_QUEUE_WAIT,
-            failure_cooldown: Duration::from_secs(30),
-            severe_failure_cooldown: Duration::from_secs(60),
-        }
-    }
-
-    pub fn cdx() -> Self {
-        Self {
-            initial: 2,
-            min: 1,
-            max: 6,
-            queue_wait: DEFAULT_MAX_QUEUE_WAIT,
-            failure_cooldown: Duration::from_secs(30),
-            severe_failure_cooldown: Duration::from_secs(60),
-        }
-    }
-
-    pub fn replay() -> Self {
-        Self {
-            initial: 2,
-            min: 1,
-            max: 8,
-            queue_wait: DEFAULT_MAX_QUEUE_WAIT,
-            failure_cooldown: Duration::from_secs(30),
-            severe_failure_cooldown: Duration::from_secs(60),
-        }
-    }
-}
+const FAILURE_COOLDOWN: Duration = Duration::from_secs(30);
+const SEVERE_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcquisitionOutcome {
@@ -89,7 +44,7 @@ pub struct LimiterSnapshot {
 
 #[derive(Debug)]
 pub struct AdaptiveLimiter {
-    config: LimiterConfig,
+    max: usize,
     state: StdMutex<LimiterState>,
     notify: Notify,
 }
@@ -149,22 +104,22 @@ impl Drop for LimiterWaitGuard {
 }
 
 impl AdaptiveLimiter {
-    pub fn new(config: LimiterConfig) -> Self {
+    pub fn new(initial: usize, max: usize) -> Self {
         Self {
             state: StdMutex::new(LimiterState {
-                current_limit: config.initial,
+                current_limit: initial,
                 in_flight: 0,
                 waiters: 0,
                 backoff_until: None,
                 events: VecDeque::new(),
             }),
-            config,
+            max,
             notify: Notify::new(),
         }
     }
 
-    pub async fn acquire(self: Arc<Self>) -> Option<LimiterPermit> {
-        let deadline = Instant::now() + self.config.queue_wait;
+    pub async fn acquire(self: Arc<Self>, queue_wait: Duration) -> Option<LimiterPermit> {
+        let deadline = Instant::now() + queue_wait;
         loop {
             let wait = {
                 let mut state = self.lock_state();
@@ -213,12 +168,12 @@ impl AdaptiveLimiter {
             AcquisitionOutcome::Healthy => self.record_health(state, now, false),
             AcquisitionOutcome::TransientFailure => {
                 self.record_health(state, now, true);
-                state.current_limit = (state.current_limit / 2).max(self.config.min);
-                state.backoff_until = Some(now + self.config.failure_cooldown);
+                state.current_limit = (state.current_limit / 2).max(1);
+                state.backoff_until = Some(now + FAILURE_COOLDOWN);
             }
             AcquisitionOutcome::RetryAfter(duration) => {
                 self.record_health(state, now, true);
-                state.current_limit = self.config.min;
+                state.current_limit = 1;
                 state.backoff_until = Some(now + duration);
             }
         }
@@ -238,16 +193,16 @@ impl AdaptiveLimiter {
         }
         let failures = state.events.iter().filter(|event| event.failed).count();
         let failure_rate = failures as f64 / state.events.len() as f64;
-        if failure_rate < 0.05 && state.current_limit < self.config.max {
+        if failure_rate < 0.05 && state.current_limit < self.max {
             state.current_limit += 1;
             state.events.clear();
         } else if failure_rate >= 0.5 {
-            state.current_limit = self.config.min;
-            state.backoff_until = Some(now + self.config.severe_failure_cooldown);
+            state.current_limit = 1;
+            state.backoff_until = Some(now + SEVERE_FAILURE_COOLDOWN);
             state.events.clear();
         } else if failure_rate >= 0.2 {
-            state.current_limit = (state.current_limit / 2).max(self.config.min);
-            state.backoff_until = Some(now + self.config.failure_cooldown);
+            state.current_limit = (state.current_limit / 2).max(1);
+            state.backoff_until = Some(now + FAILURE_COOLDOWN);
             state.events.clear();
         }
     }

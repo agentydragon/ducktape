@@ -7,7 +7,7 @@ use log::warn;
 use prometheus::{GaugeVec, Opts, Registry};
 
 use crate::ia_client::{IaClient, UpstreamResponse};
-use crate::limiter::{AcquisitionOutcome, AdaptiveLimiter, LimiterConfig};
+use crate::limiter::{AcquisitionOutcome, AdaptiveLimiter};
 use crate::metrics::{
     AcquisitionFailureReason, ArchiveMetrics, LimiterWaitOutcome, UpstreamFetchResult,
 };
@@ -17,7 +17,7 @@ use crate::types::{
     StoredReplay,
 };
 use crate::util::sha256_hex;
-use crate::{DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_METADATA_BYTES};
+use crate::{DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_METADATA_BYTES, DEFAULT_MAX_QUEUE_WAIT};
 
 pub struct ArchiveService {
     store: Arc<dyn ArchiveStore>,
@@ -25,6 +25,7 @@ pub struct ArchiveService {
     availability_limiter: Arc<AdaptiveLimiter>,
     cdx_limiter: Arc<AdaptiveLimiter>,
     replay_limiter: Arc<AdaptiveLimiter>,
+    queue_wait: Duration,
     metrics: ArchiveMetrics,
     max_body_bytes: usize,
     max_metadata_bytes: usize,
@@ -35,24 +36,18 @@ impl ArchiveService {
         Self {
             store,
             client,
-            availability_limiter: Arc::new(AdaptiveLimiter::new(LimiterConfig::availability())),
-            cdx_limiter: Arc::new(AdaptiveLimiter::new(LimiterConfig::cdx())),
-            replay_limiter: Arc::new(AdaptiveLimiter::new(LimiterConfig::replay())),
+            availability_limiter: Arc::new(AdaptiveLimiter::new(8, 32)),
+            cdx_limiter: Arc::new(AdaptiveLimiter::new(2, 6)),
+            replay_limiter: Arc::new(AdaptiveLimiter::new(2, 8)),
+            queue_wait: DEFAULT_MAX_QUEUE_WAIT,
             metrics: ArchiveMetrics::default(),
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             max_metadata_bytes: DEFAULT_MAX_METADATA_BYTES,
         }
     }
 
-    pub fn with_endpoint_limiters(
-        mut self,
-        availability_limiter: Arc<AdaptiveLimiter>,
-        cdx_limiter: Arc<AdaptiveLimiter>,
-        replay_limiter: Arc<AdaptiveLimiter>,
-    ) -> Self {
-        self.availability_limiter = availability_limiter;
-        self.cdx_limiter = cdx_limiter;
-        self.replay_limiter = replay_limiter;
+    pub fn with_queue_wait(mut self, queue_wait: Duration) -> Self {
+        self.queue_wait = queue_wait;
         self
     }
 
@@ -145,7 +140,7 @@ impl ArchiveService {
         crate::metrics::encode(&registry)
     }
 
-    fn limiter(&self, endpoint: Endpoint) -> &Arc<AdaptiveLimiter> {
+    pub(crate) fn limiter(&self, endpoint: Endpoint) -> &Arc<AdaptiveLimiter> {
         match endpoint {
             Endpoint::Availability => &self.availability_limiter,
             Endpoint::Cdx => &self.cdx_limiter,
@@ -157,7 +152,7 @@ impl ArchiveService {
         let endpoint = request.endpoint();
         let limiter = self.limiter(endpoint);
         let wait_started = Instant::now();
-        let Some(permit) = limiter.clone().acquire().await else {
+        let Some(permit) = limiter.clone().acquire(self.queue_wait).await else {
             self.metrics.record_limiter_wait_duration(
                 endpoint,
                 LimiterWaitOutcome::Timeout,
