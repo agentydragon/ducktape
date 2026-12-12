@@ -110,21 +110,26 @@ func (s *Store) recordEvidenceWithSources(ctx context.Context, tx *sql.Tx, conve
 		if success, ok := payloadMap["success"].(bool); ok {
 			succeeded = success
 		}
-		output, err := json.Marshal(payloadMap["output"])
-		if err != nil {
-			return nil, err
-		}
-		_, err = s.appendEvent(ctx, tx, session, &eventpb.Event{
-			SourceSequences: sources,
-			Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: callID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(output)), Succeeded: succeeded}},
-			}},
-		})
-		if err != nil {
+		if err := s.appendToolCompletion(ctx, tx, session, callID, payloadMap["output"], succeeded, sources); err != nil {
 			return nil, err
 		}
 	}
 	return sources, nil
+}
+
+func (s *Store) appendToolCompletion(ctx context.Context, tx *sql.Tx, session *Session, callID string, output any, succeeded bool, sources []uint64) error {
+	encoded, err := json.Marshal(output)
+	if err != nil {
+		return err
+	}
+	tool := &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: succeeded}
+	_, err = s.appendEvent(ctx, tx, session, &eventpb.Event{
+		SourceSequences: sources,
+		Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
+			ItemId: callID, Outcome: &eventpb.ItemCompleted_Tool{Tool: tool},
+		}},
+	})
+	return err
 }
 
 // boundaryName is the BoundaryRecord spelling of a progress kind or phase: its lowercased value name.

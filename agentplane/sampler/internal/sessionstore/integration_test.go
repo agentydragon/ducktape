@@ -589,6 +589,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatalf("stale retry recovered twice: %v", err)
 	}
 
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
 	for _, intentID := range []string{cellIntent, toolIntent, executorIntent} {
 		result, err := intentResultForDB(t, store, intentID)
 		if err != nil {
@@ -662,6 +663,30 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 }
 
+func assertRecoveredToolFailure(t *testing.T, store *Store, sessionID, callID, want string) {
+	t.Helper()
+	entries, err := store.Events(t.Context(), sessionID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		event := entry.GetEvent()
+		completed := event.GetItemCompleted()
+		if completed.GetItemId() != callID || completed.GetTool() == nil {
+			continue
+		}
+		count++
+		tool := completed.GetTool()
+		if tool.GetSucceeded() || !strings.Contains(tool.GetOutput(), want) || len(event.GetSourceSequences()) != 0 {
+			t.Fatalf("unexpected recovered completion for %s: %v", callID, event)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d tool completions for %s, want one", count, callID)
+	}
+}
+
 func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
@@ -726,6 +751,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	if !strings.Contains(string(output), reason) || !strings.Contains(string(output), "No runtime or executor operation was dispatched") {
 		t.Fatalf("misleading output: %s", output)
 	}
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, reason)
 	var status string
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM sampler_process WHERE id='other-process'`).Scan(&status); err != nil {
 		t.Fatal(err)
@@ -1069,6 +1095,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, encoding); err != nil || changed {
 				t.Fatalf("host loss notice duplicated: changed=%v err=%v", changed, err)
 			}
+			assertRecoveredToolFailure(t, store, session.ID, "lost-host-call", "before this call was dispatched")
 			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); err != nil {
 				t.Fatal(err)
 			}
