@@ -65,7 +65,7 @@ def test_run_critic_budget_exceeded_returns_422(run_critic_client) -> None:
     client, mock_registry = run_critic_client
 
     mock_registry.resolve_image.return_value = FAKE_RESOLVED
-    mock_registry.start_critic.side_effect = BudgetExceededError(
+    mock_registry.run_critic.side_effect = BudgetExceededError(
         "Cannot spawn child with $5.00 budget: parent has $0.75 remaining ($1.25 spent of $2.00)"
     )
 
@@ -74,9 +74,9 @@ def test_run_critic_budget_exceeded_returns_422(run_critic_client) -> None:
     assert response.status_code == 422
     assert "Cannot spawn child" in response.json()["detail"]
     assert "$5.00" in response.json()["detail"]
-    # Verify resolved image was passed to start_critic
-    mock_registry.start_critic.assert_called_once()
-    assert mock_registry.start_critic.call_args.kwargs["image"] is FAKE_RESOLVED
+    mock_registry.run_critic.assert_awaited_once()
+    assert mock_registry.run_critic.call_args.kwargs["wait_for_exit"] is False
+    assert mock_registry.run_critic.call_args.kwargs["image"] is FAKE_RESOLVED
 
 
 def test_run_critic_image_resolution_error_returns_422(run_critic_client) -> None:
@@ -110,7 +110,7 @@ def test_run_critic_snapshot_not_found_returns_404(run_critic_client) -> None:
     assert response.status_code == 404
     # Snapshot validation happens before image resolution
     mock_registry.resolve_image.assert_not_called()
-    mock_registry.start_critic.assert_not_called()
+    mock_registry.run_critic.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ def run_critic(e2e_stack, test_snapshot, all_files_scope, critic_image, synced_t
                 image=stack.resolved_images["critic"],
                 example=all_files_scope,
                 model=stack.model,
+                wait_for_exit=True,
                 timeout_seconds=120,
                 parent_run_id=None,
                 budget_usd=5.0,

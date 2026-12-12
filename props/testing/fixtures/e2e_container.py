@@ -238,7 +238,7 @@ async def e2e_stack(
             mock = make_my_mock()
             async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[critic_image]) as stack:
                 run_id = await stack.registry.run_critic(
-                    image=stack.resolved_images["critic"], ...
+                    image=stack.resolved_images["critic"], wait_for_exit=True, ...
                 )
 
         # Multi-model
