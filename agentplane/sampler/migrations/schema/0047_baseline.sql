@@ -10,31 +10,11 @@ BEGIN
         RAISE EXCEPTION 'Expected an empty database for sampler baseline 47. Check the database URL and Goose history before proceeding.';
     END IF;
 
-    CREATE TABLE sampler_cell (
-        id character varying NOT NULL,
-        conversation_id uuid NOT NULL,
-        generation integer NOT NULL,
-        status character varying NOT NULL,
-        CONSTRAINT sampler_cell_status_check CHECK (status IN ('live', 'completed', 'terminated', 'abandoned'))
-    );
-
-    CREATE TABLE sampler_command (
-        session_id character varying NOT NULL,
-        id character varying NOT NULL,
-        payload bytea NOT NULL,
-        admission integer NOT NULL,
-        outcome integer NOT NULL,
-        failure_reason character varying,
-        admission_origin_source_id text,
-        admission_event_at_seconds bigint,
-        admission_event_at_nanos integer,
-        CONSTRAINT sampler_command_admission_metadata_check CHECK ((((admission_origin_source_id IS NULL) AND (admission_event_at_seconds IS NULL) AND (admission_event_at_nanos IS NULL)) OR ((admission_origin_source_id IS NOT NULL) AND (admission_event_at_seconds IS NOT NULL) AND (admission_event_at_nanos IS NOT NULL) AND (admission_event_at_nanos >= 0) AND (admission_event_at_nanos < 1000000000))))
-    );
-
     CREATE TABLE sampler_content (
         id text NOT NULL,
         kind text NOT NULL,
-        payload bytea NOT NULL
+        payload bytea NOT NULL,
+        PRIMARY KEY (id)
     );
 
     CREATE TABLE sampler_context (
@@ -43,20 +23,23 @@ BEGIN
         parent_id text,
         content_id text NOT NULL,
         item_count bigint NOT NULL,
-        CONSTRAINT sampler_context_api_check CHECK ((api = ANY (ARRAY['responses'::text, 'anthropic_messages'::text, 'chat_completions'::text]))),
-        CONSTRAINT sampler_context_item_count_check CHECK ((item_count > 0))
+        CONSTRAINT sampler_context_api_check CHECK (api IN ('responses', 'anthropic_messages', 'chat_completions')),
+        CONSTRAINT sampler_context_item_count_check CHECK (item_count > 0),
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_context_content_id_fkey FOREIGN KEY (content_id) REFERENCES sampler_content(id),
+        CONSTRAINT sampler_context_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES sampler_context(id)
     );
 
     CREATE TABLE sampler_conversation (
         id uuid NOT NULL,
         generation integer DEFAULT 0 NOT NULL,
         owner uuid,
-        lease_until timestamp with time zone,
+        lease_until timestamptz,
         stopped boolean DEFAULT false NOT NULL,
-        executor_session character varying,
+        executor_session varchar,
         instructions text,
         context_tokens integer,
-        executor_shell character varying,
+        executor_shell varchar,
         code_session_epoch integer DEFAULT 0 NOT NULL,
         code_host_instance uuid,
         api text NOT NULL,
@@ -67,31 +50,28 @@ BEGIN
         pending_intent_kind text,
         transcript_control json,
         active_control json,
-        CONSTRAINT sampler_conversation_api_check CHECK ((api = ANY (ARRAY['responses'::text, 'anthropic_messages'::text, 'chat_completions'::text]))),
-        CONSTRAINT sampler_conversation_pending_intent_check CHECK ((((pending_intent_id IS NULL) AND (pending_intent_kind IS NULL)) OR ((pending_intent_id IS NOT NULL) AND (pending_intent_kind IS NOT NULL) AND (pending_intent_kind = ANY (ARRAY['cell'::text, 'sampling'::text, 'compaction'::text, 'interrupt'::text])))))
+        CONSTRAINT sampler_conversation_api_check CHECK (api IN ('responses', 'anthropic_messages', 'chat_completions')),
+        CONSTRAINT sampler_conversation_pending_intent_check CHECK (
+            (pending_intent_id IS NULL AND pending_intent_kind IS NULL)
+            OR (
+                pending_intent_id IS NOT NULL
+                AND pending_intent_kind IS NOT NULL
+                AND pending_intent_kind IN ('cell', 'sampling', 'compaction', 'interrupt')
+            )
+        ),
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_conversation_active_context_id_fkey FOREIGN KEY (active_context_id) REFERENCES sampler_context(id),
+        CONSTRAINT sampler_conversation_transcript_context_id_fkey FOREIGN KEY (transcript_context_id) REFERENCES sampler_context(id)
     );
 
-    CREATE TABLE sampler_event (
-        session_id character varying NOT NULL,
-        sequence integer NOT NULL,
-        entry bytea NOT NULL
-    );
-
-    CREATE TABLE sampler_event_block (
-        session_id character varying NOT NULL,
-        first_sequence integer NOT NULL,
-        last_sequence integer NOT NULL,
-        payload bytea NOT NULL,
-        block_format text,
-        uncompressed_bytes bigint,
-        CONSTRAINT sampler_event_block_first_sequence_check CHECK ((first_sequence > 0)),
-        CONSTRAINT sampler_event_block_range_check CHECK (((last_sequence >= first_sequence) AND ((last_sequence - first_sequence) < 256)))
-    );
-
-    CREATE TABLE sampler_export_checkpoint (
-        session_id character varying NOT NULL,
-        destination character varying NOT NULL,
-        cursor integer NOT NULL
+    CREATE TABLE sampler_cell (
+        id varchar NOT NULL,
+        conversation_id uuid NOT NULL,
+        generation integer NOT NULL,
+        status varchar NOT NULL,
+        CONSTRAINT sampler_cell_status_check CHECK (status IN ('live', 'completed', 'terminated', 'abandoned')),
+        PRIMARY KEY (id, conversation_id, generation),
+        CONSTRAINT sampler_cell_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id)
     );
 
     CREATE TABLE sampler_intent (
@@ -101,11 +81,11 @@ BEGIN
         provider_step_id uuid,
         provider_attempt_no smallint,
         provider_attempt_budget smallint,
-        provider_attempt_lease_until timestamp with time zone,
-        provider_retry_not_before timestamp with time zone,
+        provider_attempt_lease_until timestamptz,
+        provider_retry_not_before timestamptz,
         previous_provider_intent_id uuid,
-        provider_command_id character varying,
-        dispatch_turn_id character varying,
+        provider_command_id varchar,
+        dispatch_turn_id varchar,
         dispatch_sequence integer,
         request_json json,
         result_json json,
@@ -115,175 +95,230 @@ BEGIN
         provider_failure_class text,
         provider_retry_suppression text,
         provider_has_retry_suppression boolean,
-        provider_capacity_retry_until timestamp with time zone,
-        CONSTRAINT sampler_intent_dispatch_projection_check CHECK ((((dispatch_turn_id IS NULL) AND (dispatch_sequence IS NULL)) OR ((dispatch_turn_id IS NOT NULL) AND (dispatch_sequence IS NOT NULL) AND (dispatch_sequence > 0)))),
-        CONSTRAINT sampler_intent_effect_input_check CHECK (((effect_kind IS NOT NULL) AND (request_json IS NOT NULL))),
-        CONSTRAINT sampler_intent_provider_attempt_fields_check CHECK ((((effect_kind = ANY (ARRAY['sampling'::text, 'compaction'::text])) AND (provider_step_id IS NOT NULL) AND (provider_attempt_no IS NOT NULL) AND (provider_attempt_no > 0) AND (provider_attempt_budget IS NOT NULL) AND (provider_attempt_budget >= provider_attempt_no) AND (provider_attempt_lease_until IS NOT NULL) AND (((provider_attempt_no = 1) AND (provider_step_id = id) AND (previous_provider_intent_id IS NULL)) OR ((provider_attempt_no > 1) AND (previous_provider_intent_id IS NOT NULL)))) OR ((effect_kind <> ALL (ARRAY['sampling'::text, 'compaction'::text])) AND (provider_step_id IS NULL) AND (provider_attempt_no IS NULL) AND (provider_attempt_budget IS NULL) AND (provider_attempt_lease_until IS NULL) AND (provider_retry_not_before IS NULL) AND (previous_provider_intent_id IS NULL) AND (provider_command_id IS NULL))))
-    );
-
-    CREATE TABLE sampler_intent_source (
-        intent_id uuid NOT NULL,
-        source_sequence integer NOT NULL,
-        CONSTRAINT sampler_intent_source_source_sequence_check CHECK ((source_sequence > 0))
-    );
-
-    CREATE TABLE sampler_intent_started_item (
-        intent_id uuid NOT NULL,
-        item_id character varying NOT NULL
+        provider_capacity_retry_until timestamptz,
+        CONSTRAINT sampler_intent_dispatch_projection_check CHECK (
+            (dispatch_turn_id IS NULL AND dispatch_sequence IS NULL)
+            OR (dispatch_turn_id IS NOT NULL AND dispatch_sequence IS NOT NULL AND dispatch_sequence > 0)
+        ),
+        CONSTRAINT sampler_intent_effect_input_check CHECK (effect_kind IS NOT NULL AND request_json IS NOT NULL),
+        CONSTRAINT sampler_intent_provider_attempt_fields_check CHECK (
+            (
+                effect_kind IN ('sampling', 'compaction')
+                AND provider_step_id IS NOT NULL
+                AND provider_attempt_no IS NOT NULL
+                AND provider_attempt_no > 0
+                AND provider_attempt_budget IS NOT NULL
+                AND provider_attempt_budget >= provider_attempt_no
+                AND provider_attempt_lease_until IS NOT NULL
+                AND (
+                    (provider_attempt_no = 1 AND provider_step_id = id AND previous_provider_intent_id IS NULL)
+                    OR (provider_attempt_no > 1 AND previous_provider_intent_id IS NOT NULL)
+                )
+            )
+            OR (
+                effect_kind NOT IN ('sampling', 'compaction')
+                AND provider_step_id IS NULL
+                AND provider_attempt_no IS NULL
+                AND provider_attempt_budget IS NULL
+                AND provider_attempt_lease_until IS NULL
+                AND provider_retry_not_before IS NULL
+                AND previous_provider_intent_id IS NULL
+                AND provider_command_id IS NULL
+            )
+        ),
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_intent_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id),
+        CONSTRAINT sampler_intent_provider_previous_fk FOREIGN KEY (previous_provider_intent_id) REFERENCES sampler_intent(id),
+        CONSTRAINT sampler_intent_provider_step_fk FOREIGN KEY (provider_step_id) REFERENCES sampler_intent(id) DEFERRABLE INITIALLY DEFERRED
     );
 
     CREATE TABLE sampler_interrupt (
         id uuid NOT NULL,
         conversation_id uuid NOT NULL,
         generation integer NOT NULL,
-        target_turn character varying,
-        result_json json
-    );
-
-    CREATE TABLE sampler_model_request (
-        id uuid NOT NULL,
-        conversation_id uuid NOT NULL,
-        "position" bigint NOT NULL,
-        context_id text,
-        profile_id text NOT NULL,
-        source_context_id text,
-        projection_key text DEFAULT ''::text NOT NULL,
-        prefix_ids text[] DEFAULT '{}'::text[] NOT NULL,
-        suffix_ids text[] DEFAULT '{}'::text[] NOT NULL
-    );
-
-    ALTER TABLE sampler_model_request ALTER COLUMN "position" ADD GENERATED BY DEFAULT AS IDENTITY (
-        SEQUENCE NAME sampler_model_request_position_seq
-        START WITH 1
-        INCREMENT BY 1
-        NO MINVALUE
-        NO MAXVALUE
-        CACHE 1
+        target_turn varchar,
+        result_json json,
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_interrupt_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id)
     );
 
     CREATE TABLE sampler_notification (
         conversation_id uuid NOT NULL,
-        sequence bigint NOT NULL,
-        call_id character varying NOT NULL,
-        cell_id character varying NOT NULL,
-        text text NOT NULL
-    );
-
-    ALTER TABLE sampler_notification ALTER COLUMN sequence ADD GENERATED ALWAYS AS IDENTITY (
-        SEQUENCE NAME sampler_notification_sequence_seq
-        START WITH 1
-        INCREMENT BY 1
-        NO MINVALUE
-        NO MAXVALUE
-        CACHE 1
+        sequence bigint GENERATED ALWAYS AS IDENTITY,
+        call_id varchar NOT NULL,
+        cell_id varchar NOT NULL,
+        text text NOT NULL,
+        PRIMARY KEY (conversation_id, sequence),
+        CONSTRAINT sampler_notification_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id)
     );
 
     CREATE TABLE sampler_process (
-        id character varying NOT NULL,
+        id varchar NOT NULL,
         conversation_id uuid NOT NULL,
         generation integer NOT NULL,
         after_seq integer,
-        status character varying NOT NULL,
+        status varchar NOT NULL,
         tty boolean NOT NULL,
         exit_code integer,
         buffered_output bytea DEFAULT '\x'::bytea NOT NULL,
         model_session_id integer,
         omitted_bytes bigint DEFAULT 0 NOT NULL,
-        CONSTRAINT sampler_process_status_check CHECK (status IN ('starting', 'running', 'exited', 'exited_unread', 'abandoned', 'unknown'))
+        CONSTRAINT sampler_process_status_check CHECK (status IN ('starting', 'running', 'exited', 'exited_unread', 'abandoned', 'unknown')),
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_process_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id)
     );
 
     CREATE TABLE sampler_session (
-        id character varying NOT NULL,
+        id varchar NOT NULL,
         conversation_id uuid NOT NULL,
-        account_uid character varying NOT NULL,
+        account_uid varchar NOT NULL,
         configuration bytea NOT NULL,
-        model character varying NOT NULL,
-        effort character varying NOT NULL,
-        source_id character varying NOT NULL,
+        model varchar NOT NULL,
+        effort varchar NOT NULL,
+        source_id varchar NOT NULL,
         cursor integer DEFAULT 0 NOT NULL,
-        active_turn character varying,
-        active_command character varying,
+        active_turn varchar,
+        active_command varchar,
         workspace_prepared boolean DEFAULT false NOT NULL,
         setup_state integer DEFAULT 1 NOT NULL,
         setup_started boolean DEFAULT false NOT NULL,
         blocked boolean DEFAULT false NOT NULL,
-        blocked_reason character varying,
+        blocked_reason varchar,
         service_spiffe_id text,
-        CONSTRAINT sampler_session_owner_kind CHECK ((((service_spiffe_id IS NULL) AND ((account_uid)::text <> ''::text)) OR ((service_spiffe_id IS NOT NULL) AND (service_spiffe_id ~~ 'spiffe://agentplane/%'::text) AND ((account_uid)::text = ''::text))))
+        CONSTRAINT sampler_session_owner_kind CHECK (
+            (service_spiffe_id IS NULL AND (account_uid)::text <> '')
+            OR (
+                service_spiffe_id IS NOT NULL
+                AND service_spiffe_id LIKE 'spiffe://agentplane/%'
+                AND (account_uid)::text = ''
+            )
+        ),
+        CONSTRAINT sampler_session_conversation_id_key UNIQUE (conversation_id),
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_session_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id)
     );
 
-    ALTER TABLE sampler_cell
-        ADD CONSTRAINT sampler_cell_pkey PRIMARY KEY (id, conversation_id, generation);
+    CREATE TABLE sampler_intent_source (
+        intent_id uuid NOT NULL,
+        source_sequence integer NOT NULL,
+        CONSTRAINT sampler_intent_source_source_sequence_check CHECK (source_sequence > 0),
+        PRIMARY KEY (intent_id, source_sequence),
+        CONSTRAINT sampler_intent_source_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES sampler_intent(id) ON DELETE CASCADE
+    );
 
-    ALTER TABLE sampler_command
-        ADD CONSTRAINT sampler_command_pkey PRIMARY KEY (session_id, id);
+    CREATE TABLE sampler_intent_started_item (
+        intent_id uuid NOT NULL,
+        item_id varchar NOT NULL,
+        PRIMARY KEY (intent_id, item_id),
+        CONSTRAINT sampler_intent_started_item_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES sampler_intent(id) ON DELETE CASCADE
+    );
 
-    ALTER TABLE sampler_content
-        ADD CONSTRAINT sampler_content_pkey PRIMARY KEY (id);
+    CREATE TABLE sampler_model_request (
+        id uuid NOT NULL,
+        conversation_id uuid NOT NULL,
+        "position" bigint GENERATED BY DEFAULT AS IDENTITY,
+        context_id text,
+        profile_id text NOT NULL,
+        source_context_id text,
+        projection_key text DEFAULT '' NOT NULL,
+        prefix_ids text[] DEFAULT '{}'::text[] NOT NULL,
+        suffix_ids text[] DEFAULT '{}'::text[] NOT NULL,
+        PRIMARY KEY (id),
+        CONSTRAINT sampler_model_request_context_id_fkey FOREIGN KEY (context_id) REFERENCES sampler_context(id),
+        CONSTRAINT sampler_model_request_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id),
+        CONSTRAINT sampler_model_request_id_fkey FOREIGN KEY (id) REFERENCES sampler_intent(id),
+        CONSTRAINT sampler_model_request_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES sampler_content(id),
+        CONSTRAINT sampler_model_request_source_context_id_fkey FOREIGN KEY (source_context_id) REFERENCES sampler_context(id)
+    );
 
-    ALTER TABLE sampler_context
-        ADD CONSTRAINT sampler_context_pkey PRIMARY KEY (id);
+    CREATE TABLE sampler_command (
+        session_id varchar NOT NULL,
+        id varchar NOT NULL,
+        payload bytea NOT NULL,
+        admission integer NOT NULL,
+        outcome integer NOT NULL,
+        failure_reason varchar,
+        admission_origin_source_id text,
+        admission_event_at_seconds bigint,
+        admission_event_at_nanos integer,
+        CONSTRAINT sampler_command_admission_metadata_check CHECK (
+            (
+                admission_origin_source_id IS NULL
+                AND admission_event_at_seconds IS NULL
+                AND admission_event_at_nanos IS NULL
+            )
+            OR (
+                admission_origin_source_id IS NOT NULL
+                AND admission_event_at_seconds IS NOT NULL
+                AND admission_event_at_nanos IS NOT NULL
+                AND admission_event_at_nanos >= 0
+                AND admission_event_at_nanos < 1000000000
+            )
+        ),
+        PRIMARY KEY (session_id, id),
+        CONSTRAINT sampler_command_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id)
+    );
 
-    ALTER TABLE sampler_conversation
-        ADD CONSTRAINT sampler_conversation_pkey PRIMARY KEY (id);
+    CREATE TABLE sampler_event (
+        session_id varchar NOT NULL,
+        sequence integer NOT NULL,
+        entry bytea NOT NULL,
+        PRIMARY KEY (session_id, sequence),
+        CONSTRAINT sampler_event_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id)
+    );
 
-    ALTER TABLE sampler_event_block
-        ADD CONSTRAINT sampler_event_block_pkey PRIMARY KEY (session_id, first_sequence);
+    CREATE TABLE sampler_event_block (
+        session_id varchar NOT NULL,
+        first_sequence integer NOT NULL,
+        last_sequence integer NOT NULL,
+        payload bytea NOT NULL,
+        block_format text,
+        uncompressed_bytes bigint,
+        CONSTRAINT sampler_event_block_first_sequence_check CHECK (first_sequence > 0),
+        CONSTRAINT sampler_event_block_range_check CHECK (last_sequence >= first_sequence AND (last_sequence - first_sequence) < 256),
+        PRIMARY KEY (session_id, first_sequence),
+        CONSTRAINT sampler_event_block_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id)
+    );
 
-    ALTER TABLE sampler_event
-        ADD CONSTRAINT sampler_event_pkey PRIMARY KEY (session_id, sequence);
+    CREATE TABLE sampler_export_checkpoint (
+        session_id varchar NOT NULL,
+        destination varchar NOT NULL,
+        cursor integer NOT NULL,
+        PRIMARY KEY (session_id, destination),
+        CONSTRAINT sampler_export_checkpoint_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id)
+    );
 
-    ALTER TABLE sampler_export_checkpoint
-        ADD CONSTRAINT sampler_export_checkpoint_pkey PRIMARY KEY (session_id, destination);
+    CREATE INDEX sampler_cell_live_conversation_idx ON sampler_cell (conversation_id, id) INCLUDE (generation)
+        WHERE ((status)::text = 'live');
 
-    ALTER TABLE sampler_intent
-        ADD CONSTRAINT sampler_intent_pkey PRIMARY KEY (id);
+    CREATE INDEX sampler_command_queue_idx ON sampler_command (session_id, admission)
+        WHERE (outcome = 1);
 
-    ALTER TABLE sampler_intent_source
-        ADD CONSTRAINT sampler_intent_source_pkey PRIMARY KEY (intent_id, source_sequence);
+    CREATE UNIQUE INDEX sampler_intent_provider_attempt_step_idx ON sampler_intent (provider_step_id, provider_attempt_no)
+        WHERE (provider_step_id IS NOT NULL);
 
-    ALTER TABLE sampler_intent_started_item
-        ADD CONSTRAINT sampler_intent_started_item_pkey PRIMARY KEY (intent_id, item_id);
+    CREATE INDEX sampler_intent_provider_command_idx ON sampler_intent (conversation_id, provider_command_id, generation)
+        WHERE (provider_command_id IS NOT NULL);
 
-    ALTER TABLE sampler_interrupt
-        ADD CONSTRAINT sampler_interrupt_pkey PRIMARY KEY (id);
+    CREATE UNIQUE INDEX sampler_intent_provider_predecessor_idx ON sampler_intent (previous_provider_intent_id)
+        WHERE (previous_provider_intent_id IS NOT NULL);
 
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_pkey PRIMARY KEY (id);
+    CREATE INDEX sampler_intent_provider_retry_due_idx ON sampler_intent (provider_retry_not_before, conversation_id, provider_step_id)
+        WHERE (provider_retry_not_before IS NOT NULL);
 
-    ALTER TABLE sampler_notification
-        ADD CONSTRAINT sampler_notification_pkey PRIMARY KEY (conversation_id, sequence);
+    CREATE INDEX sampler_intent_raw_unresolved_idx ON sampler_intent (conversation_id)
+        WHERE (result_json IS NULL);
 
-    ALTER TABLE sampler_process
-        ADD CONSTRAINT sampler_process_pkey PRIMARY KEY (id);
+    CREATE INDEX sampler_interrupt_raw_pending_idx ON sampler_interrupt (conversation_id, generation)
+        WHERE (result_json IS NULL);
 
-    ALTER TABLE sampler_session
-        ADD CONSTRAINT sampler_session_conversation_id_key UNIQUE (conversation_id);
+    CREATE INDEX sampler_model_request_latest_idx ON sampler_model_request (conversation_id, "position" DESC);
 
-    ALTER TABLE sampler_session
-        ADD CONSTRAINT sampler_session_pkey PRIMARY KEY (id);
+    CREATE INDEX sampler_process_blocking_cause_idx ON sampler_process (conversation_id, id)
+        WHERE status NOT IN ('exited', 'exited_unread', 'abandoned');
 
-    CREATE INDEX sampler_cell_live_conversation_idx ON sampler_cell USING btree (conversation_id, id) INCLUDE (generation) WHERE ((status)::text = 'live'::text);
-
-    CREATE INDEX sampler_command_queue_idx ON sampler_command USING btree (session_id, admission) WHERE (outcome = 1);
-
-    CREATE UNIQUE INDEX sampler_intent_provider_attempt_step_idx ON sampler_intent USING btree (provider_step_id, provider_attempt_no) WHERE (provider_step_id IS NOT NULL);
-
-    CREATE INDEX sampler_intent_provider_command_idx ON sampler_intent USING btree (conversation_id, provider_command_id, generation) WHERE (provider_command_id IS NOT NULL);
-
-    CREATE UNIQUE INDEX sampler_intent_provider_predecessor_idx ON sampler_intent USING btree (previous_provider_intent_id) WHERE (previous_provider_intent_id IS NOT NULL);
-
-    CREATE INDEX sampler_intent_provider_retry_due_idx ON sampler_intent USING btree (provider_retry_not_before, conversation_id, provider_step_id) WHERE (provider_retry_not_before IS NOT NULL);
-
-    CREATE INDEX sampler_intent_raw_unresolved_idx ON sampler_intent USING btree (conversation_id) WHERE (result_json IS NULL);
-
-    CREATE INDEX sampler_interrupt_raw_pending_idx ON sampler_interrupt USING btree (conversation_id, generation) WHERE (result_json IS NULL);
-
-    CREATE INDEX sampler_model_request_latest_idx ON sampler_model_request USING btree (conversation_id, "position" DESC);
-
-    CREATE INDEX sampler_process_blocking_cause_idx ON sampler_process USING btree (conversation_id, id) WHERE status NOT IN ('exited', 'exited_unread', 'abandoned');
-
-    CREATE UNIQUE INDEX sampler_process_model_session_idx ON sampler_process USING btree (conversation_id, model_session_id) WHERE ((model_session_id IS NOT NULL) AND ((status)::text <> 'exited'::text));
+    CREATE UNIQUE INDEX sampler_process_model_session_idx ON sampler_process (conversation_id, model_session_id)
+        WHERE ((model_session_id IS NOT NULL) AND ((status)::text <> 'exited'));
 
     CREATE FUNCTION notify_sampler_turn() RETURNS trigger
         LANGUAGE plpgsql
@@ -328,80 +363,18 @@ BEGIN
         RETURN NEW;
     END $$;
 
-    CREATE TRIGGER sampler_command_wakeup AFTER INSERT ON sampler_command FOR EACH ROW EXECUTE FUNCTION notify_sampler_turn();
+    CREATE TRIGGER sampler_command_wakeup
+        AFTER INSERT ON sampler_command
+        FOR EACH ROW EXECUTE FUNCTION notify_sampler_turn();
 
-    CREATE TRIGGER sampler_interrupt_wakeup AFTER INSERT ON sampler_interrupt FOR EACH ROW EXECUTE FUNCTION notify_sampler_turn();
+    CREATE TRIGGER sampler_interrupt_wakeup
+        AFTER INSERT ON sampler_interrupt
+        FOR EACH ROW EXECUTE FUNCTION notify_sampler_turn();
 
-    CREATE TRIGGER set_block_metadata BEFORE INSERT OR UPDATE OF payload, block_format, uncompressed_bytes ON sampler_event_block FOR EACH ROW EXECUTE FUNCTION sampler_event_block_set_metadata();
+    CREATE TRIGGER set_block_metadata
+        BEFORE INSERT OR UPDATE OF payload, block_format, uncompressed_bytes ON sampler_event_block
+        FOR EACH ROW EXECUTE FUNCTION sampler_event_block_set_metadata();
 
-    ALTER TABLE sampler_cell
-        ADD CONSTRAINT sampler_cell_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_command
-        ADD CONSTRAINT sampler_command_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id);
-
-    ALTER TABLE sampler_context
-        ADD CONSTRAINT sampler_context_content_id_fkey FOREIGN KEY (content_id) REFERENCES sampler_content(id);
-
-    ALTER TABLE sampler_context
-        ADD CONSTRAINT sampler_context_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES sampler_context(id);
-
-    ALTER TABLE sampler_conversation
-        ADD CONSTRAINT sampler_conversation_active_context_id_fkey FOREIGN KEY (active_context_id) REFERENCES sampler_context(id);
-
-    ALTER TABLE sampler_conversation
-        ADD CONSTRAINT sampler_conversation_transcript_context_id_fkey FOREIGN KEY (transcript_context_id) REFERENCES sampler_context(id);
-
-    ALTER TABLE sampler_event_block
-        ADD CONSTRAINT sampler_event_block_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id);
-
-    ALTER TABLE sampler_event
-        ADD CONSTRAINT sampler_event_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id);
-
-    ALTER TABLE sampler_export_checkpoint
-        ADD CONSTRAINT sampler_export_checkpoint_session_id_fkey FOREIGN KEY (session_id) REFERENCES sampler_session(id);
-
-    ALTER TABLE sampler_intent
-        ADD CONSTRAINT sampler_intent_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_intent
-        ADD CONSTRAINT sampler_intent_provider_previous_fk FOREIGN KEY (previous_provider_intent_id) REFERENCES sampler_intent(id);
-
-    ALTER TABLE sampler_intent
-        ADD CONSTRAINT sampler_intent_provider_step_fk FOREIGN KEY (provider_step_id) REFERENCES sampler_intent(id) DEFERRABLE INITIALLY DEFERRED;
-
-    ALTER TABLE sampler_intent_source
-        ADD CONSTRAINT sampler_intent_source_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES sampler_intent(id) ON DELETE CASCADE;
-
-    ALTER TABLE sampler_intent_started_item
-        ADD CONSTRAINT sampler_intent_started_item_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES sampler_intent(id) ON DELETE CASCADE;
-
-    ALTER TABLE sampler_interrupt
-        ADD CONSTRAINT sampler_interrupt_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_context_id_fkey FOREIGN KEY (context_id) REFERENCES sampler_context(id);
-
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_id_fkey FOREIGN KEY (id) REFERENCES sampler_intent(id);
-
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES sampler_content(id);
-
-    ALTER TABLE sampler_model_request
-        ADD CONSTRAINT sampler_model_request_source_context_id_fkey FOREIGN KEY (source_context_id) REFERENCES sampler_context(id);
-
-    ALTER TABLE sampler_notification
-        ADD CONSTRAINT sampler_notification_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_process
-        ADD CONSTRAINT sampler_process_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
-
-    ALTER TABLE sampler_session
-        ADD CONSTRAINT sampler_session_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id);
 END
 $baseline$;
 -- +goose StatementEnd
