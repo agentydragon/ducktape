@@ -19,7 +19,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexshim"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/coder/websocket"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -534,30 +537,71 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 			Target: &identitypb.EnvironmentTarget{Namespace: config.Namespace, Name: config.SandboxName, Uid: config.SandboxUID},
 		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
 	}
-	for _, test := range []struct {
-		name   string
-		change func(*executorpb.ExecutionScope)
-		code   codes.Code
-	}{
-		{"current", func(*executorpb.ExecutionScope) {}, codes.OK},
-		{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Namespace = "another-namespace" }, codes.PermissionDenied},
-		{"owner", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Name = "another-owner" }, codes.PermissionDenied},
-		{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
-		{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
-		{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
-		{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
-		{"session", func(s *executorpb.ExecutionScope) { s.SessionId = "" }, codes.InvalidArgument},
-		{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			candidate := proto.CloneOf(scope)
-			test.change(candidate)
-			err := config.admit(t.Context(), candidate)
-			if status.Code(err) != test.code {
-				t.Fatalf("admission: error=%v, want %s", err, test.code)
+	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
+		g := grpc.NewServer()
+		executorpb.RegisterExecutorServer(g, server)
+		return executorpb.NewExecutorClient(grpcserver.ConnectInMemory(t, g))
+	}
+	core := native.New()
+	t.Cleanup(func() { _ = core.Close() })
+	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), config.admit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+	endpoint := webSocketEndpoint(t, readyShim(t))
+	ws, err := adapter.New(adapter.Config{Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ws.Close() })
+	for name, client := range map[string]executorpb.ExecutorClient{"native": connect(proxy), "codex": connect(ws)} {
+		t.Run(name, func(t *testing.T) {
+			open := func(candidate *executorpb.ExecutionScope) (*executorpb.OpenSessionResponse, error) {
+				stream, err := client.OpenSession(t.Context(), &executorpb.OpenSessionRequest{RequestId: "open", Scope: candidate})
+				if err != nil {
+					return nil, err
+				}
+				return stream.Recv()
 			}
-			if test.code == codes.FailedPrecondition && len(status.Convert(err).Details()) != 0 {
-				t.Fatalf("embedded admission carried status details: %v", status.Convert(err).Details())
+			current, err := open(scope)
+			if err != nil || current.GetExecutionSessionId() == "" {
+				t.Fatalf("open current scope: %v, %v", current, err)
+			}
+			metadata := func(ctx context.Context, candidate *executorpb.ExecutionScope) (*executorpb.GetFileMetadataResponse, error) {
+				return client.GetFileMetadata(ctx, &executorpb.GetFileMetadataRequest{RequestId: "metadata", ExecutionSessionId: current.ExecutionSessionId, Scope: candidate, Path: "file:///tmp"})
+			}
+			if info, err := metadata(t.Context(), scope); err != nil || !info.GetIsDirectory() {
+				t.Fatalf("metadata for current scope: %v, %v", info, err)
+			}
+			for _, test := range []struct {
+				name   string
+				change func(*executorpb.ExecutionScope)
+				code   codes.Code
+			}{
+				{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Namespace = "another-namespace" }, codes.PermissionDenied},
+				{"owner", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Name = "another-owner" }, codes.PermissionDenied},
+				{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
+				{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
+				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
+				{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
+				{"session", func(s *executorpb.ExecutionScope) { s.SessionId = "" }, codes.InvalidArgument},
+				{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					candidate := proto.CloneOf(scope)
+					test.change(candidate)
+					check := func(op string, err error) {
+						t.Helper()
+						if status.Code(err) != test.code || len(status.Convert(err).Details()) != 0 {
+							t.Errorf("%s returned %v, want %s without rebind details", op, err, test.code)
+						}
+					}
+					_, err := open(candidate)
+					check("open", err)
+					_, err = metadata(t.Context(), candidate)
+					check("metadata", err)
+				})
 			}
 		})
 	}
