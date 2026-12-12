@@ -342,7 +342,7 @@ impl ChunkPlanBuilder {
     pub(super) fn add_explicit_request(
         &mut self,
         index: usize,
-        request: &mut LogicalRequest,
+        request: &LogicalRequest,
         ctx: &ExplicitRequestContext<'_>,
         imported_binding_resolver: &mut ArtifactSourceImportResolutionCache<'_>,
         imported_source_by_src: &mut BTreeMap<String, ImportedSourceTarget>,

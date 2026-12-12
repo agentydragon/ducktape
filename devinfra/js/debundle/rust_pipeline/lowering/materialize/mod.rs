@@ -180,11 +180,8 @@ pub(super) fn prepare_logical_chunk<'a>(
 ) -> Result<PreparedLogicalChunk<'a>> {
     let MaterializeLogicalChunkInputs { context, spec } = inputs;
     let ChunkContext {
-        artifact,
-        artifact_indexes,
         chunk_id,
         diagnostics,
-        target_dir,
         keep_going,
         list_template_identifiers,
         ..
@@ -213,49 +210,27 @@ pub(super) fn prepare_logical_chunk<'a>(
         &explicit_requests,
         chunk_id,
     )?;
-    let chunk_top_level_mark = runtime_ast.top_level_mark;
     diagnostics.progress(chunk_id, Phase::MaterializeLogicalChunk, State::Start);
-    let mut explicit_requests = explicit_requests;
-
-    let mut builder = ChunkPlanBuilder::new(!keep_going, list_template_identifiers);
-    let mut imported_binding_resolver =
-        ArtifactSourceImportResolutionCache::new(artifact, artifact_indexes);
-    let mut imported_source_by_src = BTreeMap::<String, ImportedSourceTarget>::new();
-    let explicit_request_ctx = ExplicitRequestContext {
-        body: &runtime_ast.module.body,
-        declaration_by_name: &ast_analysis.declaration_by_name,
-        chunk_top_level_mark,
-        target_dir,
-        chunk_id,
-        target_file: &runtime_file.path,
-        runtime_import_facts: &ast_analysis.runtime_import_facts,
+    let mut assignment = AssignmentPlan {
+        context,
+        spec,
+        chunk_unassigned_mode,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+        ast_analysis,
+        requests,
+        placement_anchors,
+        builder: ChunkPlanBuilder::new(!keep_going, list_template_identifiers),
     };
-    for (index, request) in explicit_requests.iter_mut().enumerate() {
-        builder.add_explicit_request(
-            index,
-            request,
-            &explicit_request_ctx,
-            &mut imported_binding_resolver,
-            &mut imported_source_by_src,
-        )?;
-    }
-    builder.drop_explicit_request_scratch();
-    builder.apply_destructuring_group_placement(&ast_analysis.destructuring_groups);
+    assignment.add_explicit_requests(0, &explicit_requests)?;
+    assignment
+        .builder
+        .apply_destructuring_group_placement(&assignment.ast_analysis.destructuring_groups);
 
     Ok(PreparedLogicalChunk {
         plan: LogicalChunkPlan {
-            assignment: AssignmentPlan {
-                context,
-                spec,
-                chunk_unassigned_mode,
-                chunk_id_interned,
-                runtime_file,
-                runtime_ast,
-                ast_analysis,
-                requests,
-                placement_anchors,
-                builder,
-            },
+            assignment,
             structural_analysis,
             source_only_initializer_bindings,
             external_initializer_contracts,
@@ -301,26 +276,74 @@ pub(super) fn claim_prepared_chunk(
         resolved_members,
         member_claims,
     } = prepared;
-    let assignment = &mut plan.assignment;
-    let chunk_top_level_mark = assignment.runtime_ast.top_level_mark;
-    assignment.builder.claim_resolution_at_offset(
+    plan.assignment.claim_resolution(
         0,
         &explicit_requests,
         resolution,
         resolved_members,
         &member_claims,
-        chunk_top_level_mark,
-        assignment.context.chunk_id,
-        &assignment.runtime_ast.module.body,
-        &assignment.ast_analysis.declaration_by_name,
     )?;
-    assignment
-        .builder
-        .apply_destructuring_group_placement(&assignment.ast_analysis.destructuring_groups);
-    assignment
-        .builder
-        .adopt_bindings_of_claimed_anonymous_statements(&assignment.ast_analysis.declarations);
     Ok(plan)
+}
+
+impl AssignmentPlan<'_> {
+    fn add_explicit_requests(&mut self, offset: usize, requests: &[LogicalRequest]) -> Result<()> {
+        let mut imported_binding_resolver = ArtifactSourceImportResolutionCache::new(
+            self.context.artifact,
+            self.context.artifact_indexes,
+        );
+        let mut imported_source_by_src = BTreeMap::<String, ImportedSourceTarget>::new();
+        let ctx = ExplicitRequestContext {
+            body: &self.runtime_ast.module.body,
+            declaration_by_name: &self.ast_analysis.declaration_by_name,
+            chunk_top_level_mark: self.runtime_ast.top_level_mark,
+            target_dir: self.context.target_dir,
+            chunk_id: self.context.chunk_id,
+            target_file: &self.runtime_file.path,
+            runtime_import_facts: &self.ast_analysis.runtime_import_facts,
+        };
+        for (index, request) in requests.iter().enumerate() {
+            self.builder.add_explicit_request(
+                offset + index,
+                request,
+                &ctx,
+                &mut imported_binding_resolver,
+                &mut imported_source_by_src,
+            )?;
+        }
+        self.builder.drop_explicit_request_scratch();
+        Ok(())
+    }
+
+    fn claim_resolution(
+        &mut self,
+        offset: usize,
+        requests: &[LogicalRequest],
+        resolution: selector_resolve::Resolution,
+        resolved_members: Vec<Vec<usize>>,
+        claims: &MemberClaimProjection,
+    ) -> Result<()> {
+        self.builder.claim_resolution_at_offset(
+            offset,
+            requests,
+            resolution,
+            resolved_members,
+            claims,
+            self.runtime_ast.top_level_mark,
+            self.context.chunk_id,
+            &self.runtime_ast.module.body,
+            &self.ast_analysis.declaration_by_name,
+        )?;
+        self.apply_derived_owners();
+        Ok(())
+    }
+
+    fn apply_derived_owners(&mut self) {
+        self.builder
+            .apply_destructuring_group_placement(&self.ast_analysis.destructuring_groups);
+        self.builder
+            .adopt_bindings_of_claimed_anonymous_statements(&self.ast_analysis.declarations);
+    }
 }
 
 impl LogicalChunkPlan<'_> {

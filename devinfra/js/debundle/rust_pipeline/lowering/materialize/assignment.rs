@@ -1,12 +1,11 @@
 //! Selected-assignment finalization: plan settlement and sealed renames.
 
 use super::gate_reports::write_selector_diagnostics;
-use super::plan_builder::{ChunkPlan, ExplicitRequestContext};
+use super::plan_builder::ChunkPlan;
 use super::project_planned_modules;
 use super::residual_scc::{contract_generated_residual_sccs, generated_residual_mutual_sccs};
 use super::{AssignmentPlan, ChunkContext, ChunkSpec, LogicalChunkPlan};
 use crate::chunk_renames::collect_chunk_renames;
-use crate::imports::ArtifactSourceImportResolutionCache;
 use crate::naturalize::collect_plan_export_rename_intents;
 use crate::plans::ModulePlan;
 use analysis::BindingCatalogue;
@@ -42,6 +41,60 @@ pub(crate) struct GraphConstructionContext<'a> {
 }
 
 impl AssignmentPlan<'_> {
+    fn apply_placements(
+        &mut self,
+        placement_modules: BTreeMap<String, spec::LogicalModule>,
+        precomputed: &graph::atomic_groups::DependencyGraphAndAtomicGroups,
+        source_unit_layout: &SourceUnitLayout,
+    ) -> Result<()> {
+        let chunk_id = self.context.chunk_id;
+        let runtime_ast = self.runtime_ast;
+        let chunk_top_level_mark = runtime_ast.top_level_mark;
+        let source = selector_resolve::Chunk::new(chunk_id, &runtime_ast.module);
+        let anchors = self
+            .placement_anchors
+            .as_ref()
+            .context("selected placement is missing the full-base selector anchor snapshot")?;
+        let (module_offset, occupied) = self
+            .builder
+            .begin_placement_layer(precomputed, source_unit_layout)?;
+        let placement_requests = spec_resolution::logical_requests_for_chunk(
+            Some(&placement_modules),
+            &UnassignedMode::InlineInEntry,
+            chunk_id,
+        )?;
+        let member_indices = selector_ownership::eligible_member_indices(
+            chunk_id,
+            &placement_requests,
+            &self.ast_analysis,
+            chunk_top_level_mark,
+            &runtime_ast.module.body,
+            !self.context.keep_going,
+        )?;
+        let modules =
+            spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
+        let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
+        let claims =
+            selector_ownership::project_member_claims(selector_ownership::MemberClaimInput {
+                chunk_id,
+                requests: &placement_requests,
+                resolution: &resolution,
+                resolved_members: &member_indices,
+                ast: &self.ast_analysis,
+                top_level_mark: chunk_top_level_mark,
+                body: &runtime_ast.module.body,
+                fail_fast: !self.context.keep_going,
+            })?;
+        self.add_explicit_requests(module_offset, &placement_requests)?;
+        self.claim_resolution(
+            module_offset,
+            &placement_requests,
+            resolution,
+            member_indices,
+            &claims,
+        )
+    }
+
     pub(super) fn placement_modules(&self) -> Result<BTreeMap<String, spec::LogicalModule>> {
         Ok(self
             .context
@@ -95,40 +148,26 @@ impl FinalizedLogicalAssignment<'_> {
 }
 
 pub(super) fn finalize_selected_assignment<'a>(
-    plan: AssignmentPlan<'a>,
+    mut plan: AssignmentPlan<'a>,
     placement_modules: BTreeMap<String, spec::LogicalModule>,
     precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
     projection: &AnalysisProjection<'_>,
 ) -> Result<FinalizedLogicalAssignment<'a>> {
-    let AssignmentPlan {
-        context,
-        spec,
-        chunk_unassigned_mode,
-        chunk_id_interned,
-        runtime_file,
-        runtime_ast,
-        ast_analysis,
-        requests,
-        mut builder,
-        placement_anchors,
-    } = plan;
     let ChunkContext {
-        artifact,
-        artifact_indexes,
         chunk_id,
         target_dir,
         ownership_subset: ownership_subset_view,
         report_emission,
         ..
-    } = context;
+    } = plan.context;
     let ChunkSpec {
         chunk_renames,
         import_order,
         ..
-    } = spec;
+    } = plan.spec;
     ensure!(
         placement_modules.is_empty()
-            || matches!(chunk_unassigned_mode, UnassignedMode::InlineInEntry),
+            || matches!(plan.chunk_unassigned_mode, UnassignedMode::InlineInEntry),
         "fresh selected placement modules require inline_in_entry residual routing"
     );
     let import_priority = import_order.get(chunk_id).with_context(|| {
@@ -136,106 +175,48 @@ pub(super) fn finalize_selected_assignment<'a>(
             "materialized chunk {chunk_id} requires import_order (use [] for an all-entry chunk)"
         )
     })?;
-    let ChunkAstAnalysis {
-        runtime_import_facts,
-        declarations,
-        declaration_by_name,
-        source_public_export_identities_by_statement,
-        ..
-    } = &ast_analysis;
-    let chunk_top_level_mark = runtime_ast.top_level_mark;
     let source_unit_layout = SourceUnitLayout::checked(
         &precomputed.dependency_graph,
-        &ast_analysis.source_unit_syntax_locations,
-        runtime_ast.module.body.len(),
+        &plan.ast_analysis.source_unit_syntax_locations,
+        plan.runtime_ast.module.body.len(),
     );
-    let single_authored_owner_groups = match &chunk_unassigned_mode {
-        UnassignedMode::CoarseAtomicGroups { .. } => builder.single_authored_owner_atomic_groups(
-            &precomputed,
-            &source_unit_layout,
-            chunk_unassigned_mode.partial_atomic_group_completion_owners(),
-        )?,
+    let single_authored_owner_groups = match &plan.chunk_unassigned_mode {
+        UnassignedMode::CoarseAtomicGroups { .. } => {
+            plan.builder.single_authored_owner_atomic_groups(
+                &precomputed,
+                &source_unit_layout,
+                plan.chunk_unassigned_mode
+                    .partial_atomic_group_completion_owners(),
+            )?
+        }
         _ => BTreeMap::new(),
     };
     // Selector outcomes, resolved-member anchors, and analysis assumptions
     // have already been collected from the complete authored ownership.
     let ownership_subset = ownership_subset_view.map(|subset| subset.modules_for_chunk(chunk_id));
     if let Some(selected) = &ownership_subset {
-        builder.retain_modules(selected)?;
-        // Recreate only the derived owners required by retained claims.
-        builder.apply_destructuring_group_placement(&ast_analysis.destructuring_groups);
-        builder.adopt_bindings_of_claimed_anonymous_statements(declarations);
+        plan.builder.retain_modules(selected)?;
+        plan.apply_derived_owners();
     }
     if !placement_modules.is_empty() {
-        let source = selector_resolve::Chunk::new(chunk_id, &runtime_ast.module);
-        let anchors = placement_anchors
-            .as_ref()
-            .context("selected placement is missing the full-base selector anchor snapshot")?;
-        let (module_offset, occupied) =
-            builder.begin_placement_layer(&precomputed, &source_unit_layout)?;
-        let mut placement_requests = spec_resolution::logical_requests_for_chunk(
-            Some(&placement_modules),
-            &UnassignedMode::InlineInEntry,
-            chunk_id,
-        )?;
-        let member_indices = selector_ownership::eligible_member_indices(
-            chunk_id,
-            &placement_requests,
-            &ast_analysis,
-            chunk_top_level_mark,
-            &runtime_ast.module.body,
-            !context.keep_going,
-        )?;
-        let modules =
-            spec_resolution::selector_modules_for_requests(&placement_requests, &member_indices)?;
-        let resolution = source.resolve_placement(&modules, anchors, &occupied)?;
-        let claims =
-            selector_ownership::project_member_claims(selector_ownership::MemberClaimInput {
-                chunk_id,
-                requests: &placement_requests,
-                resolution: &resolution,
-                resolved_members: &member_indices,
-                ast: &ast_analysis,
-                top_level_mark: chunk_top_level_mark,
-                body: &runtime_ast.module.body,
-                fail_fast: !context.keep_going,
-            })?;
-        let explicit_context = ExplicitRequestContext {
-            body: &runtime_ast.module.body,
-            declaration_by_name,
-            chunk_top_level_mark,
-            target_dir,
-            chunk_id,
-            target_file: &runtime_file.path,
-            runtime_import_facts,
-        };
-        let mut imported_binding_resolver =
-            ArtifactSourceImportResolutionCache::new(artifact, artifact_indexes);
-        let mut imported_source_by_src = BTreeMap::new();
-        for (index, request) in placement_requests.iter_mut().enumerate() {
-            builder.add_explicit_request(
-                module_offset + index,
-                request,
-                &explicit_context,
-                &mut imported_binding_resolver,
-                &mut imported_source_by_src,
-            )?;
-        }
-        builder.drop_explicit_request_scratch();
-        builder.claim_resolution_at_offset(
-            module_offset,
-            &placement_requests,
-            resolution,
-            member_indices,
-            &claims,
-            chunk_top_level_mark,
-            chunk_id,
-            &runtime_ast.module.body,
-            declaration_by_name,
-        )?;
-        builder.apply_destructuring_group_placement(&ast_analysis.destructuring_groups);
-        builder.adopt_bindings_of_claimed_anonymous_statements(declarations);
+        plan.apply_placements(placement_modules, &precomputed, &source_unit_layout)?;
     }
+    let AssignmentPlan {
+        chunk_unassigned_mode,
+        chunk_id_interned,
+        runtime_file,
+        runtime_ast,
+        ast_analysis,
+        requests,
+        mut builder,
+        ..
+    } = plan;
+    let ChunkAstAnalysis {
+        declarations,
+        source_public_export_identities_by_statement,
+        ..
+    } = &ast_analysis;
+    let chunk_top_level_mark = runtime_ast.top_level_mark;
     let catchall = if let Some(target) = chunk_unassigned_mode.catchall_file_target() {
         let request = requests
             .iter()
