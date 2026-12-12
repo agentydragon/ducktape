@@ -96,7 +96,6 @@ class SnapshotIngestor:
             machine_id=source.machine_id,
             restic=source.restic,
             codex_roots=tuple(root.path for root in self._inventory.roots if root.harness == Harness.CODEX),
-            new_snapshot_row=self._inventory.new_snapshot_row,
         )
 
     def ingest(self) -> IngestReport:
