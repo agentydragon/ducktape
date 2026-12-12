@@ -56,6 +56,39 @@ theorem Evidence.coverage (e : Evidence pair a) (w : World) :
   exact ⟨List.mem_map.mpr ⟨_, mem, rfl⟩, diff, fun s v =>
     State.cellAt_assign_other s a v b fun h => diff (congrArg Addr.region h)⟩
 
+/-- Check stored references too. This conservative envelope includes every
+row outside the private region, even objects not reached by any export. -/
+def Evidence.closed (e : Evidence pair a) {w : World} (s : State w) : Bool :=
+  accessOk s e.roots fun node => node.addr.region != a.region
+
+/-- Replaying the assignment adds and removes no paths from the exports
+or handed objects. All bindings reached through stored values agree too. -/
+def Evidence.SameGraph (e : Evidence pair a) {w : World} (s : State w) (v : Val) : Prop :=
+    (∀ node, Reachable (s.assign a v) e.roots node ↔ Reachable s e.roots node) ∧
+    (∀ b, Reachable s e.roots (.cell b) → (s.assign a v).cellAt b = s.cellAt b) ∧
+    (∀ b, Reachable s e.roots (.obj b) → (s.assign a v).objAt b = s.objAt b)
+
+theorem Evidence.graph (e : Evidence pair a) {w : World} {s : State w}
+    (ok : e.closed s) (v : Val) : e.SameGraph s v := by
+  have access := accessOk_sound ok
+  have stable : ∀ b, Reachable s e.roots (.cell b) → (s.assign a v).cellAt b = s.cellAt b := by
+    intro b reached
+    have diff : b.region ≠ a.region := bne_iff_ne.mp (access.reachable reached)
+    exact State.cellAt_assign_other s a v b fun h => diff (congrArg Addr.region h)
+  have back : Access e.roots (Reachable s e.roots) (s.assign a v) := by
+    apply (access_reachable s e.roots).transport (t := s.assign a v) (fun _ h => .handed h)
+    intro src dst reached edge
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell ((stable _ reached).symm.trans found) mem
+  have forward : Access e.roots (Reachable (s.assign a v) e.roots) s := by
+    apply (access_reachable (s.assign a v) e.roots).transport (t := s) (fun _ h => .handed h)
+    intro src dst reached edge
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell ((stable _ (back.reachable reached)).trans found) mem
+  exact ⟨fun _ => ⟨back.reachable, forward.reachable⟩, stable, fun _ _ => rfl⟩
+
 end CoreJS.PrivateRoot
 
 end

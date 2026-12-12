@@ -49,9 +49,44 @@ private def exercise (left right : Name) : IO Unit := do
     unless (final.cellAt alias).bind Binding.value == some expected do
       throw (IO.userError "wrong public observation")
 
+private def indirect (flag capture : Bool) : Program :=
+  let body : List Stmt := [
+    .funDecl (.mk (.fixed "read") .normal false []
+      [.ret (if capture then .var "hidden" else .num 7)]),
+    .funDecl (.mk (.fixed "forward") .normal false [] [.ret (.call (.var "read") [])]),
+    .decl .const "hidden" (.bool flag)]
+  { entry := "main"
+    modules :=
+      [{ name := "main"
+         imports := []
+         body := (List.range body.length).zip body
+         exports := [("inspect", "forward")] }] }
+
+private def testStored (capture : Bool) : IO Unit := do
+  let p := indirect false capture
+  let q := indirect true capture
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let [(_, env)] := pair.before.linked | throw (IO.userError "missing entry")
+  let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
+  let some roots := PrivateRoot.check pair hidden | throw (IO.userError "expected identical export roots")
+  let [("inspect", cell)] := roots.bindings | throw (IO.userError "missing public function")
+  for (actual, flag) in [(p, false), (q, true)] do
+    let .ok () s := runProgram World.probe [] 100 actual | throw (IO.userError "program stopped")
+    if closed : roots.closed s then
+      if capture then throw (IO.userError "missed indirect capture")
+      have _graph := roots.graph closed (.bool (!flag))
+      pure ()
+    else unless capture do throw (IO.userError "rejected safe function graph")
+    let .ok fn _ := readCell cell s | throw (IO.userError "missing exported function")
+    let .ok v _ := callFn 100 fn .undef [] s | throw (IO.userError "exported function stopped")
+    let expected := if capture then Val.bool flag else .num 7
+    unless v == expected do throw (IO.userError "wrong indirect observation")
+
 def main : IO Unit := do
   exercise "copy" "copy"
   exercise "hidden" "hidden"
   exercise "copy" "result"
+  testStored false
+  testStored true
 
 end

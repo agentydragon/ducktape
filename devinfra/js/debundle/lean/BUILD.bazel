@@ -1725,7 +1725,10 @@ executable_test(
 lean_proof_test(
     name = "corejs_private_root_axioms_test",
     modules = ["EsmSplit.CoreJS.PrivateRoot"],
-    required_theorems = ["CoreJS.PrivateRoot.Evidence.coverage"],
+    required_theorems = [
+        "CoreJS.PrivateRoot.Evidence.coverage",
+        "CoreJS.PrivateRoot.Evidence.graph",
+    ],
     deps = [":corejs_private_root"],
 )
 
@@ -2420,6 +2423,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.PrivateChain"],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.PrivateChain.Checked.exports",
+        "CoreJS.HoistedFunctionLink.PrivateChain.Checked.graph",
         "CoreJS.HoistedFunctionLink.PrivateChain.runs",
     ],
     deps = [":corejs_private_chain"],
