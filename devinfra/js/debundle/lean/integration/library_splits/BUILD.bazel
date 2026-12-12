@@ -391,16 +391,13 @@ js_test(
 js_test(
     name = "label_origin_probe",
     args = ["$(rootpath :real_bundles/acorn.mjs):410"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/frontend:annotated_estree",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "label_origin_probe.mjs",
-    env = {
+    env = _NATIVE_PARSE_ENV | {
         "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
     },
 )

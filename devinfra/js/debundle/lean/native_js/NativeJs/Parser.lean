@@ -42,6 +42,7 @@ private structure ParseState where
   goal : Goal := {}
   identifierSpans : Bool := false
   constructorOffsets : Option (Array Nat) := none
+  labelSites : Option (Array (String × Span)) := none
   spreadSites : Option (Array ObjectSpreadSite) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
 
@@ -1085,6 +1086,7 @@ private partial def statement (topLevel := false) : P Stmt := do
         if (← get).goal.labels.any (fun (name, _) => name == id.name) then failAt t "duplicate label"
         let iteration ← labelTargetsLoop
         let body ← withGoal (fun g => { g with labels := (id.name, iteration) :: g.labels }) substatement
+        modify fun s => { s with labelSites := s.labelSites.map (·.push (id.name, ⟨t.span.start, s.last⟩)) }
         return .labeled id body
     let e ← expr 1
     semi
@@ -1211,6 +1213,12 @@ private def parseModule : P (Array TopLevel) := do
     unless item matches .statement (.expression _ (some _)) do prologue := false
     body := body.push ⟨← rangeFrom first.span.start, item⟩
   return body
+
+/-- UTF-16 ranges of complete labeled statements, innermost first for nested labels. -/
+def labelSites (source : String) : Except String (Array (String × Span)) := do
+  let (result, state) := parseModule.run.run { cursor := Cursor.start source, labelSites := some #[] }
+  discard result
+  return state.labelSites.getD #[]
 
 /-- Collect only on request. Nested objects finish before their enclosing object. -/
 def objectSpreadSites (source : String) : Except String (Array ObjectSpreadSite) := do
