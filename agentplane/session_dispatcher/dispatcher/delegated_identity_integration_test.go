@@ -322,7 +322,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	// A same-named successor is another Identity: the recorded incarnation's delegation is refused.
-	successor := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: owner.Identity.Name, UID: string(owner.Identity.UID)})
+	successor := policy.ReplaceIdentityAndWait(t, owner.Identity)
 	if _, err := client.GetSession(actingFor(ownerIdentity), &dispatcherpb.GetSessionRequest{SessionId: owned}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegation naming a replaced Identity incarnation: %v, want PermissionDenied", err)
 	}

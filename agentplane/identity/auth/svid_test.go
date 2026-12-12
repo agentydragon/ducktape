@@ -139,7 +139,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 			c.URIs[0].Host = "another-domain"
 		}},
 		{"deleted subject", func(t *testing.T, policy *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
-			policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: w.Identity.Name, UID: string(w.Identity.UID)})
+			policy.DeleteOutOfBandAndWait(t, w.Identity)
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

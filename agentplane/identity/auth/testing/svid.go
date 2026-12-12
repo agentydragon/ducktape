@@ -85,7 +85,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	}
 	if identity == nil {
 		created := policy.CreateIdentityAndWait(t, name)
-		identity = &auth.Identity{Name: created.Name, UID: created.UID}
+		identity = &created
 	}
 	sandbox := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
 	record := &workloadapi.WorkloadCredential{

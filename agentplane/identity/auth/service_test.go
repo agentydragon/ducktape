@@ -412,7 +412,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	}
 	proof, err := auth.Admitted(admitted)
 	delegated, ok := proof.(auth.DelegatedServiceIdentityAdmission)
-	if err != nil || !ok || delegated.Actor.SPIFFEID != peertls.ActionsURI || delegated.EffectiveCaller != (auth.Identity{Name: identity.Name, UID: identity.UID}) {
+	if err != nil || !ok || delegated.Actor.SPIFFEID != peertls.ActionsURI || delegated.EffectiveCaller != identity {
 		t.Fatalf("service delegation admission = %#v, %v", proof, err)
 	}
 	if _, err := auth.EffectiveCaller(admitted); status.Code(err) != codes.Unauthenticated {
@@ -425,7 +425,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if _, err := methods.AdmitContext(contextFor(peertls.ActionsURI, missing), method, time.Second); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("missing Identity = %v", err)
 	}
-	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: identity.UID})
+	policy.DeleteIdentityAndWait(t, identity)
 	if err := auth.RevalidateStream(admitted); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("deleted Identity revalidation = %v", err)
 	}
