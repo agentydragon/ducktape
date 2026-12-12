@@ -213,6 +213,15 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	if pod == nil {
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
+	// A legacy row can recover the subject from this exact Environment's registration.
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
+	reconcileOnce(t, r)
+	if ref := getSandbox(t, r).Spec.Identity; !ref.Matches(identity.Name, identity.UID) {
+		t.Fatalf("the running Environment's registration did not restore its binding: %+v", ref)
+	}
+	if current := getPod(t, c); current == nil || current.UID != pod.UID {
+		t.Fatal("pinning a legacy row replaced its running Pod")
+	}
 
 	deleteIdentity(t, r, identity)
 	policyOf(t, r).CreateIdentityAndWait(t, identity.Name)
