@@ -31,6 +31,7 @@ theorem runs (e : PrivatePrefix.Evidence l r mode) (move : OrderedLinks q moved)
     let source := runProgram w display (mode.fuel n + 4) p
     runProgram w display (mode.fuel n + 4) moved = PrivateFrame.replay e.cell (.bool true) source ∧
     source.StateOutcome (fun t =>
+      Access (some e.cut.site.result :: roots) (PrivateCall.Visible e.cell.region) t ∧
       t.cellAt e.cell = some ⟨some (.bool false), false⟩ ∧
       ∀ b, some b ∈ some e.cut.site.result :: roots →
         (t.assign e.cell (.bool true)).cellAt b = t.cellAt b) := by
@@ -42,8 +43,8 @@ theorem runs (e : PrivatePrefix.Evidence l r mode) (move : OrderedLinks q moved)
     simp only [h, Res.StateOutcome, Res.Accessible] at safe kept ⊢
   all_goals try trivial
   all_goals
-    refine ⟨kept.trans hidden, fun b mem => PrivateFrame.publicCell ?_ mem _⟩
-    first | exact safe.2 | exact safe
+    refine ⟨?_, kept.trans hidden, fun b mem => PrivateFrame.publicCell ?_ mem _⟩
+  all_goals first | exact safe.2 | exact safe
 
 structure Checked (e : PrivatePrefix.Evidence l r mode) (pair : CheckedProbePair p moved)
     (w : World) (display : Display) where
@@ -72,6 +73,30 @@ theorem Checked.exports {e : PrivatePrefix.Evidence l r mode} {pair : CheckedPro
   refine ⟨same, xs, ys, left, right, perm, fun name b mem => ?_⟩
   have stable := (cover name b mem).2.2
   cases runProgram w display (mode.fuel n + 4) p <;> first | exact stable _ _ | trivial
+
+/-- The frame supplies closure in each final state. No separate check of
+the completed runs or assumption about their stored values is needed. -/
+theorem Checked.graph {e : PrivatePrefix.Evidence l r mode} {pair : CheckedProbePair p moved}
+    {w : World} {display : Display} (checked : Checked e pair w display)
+    (move : OrderedLinks q moved) (n : Nat) :
+    let source := runProgram w display (mode.fuel n + 4) p
+    runProgram w display (mode.fuel n + 4) moved = PrivateFrame.replay e.cell (.bool true) source ∧
+    source.StateOutcome (fun t => checked.publicRoots.SameGraph t (.bool true)) := by
+  obtain ⟨same, kept⟩ := runs e move checked.isolated n
+  refine ⟨same, ?_⟩
+  have closed : ∀ t : State w, Access (some e.cut.site.result :: checked.publicRoots.roots)
+      (PrivateCall.Visible e.cell.region) t → checked.publicRoots.closed t := by
+    intro t access
+    apply accessOk_iff.mpr
+    have eq : (fun node : HeapNode => (node.addr.region != e.cell.region) = true) =
+        PrivateCall.Visible e.cell.region := by
+      funext node
+      cases node <;> simp [HeapNode.addr, PrivateCall.Visible, Unprotected]
+    rw [eq]
+    exact access.withCells fun b mem => access.supplied b (List.mem_cons_of_mem _ mem)
+  cases h : runProgram w display (mode.fuel n + 4) p <;>
+    simp only [h, Res.StateOutcome] at kept ⊢
+  all_goals first | trivial | exact checked.publicRoots.graph (closed _ kept.1) _
 
 end CoreJS.HoistedFunctionLink.PrivateChain
 
