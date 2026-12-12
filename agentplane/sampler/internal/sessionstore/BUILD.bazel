@@ -61,6 +61,7 @@ go_library(
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/outputbuffer",
         "//agentplane/sampler/internal/providerrequest",
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore/internal/contentdb",
         "//agentplane/sampler/internal/settings",

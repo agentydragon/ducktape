@@ -4908,6 +4908,12 @@ spec:
                   name: postgres-central-sampler
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "10000"
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: OTEL_SERVICE_NAME
               value: central-sampler
             - name: OTEL_RESOURCE_ATTRIBUTES
