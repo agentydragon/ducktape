@@ -86,8 +86,6 @@ FINANCE_AGENT_POLICY = "finance-agent-agentplane"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_STATE_POLICY = "haku-state-gitlab-agentplane"
-# Presented for Haku's standing workloads (haku-ui, haku-anki, haku-jupyter).
-HAKU_STATE_RUNTIME_POLICY = "haku-state-gitlab-runtime"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -157,7 +155,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         namespace=namespace,
         credentials_namespace=credentials_namespace,
         project="haku/haku-state",
-        credentials=(HAKU_STATE_POLICY, HAKU_STATE_RUNTIME_POLICY),
+        credentials=(HAKU_STATE_POLICY,),
     )
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)

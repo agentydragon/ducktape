@@ -34,7 +34,6 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
         ("finance-agent-agentplane", "gitlab", "finance-agent-agentplane", "password"),
         ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
         ("haku-state-gitlab-agentplane", "gitlab", "haku-state-gitlab-agentplane", "password"),
-        ("haku-state-gitlab-runtime", "gitlab", "haku-state-gitlab-runtime", "password"),
         ("forgejo-haku", "haku-sandbox", "haku-forgejo-git", "password"),
         ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),

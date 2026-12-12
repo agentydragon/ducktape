@@ -28,8 +28,6 @@ def test_gitlab_git_writers_have_distinct_project_tokens(identity_catalog: bool)
         ("finance-agent-agentplane", {"finance-agent"}),
         ("finance-agent-haku", {"haku"}),
         ("haku-state-gitlab-agentplane", {"haku"}),
-        # Haku's standing workloads hold this one; no launched Sandbox does.
-        ("haku-state-gitlab-runtime", set()),
     ):
         assert {name for name, preset in app.config.sandbox_presets.items() if policy in preset.policy_sets} == owners
 
