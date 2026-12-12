@@ -38,7 +38,6 @@ import {
   command,
   commandProgressRows,
   confirmedInput,
-  consecutiveReasoningRows,
   failedRows,
   interleavedRows,
   item,
@@ -49,7 +48,7 @@ import {
   setupRows,
   shellCallRows,
   shortThreadSwitchRows,
-  standaloneReasoningRows,
+  longStandaloneReasoningRows,
   standardRows,
   statesRows,
   streamingInterleavedRows,
@@ -215,7 +214,7 @@ import {
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
-import { DisclosureVisual, MessageVisual, ToolRunVisual } from "./disclosure_visual";
+import { DisclosureVisual, MessageVisual, ReasoningVisual, ToolRunVisual } from "./disclosure_visual";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
@@ -885,7 +884,7 @@ const GMAIL_DRAFT_ACTION: ActionRequest = fromJson(ActionRequestSchema, {
 });
 
 let threadEntityRows = (threadId: string): Record<string, unknown>[] =>
-  threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId, false, false);
+  threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId);
 
 function realisticRolloutRows(
   threadId: string,
@@ -3203,6 +3202,9 @@ const visualHarness = {
   mountMessage(props: Parameters<typeof MessageVisual>[0]): void {
     mount(<MessageVisual {...props} />);
   },
+  mountReasoning(props: Parameters<typeof ReasoningVisual>[0]): void {
+    mount(<ReasoningVisual {...props} />);
+  },
   mountToolRun(width: number): void {
     mount(<ToolRunVisual width={width} />);
   },
@@ -3343,15 +3345,8 @@ const visualHarness = {
     );
     threadEntityRows = unfinishedReasoningRows;
   },
-  standaloneReasoning(longPreview: boolean, codeFence: boolean, longBody: boolean): void {
-    threadEntityRows = (id) => standaloneReasoningRows(id, longPreview, codeFence, longBody);
-  },
-  standardHistory(longPreview: boolean, longBody: boolean): void {
-    threadEntityRows = (id) =>
-      id === THREADS[2].metadata.threadId ? statesRows(id) : standardRows(id, longPreview, longBody);
-  },
-  consecutiveReasoningHistory(): void {
-    threadEntityRows = consecutiveReasoningRows;
+  longStandaloneReasoning(): void {
+    threadEntityRows = longStandaloneReasoningRows;
   },
   commandProgress(): void {
     threadEntityRows = commandProgressRows;

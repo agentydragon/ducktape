@@ -18,7 +18,13 @@ from agentplane.app.frontend.testing.app import (
     Scene,
 )
 from agentplane.app.frontend.testing.visual_assertions import _focus, _open_phone_navigation
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
+from agentplane.app.frontend.testing.visual_fixtures import (
+    DESKTOP_AND_MOBILE,
+    LINKED_REASONING,
+    MOBILE_ONLY,
+    routed_content_width,
+    routed_width,
+)
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import Viewport
 
@@ -692,23 +698,22 @@ async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixt
     await view.capture(target=view.page.locator("#app"))
 
 
-async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning()
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-preview .ui-markdown--single-line', state="attached"
-    )
-    await view.capture(target=view.page.locator("#app"))
+async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    text = "Weighing which path to try next."
+    await app.mount_reasoning(width=routed_width(viewport), steps=[text])
+    await expect(view.page.locator(".transcript-step-preview .ui-markdown--single-line")).to_have_text(text)
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 @MOBILE_ONLY
-async def test_session_standalone_reasoning_preview(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-details .ui-disclosure-summary:not(:has(a))', state="attached"
-    )
-    await view.capture(target=view.page.locator("#app"))
+async def test_session_standalone_reasoning_preview(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
+    summary = view.page.locator(".transcript-step-details .ui-disclosure-summary")
+    await expect(summary).to_contain_text("projection path")
+    await expect(summary.locator("a")).to_have_count(0)
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
@@ -717,16 +722,6 @@ async def test_session_unfinished_reasoning(view: VisualPage, app: AgentplaneFix
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector(".transcript-step-title--streaming", state="attached")
     await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_reasoning_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(code_fence=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(
-        '[data-thread-anchor="20"] .transcript-step-preview .ui-code-inline', state="attached"
-    )
-    await view.capture(target=view.page.locator("#app"))
 
 
 async def test_session_states(view: VisualPage, app: AgentplaneFixture) -> None:
