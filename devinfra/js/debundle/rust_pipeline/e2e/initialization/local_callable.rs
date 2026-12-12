@@ -822,7 +822,7 @@ function readLater() { later; }
             ],
         )
         .with_import_order(&["values/dynamic", "values/later", "residual"])
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
         &["values/dynamic", "values/later"],
         &[],
     );

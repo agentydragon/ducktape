@@ -2,8 +2,6 @@
 
 use super::PreparedFixture;
 use super::ast_assertions::declared_bindings_in_source_match;
-use serde::Deserialize;
-use serde::de::value::{Error as DeserializeError, SeqDeserializer};
 use spec::InitializerPurity;
 use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
@@ -869,14 +867,10 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
-    /// Disable the named admission checks for this chunk via
-    /// `chunk_analysis_options.<chunk>.admission_overrides`.
-    pub fn with_admission_overrides(mut self, overrides: &'a [&'a str]) -> Self {
+    /// Disable selected admission checks for the entry chunk.
+    pub fn with_admission_overrides(mut self, overrides: &[spec::AdmissionCheck]) -> Self {
         if !overrides.is_empty() || self.chunk_analysis_options.contains_key(self.chunk_id) {
-            self.entry_analysis_mut().admission_overrides = spec::AdmissionOverrides::deserialize(
-                SeqDeserializer::<_, DeserializeError>::new(overrides.iter().copied()),
-            )
-            .expect("valid admission override names");
+            self.entry_analysis_mut().admission_overrides = overrides.to_vec().into();
         }
         self
     }

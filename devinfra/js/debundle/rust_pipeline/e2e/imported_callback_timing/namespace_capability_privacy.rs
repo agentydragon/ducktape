@@ -205,8 +205,8 @@ fn namespace_capability_privacy_requires_total_supported_family_uses() {
         let contracts = [contract.build()];
         // The empty eval is audited only to get past the existing input gate;
         // dynamic scope must still defeat the namespace privacy proof.
-        let overrides: &[&str] = if use_source.starts_with("eval") {
-            &["a1_eval"]
+        let overrides: &[AdmissionCheck] = if use_source.starts_with("eval") {
+            &[AdmissionCheck::A1Eval]
         } else {
             &[]
         };

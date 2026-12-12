@@ -95,7 +95,7 @@ fn dynamic_scope_in_the_chunk_has_global_reach() {
                 "function probe() { return eval('0'); }\nclass Box { constructor(read) { this.read = read; } }\nconst result = new Box(...[() => 3]);\nconsole.log(result.read());",
                 vec![],
             ).with_import_order(&["residual"])
-            .with_admission_overrides(&["a1_eval"]),
+            .with_admission_overrides(&[AdmissionCheck::A1Eval]),
         ),
         global_reach("dynamic_scope")
     );

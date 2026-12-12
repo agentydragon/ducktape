@@ -75,7 +75,7 @@ fn assert_split_rejected(opts: FixtureOpts<'_>) {
 fn assert_split_rejected_with_peer(
     source: &'static str,
     peer: &'static str,
-    admission_overrides: &'static [&'static str],
+    admission_overrides: &[AdmissionCheck],
     import_order: &[&str],
 ) {
     let peer_chunks = [("static/peer", peer)];
@@ -269,7 +269,7 @@ console.log(later);
 evaluate();
 export {};
 "#,
-        &["a1_eval"],
+        &[AdmissionCheck::A1Eval],
         &["residual", "values/dynamic", "values/later"],
     );
 }

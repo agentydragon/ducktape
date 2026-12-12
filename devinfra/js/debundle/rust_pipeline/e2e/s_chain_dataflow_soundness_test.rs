@@ -436,7 +436,7 @@ export { tagB, got };
             ],
         )
         .with_dataflow_aware_s_chain()
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     assert_entry_output(&fixture, "ab t\n");
     let graph = fixture.dependency_graph();
