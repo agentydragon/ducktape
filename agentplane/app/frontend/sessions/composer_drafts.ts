@@ -1,7 +1,7 @@
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ThreadDraftsSchema, WriteThreadDraftResponseSchema } from "../../app_service_pb";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { fetchJson } from "../transport/client";
 import { Listeners } from "../transport/listeners";
@@ -345,12 +345,16 @@ class ComposerDrafts extends Listeners {
 }
 
 export interface ComposerDraftState extends Snapshot {
+  pickerOpen: boolean;
+  setPickerOpen: (opened: boolean) => void;
   open: (draft: Draft | null) => void;
   change: (text: string) => void;
   sent: () => void;
 }
 
 export function useComposerDrafts(threadId: string): ComposerDraftState {
+  // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
+  const [pickerOpen, setPickerOpen] = useState(false);
   const store = useMemo(() => new ComposerDrafts(threadId), [threadId]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
@@ -369,6 +373,8 @@ export function useComposerDrafts(threadId: string): ComposerDraftState {
   }, [store]);
   return {
     ...snapshot,
+    pickerOpen,
+    setPickerOpen,
     open: store.open,
     change: store.change,
     sent: store.sent,
