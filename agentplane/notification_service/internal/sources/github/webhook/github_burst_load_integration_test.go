@@ -54,6 +54,7 @@ const (
 )
 
 var (
+	burstWakeMode    = flag.String("wake_mode", "app", "GitHub subscription scheduling mode (app, shadow, targeted)")
 	burstConcurrency = flag.Int("webhook_concurrency", 8, "Maximum active webhook handlers during the replay")
 	burstQueueSize   = flag.Int("webhook_queue_size", 16, "Maximum webhook requests waiting for admission")
 	burstQueueWaitMS = flag.Int("webhook_queue_wait_ms", 250, "Admission wait budget in milliseconds")
@@ -124,9 +125,9 @@ func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 		SessionsPerAccount: burstLoadFollowers + 1, ActiveSubscriptionsPerSession: 1,
 	})
 	mailbox := &mailboxtesting.Fake{}
-	coordinator := fanout.New(db, runner, store, mailbox)
 	serviceSettings := testSettings()
 	serviceSettings.AppID = burstLoadApp
+	serviceSettings.WakeMode = *burstWakeMode
 	serviceSettings.WebhookConcurrency = *burstConcurrency
 	serviceSettings.WebhookQueueSize = *burstQueueSize
 	serviceSettings.WebhookQueueWaitMS = *burstQueueWaitMS
@@ -134,14 +135,16 @@ func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 	if err := serviceSettings.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("webhook_concurrency=%d webhook_queue_size=%d webhook_queue_wait_ms=%d",
-		serviceSettings.WebhookConcurrency, serviceSettings.WebhookQueueSize, serviceSettings.WebhookQueueWaitMS)
+	publisher := publication.Adapter{Mode: serviceSettings.WakeMode}
+	coordinator := fanout.New(db, runner, store, mailbox, publisher)
+	t.Logf("wake_mode=%s webhook_concurrency=%d webhook_queue_size=%d webhook_queue_wait_ms=%d",
+		serviceSettings.WakeMode, serviceSettings.WebhookConcurrency, serviceSettings.WebhookQueueSize, serviceSettings.WebhookQueueWaitMS)
 	handler := New(serviceSettings, settings.DefaultRetention(), coordinator)
 	url := serve(t, handler)
 	health := serveBurstLoadHealth(t, db)
 	target := burstLoadTarget{
 		db: db, runner: runner, store: store, coordinator: coordinator,
-		state: githubstate.New(db, runner, 10*time.Minute, publication.Adapter{}), url: url,
+		state: githubstate.New(db, runner, 10*time.Minute, publisher), url: url,
 		owner:      subscriptionstore.Owner{Identity: model.Identity{Name: "burst-load", UID: "burst-load-identity"}},
 		health:     health,
 		baseRepo:   githubmodel.Repository{ID: burstLoadRepository, Name: burstLoadRepositoryName},
@@ -212,7 +215,8 @@ func (l *burstLoadTarget) seed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := l.runner.Run(ctx, func(tx transaction.Tx) error {
-		return githubstate.AddRevisionsTx(ctx, tx, l.subject, []githubmodel.HeadRevision{{Repository: l.baseRepo, SHA: burstLoadBaseSHA}})
+		_, err := githubstate.AddRevisionsTx(ctx, tx, l.subject, []githubmodel.HeadRevision{{Repository: l.baseRepo, SHA: burstLoadBaseSHA}})
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -413,8 +417,12 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 	ctx := t.Context()
 	lateResult := postBurstRequest(ctx, client, l.url, "late-check", l.checkRun(900001, l.forkRepo, burstLoadForkInstall, burstLoadForkSHA))
 	requireAcceptedLoadReceipt(t, lateResult, "unassociated fork check")
-	if got := l.drain(t); got.matched != 0 || got.dueAfter != 0 {
-		t.Fatalf("unassociated fork check drain = %+v, want no match and no due work", got)
+	wantClaims := burstLoadFollowers
+	if *burstWakeMode == "targeted" {
+		wantClaims = 0
+	}
+	if got := l.drain(t); got.claims != wantClaims || got.matched != 0 || got.dueAfter != 0 {
+		t.Fatalf("unassociated fork check drain = %+v, want %d claims, no match and no due work", got, wantClaims)
 	}
 	associationResult := postBurstRequest(ctx, client, l.url, "late-association", l.lateForkAssociation())
 	requireAcceptedLoadReceipt(t, associationResult, "late fork association")
