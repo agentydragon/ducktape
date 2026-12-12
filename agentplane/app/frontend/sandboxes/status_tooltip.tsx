@@ -102,8 +102,7 @@ export function SandboxStatusTrigger({
           style={{
             display: "inline-flex",
             flexShrink: 0,
-            alignItems: "center",
-            gap: 2,
+            alignItems: "flex-start",
             padding: 0,
             border: 0,
             background: "none",
@@ -111,9 +110,26 @@ export function SandboxStatusTrigger({
           }}
         >
           <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
-          {Array.from(icons, ([Icon, label]) => (
-            <Icon key={label} size={14} color="var(--mantine-color-red-6)" role="img" aria-label={label} />
-          ))}
+          {icons.size > 0 && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                marginInlineStart: -5,
+                marginTop: 9,
+                padding: 1,
+                borderRadius: 10,
+                color: "var(--mantine-color-white)",
+                backgroundColor: "var(--mantine-color-red-8)",
+                boxShadow: "0 0 0 1px var(--mantine-color-body)",
+                position: "relative",
+              }}
+            >
+              {Array.from(icons, ([Icon, label]) => (
+                <Icon key={label} size={11} role="img" aria-label={label} />
+              ))}
+            </span>
+          )}
         </button>
       </Popover.Target>
       <Popover.Dropdown
