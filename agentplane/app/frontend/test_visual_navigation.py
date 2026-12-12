@@ -291,6 +291,11 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     status = group.get_by_role("button", name="Sandbox status: Ready")
     await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
+    # Warning, healthy, and deleted sandbox rows should start their names in the same column.
+    names = page.locator(".agentplane-thread-list-group-name")
+    starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
+    assert len(starts) > 1
+    assert max(starts) - min(starts) < 1
     await view.capture(target=page.locator("#app"))
 
 

@@ -1,7 +1,7 @@
 import type { ComponentProps, JSX, ReactNode } from "react";
 import "./icon_with_badges.css";
 
-/** Corner attachments grow outwards so a wide badge doesn't cover the status glyph. */
+/** A fixed-width status slot keeps neighboring labels aligned as corner attachments change. */
 export function IconWithBadges({
   children,
   lowerStart,

@@ -1016,6 +1016,7 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/ui:icon_with_badges",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",

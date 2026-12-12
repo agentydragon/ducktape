@@ -15,6 +15,7 @@ import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
 import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { sandboxSummary } from "../sandboxes/sandbox_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
@@ -36,7 +37,9 @@ function GroupStateIcon({ sandbox }: { sandbox: EnvironmentDescriptor | null }):
     return (
       <Tooltip label="Sandbox deleted" withArrow>
         <span className="agentplane-thread-list-state-icon" data-status="gone">
-          <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} />
+          <IconWithBadges>
+            <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
+          </IconWithBadges>
         </span>
       </Tooltip>
     );
