@@ -2361,9 +2361,10 @@ long-running processes, disconnect/recovery and eventual idleness.
 
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
 
-**Deferred by the operator, Nov 22.** App currently stores the Thread archive flag after checking
-Dispatcher activity. The operator chose App ownership as a conservative starting point. Eventual
-ownership and behavior are open.
+**Partly implemented by the archive cutover** ([#23424](https://github.com/agentydragon/ducktape/pull/23424)). Dispatcher owns archive state. `ArchiveSession` closes admission atomically, and `UnarchiveSession` does not reopen. The App implementation was the conservative starting point.
+
+**Original deferral, Nov 22.** The App stored the Thread archive flag after checking Dispatcher
+activity. The operator chose App ownership as a conservative starting point.
 
 On Nov 23 the operator reported that Identity cleanup on
 [staging Sandbox `public-coder-ducktape-3`](https://agentplane-staging.allegedly.works/#/sandboxes/public-coder-ducktape-3)
@@ -2378,10 +2379,9 @@ releases, how cleanup recognizes other Sessions that still use a shared Identity
 an explicit unarchive would require if the original has since been deleted. The design should
 preserve History and cover Sessions already archived under the current behavior.
 
-The proposed direction is for Session Dispatcher to know whether a Session is archived when it
-admits new work, dispatches queued work or wakes the Session. Decide which service owns archive
-state. Walk through archiving during an active turn, a permanently disconnected host and a queued
-notification.
+The Dispatcher now knows whether a Session is archived when it admits work and rejects reopening
+while archived. Remaining design questions include notifications, a permanently disconnected host
+and archiving during an active turn.
 
 For a central sampler Session, consider an explicit unarchive that allows another sampling turn
 in the same Session. Agentplane owns the Session and its continuation records, so it can retain
@@ -3625,9 +3625,8 @@ Close refuses commands, mailbox appends and acknowledgements, holds the queue, i
 and stops notices. It cancels no provider subscription: their appends are refused and Notification
 Service records a processing error on each. Reopen restores admission only; nothing attaches a new
 Environment to a Session whose Sandbox was deleted. Sandbox deletion does not close the Session.
-App archive is a separate flag (hides the thread, refused while busy, changes no admission, mailbox
-or subscription): "Right now we have an archived state, TBD how that should relate to stopped
-sessions" (`SESSION_ARCHIVE_CONTRACT`).
+Dispatcher archive marks the Session and closes admission; it does not delete the Session or History.
+Notification behavior remains part of `SESSION_ARCHIVE_CONTRACT`.
 
 - **Candidate for subscriptions on stop (operator, 2026-12-05):** "We might actually want to talk a
   bit about what to do about subscriptions when you stop. I guess one way to do it might be to

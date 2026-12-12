@@ -5,7 +5,6 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "server",
     srcs = [
-        "archive_migration.go",
         "facades.go",
         "routes.go",
         "runtime.go",
@@ -63,22 +62,6 @@ go_library(
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//health/grpc_health_v1",
-        "@org_golang_google_grpc//status",
-    ],
-)
-
-go_test(
-    name = "archive_migration_test",
-    size = "medium",
-    srcs = ["archive_migration_test.go"],
-    embed = [":server"],
-    tags = ["requires_docker"],
-    deps = [
-        "//agentplane/app/internal/migrations",
-        "//agentplane/proto:session_go_proto",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/testing/postgres",
-        "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
     ],
 )
