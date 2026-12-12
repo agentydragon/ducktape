@@ -123,20 +123,6 @@ type RecordedSession struct {
 	Position  uint64
 }
 
-type Observation struct {
-	Cursor uint64
-	Kind   historypb.EventKind
-}
-
-type CursorRange struct{ First, Last uint64 }
-
-type ObservationPage struct {
-	LastCursor   uint64
-	Observations []Observation
-	// Settled holds the settled and removed cursor ranges intersecting the page's window.
-	Settled []CursorRange
-}
-
 type SequenceRead struct {
 	Sequence  uint64
 	NextEntry *eventlogpb.EventEntry
@@ -746,14 +732,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if len(page.Entries) == limit {
 			removalWindowEnd = through
 		}
-		removed, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
+		page.Removed, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
 			WHERE session_id = $1 AND first_cursor <= $3 AND last_cursor > $2 ORDER BY first_cursor`,
 			sessionID, afterCursor, removalWindowEnd)
 		if err != nil {
 			return err
-		}
-		for _, cursorRange := range removed {
-			page.Removed = append(page.Removed, &historypb.CursorRange{First: cursorRange.First, Last: cursorRange.Last})
 		}
 		if feedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
@@ -951,15 +934,15 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	return settlements, rows.Err()
 }
 
-func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]CursorRange, error) {
+func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]*historypb.CursorRange, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ranges []CursorRange
+	var ranges []*historypb.CursorRange
 	for rows.Next() {
-		var cursorRange CursorRange
+		cursorRange := &historypb.CursorRange{}
 		if err := rows.Scan(&cursorRange.First, &cursorRange.Last); err != nil {
 			return nil, err
 		}
@@ -970,12 +953,12 @@ func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]C
 
 // ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Sandboxes.
 // Neither bound selects the tail; observations ascend by cursor.
-func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (ObservationPage, error) {
+func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (*historypb.ReadSessionObservationsResponse, error) {
 	if limit < 1 || limit > 200 || (before != nil && after != nil) ||
 		(before != nil && *before > math.MaxInt64) || (after != nil && *after > math.MaxInt64) {
-		return ObservationPage{}, invalid("observation page")
+		return nil, invalid("observation page")
 	}
-	var page ObservationPage
+	page := &historypb.ReadSessionObservationsResponse{}
 	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
@@ -1000,7 +983,7 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 			return err
 		}
 		for _, reference := range references {
-			page.Observations = append(page.Observations, Observation{Cursor: reference.cursor, Kind: reference.kind})
+			page.Observations = append(page.Observations, &historypb.SessionObservation{Cursor: reference.cursor, Kind: reference.kind})
 		}
 		if after == nil {
 			slices.Reverse(page.Observations)
@@ -1015,17 +998,19 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 				highCursor = page.Observations[limit-1].Cursor
 			}
 		}
-		ranges, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
+		page.Settled, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
 				SELECT first_cursor, last_cursor FROM session_event_settled_range
 					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3
 				UNION ALL
 				SELECT first_cursor, last_cursor FROM session_event_removed_range
 					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3) ranges
 			ORDER BY first_cursor, last_cursor`, sessionID, highCursor, lowCursor)
-		page.Settled = ranges
 		return err
 	})
-	return page, err
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
 }
 
 // observationNumber stores the Event.observation field number for FollowSession's indexed reads.
