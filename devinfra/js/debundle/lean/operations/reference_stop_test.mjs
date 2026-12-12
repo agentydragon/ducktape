@@ -51,6 +51,7 @@ test("the reference world runs the modeled property definition", () => {
 
 test("a model stop: a move after it is not covered", () => {
   const verdict = split(truncating, [3]);
+  assert.equal(verdict.reference.unansweredHostRef, undefined);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
     { end: "stopped", cause: "model", ordinal: 2 }
@@ -595,6 +596,7 @@ test("the ecmascript promise supplies only selected Math members", () => {
   for (const key of ["imul", "trunc"]) {
     const reference = run(`Math.${key}(2.5, 3);`, 1);
     assert.equal(reference.end, "stopped");
+    assert.deepEqual(reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key });
     assert.equal(reference.reason, `unsupported host reference %Math%.${key}`);
   }
 });

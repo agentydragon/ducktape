@@ -1365,6 +1365,13 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   loop's turns and the call depth, so an endless loop or recursion stops here in
   about 0.1 s.
 
+When a host reference goes unanswered, `cause` stays `reference-world` and
+`reference.unansweredHostRef` identifies the request: a `binding` with a
+`name`, a `property` with a `receiver` and `key`, or `import-meta` with a `key`.
+Other stops omit this field. An unanswered lookup does not establish that
+the binding is absent. For example, an answer of `"undefined"` to `typeof x`
+allows evaluation to continue but does not supply a value for a later read of `x`.
+
 Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
 takes about 10 s), so the run also has a wall-clock budget,
 `--reference-budget-ms N` (default 20000). A run that exceeds it reports

@@ -100,12 +100,14 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   const unknown = run([], move, 1, source);
   assert.equal(unknown.verdict.reference.end, "stopped");
   assert.equal(unknown.verdict.reference.cause, "reference-world");
+  assert.equal(unknown.verdict.reference.unansweredHostRef, undefined);
   assert.match(unknown.verdict.reference.reason, /typeof deploymentFlag/);
   assert.equal(existsSync(unknown.out), false);
 
   // The fallback needs no answer for loaderHook.
   const { verdict, out } = run(premise, move, 0, source);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.reference.unansweredHostRef, undefined);
   const defined = path.join(dir, "defined.mjs");
   writeFileSync(defined, "globalThis.deploymentFlag = undefined;");
   for (const file of [source, path.join(out, "entry.mjs")]) {
@@ -119,6 +121,8 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   assert.equal(observeModule(source, defined).exports.result, true);
   const read = run(premise, move, 1, source);
   assert.equal(read.verdict.reference.end, "stopped");
+  assert.equal(read.verdict.reference.cause, "reference-world");
+  assert.deepEqual(read.verdict.reference.unansweredHostRef, { kind: "binding", name: "deploymentFlag" });
   assert.match(read.verdict.reference.reason, /unsupported host reference deploymentFlag/);
   assert.equal(existsSync(read.out), false);
 });
