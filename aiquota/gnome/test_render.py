@@ -151,12 +151,10 @@ def session(
         destination=_TEST_DBUS_DEST,
         object_path=_TEST_DBUS_PATH,
         environment={"AI_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
-        display_size=(1280, 1024),
+        # Keep GNOME's centered privileged-session banner clear of the right-aligned menu.
+        display_size=(1920, 1024),
         before_start=_configure_personal_settings,
     ) as session:
-        # Keep the overview search entry out of the background behind the popup.
-        session.call("HideOverview")
-        wait_until(lambda: session.call("GetOverviewVisible").strip() == b"(false,)", "GNOME overview did not close")
         yield session
 
 
