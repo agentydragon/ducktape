@@ -387,15 +387,11 @@ func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, er
 	return current, nil
 }
 
-// commandTarget resolves the Session's placement and applies an optional incarnation-scoped
-// authorization precondition before checking the live Sandbox and execution account.
-func (s *Service) commandTarget(ctx context.Context, sessionID, expectedSandboxUID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
+// commandTarget verifies the Session's recorded placement and live execution Identity.
+func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
 		return nil, SandboxSnapshot{}, apiError(err)
-	}
-	if expectedSandboxUID != "" && expectedSandboxUID != session.SandboxUID {
-		return nil, SandboxSnapshot{}, status.Error(codes.PermissionDenied, "Session target does not match")
 	}
 	current, err := s.sandbox(ctx, session.SandboxName)
 	if err != nil {
@@ -407,7 +403,7 @@ func (s *Service) commandTarget(ctx context.Context, sessionID, expectedSandboxU
 	return session, current, nil
 }
 
-func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSandboxUID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
+func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
 	ctx, span := observability.Start(
 		ctx, "Dispatcher Enqueue",
 		trace.WithAttributes(attribute.String("session.id", sessionID)),
@@ -420,7 +416,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSan
 	if err := required(commandID, sessionID); err != nil {
 		return nil, err
 	}
-	session, _, err := s.commandTarget(ctx, sessionID, expectedSandboxUID, caller)
+	session, _, err := s.commandTarget(ctx, sessionID, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +428,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID, expectedSan
 }
 
 func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_SubmitInput{
 			SubmitInput: &commandpb.SubmitInput{Text: request.GetText()},
 		}})
@@ -446,7 +442,7 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 }
 
 func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeModel{
 			ChangeModel: &commandpb.ChangeModel{Model: request.GetModel()},
 		}})
@@ -457,7 +453,7 @@ func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeM
 }
 
 func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcherpb.ChangeReasoningEffortRequest) (*dispatcherpb.ChangeReasoningEffortResponse, error) {
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{
 			ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: request.GetEffort()},
 		}})
@@ -758,7 +754,7 @@ func (s *Service) InterruptTurn(ctx context.Context, request *dispatcherpb.Inter
 	if err := required(request.GetTurnId()); err != nil {
 		return nil, err
 	}
-	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(), request.GetExpectedSandboxUid(),
+	row, err := s.enqueue(ctx, request.GetCommandId(), request.GetSessionId(),
 		&commandpb.Command{CommandId: request.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{
 			InterruptTurn: &commandpb.InterruptTurn{TurnId: request.GetTurnId()},
 		}})

@@ -126,7 +126,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	const command = "delegated-identity-input"
 	wantCommand := input(command, "owned")
 	if got, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
-		CommandId: command, SessionId: owned, ExpectedSandboxUid: ownerSandbox.UID, Text: "owned",
+		CommandId: command, SessionId: owned, Text: "owned",
 	}); err != nil || got.GetDispatch().GetCommandId() != command || got.GetDispatch().GetCommand() != nil {
 		t.Fatalf("delegated Identity SubmitInput: %v, %v", got, err)
 	}
@@ -172,7 +172,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 			t.Fatalf("delegated Identity read a Session it does not own: %v", err)
 		}
 		if _, err := client.SubmitInput(actingFor(ownerIdentity), &dispatcherpb.SubmitInputRequest{
-			CommandId: uuid.NewString(), SessionId: foreign, ExpectedSandboxUid: ownerSandbox.UID, Text: "foreign",
+			CommandId: uuid.NewString(), SessionId: foreign, Text: "foreign",
 		}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "target Session or Sandbox may not exist, or you may lack permission to submit input; to reply to a Session inbox, use agentplane notifications send" {
 			t.Fatalf("delegated input to another Identity's Session should be refused with an inbox hint: %v", err)
 		}

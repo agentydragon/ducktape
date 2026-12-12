@@ -435,10 +435,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
 
         with pytest.raises(grpc.aio.AioRpcError) as unregistered:
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=session, command_id=command, effort="low"
-                ),
-                timeout=15,
+                pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
             )
         assert unregistered.value.code() == grpc.StatusCode.NOT_FOUND
         spec = environment_session_spec(
@@ -599,9 +596,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 timeout=15,
             )
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=deletion_session, command_id=deletion_command, effort="low"
-                ),
+                pb.ChangeReasoningEffortRequest(session_id=deletion_session, command_id=deletion_command, effort="low"),
                 timeout=15,
             )
             live = await _wait_for_dispatcher_replicas(cluster, 2)
@@ -861,7 +856,6 @@ async def _wakes_only_opted_in_sandbox(
                 )
                 queued = await notification_stub.SubmitInput(
                     pb.SubmitInputRequest(
-                        expected_sandbox_uid=uid,
                         session_id=session,
                         command_id=command,
                         text=f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools.",

@@ -45,17 +45,11 @@ class SessionDispatcherClient:
         TraceContextTextMapPropagator().inject(headers)
         return await call_unary(call, request, timeout_s=self.request_timeout_s, metadata=tuple(headers.items()))
 
-    async def submit_input(
-        self, session_id: str, command_id: str, sandbox_uid: str, text: str
-    ) -> session_dispatcher_pb2.Dispatch:
-        """Submit against the caller's pinned Sandbox incarnation; preserve the id on retries."""
-        if not sandbox_uid:
-            raise ValueError("SubmitInput requires a pinned Sandbox UID")
+    async def submit_input(self, session_id: str, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
+        """Submit by Session ID and preserve the command ID on retries."""
         response = await self.unary(
             self.stub.SubmitInput,
-            session_dispatcher_pb2.SubmitInputRequest(
-                session_id=session_id, command_id=command_id, expected_sandbox_uid=sandbox_uid, text=text
-            ),
+            session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text),
         )
         return response.dispatch
 
@@ -65,20 +59,6 @@ class SessionDispatcherClient:
             self.stub.GetSession, session_dispatcher_pb2.GetSessionRequest(session_id=session_id)
         )
         return response.session
-
-    async def session_sandbox_uid(self, session_id: str) -> str:
-        """Read the Session's immutable destination, never the current Sandbox by name."""
-        session = await self.get_session(session_id)
-        match session.placement.WhichOneof("kind"):
-            case "environment_hosted":
-                target = session.placement.environment_hosted.environment
-            case "central_sampler_v1":
-                target = session.placement.central_sampler_v1.executor_environment
-            case _:
-                raise ValueError(f"Session {session_id} has no recorded placement")
-        if not target.name or not target.uid:
-            raise ValueError(f"Session {session_id} has no recorded Sandbox destination")
-        return target.uid
 
 
 async def create_and_wait(

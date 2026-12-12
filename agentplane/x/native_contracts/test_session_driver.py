@@ -85,7 +85,7 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
     # the exact command ID requested below.
     first_id = str(uuid4())
     first_text = "Reply FIRST"
-    first_dispatch = await dispatcher.submit_input(str(session_id), first_id, sandbox.uid, first_text)
+    first_dispatch = await dispatcher.submit_input(str(session_id), first_id, first_text)
     await admitted(dispatcher, first_dispatch)
     first_request = await model.request()
     assert first_request.user_texts == [first_text]

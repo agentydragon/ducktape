@@ -240,9 +240,7 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
 - WatchDispatches applies the retained Session read scope to live rows and deletion receipts, authorizes
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
   a filter mismatch returns `INVALID_ARGUMENT`, and a cursor behind retained coverage returns `OUT_OF_RANGE`.
-- Commands name the Session. Dispatcher resolves the exact placement from its Session record. A broker
-  whose grant is scoped to an incarnation supplies `expected_sandbox_uid`; a mismatch is denied before
-  admission or forwarding. The UID is a constraint on authority, not a placement chosen by the caller.
+- Commands name the Session. Dispatcher resolves the exact placement from its Session record.
 - Queued-command admissions recheck caller, Session existence and target Sandbox binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
   prevents Session deletion or owner changes from committing between that check and admission. Exact command

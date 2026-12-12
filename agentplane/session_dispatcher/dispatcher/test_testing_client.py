@@ -40,7 +40,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
                 command_id=request.command_id,
                 session_id=request.session_id,
                 sandbox="original",
-                sandbox_uid=request.expected_sandbox_uid,
+                sandbox_uid="original-uid",
                 state=session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER,
             )
         )
@@ -108,32 +108,19 @@ async def test_native_submission_preserves_identity_on_retry(
         session.placement.environment_hosted.environment.name,
         session.placement.environment_hosted.environment.uid,
     ) == ("session", "original", "original-uid")
-    uid = await client.session_sandbox_uid("session")
-    first = await client.submit_input("session", "same-command", uid, "original input")
-    retry = await client.submit_input("session", "same-command", uid, "original input")
+    first = await client.submit_input("session", "same-command", "original input")
+    retry = await client.submit_input("session", "same-command", "original input")
     assert first == retry
     assert first.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
     assert (
         backend.requests
         == [
             session_dispatcher_pb2.SubmitInputRequest(
-                session_id="session",
-                command_id="same-command",
-                expected_sandbox_uid="original-uid",
-                text="original input",
+                session_id="session", command_id="same-command", text="original input"
             )
         ]
         * 2
     )
-
-
-async def test_empty_uid_cannot_turn_a_pinned_submission_into_an_unconditional_one(
-    dispatcher: tuple[Dispatcher, SessionDispatcherClient],
-) -> None:
-    backend, client = dispatcher
-    with pytest.raises(ValueError, match="pinned Sandbox UID"):
-        await client.submit_input("session", "command", "", "input")
-    assert not backend.requests
 
 
 async def test_native_submission_does_not_automatically_retry_an_unknown_outcome(
@@ -142,7 +129,7 @@ async def test_native_submission_does_not_automatically_retry_an_unknown_outcome
     backend, client = dispatcher
     backend.failure = grpc.StatusCode.UNAVAILABLE
     with pytest.raises(ServiceError, match="submission outcome unknown") as caught:
-        await client.submit_input("session", "same-command", "original-uid", "original input")
+        await client.submit_input("session", "same-command", "original input")
     assert caught.value.code == grpc.StatusCode.UNAVAILABLE
     assert len(backend.requests) == 1
 

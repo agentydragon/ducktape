@@ -501,7 +501,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 		t.Fatalf("retained retry after deletion: %+v %v", retained, err)
 	}
 	if _, err := client.SubmitInput(authoritySVIDContext(t), &dispatcherpb.SubmitInputRequest{
-		SessionId: stored.SessionID, ExpectedSandboxUid: snapshot.UID, CommandId: uuid.NewString(), Text: "must not send",
+		SessionId: stored.SessionID, CommandId: uuid.NewString(), Text: "must not send",
 	}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("retained Session accepted work for deleted UID: %v", err)
 	}

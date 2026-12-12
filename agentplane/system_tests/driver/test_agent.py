@@ -341,8 +341,7 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
     assert turn.native == ['{"test": "result"}']
     dispatcher.submit_input.assert_awaited_once()
     assert dispatcher.submit_input.call_args.args[0] == str(thread_id)
-    assert dispatcher.submit_input.call_args.args[2] == "box-uid"
-    assert dispatcher.submit_input.call_args.args[3] == "test prompt"
+    assert dispatcher.submit_input.call_args.args[2] == "test prompt"
 
 
 @pytest.mark.parametrize(
@@ -404,19 +403,18 @@ async def test_run_rejects_unsuccessful_terminal_after_partial_output(status: ev
     assert "test partial output" not in str(caught.value)
     dispatcher.submit_input.assert_awaited_once()
     first_command_id = dispatcher.submit_input.call_args.args[1]
-    assert dispatcher.submit_input.call_args.args[3] == "test admitted prompt"
+    assert dispatcher.submit_input.call_args.args[2] == "test admitted prompt"
 
     await agent.run("test explicit next prompt")
     assert dispatcher.submit_input.await_count == 2
     assert dispatcher.submit_input.call_args.args[1] != first_command_id
-    assert dispatcher.submit_input.call_args.args[3] == "test explicit next prompt"
+    assert dispatcher.submit_input.call_args.args[2] == "test explicit next prompt"
     assert client.read_session_events.call_args.kwargs["after_cursor"] == 11
 
 
-async def test_imported_agent_resolves_and_pins_its_destination_via_native_dispatcher() -> None:
+async def test_imported_agent_submits_by_session_id() -> None:
     client = create_autospec(Client, instance=True)
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    dispatcher.session_sandbox_uid.return_value = "original-uid"
     thread_id = uuid4()
 
     async def history_page(
@@ -439,9 +437,8 @@ async def test_imported_agent_resolves_and_pins_its_destination_via_native_dispa
     agent = Agent(client, dispatcher, thread_id=thread_id, cursor=0)
     await agent.run("first")
     await agent.run("second")
-    dispatcher.session_sandbox_uid.assert_awaited_once_with(str(thread_id))
     assert dispatcher.submit_input.await_count == 2
-    assert all(call.args[2] == "original-uid" for call in dispatcher.submit_input.call_args_list)
+    assert all(call.args[0] == str(thread_id) for call in dispatcher.submit_input.call_args_list)
 
 
 def test_agent_rejects_an_empty_sandbox_uid() -> None:
