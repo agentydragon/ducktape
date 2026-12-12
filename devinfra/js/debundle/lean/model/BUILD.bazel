@@ -370,7 +370,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_callbacks",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
 
