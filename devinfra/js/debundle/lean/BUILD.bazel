@@ -831,6 +831,25 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_visible_callback",
+    srcs = ["EsmSplit/CoreJS/VisibleCallback.lean"],
+    module_system = True,
+    deps = [":corejs_host_dispatch_client"],
+)
+
+lean_proof_test(
+    name = "corejs_visible_callback_axioms_test",
+    modules = ["EsmSplit.CoreJS.VisibleCallback"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.visibleCallback",
+        "CoreJS.HoistedFunctionLink.RetainedReply.visible",
+        "CoreJS.HoistedFunctionLink.Visible.extraDelivery",
+        "CoreJS.HoistedFunctionLink.Visible.unique",
+    ],
+    deps = [":corejs_visible_callback"],
+)
+
+lean_library(
     name = "corejs_callback_choices",
     srcs = ["EsmSplit/CoreJS/CallbackChoices.lean"],
     module_system = True,
