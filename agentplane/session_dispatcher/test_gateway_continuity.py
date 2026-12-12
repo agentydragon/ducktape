@@ -28,7 +28,7 @@ from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
+from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -116,19 +116,21 @@ class TestGatewayContinuity:
         )
         gateway_a_runner = gateway_a_client.runner(sandbox.destination)
         gateway_b_runner = gateway_b_client.runner(sandbox.destination)
-        initial_a = await gateway_a_runner.status()
-        initial_b = await gateway_b_runner.status()
-        assert initial_a.environment_runtime_boot_id
-        assert initial_b.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
+        boot_id = (await gateway_a_runner.status()).environment_runtime_boot_id
+        assert boot_id
+
+        async def check_runtime(peer: SandboxRunner) -> None:
+            assert (await peer.status()).environment_runtime_boot_id == boot_id
+            await peer.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+
         await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-        await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+        await check_runtime(gateway_b_runner)
 
         scope = executor_pb2.ExecutionScope(
             destination=sandbox.destination,
             expected_incarnation_uid=sandbox.pod_uid,
             session_id=f"gateway-replica-{uuid4().hex}",
         )
-        metadata: tuple[tuple[str, str], ...] = ()
         workspace = tmp_path
         ready = workspace / "replica-process-ready"
         release = workspace / "replica-process-release"
@@ -164,9 +166,7 @@ class TestGatewayContinuity:
             dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel)
             opened = cast(
                 grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
-                executor_a.OpenSession(
-                    executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex), metadata=metadata
-                ),
+                executor_a.OpenSession(executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex)),
             )
             opened_response = cast(executor_pb2.OpenSessionResponse, await opened.read())
             assert opened_response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
@@ -183,7 +183,6 @@ class TestGatewayContinuity:
                         argv=["/bin/sh", "-c", shell],
                         cwd=workspace.as_uri(),
                     ),
-                    metadata=metadata,
                     timeout=10,
                 ),
             )
@@ -228,7 +227,7 @@ class TestGatewayContinuity:
                 current_runtime_metadata = {
                     "agentplane-sandbox-uid": sandbox.uid,
                     "agentplane-incarnation-uid": sandbox.pod_uid,
-                    "agentplane-environment-runtime-boot-id": initial_a.environment_runtime_boot_id,
+                    "agentplane-environment-runtime-boot-id": boot_id,
                 }
                 stale_runtime_cases = (
                     ("sandbox UID", "agentplane-sandbox-uid", "stale-sandbox-uid", grpc.StatusCode.PERMISSION_DENIED),
@@ -259,51 +258,38 @@ class TestGatewayContinuity:
                     assert rejected.value.code() == code, label
                     assert not stale_marker.exists(), f"stale {label} started a process"
 
+            async def resume(
+                client: executor_pb2_grpc.ExecutorStub,
+            ) -> grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse]:
+                stream = cast(
+                    grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
+                    client.OpenSession(
+                        executor_pb2.OpenSessionRequest(
+                            scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
+                        )
+                    ),
+                )
+                response = cast(executor_pb2.OpenSessionResponse, await stream.read())
+                assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
+                assert response.execution_session_id == execution_session_id
+                return stream
+
             async def check_environment_a_gap() -> None:
                 assert gateway_service.environment_service.process.returncode is not None
                 short_a_client = gateway_service.environment_runtime_client(request_timeout_s=0.25)
                 with pytest.raises((ServiceError, TimeoutError)):
                     await short_a_client.list_sessions(sandbox.destination)
-                during_gap = await gateway_b_runner.status()
-                assert during_gap.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
-                await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-                resumed = cast(
-                    grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
-                    executor_b.OpenSession(
-                        executor_pb2.OpenSessionRequest(
-                            scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
-                        ),
-                        metadata=metadata,
-                    ),
-                )
-                response = cast(executor_pb2.OpenSessionResponse, await resumed.read())
-                assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                assert response.execution_session_id == execution_session_id
+                await check_runtime(gateway_b_runner)
+                resumed = await resume(executor_b)
                 await output.expect_idle(executor_b)
                 resumed.cancel()
 
             await gateway_service.environment_service.restart(while_stopped=check_environment_a_gap)
             opened.cancel()
             await gateway_service.environment_service.wait_for_runner(gateway_a_client, sandbox.destination)
-            recovered_a = await gateway_a_runner.status()
-            recovered_b = await gateway_b_runner.status()
-            assert recovered_a.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
-            assert recovered_b.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
-            await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-            await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-
-            resumed = cast(
-                grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
-                executor_a.OpenSession(
-                    executor_pb2.OpenSessionRequest(
-                        scope=scope, request_id=uuid4().hex, resume_session_id=execution_session_id
-                    ),
-                    metadata=metadata,
-                ),
-            )
-            resumed_response = cast(executor_pb2.OpenSessionResponse, await resumed.read())
-            assert resumed_response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-            assert resumed_response.execution_session_id == execution_session_id
+            await check_runtime(gateway_a_runner)
+            await check_runtime(gateway_b_runner)
+            resumed = await resume(executor_a)
 
             async def check_dispatcher_gap() -> None:
                 assert gateway_service.process.returncode is not None
@@ -313,12 +299,8 @@ class TestGatewayContinuity:
                     grpc.StatusCode.UNAVAILABLE,
                     grpc.StatusCode.DEADLINE_EXCEEDED,
                 }
-                during_gap_a = await gateway_a_runner.status()
-                during_gap_b = await gateway_b_runner.status()
-                assert during_gap_a.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
-                assert during_gap_b.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
-                await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-                await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                await check_runtime(gateway_a_runner)
+                await check_runtime(gateway_b_runner)
                 await output.expect_idle(executor_a)
 
             old_dispatcher_process = gateway_service.process
@@ -350,7 +332,6 @@ class TestGatewayContinuity:
                         ],
                         cwd=workspace.as_uri(),
                     ),
-                    metadata=metadata,
                     timeout=10,
                 ),
             )
