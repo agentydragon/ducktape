@@ -473,12 +473,12 @@ locals {
   # Defer the parked Ledger exporter's credential. CPAP's dedicated analysis
   # reader is independent of the Claude and Haku collaborator grants.
   ledger_and_cpap_clients = {
-    ledger-gitlab-claude    = { project = "ledger", write = false }
-    ledger-gitlab-haku      = { project = "ledger", write = false }
-    cpap-data-gitlab-claude = { project = "cpap-data", write = false }
-    cpap-data-gitlab-haku   = { project = "cpap-data", write = false }
-    cpap-data-gitlab-reader = { project = "cpap-data", write = false }
-    cpap-data-gitlab-writer = { project = "cpap-data", write = true }
+    ledger-gitlab-claude    = { project = "ledger", namespaces = "claude-sandbox", write = false }
+    ledger-gitlab-haku      = { project = "ledger", namespaces = "haku-sandbox", write = false }
+    cpap-data-gitlab-claude = { project = "cpap-data", namespaces = "claude-sandbox", write = false }
+    cpap-data-gitlab-haku   = { project = "cpap-data", namespaces = "haku-sandbox", write = false }
+    cpap-data-gitlab-reader = { project = "cpap-data", namespaces = "cpap-sync,claude-sandbox", write = false }
+    cpap-data-gitlab-writer = { project = "cpap-data", namespaces = "cpap-sync", write = true }
   }
 }
 
@@ -498,13 +498,19 @@ resource "gitlab_project_access_token" "ledger_and_cpap" {
   depends_on = [gitlab_branch_protection.ledger_and_cpap]
 }
 
-# Keep credentials in gitlab until each consumer switches its remote.
+# Keep the sync writer in cpap-sync. Only read credentials reach the agent sandboxes.
 resource "kubernetes_secret_v1" "ledger_and_cpap" {
   for_each = local.ledger_and_cpap_clients
 
   metadata {
     name      = each.key
     namespace = "gitlab"
+    annotations = {
+      "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = each.value.namespaces
+      "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = each.value.namespaces
+    }
   }
 
   data = {
