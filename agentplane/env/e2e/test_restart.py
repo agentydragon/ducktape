@@ -212,84 +212,13 @@ async def driver(gateway: Gateway, history_service: GoHistoryService) -> AsyncIt
         yield started
 
 
-@pytest.fixture
-def contend() -> Callable[[Path], Awaitable[None]]:
-    """A competing nonblocking flock must fail while the runner owns its state directory."""
-
-    async def attempt(state_dir: Path) -> None:
-        descriptor = os.open(state_dir / "runtime-resources.db", os.O_RDONLY)
-        try:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-            raise AssertionError("a contender acquired the runner state lock")
-        finally:
-            os.close(descriptor)
-
-    return attempt
-
-
-@pytest.mark.timeout(60)
-async def test_competing_runner_cannot_take_state_and_successor_leaves_uncertain_dispatch_pending(
-    contend: Callable[[Path], Awaitable[None]],
-    model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
-    start_runner: Callable[..., Awaitable[RunnerProcess]],
-    tmp_path: Path,
-    driver: RunnerDriver,
-) -> None:
-    """A retained-state owner fences a contender; the successor does not replay an uncertain dispatch."""
-    command_id = "fenced-replacement"
-    first_runner = await start_runner(test_debug_checkpoint=("after-dispatch-planned", command_id))
-    first = await driver.attach("writer-handoff-1", spec=spec)
-    await first.submit_input("handoff-seed", "Reply with exactly: HANDOFF_SEED_OK")
-    await model.reply(await model.request(), Text("HANDOFF_SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "HANDOFF_SEED_OK")
-    await first.submit_input(command_id, "Reply with exactly: HANDOFF_REPLACEMENT_OK")
-    await first.until(events.is_kind("command_admitted"))
-    checkpoint = await first.until(events.is_kind("debug_checkpoint"))
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-
-    await contend(tmp_path / "state")
-
-    await first_runner.crash(harness_pids)
-
-    await start_runner()
-    replacement = await driver.attach("writer-handoff-1", spec=spec, after_cursor=checkpoint.cursor)
-    lost = await replacement.until(events.is_kind("harness_lost"))
-    # The checkpoint pauses command dispatch, not the independent native-output reader.
-    assert lost.cursor > checkpoint.cursor
-    assert lost.origin.source_id == checkpoint.origin.source_id
-    started = await replacement.until(events.is_kind("harness_started"))
-    assert started.event.harness_started.resumed
-    fresh_command_id = "fresh-after-fenced-dispatch"
-    fresh_text = "Reply with exactly: HANDOFF_FRESH_OK"
-    await replacement.submit_input(fresh_command_id, fresh_text)
-    request = await model.request()
-    assert request.user_texts[-1] == fresh_text
-    assert "Reply with exactly: HANDOFF_REPLACEMENT_OK" not in request.user_texts
-    assert model.request_count == 2
-    await model.reply(request, Text("HANDOFF_FRESH_OK"))
-    confirmed = await replacement.until(
-        lambda entry: (
-            events.kind(entry) == "harness_user_message_confirmed"
-            and fresh_command_id in entry.event.harness_user_message_confirmed.origin_command_ids
-        )
-    )
-    assert confirmed.event.harness_user_message_confirmed.origin_command_ids == [fresh_command_id]
-    assert not any(
-        command_id in entry.event.harness_user_message_confirmed.origin_command_ids
-        for entry in events.of_kind(replacement.seen, "harness_user_message_confirmed")
-    )
-    await replacement.until(events.turn_completed)
-    events.assert_contiguous([*first.seen, *replacement.seen])
+def _assert_runner_owns_state(state_dir: Path) -> None:
+    """A separate open file description must be unable to take the running owner's lock."""
+    with (state_dir / "runtime-resources.db").open("rb") as database, pytest.raises(BlockingIOError):
+        fcntl.flock(database, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 async def test_runner_sigkill_fences_an_active_native_group_before_successor_dispatch(
-    contend: Callable[[Path], Awaitable[None]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     start_runner: Callable[..., Awaitable[RunnerProcess]],
@@ -312,7 +241,7 @@ async def test_runner_sigkill_fences_an_active_native_group_before_successor_dis
     lost_turn_id = confirmed.event.harness_user_message_confirmed.turn_id
     harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
 
-    await contend(tmp_path / "state")
+    _assert_runner_owns_state(tmp_path / "state")
     assert model.request_count == 2
 
     # ``crash`` waits the actual native harness PID, not merely the dead runner or supervisor.
@@ -480,7 +409,7 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
     driver: RunnerDriver,
     tmp_path: Path,
 ) -> None:
-    """This is intentionally a real runner/harness process test, not a mocked Session method.
+    """The runner owns the state lock until it dies. Its successor must not replay uncertain input.
 
     The checkpoint is after the committed ``dispatch_planned`` record and before either native
     adapter receives the command. After process death the runner cannot tell whether dispatch
@@ -507,6 +436,7 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
         "after-dispatch-planned",
         command_id,
     )
+    _assert_runner_owns_state(tmp_path / "state")
     harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
     await first_runner.crash(harness_pids)
 
@@ -514,6 +444,10 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
     # dispatch was planned, so that payload remains unconfirmed.
     await start_runner()
     second = await driver.attach("restart-uncertain-dispatch", spec=spec, after_cursor=first.cursor)
+    lost = await second.until(events.is_kind("harness_lost"))
+    # The checkpoint pauses command dispatch, not the independent native-output reader.
+    assert lost.cursor > debug.cursor
+    assert lost.origin.source_id == debug.origin.source_id
     started = await second.until(events.is_kind("harness_started"))
     assert started.event.harness_started.resumed
     fresh_command_id = "fresh-after-uncertain-dispatch"
@@ -531,11 +465,13 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
         )
     )
     assert confirmed.event.harness_user_message_confirmed.origin_command_ids == [fresh_command_id]
+    done = await second.until(events.turn_completed)
+    assert done.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
     assert not any(
         command_id in entry.event.harness_user_message_confirmed.origin_command_ids
         for entry in events.of_kind(second.seen, "harness_user_message_confirmed")
     )
-    await second.until(events.turn_completed)
+    events.assert_contiguous([*first.seen, *second.seen])
 
 
 @pytest.mark.timeout(60)
