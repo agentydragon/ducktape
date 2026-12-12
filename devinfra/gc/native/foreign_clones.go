@@ -154,7 +154,7 @@ func cloneRoot(ctx context.Context, workspace string, trees []gitWorktree) strin
 	return root
 }
 
-func discoverForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktree, bases <-chan baseFinding) ([]foreignClone, error) {
+func discoverForeignClones(ctx context.Context, trees []gitWorktree, bases <-chan baseFinding) ([]foreignClone, error) {
 	remotes, err := remoteURLs(ctx, trees[0].path)
 	if err != nil {
 		return nil, err
@@ -543,7 +543,7 @@ func runForeignClones(ctx context.Context, repo gitRepository, trees []gitWorktr
 	if receiptErr != nil {
 		events <- gitProblem{receiptErr, false}
 	}
-	clones, err := discoverForeignClones(ctx, repo, trees, plan.cloneBases)
+	clones, err := discoverForeignClones(ctx, trees, plan.cloneBases)
 	if err != nil && ctx.Err() == nil {
 		events <- gitProblem{err, false}
 	}
