@@ -2,7 +2,7 @@ import Operations.Discover
 import EsmSplit.CoreJS.ClassAliasWindow
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ReadArgumentFrame
-import CoreJSResearch.UndefinedCall
+import EsmSplit.CoreJS.UndefinedCall
 
 open CoreJS EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
 

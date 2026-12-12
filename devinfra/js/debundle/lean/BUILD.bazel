@@ -572,6 +572,25 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_undefined_call",
+    srcs = ["EsmSplit/CoreJS/UndefinedCall.lean"],
+    module_system = True,
+    deps = [":corejs_scope"],
+)
+
+lean_proof_test(
+    name = "corejs_undefined_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.UndefinedCall"],
+    required_theorems = [
+        "CoreJS.UndefinedCall.bind_throws",
+        "CoreJS.UndefinedCall.bind_fuel",
+        "CoreJS.UndefinedCall.check?",
+        "CoreJS.UndefinedCall.methodGuard?",
+    ],
+    deps = [":corejs_undefined_call"],
+)
+
+lean_library(
     name = "corejs_schedule",
     srcs = ["EsmSplit/CoreJS/Schedule.lean"],
     module_system = True,
