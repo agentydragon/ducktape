@@ -1108,11 +1108,11 @@ the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
-`--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
-A strict authored-spec run refuses on the first refused rename. With
-`--keep-going`, each refused rename is reported and the rest are published.
-`--renames=on` without `--keep-going` refuses the run on the first refused
-rename. `--renames` is accepted with `--spec-config`.
+`--spec-config` accepts `--renames=on|off`. Renames default to `on` with
+`--keep-going` and `off` without it. With `--renames=on` and no `--keep-going`,
+the first refused rename stops the run. With [`--keep-going`](#keep-going-past-refusals),
+Operations reports each refused rename and publishes the remaining changes
+only if the surviving layout passes the publication checks.
 
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:

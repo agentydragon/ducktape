@@ -73,7 +73,7 @@ need before switching defaults.
 
 1. Check the original against the reread output under the declared host assumptions. Keep paired [CLI](certified_startup_test.mjs) and [action](materialize_publication_test.py) success and refusal tests. Cover batches and [keep-going](keep_going_test.mjs).
 2. Under the current default, an otherwise exact split that reaches an unanswered host call must fail without publishing files. The [trace-only runner](../integration/excalidraw/EditorInit/Runner.lean) can diagnose unanswered host calls.
-3. Hold the Tana and Excalidraw production ownership targets steady while closing their startup gaps. Change an existing placement when a counterexample requires it. Migrate consumers one by one. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
+3. Treat current Excalidraw placements as proposals. Review each against the [pinned v0.18.1 source](../integration/excalidraw/README.md#certified-placement) to recover readable modules with the original members and imports. Pin each consumer's promised checkpoint and host assumptions; keep a failing fixture for the first uncovered behavior and a native JS comparison. Once a consumer certifies, make any regression fail its build. Track remaining prefix-only consumers explicitly; close the gaps or narrow the stated contract with evidence.
 
 The [ECMAScript startup realm](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean)
 owns standard operations and their call continuations. Array methods register
