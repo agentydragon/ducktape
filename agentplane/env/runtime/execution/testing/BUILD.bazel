@@ -21,6 +21,7 @@ py_library(
         "//devinfra/oci",
         "//testing:container_logs",
         "//third_party/containers:debian_slim",
+        "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
