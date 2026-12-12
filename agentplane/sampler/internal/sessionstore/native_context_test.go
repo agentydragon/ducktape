@@ -125,6 +125,66 @@ func TestToolResultsResolveTranscriptProvenanceInCompactedContext(t *testing.T) 
 	}
 }
 
+func TestTurnCheckpointAfterSettlement(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := WithTurnCheckpoint(t.Context())
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := json.RawMessage(`{"type":"function_call","call_id":"checkpoint-call","name":"exec","arguments":"{}"}`)
+	if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{record}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	var original []byte
+	if err := store.DB().QueryRowContext(ctx, `SELECT b.id,b.payload FROM sampler_content b
+        JOIN sampler_context c ON c.content_id=b.id JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1`, owner.ConversationID).Scan(&id, &original); err != nil {
+		t.Fatal(err)
+	}
+	setPayload := func(payload []byte) {
+		t.Helper()
+		if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_content SET payload=$2 WHERE id=$1`, id, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPayload([]byte("unreadable"))
+	if _, err := store.Read(WithTurnCheckpoint(t.Context()), owner); err == nil {
+		t.Fatal("a new turn should reload the damaged record")
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := conversation.Transcript.FindCall("checkpoint-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cell, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishTool(ctx, owner, cell, map[string]any{}, call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Transcript.RecordCount() != conversation.Transcript.RecordCount()+1 {
+		t.Fatal("cell settlement must extend the transcript without mutating earlier reads")
+	}
+	setPayload(original)
+	if err := store.AppendInput(t.Context(), owner, "intervening input"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := store.Read(ctx, owner)
+	if err != nil || fresh.Transcript.RecordCount() != after.Transcript.RecordCount()+1 {
+		t.Fatalf("changed context head must invalidate the checkpoint: %v", err)
+	}
+}
+
 func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testing.T) {
 	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
 		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),

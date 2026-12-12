@@ -486,6 +486,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			turnCtx, cancel = context.WithCancel(ctx)
 		}
 		turnCtx = samplermetrics.WithTurn(turnCtx)
+		turnCtx = sessionstore.WithTurnCheckpoint(turnCtx)
 		var result sessionstore.TurnResult
 		if payload.GetCompact() != nil {
 			conversation, readErr := r.store.Read(turnCtx, owner)

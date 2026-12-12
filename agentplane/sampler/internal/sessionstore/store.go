@@ -135,6 +135,11 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 }
 
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
+		if source := checkpoint.Load(); source != nil && conversation.reuseNativeContexts(source) {
+			return nil
+		}
+	}
 	store := newContentDB(ctx, tx)
 	conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
 	conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
