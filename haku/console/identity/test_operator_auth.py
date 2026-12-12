@@ -17,6 +17,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -27,7 +28,7 @@ from sqlalchemy import func, select
 
 from haku.console.app import create_app
 from haku.console.config import OperatorOidcConfig
-from haku.console.conftest import TEST_OPERATOR_OIDC, console_settings
+from haku.console.conftest import TEST_OPERATOR_OIDC, StubOAuth, console_settings
 from haku.console.database_schema import OidcIdentity
 from haku.console.identity import operator_auth, operator_login_flow
 from testing.asgi import bind_http_server
@@ -51,23 +52,7 @@ def _dependency_calls(route: RouteContext) -> set[object]:
     return calls
 
 
-class _StubOAuth:
-    """The authlib registry at `/auth/callback`, doubling as its Authentik client: the code exchange
-    returns the given claims as `userinfo`, or raises the given `OAuthError`."""
-
-    def __init__(self, outcome: dict[str, str] | operator_auth.OAuthError) -> None:
-        self._outcome = outcome
-
-    def create_client(self, _name: str) -> _StubOAuth:
-        return self
-
-    async def authorize_access_token(self, _request: object) -> dict[str, object]:
-        if isinstance(self._outcome, operator_auth.OAuthError):
-            raise self._outcome
-        return {"userinfo": self._outcome}
-
-
-_MATCHING_ISSUER_OAUTH = _StubOAuth({"iss": TEST_OPERATOR_OIDC.issuer, **_OPERATOR_CLAIMS})
+_MATCHING_ISSUER_OAUTH = StubOAuth({"iss": TEST_OPERATOR_OIDC.issuer, **_OPERATOR_CLAIMS})
 
 
 @asynccontextmanager
@@ -163,8 +148,17 @@ def test_every_unsafe_api_route_has_an_explicit_admission_boundary(make_client) 
             assert operator_auth.require_operator_mutation_origin in calls, route.path
 
 
+@pytest.fixture
+def operator_clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Advance the operator clock independently of Starlette's cookie clock."""
+    clock = Mock(spec=time)
+    clock.time.return_value = int(time.time())
+    monkeypatch.setattr(operator_auth, "time", clock)
+    return clock
+
+
 def test_session_rejections_are_logged_with_distinguishing_reasons(
-    make_client, make_operator_client, caplog: pytest.LogCaptureFixture
+    make_client, make_operator_client, operator_clock: Mock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A blown absolute deadline and a cookie the browser never sent are both a bare 401 to the
     caller. The server log is the only place they can be told apart, which is what an operator
@@ -175,7 +169,8 @@ def test_session_rejections_are_logged_with_distinguishing_reasons(
         anonymous = [record.getMessage() for record in caplog.records]
 
         caplog.clear()
-        with make_operator_client(operator_session_expires_at=int(time.time()) - 90) as client:
+        with make_operator_client() as client:
+            operator_clock.time.return_value += operator_auth.OPERATOR_SESSION_MAX_AGE_SECONDS + 90
             assert client.get("/api/config").status_code == 401
         expired = [record.getMessage() for record in caplog.records]
 
@@ -200,16 +195,12 @@ def test_logout_is_an_exact_origin_post_that_clears_the_session(make_operator_cl
 
 
 def test_continuous_use_cannot_slide_operator_session_past_absolute_deadline(
-    make_operator_client, monkeypatch: pytest.MonkeyPatch
+    make_operator_client, operator_clock: Mock
 ) -> None:
-    deadline = int(time.time()) + 300
-    with make_operator_client(operator_session_expires_at=deadline) as client:
-        before_expiry = client.get("/auth/me")
-        assert before_expiry.status_code == 200
-
-        # Advance less than the middleware max_age but past the independently signed payload
-        # deadline: repeated successful use must not extend the absolute authorization lifetime.
-        monkeypatch.setattr(operator_auth.time, "time", lambda: deadline + 1)
+    with make_operator_client() as client:
+        operator_clock.time.return_value += operator_auth.OPERATOR_SESSION_MAX_AGE_SECONDS - 1
+        assert client.get("/auth/me").status_code == 200
+        operator_clock.time.return_value += 2
         assert client.get("/auth/me").status_code == 401
 
 
@@ -299,7 +290,7 @@ async def test_a_stale_attempt_restarts_the_login_once_then_explains(make_client
     """A superseded or expired attempt is ordinary — every tab bounces to login at the same time —
     so the first one restarts itself instead of dead-ending on a page the operator must click."""
     with make_client() as client:
-        client.app.state.operator_oauth = _StubOAuth(operator_auth.OAuthError(error="mismatching_state"))
+        client.app.state.operator_oauth = StubOAuth(operator_auth.OAuthError(error="mismatching_state"))
 
         restarted = client.get("/auth/callback", follow_redirects=False)
         assert restarted.status_code == 303
@@ -313,9 +304,10 @@ async def test_a_stale_attempt_restarts_the_login_once_then_explains(make_client
         assert 'href="/auth/login"' in gave_up.text
 
 
-async def test_me_reports_the_absolute_reauthentication_deadline(make_operator_client) -> None:
-    deadline = int(time.time()) + 900
-    with make_operator_client(operator_session_expires_at=deadline) as client:
+def test_me_reports_the_absolute_reauthentication_deadline(make_operator_client, operator_clock: Mock) -> None:
+    deadline = operator_clock.time.return_value + operator_auth.OPERATOR_SESSION_MAX_AGE_SECONDS
+    with make_operator_client() as client:
+        operator_clock.time.return_value += 300
         me = client.get("/auth/me")
 
     assert me.status_code == 200
@@ -329,7 +321,7 @@ async def test_callback_rejects_wrong_or_missing_verified_issuer_claim(
     claims: dict[str, str], make_client, migrated_engine
 ) -> None:
     with make_client() as client:
-        client.app.state.operator_oauth = _StubOAuth(claims)
+        client.app.state.operator_oauth = StubOAuth(claims)
         response = client.get("/auth/callback")
         me = client.get("/auth/me")
 

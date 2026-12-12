@@ -203,22 +203,18 @@ py_library(
         ":app",
         ":config",
         ":database_migrate",
+        ":settings",
         "//haku/console/identity:operator_auth",
-        "//haku/console/identity:operator_identity",
         "//testing:postgres",
         "//testing:postgres_fixtures",
+        "//testing:sqlalchemy_engines",
+        "@pypi//asyncpg",
         "@pypi//fastapi",
-        # SessionMiddleware (starlette) signs the operator session cookie with itsdangerous;
-        # operator_session_cookie mints one for tests.
-        "@pypi//itsdangerous",
+        "@pypi//httpx",
+        "@pypi//psycopg",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//sqlalchemy",
-        "@pypi//asyncpg",
-        "@pypi//psycopg",
-        "@pypi//httpx",
-        ":settings",
-        "//testing:sqlalchemy_engines",
     ],
 )
 

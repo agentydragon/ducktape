@@ -14,15 +14,11 @@ uses none of these fixtures should leave the dep off (see `tools/BUILD.bazel`).
 
 from __future__ import annotations
 
-import base64
-import json
-import time
-from collections.abc import AsyncGenerator, Callable, Generator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-import itsdangerous
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -31,8 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from haku.console.app import create_app
 from haku.console.config import OperatorIdentityConfig, OperatorOidcConfig
 from haku.console.database_migrate import apply_migrations
-from haku.console.identity.operator_auth import OPERATOR_SESSION_MAX_AGE_SECONDS, SESSION_USER_KEY
-from haku.console.identity.operator_identity import ResolvedOperatorIdentity, VerifiedExternalIdentity
+from haku.console.identity import operator_auth
 from haku.console.settings import Settings
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
@@ -52,43 +47,29 @@ from testing.sqlalchemy_engines import managed_async_engine
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//psycopg
 
-# App-owned operator auth for tests. A dummy `operator_oidc` (no live IdP needed) activates
-# SessionMiddleware + the router guards exactly as production does; tests inject the operator session
-# cookie directly rather than walking the full Authentik login (that end-to-end path is covered by
-# test_operator_auth). The retired forward-auth `x-authentik-*` headers are no longer trusted, so a
-# session is the only way to present operator identity.
-_TEST_SESSION_SECRET = "test-operator-session-secret"
-_TEST_PUBLIC_BASE_URL = "https://haku.test"
 TEST_OPERATOR_OIDC = OperatorOidcConfig(
     issuer="https://auth.test/application/o/haku-console/",
     client_id="console",
     client_secret=SecretStr("client-secret"),
-    session_secret=SecretStr(_TEST_SESSION_SECRET),
+    session_secret=SecretStr("test-operator-session-secret"),
 )
 TEST_OPERATOR_IDENTITY = OperatorIdentityConfig(trust_domain="auth.test/authentik-user-id/v1")
 
 
-def operator_session_cookie(
-    *,
-    operator_id: str,
-    identity_id: str,
-    username: str,
-    expires_at: int | None = None,
-    browser_session_id: str = "test-browser-session-id",
-) -> str:
-    """A Starlette SessionMiddleware `session` cookie for a logged-in operator, mirroring its own
-    sign format (`TimestampSigner` over base64-JSON) so a TestClient can present operator identity
-    without walking the live OIDC login."""
-    operator_session: dict[str, object] = {
-        "operator_id": operator_id,
-        "identity_id": identity_id,
-        "username": username,
-        "browser_session_id": browser_session_id,
-        "expires_at": expires_at if expires_at is not None else int(time.time()) + OPERATOR_SESSION_MAX_AGE_SECONDS,
-    }
-    session: dict[str, object] = {SESSION_USER_KEY: operator_session}
-    data = base64.b64encode(json.dumps(session).encode())
-    return itsdangerous.TimestampSigner(_TEST_SESSION_SECRET).sign(data).decode()
+class StubOAuth:
+    """The authlib registry at `/auth/callback`, doubling as its Authentik client: the code exchange
+    returns the given claims as `userinfo`, or raises the given `OAuthError`."""
+
+    def __init__(self, outcome: dict[str, str] | operator_auth.OAuthError) -> None:
+        self._outcome = outcome
+
+    def create_client(self, _name: str) -> StubOAuth:
+        return self
+
+    async def authorize_access_token(self, _request: object) -> dict[str, object]:
+        if isinstance(self._outcome, operator_auth.OAuthError):
+            raise self._outcome
+        return {"userinfo": self._outcome}
 
 
 def console_settings(migrated_db_url: str, tmp_path: Path, **overrides: Any) -> Settings:
@@ -100,22 +81,12 @@ def console_settings(migrated_db_url: str, tmp_path: Path, **overrides: Any) -> 
         "haku_ui_url": "https://haku-ui.test",
         "auth_origin": "https://auth.test",
         "database_url": SecretStr(migrated_db_url),
-        "public_base_url": _TEST_PUBLIC_BASE_URL,
+        "public_base_url": "https://haku.test",
         "operator_oidc": TEST_OPERATOR_OIDC,
         "operator_identity": TEST_OPERATOR_IDENTITY,
     }
     defaults.update(overrides)
     return Settings(**defaults)
-
-
-async def _resolve_operator_identity(app: Any, external_user_key: str) -> ResolvedOperatorIdentity:
-    """Create the same issuer-scoped browser identity that the OIDC callback would persist."""
-    return cast(
-        ResolvedOperatorIdentity,
-        await app.state.operator_identity_store.resolve_verified_identity(
-            VerifiedExternalIdentity(issuer=app.state.settings.operator_oidc.issuer, subject=external_user_key)
-        ),
-    )
 
 
 @pytest.fixture(scope="session")
@@ -163,40 +134,16 @@ def migrated_sessions(migrated_engine: AsyncEngine) -> async_sessionmaker[AsyncS
 
 
 @pytest.fixture
-def make_client(migrated_db_url: str, tmp_path: Path) -> Callable[..., Any]:
+def make_client(migrated_db_url: str, tmp_path: Path) -> Callable[..., TestClient]:
     """Build a TestClient with a migrated database and optional Settings overrides."""
 
-    @contextmanager
-    def _make(
-        *,
-        operator: bool = False,
-        operator_external_user_key: str = "operator-sub",
-        operator_username: str = "operator@example.com",
-        operator_session_expires_at: int | None = None,
-        **settings_overrides: Any,
-    ) -> Iterator[TestClient]:
-        # Every app uses production-shaped OIDC settings. `operator=True` presents an authenticated
-        # signed session; false leaves the client anonymous for authorization-boundary tests.
+    def _make(**settings_overrides: Any) -> TestClient:
         settings = console_settings(migrated_db_url, tmp_path, **settings_overrides)
         app = create_app(settings)
         # When the session cookie is Secure (https public_base_url → https_only), drive the client
         # over https so the middleware's re-signed cookie is retained and resent across requests.
         https = settings.public_base_url.startswith("https://")
-        with TestClient(app, base_url="https://testserver" if https else "http://testserver") as c:
-            if operator:
-                assert c.portal is not None
-                operator_identity = c.portal.call(_resolve_operator_identity, app, operator_external_user_key)
-                c.headers["Origin"] = settings.public_base_url.rstrip("/")
-                c.cookies.set(
-                    "session",
-                    operator_session_cookie(
-                        operator_id=str(operator_identity.operator_id),
-                        identity_id=str(operator_identity.identity_id),
-                        username=operator_username,
-                        expires_at=operator_session_expires_at,
-                    ),
-                )
-            yield c
+        return TestClient(app, base_url="https://testserver" if https else "http://testserver")
 
     return _make
 
@@ -209,14 +156,22 @@ def client(make_operator_client: Callable[..., Any]) -> Iterator[TestClient]:
 
 @pytest.fixture
 def make_operator_client(make_client: Callable[..., Any]) -> Callable[..., Any]:
-    """`make_client` with `operator=True` baked in: the app runs in the production app-owned-auth
-    mode (SessionMiddleware + active router guards) and the client carries an authenticated operator
-    session. A stable public-origin default is supplied; pass the same `Settings` overrides
-    you would to `make_client` when a test needs different values."""
+    """Let the callback resolve the identity and issue the session. Only stub the code exchange."""
 
     @contextmanager
     def _make(**settings_overrides: Any) -> Iterator[TestClient]:
-        with make_client(operator=True, **settings_overrides) as c:
+        with make_client(**settings_overrides) as c:
+            settings = c.app.state.settings
+            claims = {
+                "iss": settings.operator_oidc.issuer,
+                "sub": "operator-sub",
+                "preferred_username": "operator@example.com",
+            }
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(c.app.state, "operator_oauth", StubOAuth(claims))
+                response = c.get("/auth/callback", follow_redirects=False)
+                assert response.status_code == 303, response.text
+            c.headers["Origin"] = settings.public_base_url.rstrip("/")
             yield c
 
     return _make
