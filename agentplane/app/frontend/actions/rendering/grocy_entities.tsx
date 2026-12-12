@@ -5,13 +5,12 @@ import { z } from "zod";
 import { Line } from "../../ui/line";
 import { JsonBlock } from "../../ui/text_block";
 import { defineCallPreview, type PreviewProps } from "./entry";
-import { batchError, batchOutcome, displayRef, GROCY_BASE, grocyRequest, objectLink } from "./grocy_shared";
+import { apiId, batchOutcome, createResult, displayRef, GROCY_BASE, grocyRequest, objectLink } from "./grocy_shared";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 
 const entity = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const id = z.number().int();
-const apiId = z.union([id, z.string().regex(/^\d+$/).transform(Number)]);
 const record = z.record(z.string(), z.unknown());
 const target = z.strictObject({ entity, objectId: id });
 const update = target.extend({ body: record });
@@ -228,10 +227,7 @@ const entitiesReceipt = defineResultPreview(z.record(entity, z.array(record)), (
   </Stack>
 ));
 
-const created = z.array(
-  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() }), batchError])
-);
-function createdRows(results: z.infer<typeof created>, items?: z.infer<typeof create>["items"]) {
+function createdRows(results: z.infer<typeof createResult>, items?: z.infer<typeof create>["items"]) {
   return (
     <Stack gap={4}>
       {results.length === 0 && <Line>No creation results</Line>}
@@ -253,7 +249,7 @@ function createdRows(results: z.infer<typeof created>, items?: z.infer<typeof cr
     </Stack>
   );
 }
-const createdReceipt = defineResultPreview(created, ({ result }) => createdRows(result));
+const createdReceipt = defineResultPreview(createResult, ({ result }) => createdRows(result));
 
 function NewEntities({ args }: { args: z.infer<typeof create> }) {
   return (
@@ -362,14 +358,14 @@ export const grocyEntityRenderers: ReadonlyMap<string, ActionPresentation> = new
     "entities_create",
     {
       ...grocyRequest("Create Grocy records", create, NewEntities, createdReceipt),
-      call: defineCallPreview(create, created, ({ args, result }) => (
+      call: defineCallPreview(create, createResult, ({ args, result }) => (
         <Stack gap="sm">
           <NewEntities args={args} />
           {result && createdRows(result, result.length === args.items.length ? args.items : undefined)}
         </Stack>
       )),
       outcome: (value) => {
-        const parsed = created.safeParse(value);
+        const parsed = createResult.safeParse(value);
         return parsed.success ? batchOutcome(parsed.data) : undefined;
       },
     },

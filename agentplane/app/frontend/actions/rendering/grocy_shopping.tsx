@@ -8,8 +8,10 @@ import { defineCallPreview, defineReceiptPreview, useCompactPane } from "./entry
 import {
   batchError,
   batchOutcome,
+  createResult,
   displayRef,
   grocyRequest,
+  listArguments,
   objectLink,
   reference,
   useGrocyRequestReferences,
@@ -20,7 +22,6 @@ import { defineResultPreview, type ResultPreview } from "./result_entry";
 
 const id = z.number().int();
 const text = z.string().nullish();
-const listArguments = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const selectList = z.strictObject({ shopping_list: reference });
 const getList = z.object({
   name: z.string(),
@@ -339,9 +340,7 @@ const shoppingLists = defineResultPreview(
   )
 );
 const createLists = z.strictObject({ items: z.array(z.strictObject({ name: z.string(), description: text })) });
-const createdList = z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() });
-const createdLists = z.array(z.union([createdList, batchError]));
-function createdReceipt(rows: z.infer<typeof createdLists>, names?: readonly string[]) {
+function createdReceipt(rows: z.infer<typeof createResult>, names?: readonly string[]) {
   return (
     <Stack gap={4}>
       {rows.length === 0 && <Line>No shopping list results</Line>}
@@ -472,7 +471,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
         "Create Grocy shopping lists",
         createLists,
         NewLists,
-        defineResultPreview(createdLists, ({ result }) => createdReceipt(result)),
+        defineResultPreview(createResult, ({ result }) => createdReceipt(result)),
         ({ args }) =>
           canReviewNewListCompactly(args) ? (
             <NewLists args={args} />
@@ -487,7 +486,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
       ),
       offersCardDecisionButtons: canReviewNewListCompactly,
       compactCardExpands: (args) => !canReviewNewListCompactly(args),
-      call: defineCallPreview(createLists, createdLists, ({ args, result }) => (
+      call: defineCallPreview(createLists, createResult, ({ args, result }) => (
         <Stack gap="sm">
           <NewLists args={args} />
           {result &&
@@ -498,7 +497,7 @@ export const grocyShoppingRenderers: ReadonlyMap<string, ActionPresentation> = n
         </Stack>
       )),
       outcome: (value) => {
-        const parsed = createdLists.safeParse(value);
+        const parsed = createResult.safeParse(value);
         return parsed.success ? batchOutcome(parsed.data) : undefined;
       },
     },

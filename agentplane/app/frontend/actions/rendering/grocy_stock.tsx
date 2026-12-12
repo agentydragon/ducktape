@@ -4,13 +4,12 @@ import { z } from "zod";
 
 import { Line } from "../../ui/line";
 import { definePreview, defineReceiptPreview } from "./entry";
-import { batchError, batchOutcome, displayRef, grocyRequest, objectLink, reference } from "./grocy_shared";
+import { apiId, batchError, batchOutcome, displayRef, grocyRequest, objectLink, reference } from "./grocy_shared";
 import type { ActionPresentation } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 const id = z.number().int();
-const apiId = z.union([id, z.string().regex(/^\d+$/).transform(Number)]);
 const apiAmount = z.union([
   z.number(),
   z

@@ -10,6 +10,10 @@ import type { ActionOutcome, ActionPresentation } from "./presentation";
 import type { ResultPreview } from "./result_entry";
 
 export const GROCY_BASE: string = "https://grocy-sf.allegedly.works";
+export const listArguments: z.ZodType<{ detail?: "brief" | "full" }> = z.strictObject({
+  detail: z.enum(["brief", "full"]).optional(),
+});
+export const apiId: z.ZodType<number> = z.union([z.number().int(), z.string().regex(/^\d+$/).transform(Number)]);
 export const reference: z.ZodType<string | number> = z.union([z.number().int(), z.string()]);
 
 export function objectLink(path: string, id: number, name: string): JSX.Element {
@@ -68,6 +72,11 @@ export const batchError: z.ZodType<{ kind: "error"; error: string }> = z.strictO
   kind: z.literal("error"),
   error: z.string(),
 });
+type Creation = { kind: "ok"; created_object_id?: number | null } | z.infer<typeof batchError>;
+export const createResult: z.ZodType<Creation[]> = z.array(
+  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: z.number().int().nullish() }), batchError])
+);
+
 export function batchOutcome(rows: { kind: "ok" | "error" }[]): ActionOutcome | undefined {
   const failures = rows.filter((row) => row.kind === "error").length;
   return failures === 0
