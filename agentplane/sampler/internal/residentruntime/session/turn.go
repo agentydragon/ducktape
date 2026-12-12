@@ -149,16 +149,12 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "unsupported model tool encoding", "call": call}}
 			}
 			content := []protocol.ContentPart{{Type: "input_text", Text: unsupportedToolCallMessage(*call)}}
-			notDispatched := false
-			intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call, Dispatched: &notDispatched}, nil, nil)
+			intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call, Dispatched: new(false)}, nil, nil)
 			if err != nil {
 				return "", err
 			}
-			result := map[string]any{
-				"call_id": call.CallID, "output": content,
-				"success": false, "dispatched": false,
-			}
-			if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
+			result := sessionstore.ToolResult{Output: content, Success: new(false), Dispatched: new(false)}
+			if err := r.store.FinishTool(ctx, owner, intentID, *call, result); err != nil {
 				return "", err
 			}
 			return sessionstore.TurnCell, nil
@@ -171,16 +167,16 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return "", err
 		}
 		content, err := live.code.Execute(ctx, *call)
-		result := map[string]any{"call_id": call.CallID}
+		result := sessionstore.ToolResult{Output: content}
 		if err != nil {
 			var preparation *execPreparationError
 			var hostError *codemode.ResponseError
 			switch {
 			case errors.As(err, &preparation):
-				content = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
+				result.Output = []protocol.ContentPart{{Type: "input_text", Text: preparation.Error()}}
 			case errors.As(err, &hostError) && hostError.Phase == codemode.OperationResponsePhase:
-				content = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
-				result["code_mode_host_response"] = hostError.Evidence()
+				result.Output = []protocol.ContentPart{{Type: "input_text", Text: hostError.Message}}
+				result.CodeModeHostResponse = hostError.Evidence()
 			default:
 				var known *protocol.KnownFailureError
 				if errors.As(err, &known) {
@@ -190,10 +186,9 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 				}
 				return "", err
 			}
-			result["success"] = false
+			result.Success = new(false)
 		}
-		result["output"] = content
-		if err := r.store.FinishTool(ctx, owner, intentID, result, *call, content); err != nil {
+		if err := r.store.FinishTool(ctx, owner, intentID, *call, result); err != nil {
 			return "", err
 		}
 		return sessionstore.TurnCell, nil

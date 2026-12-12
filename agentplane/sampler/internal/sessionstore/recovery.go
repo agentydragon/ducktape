@@ -77,6 +77,16 @@ func lostCellCallMessage(nested []lostIntent) string {
 	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; recreate required state in a new exec cell."
 }
 
+// Recovery has no completed cell boundary to cite. Pair the same failure with
+// the call in model context and in the Session journal, in the recovery transaction.
+func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, call protocol.ToolInvocation, message string) error {
+	output := []protocol.ContentPart{{Type: "input_text", Text: message}}
+	if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
+		return err
+	}
+	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)
+}
+
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
 // not this runtime's, or an older owner generation left an intent or cell unresolved, it settles
 // that work under the current owner fence instead of blocking: every unresolved intent is
@@ -238,17 +248,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if lostCellCalls[call.CallID] {
 				text = lostCellCallMessage(nested)
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: text}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, text); err != nil {
 				return err
 			}
 			changed = true
@@ -502,17 +502,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			if call.CallID == rejectedCallID {
 				message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
 			}
-			output := []protocol.ContentPart{{Type: "input_text", Text: message}}
-			if err := conversation.appendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
-				return err
-			}
-			encoded, err := json.Marshal(output)
-			if err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ItemCompleted{ItemCompleted: &eventpb.ItemCompleted{
-				ItemId: call.CallID, Outcome: &eventpb.ItemCompleted_Tool{Tool: &eventpb.ToolResult{Output: protocol.DisplayText(string(encoded)), Succeeded: false}},
-			}}}); err != nil {
+			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
 				return err
 			}
 		}

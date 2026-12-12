@@ -136,9 +136,24 @@ func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result
 	})
 }
 
-func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, result map[string]any, call protocol.ToolInvocation, output []protocol.ContentPart) error {
-	return s.finish(ctx, owner, intentID, result, nil, nil, func(c *Conversation) error {
-		return c.appendToolResult(call, output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
+// ToolResult retains the cell boundary's optional flags. An absent success
+// means success, while dispatched is only recorded when the caller knows it.
+type ToolResult struct {
+	CodeModeHostResponse map[string]any         `json:"code_mode_host_response,omitempty"`
+	Dispatched           *bool                  `json:"dispatched,omitempty"`
+	Output               []protocol.ContentPart `json:"output"`
+	Success              *bool                  `json:"success,omitempty"`
+}
+
+type cellResult struct {
+	CallID string `json:"call_id"`
+	ToolResult
+}
+
+func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult) error {
+	evidence := cellResult{CallID: call.CallID, ToolResult: result}
+	return s.finish(ctx, owner, intentID, evidence, nil, nil, func(c *Conversation) error {
+		return c.appendToolResult(call, result.Output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
 	})
 }
 

@@ -13,7 +13,6 @@ import (
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
@@ -767,8 +766,10 @@ func assertToolResultSucceeded(t *testing.T, store *sessionstore.Store, owner se
 		if completed == nil || completed.GetItemId() != callID {
 			continue
 		}
-		tool, ok := completed.GetOutcome().(*eventpb.ItemCompleted_Tool)
-		if !ok || tool.Tool.GetSucceeded() != want {
+		if len(entry.GetEvent().GetSourceSequences()) == 0 {
+			t.Fatalf("tool result for %q has no cell result evidence", callID)
+		}
+		if completed.GetTool() == nil || completed.GetTool().GetSucceeded() != want {
 			t.Fatalf("tool result for %q = %+v, want succeeded=%t", callID, completed.GetOutcome(), want)
 		}
 		return

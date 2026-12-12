@@ -165,7 +165,8 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishTool(ctx, owner, cell, map[string]any{}, call, []protocol.ContentPart{{Type: "input_text", Text: "result"}}); err != nil {
+	toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "result"}}}
+	if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
 		t.Fatal(err)
 	}
 	after, err := store.Read(ctx, owner)
@@ -229,7 +230,8 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := store.FinishTool(ctx, owner, cell, map[string]any{}, call, []protocol.ContentPart{{Type: "input_text", Text: "yielded live-cell"}}); err != nil {
+			toolResult := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "yielded live-cell"}}}
+			if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
 				t.Fatal(err)
 			}
 			conversation, err = store.Read(ctx, owner)
