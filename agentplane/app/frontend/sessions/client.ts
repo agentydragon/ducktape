@@ -1,4 +1,4 @@
-import { create, fromJson, toJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, toJson, toJsonString, type JsonValue, type MessageShape } from "@bufbuild/protobuf";
 
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
@@ -36,20 +36,13 @@ import {
 import {
   BatchGetDispatchesResponseSchema,
   type BatchGetDispatchesResponse_Result,
-  ChangeModelRequestSchema,
-  ChangeModelResponseSchema,
-  ChangeReasoningEffortRequestSchema,
-  ChangeReasoningEffortResponseSchema,
   DeliveryState,
   DispatchSchema,
+  SessionDispatcher,
   GetDispatchResponseSchema,
   ListSessionDispatchesResponseSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
-  InterruptTurnRequestSchema,
-  InterruptTurnResponseSchema,
-  SubmitInputRequestSchema,
-  SubmitInputResponseSchema,
   type Dispatch,
   type Session,
   ListHistoricalThreadsResponseSchema,
@@ -224,8 +217,6 @@ export async function threadNativeFrames(
 /** An explicit Dispatcher rejection of this request, not a durable admission receipt. */
 export class CommandSubmissionRefused extends Error {}
 
-export type CommandSubmission = { kind: "dispatch"; dispatch: Dispatch };
-
 const deliveryStateNumbers = new Set(
   Object.values(DeliveryState).filter((value) => typeof value === "number") as number[]
 );
@@ -286,9 +277,17 @@ export function savedInterruptResultFromJson(value: unknown): Dispatch {
   return decodeDispatchFromJson(value, false);
 }
 
+type CommandMethod = (typeof SessionDispatcher.method)[
+  "submitInput" | "changeModel" | "changeReasoningEffort" | "interruptTurn"];
+
 /** A timeout, lost response, stale destination, or missing Sandbox does not prove an earlier
  * attempt was never admitted. Only invariant/auth rejections are known refusals. */
-async function dispatcherCommand(path: string, body: string): Promise<JsonValue> {
+async function dispatcherCommand(
+  method: CommandMethod,
+  request: MessageShape<CommandMethod["input"]>
+): Promise<Dispatch> {
+  const path = `/sessions/${encodeURIComponent(request.sessionId)}:${method.localName}`;
+  const body = facadeBody(toJson(method.input, request), "sessionId");
   let response: Response;
   try {
     response = await sessionDispatcherClient.post(path, body);
@@ -305,7 +304,8 @@ async function dispatcherCommand(path: string, body: string): Promise<JsonValue>
     throw new Error(`Command admission unconfirmed: ${error.message}`);
   }
   if (value === null) throw new Error("Command receipt could not be verified: empty Dispatcher response");
-  return value;
+  const receipt = fromJson(method.output, normalizeDispatchResponseJson(value));
+  return confirmedDispatch(receipt.dispatch, request.sessionId, request.commandId);
 }
 
 function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, commandId: string): Dispatch {
@@ -402,64 +402,24 @@ export function getDispatch(threadId: string, commandId: string, signal?: AbortS
   );
 }
 
-export async function submitInput(threadId: string, commandId: string, text: string): Promise<CommandSubmission> {
-  const request = create(SubmitInputRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    text,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:submitInput`,
-    facadeBody(toJson(SubmitInputRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(SubmitInputResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.submitInput;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, text }));
 }
 
-export async function changeModel(threadId: string, commandId: string, model: string): Promise<CommandSubmission> {
-  const request = create(ChangeModelRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    model,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:changeModel`,
-    facadeBody(toJson(ChangeModelRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(ChangeModelResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function changeModel(threadId: string, commandId: string, model: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.changeModel;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, model }));
 }
 
-export async function changeReasoningEffort(
-  threadId: string,
-  commandId: string,
-  effort: string
-): Promise<CommandSubmission> {
-  const request = create(ChangeReasoningEffortRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    effort,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:changeReasoningEffort`,
-    facadeBody(toJson(ChangeReasoningEffortRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(ChangeReasoningEffortResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function changeReasoningEffort(threadId: string, commandId: string, effort: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.changeReasoningEffort;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, effort }));
 }
 
-export async function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<CommandSubmission> {
-  const request = create(InterruptTurnRequestSchema, {
-    sessionId: threadId,
-    commandId,
-    turnId,
-  });
-  const value = await dispatcherCommand(
-    `/sessions/${encodeURIComponent(threadId)}:interruptTurn`,
-    facadeBody(toJson(InterruptTurnRequestSchema, request), "sessionId")
-  );
-  const response = fromJson(InterruptTurnResponseSchema, normalizeDispatchResponseJson(value));
-  return { kind: "dispatch", dispatch: confirmedDispatch(response.dispatch, threadId, commandId) };
+export async function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<Dispatch> {
+  const method = SessionDispatcher.method.interruptTurn;
+  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, turnId }));
 }
 
 /** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */

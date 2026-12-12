@@ -41,6 +41,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import {
   ListSessionDispatchesResponseSchema,
   DeliveryState,
+  type Dispatch,
   SessionSchema,
   SessionStatus_Materialization,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -48,7 +49,6 @@ import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import * as appConfigClient from "../app_config/client";
 import {
-  type CommandSubmission,
   dispatchFromJson,
   submitInput,
   changeModel,
@@ -1471,21 +1471,18 @@ function admission(value: Command): EventEntry {
   });
 }
 
-async function admit(_threadId: string, commandId: string, text: string): Promise<CommandSubmission> {
+async function admit(_threadId: string, commandId: string, text: string): Promise<Dispatch> {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text } },
   });
-  return {
-    kind: "dispatch",
-    dispatch: dispatchFromJson({
-      commandId,
-      sessionId: THREAD.metadata.threadId,
-      ...COMMAND_TARGET,
-      state: "DELIVERY_STATE_RUNNER_ADMITTED",
-      admission: toJson(EventEntrySchema, admission(command)),
-    }),
-  };
+  return dispatchFromJson({
+    commandId,
+    sessionId: THREAD.metadata.threadId,
+    ...COMMAND_TARGET,
+    state: "DELIVERY_STATE_RUNNER_ADMITTED",
+    admission: toJson(EventEntrySchema, admission(command)),
+  });
 }
 
 function sentIds(): string[] {
@@ -1560,9 +1557,8 @@ it.each([
 ])("shows a queued Dispatcher receipt for %s without offering a retry", async (reason, expectedLabel) => {
   const queued = message("queued-by-dispatcher");
   new LocalCommands(THREAD.metadata.threadId).remember(queued);
-  vi.mocked(submitInput).mockResolvedValue({
-    kind: "dispatch",
-    dispatch: dispatchFromJson({
+  vi.mocked(submitInput).mockResolvedValue(
+    dispatchFromJson({
       commandId: queued.commandId,
       sessionId: THREAD.metadata.threadId,
       ...COMMAND_TARGET,
@@ -1570,8 +1566,8 @@ it.each([
       reason,
       updatedAt: "2026-10-14T12:00:00Z",
       admission: null,
-    }),
-  });
+    })
+  );
   const container = await render();
   const row = pendingRow(container, queued.commandId);
   expect(row.querySelector('[data-stage="queued"]')).not.toBeNull();
@@ -1596,7 +1592,7 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
     updatedAt: "2026-10-14T12:00:00Z",
     admission: null,
   });
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch });
+  vi.mocked(submitInput).mockResolvedValue(dispatch);
 
   const container = await render();
   const row = pendingRow(container, failed.commandId);
@@ -2350,7 +2346,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch: queued });
+  vi.mocked(submitInput).mockResolvedValue(queued);
 
   const container = await render();
   expect(progressLabel(container, waiting.commandId)).toBe("Sandbox is not ready; message is queued");
@@ -2377,7 +2373,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
     "sandbox_not_ready",
     "2026-10-17T12:26:30Z"
   );
-  vi.mocked(submitInput).mockResolvedValue({ kind: "dispatch", dispatch: queued });
+  vi.mocked(submitInput).mockResolvedValue(queued);
 
   await render();
   const watch = await openedWatch();
@@ -2392,15 +2388,14 @@ it("follows the dispatches of queued commands only until they settle", async () 
 it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {
   const waiting = message("row-deleted-with-sandbox");
   new LocalCommands(THREAD.metadata.threadId).remember(waiting);
-  vi.mocked(submitInput).mockResolvedValue({
-    kind: "dispatch",
-    dispatch: dispatchReceipt(
+  vi.mocked(submitInput).mockResolvedValue(
+    dispatchReceipt(
       waiting.commandId,
       "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
       "sandbox_not_ready",
       "2026-10-17T12:26:30Z"
-    ),
-  });
+    )
+  );
 
   const container = await render();
   await sendDispatches([]);
