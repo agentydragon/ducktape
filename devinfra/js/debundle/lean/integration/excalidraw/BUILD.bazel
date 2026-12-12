@@ -660,6 +660,7 @@ executable_test(
 lean_library(
     name = "registration_world",
     srcs = ["EditorInit/RegistrationWorld.lean"],
+    module_system = True,
     deps = [":editor_init_page"],
 )
 

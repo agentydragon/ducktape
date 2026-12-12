@@ -1,5 +1,7 @@
-import Operations.SelectorCandidates
-import NativeJs.Parser
+module
+
+meta import Operations.SelectorCandidates
+meta import NativeJs.Parser
 
 open ESTree
 open EsmSplit.Approaches.Operations.AuthoredSpec

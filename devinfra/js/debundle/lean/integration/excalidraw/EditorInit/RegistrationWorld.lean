@@ -1,4 +1,6 @@
-import EditorInit.Page
+module
+
+public import EditorInit.Page
 
 /-! A diagnostic embedding for one physical, anonymous Error capture. The
 constructor is dispatched by the evaluator. The window slot starts absent;

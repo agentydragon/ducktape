@@ -386,6 +386,7 @@ lean_proof_test(
 lean_library(
     name = "translate_module",
     srcs = ["EsmSplit/Translate.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":cli",
@@ -400,6 +401,7 @@ lean_library(
 lean_library(
     name = "translate_main",
     srcs = ["EsmSplit/TranslateMain.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [":translate_module"],
 )
@@ -421,6 +423,7 @@ lean_library(
     srcs = [
         "EsmSplit/LowerMain.lean",
     ],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":cli",
@@ -2997,6 +3000,7 @@ lean_library(
     testonly = True,
     # The existing proofs reduce private String.toNat? definitions.
     srcs = ["ReachabilityExamples.lean"],
+    module_system = True,
     deps = [":corejs_request_frame"],
 )
 
@@ -3456,6 +3460,8 @@ lean_library(
     name = "exact_literal_move_fixture",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ExactLiteralMoveFixture.lean"],
+    module_system = True,
+    public_meta_deps = [":exact_literal_move"],
     deps = [":exact_literal_move"],
 )
 

@@ -1,7 +1,9 @@
-import EsmSplit.Cli
-import EsmSplit.ESTree.Decode
-import EsmSplit.Effects
-import EsmSplit.TranslateInput
+module
+
+public import EsmSplit.Cli
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.Effects
+public import EsmSplit.TranslateInput
 
 open Lean Lower Effects
 

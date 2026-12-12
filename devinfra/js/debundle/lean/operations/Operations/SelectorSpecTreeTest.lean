@@ -1,4 +1,6 @@
-import Operations.SelectorSpecTree
+module
+
+meta import Operations.SelectorSpecTree
 
 open EsmSplit.Approaches.Operations.AuthoredSpec
 

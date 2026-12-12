@@ -1,4 +1,6 @@
-import Operations.SelectorSpec
+module
+
+public import Operations.SelectorSpec
 
 /-! Load authored module files by their configured chunk roots. The returned
 order is deterministic and matches the Rust spec tree's chunk/module ordering. -/

@@ -1,4 +1,6 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
 
 namespace CoreJS
 

@@ -1386,6 +1386,7 @@ lean_library(
     name = "operations_selector_spec_tree",
     testonly = False,
     srcs = ["Operations/SelectorSpecTree.lean"],
+    module_system = True,
     deps = [":operations_selector_spec"],
 )
 
@@ -1393,6 +1394,7 @@ lean_library(
     name = "operations_selector_candidates",
     testonly = False,
     srcs = ["Operations/SelectorCandidates.lean"],
+    module_system = True,
     deps = [
         ":operations_selector_spec",
         "//devinfra/js/debundle/lean:lower_module",
@@ -1411,6 +1413,8 @@ lean_library(
 executable_test(
     name = "operations_selector_candidates_test",
     src = "Operations/SelectorCandidatesTest.lean",
+    meta_deps = [":operations_selector_candidates"],
+    module_system = True,
     deps = [":operations_selector_candidates"],
 )
 
@@ -1426,6 +1430,8 @@ executable_test(
 executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
+    meta_deps = [":operations_selector_spec_tree"],
+    module_system = True,
     deps = [":operations_selector_spec_tree"],
 )
 

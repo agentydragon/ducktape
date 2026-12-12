@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ExactLiteralMove
+module
+
+public meta import EsmSplit.CoreJS.ExactLiteralMove
+
+@[expose] public section
 
 namespace CoreJS.ExactLiteralMove
 
@@ -118,7 +122,7 @@ theorem sameExports (a b : Literal) : LinkedBehavior.SameExports (source a b) (o
     rw [(outputLink w [] a b).equation]
     rfl
 
-private def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
+def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
   match r with
   | .throw value state =>
     some (value, (state.cellAt ⟨1, 0⟩).bind (·.value), (state.cellAt ⟨2, 0⟩).bind (·.value))
@@ -144,7 +148,7 @@ theorem throw_after_swap :
 theorem read_not_admitted (value : Literal) : decl "b" value ≠ .decl .const "b" (.var "a") := by
   cases value <;> simp [decl, Literal.expr]
 
-private def ending (r : Res World.probe Unit) : String :=
+def ending (r : Res World.probe Unit) : String :=
   match r with
   | .ok .. => "normal"
   | .throw (.error .reference message) _ => message
@@ -172,3 +176,5 @@ end AuthoredFixture
 
 
 end CoreJS.ExactLiteralMove
+
+end
