@@ -234,38 +234,14 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		if err != nil {
 			return err
 		}
-		if unresolved || liveCell || liveProcess {
-			result := map[string]any{"status": IntentResultRejected, "not_dispatched": []any{}}
-			maps.Copy(result, failure.Evidence)
-			wire, err := marshal(result)
+		// Keep the pending intent for recovery while other effects may still be live.
+		outputs := []map[string]any{}
+		if !unresolved && !liveCell && !liveProcess {
+			outputs, err = settlePendingCalls(conversation, func(call protocol.ToolInvocation) string { return "Not dispatched because the turn failed." })
 			if err != nil {
 				return err
 			}
-			if err := settleIntentResult(ctx, tx, intentID, wire); err != nil {
-				return err
-			}
-			conversation.Stopped = true
-			if err := s.updateConversation(ctx, tx, conversation); err != nil {
-				return err
-			}
-			session, err := sessionForConversation(ctx, tx, conversation.ID)
-			if err != nil {
-				return err
-			}
-			if err := s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_REJECTED, result); err != nil {
-				return err
-			}
-			if err := s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure); err != nil {
-				return err
-			}
-			if intent.Kind == IntentSampling && (conversation.Pending == nil || conversation.Pending.ID != intentID) {
-				return deleteSamplingRecoveryProjection(ctx, tx, intentID)
-			}
-			return nil
-		}
-		outputs, err := settlePendingCalls(conversation, func(call protocol.ToolInvocation) string { return "Not dispatched because the turn failed." })
-		if err != nil {
-			return err
+			conversation.Pending = nil
 		}
 		result := map[string]any{"status": IntentResultRejected, "not_dispatched": outputs}
 		maps.Copy(result, failure.Evidence)
@@ -278,7 +254,6 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		}
 
 		conversation.Stopped = true
-		conversation.Pending = nil
 		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
@@ -292,7 +267,7 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		if err := s.settleFailure(ctx, tx, conversation, session, session.ActiveCommand, failure); err != nil {
 			return err
 		}
-		if intent.Kind == IntentSampling {
+		if intent.Kind == IntentSampling && (conversation.Pending == nil || conversation.Pending.ID != intentID) {
 			return deleteSamplingRecoveryProjection(ctx, tx, intentID)
 		}
 		return nil
