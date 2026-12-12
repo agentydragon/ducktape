@@ -27,7 +27,9 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 		Claims: sandboxclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
-	methods, err := WithTemplateWriters(fixtureMethods(t), []string{templateWriter})
+	callers := fixtureCallers()
+	callers.TemplateWriters = []string{templateWriter}
+	methods, err := callers.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
