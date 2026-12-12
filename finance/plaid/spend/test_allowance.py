@@ -24,6 +24,7 @@ from finance.plaid.spend.allowance import (
     matching_rule,
     month_anniversary,
     prepare_accounting,
+    resolve_reversal_pairs,
 )
 from finance.plaid.spend.configuration import SpendConfiguration, load_configuration
 from finance.plaid.spend.counterparty import PlaidCounterparty
@@ -795,14 +796,14 @@ def test_one_off_scope_is_validated_from_its_condition():
 
 
 @pytest.fixture(scope="module")
-def one_off_configuration(runfiles: Runfiles) -> Path:
-    return runfiles.root() / "ducktape/finance/plaid/spend/one-off-configuration.yaml"
+def example_policy(runfiles: Runfiles) -> Path:
+    return runfiles.root() / "ducktape/finance/plaid/spend/example-spend-policy.yaml"
 
 
-def test_configuration_preserves_financial_yaml_decimal_tokens(one_off_configuration: Path, tmp_path: Path) -> None:
+def test_configuration_preserves_financial_yaml_decimal_tokens(example_policy: Path, tmp_path: Path) -> None:
     policy = tmp_path / "policy.yaml"
     policy.write_text(
-        one_off_configuration.read_text()
+        example_policy.read_text()
         + """
 sustainability:
   portfolio:
@@ -827,20 +828,37 @@ sustainability:
     assert correction.value_multiplier == Decimal("1.00000000000000000000000000001")
 
 
-def test_one_off_yaml_round_trip(one_off_configuration: Path):
-    loaded = load_configuration(one_off_configuration)
+def test_example_policy_round_trip_and_hotel_exception(example_policy: Path) -> None:
+    loaded = load_configuration(example_policy)
+    assert SpendConfiguration.model_validate(loaded.model_dump(mode="json")) == loaded
     parsed = loaded.allowance
     assert parsed is not None
-    assert [rule.id for rule in parsed.rules] == ["example-hotel-2026-06-04", None]
-    assert [rule.scope for rule in parsed.rules] == [RuleScope.ONE_OFF, RuleScope.PATTERN]
-    assert SpendConfiguration.model_validate(loaded.model_dump(mode="json")) == loaded
-    assert load_configuration(one_off_configuration) == loaded
-    assert parsed.rules[0].description is not None
-    assert parsed.rules[0].description.startswith("Confirmed example")
+
+    stay = {"name": "EXAMPLE HOTEL", "amount": Decimal("2430.78"), "date": "2026-06-04"}
+    rule = matching_rule(stay, parsed.rules)
+    assert rule is not None
+    assert (rule.id, rule.scope, rule.kind) == ("example-hotel-2026-06-04", RuleScope.ONE_OFF, Kind.FIXED)
+    assert rule.description is not None
+    assert rule.description.startswith("Confirmed example")
+    for change in ({"date": "2026-06-05"}, {"amount": Decimal("2430.79")}):
+        pattern = matching_rule(stay | change, parsed.rules)
+        assert pattern is not None
+        assert (pattern.scope, pattern.kind) == (RuleScope.PATTERN, Kind.FLEXIBLE)
 
 
-if __name__ == "__main__":
-    pytest_bazel.main()
+def test_example_policy_resolves_the_full_reversal(example_policy: Path) -> None:
+    policy = load_configuration(example_policy).allowance
+    assert policy is not None
+    account = "example-credit-id"
+    original = row("2026-02-10", 45).model_copy(
+        update={"account_id": account, "merchant_name": "EXAMPLE ORIGINAL SHOP"}
+    )
+    reversal = row("2026-02-12", -45).model_copy(update={"account_id": account, "name": "EXAMPLE SHOP REVERSAL"})
+    resolved = resolve_reversal_pairs(policy, [original, reversal], time_zone=ZoneInfo("UTC"), today=date(2026, 2, 12))
+    assert {key: pair.id for key, pair in resolved.pairs_by_transaction.items()} == {
+        (account, original.transaction_id): "example-full-reversal",
+        (account, reversal.transaction_id): "example-full-reversal",
+    }
 
 
 def test_transaction_and_sparse_mapping_use_the_same_classification_facts() -> None:
@@ -919,3 +937,7 @@ def test_first_matching_rule_wins_with_normalized_facts() -> None:
 def test_condition_boundaries(condition: Condition, facts: dict[str, object], expected: bool) -> None:
     rule = Rule(condition=condition, kind=Kind.FLEXIBLE)
     assert (matching_rule(facts, [rule]) is rule) is expected
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

@@ -197,7 +197,7 @@ py_test(
 py_test(
     name = "test_allowance",
     srcs = ["test_allowance.py"],
-    data = ["one-off-configuration.yaml"],
+    data = ["example-spend-policy.yaml"],
     deps = [
         ":allowance",
         ":configuration",
