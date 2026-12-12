@@ -9,6 +9,11 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
 
+def ref_oid(repo: Path, ref: str = "HEAD") -> str:
+    """Resolve one revision in a test repository to its full object ID."""
+    return git(repo, "rev-parse", "--verify", ref).strip()
+
+
 def configure_git_author(repo: Path) -> None:
     """Set a local test identity and disable signing in a disposable checkout."""
     git(repo, "config", "--local", "user.name", "Test Author")
