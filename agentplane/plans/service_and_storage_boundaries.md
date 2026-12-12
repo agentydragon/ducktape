@@ -35,7 +35,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 ### Open design questions
 
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
-- After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
+- How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
@@ -43,7 +43,6 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
 - Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
-- Should a Git declaration resolve a name to a UID once, or on every reconcile so that it follows a reused name? The operator tentatively prefers every reconcile. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)
 - Should every delete follow one rule per kind of link: cascade what it owns, refuse or revoke what uses it, refuse while configuration names it, and keep attribution? [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
 - Should deleting a PolicySet, EgressCredential or KubernetesRoleSet that others name be refused, cascade, or stay allowed? [Catalog references](#where-a-name-is-the-durable-reference) · [Task](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does)
 
@@ -276,8 +275,23 @@ retention and operating costs. Record which deployments need each dependency whe
 The operator, December 5: "i think we should maybe add a whole facet of the architecture review
 doc - deciding consistent policy / policies on how deletions should work with linked objects and
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
-kinds and proposes one rule per kind. None of it is decided. Traced on `devel` at ba306a4d from
-code.
+kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
+
+### Stuck Sessions and Sandboxes
+
+[Staging evidence and prior incidents](staging_wedges.md)
+
+On 2026-12-11 the operator reported several stuck Sessions and Sandboxes in the app.
+The [one-off cleanup](staging_wedges.md#one-off-cleanup) found two failed Sessions still open
+on a deleted Sandbox and no pending Sandbox deletion. For each example, compare what the app
+offers with the state each service reports. Identify the requested transition, what prevents
+progress, who can retry it and what the operator can safely do if that owner never returns.
+
+Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
+combinations should be allowed, which can be temporary and which must have a recovery path.
+For example, today a Session can be open after its required Environment has been deleted.
+[Whether to refuse deletion, confirm it or stop dependent Sessions](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
+is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
 
 ### What each delete does today
 
@@ -288,7 +302,7 @@ code.
 | Identity                                       | A Sandbox, an open Session or a bound Connection                              | Delete refused through [claims](#when-is-a-distributed-identity-claim-worth-keeping). A closed Session still holds its claim.                                                                                                                           |
 | Identity                                       | History, Action requests, mailbox senders, Sessions whose Sandbox was deleted | Keep the UID; reads still work.                                                                                                                                                                                                                         |
 | Identity                                       | Its Crossplane declaration                                                    | The declaration's finalizer waits while the delete is refused.                                                                                                                                                                                          |
-| Sandbox                                        | Pod or VM, state PVC, WorkloadCredential and certificates                     | Removed before its finalizer clears, or by Kubernetes owner references.                                                                                                                                                                                 |
+| Sandbox                                        | Pod or VM, state PVC, WorkloadCredential and certificates                     | The controller waits for workload removal, deletes storage, revokes the credential and removes the Sandbox row.                                                                                                                                         |
 | Sandbox                                        | PolicySets and PolicyBindings it owns (launcher grants)                       | Removed by the Policy Controller's next owner sweep, after the Sandbox is gone.                                                                                                                                                                         |
 | Sandbox                                        | Its running workload                                                          | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                          |
 | Sandbox                                        | Sessions hosted on it                                                         | Allowed. Queued commands fail and claims are released, but admission stays open and entries wait unannounced ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)). |
@@ -299,7 +313,7 @@ code.
 | Connection                                     |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                 |
 | Session                                        |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                        |
 
-[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox finalizer](../environments/internal/controller/controller.go) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
+[`DeleteIdentity`](../policy_controller/internal/rpc/identities.go) · [Owner sweep](../policy_controller/internal/controller/database.go) · [Sandbox deletion](../environments/SPEC.md#deletion) · [`EndSandbox`](../session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
 
 ### Four kinds of link
 
@@ -374,6 +388,33 @@ Showing deactivated Identities would take:
 Either live-use rule fits. Under refuse, the Identity is deactivated once its users let go; under
 revoke, at once. Attribution links then resolve to the deactivated record instead of to nothing.
 Environments could keep deactivated records the same way once theirs move to the database.
+
+### Which operations assume the caller runs in a Sandbox?
+
+**Direction, December 11.** Identify a message sender by the authenticated Identity UID.
+A Sandbox can tell the recipient where the sender ran. It should be optional provenance.
+Two Sandboxes can share one Identity, and an Identity can act without either. Never infer
+an old sender UID from a current name or let a caller supply its own verified provenance.
+
+Audit these assumptions separately.
+
+- **Sender.** [Dispatcher admission](../session_dispatcher/dispatcher/mailbox.go) requires
+  a Sandbox controller owner even for same-Identity messages. The service append path,
+  [store](../session_dispatcher/internal/store/mailbox.go) and
+  [mailbox schema](../session_dispatcher/migrations/dispatcher/00036_session_mailbox.sql)
+  also require a Sandbox name. [#23558](https://github.com/agentydragon/ducktape/pull/23558)
+  records which incarnation sent a message when known. It does not settle sender eligibility.
+- **Recipient.** Cross-Identity delivery checks the recipient's current Sandbox UID and
+  inbox tags. Decide how to target an unattached Session without widening existing grants.
+  The sender's Identity and the recipient's placement answer different questions.
+- **Writer.** [History ingress](../history_service/internal/ingress/ingress.go) requires a
+  Sandbox owner for a workload pushing a journal. Determine what proves authority over
+  that journal when attachments change. An Identity alone may own multiple writers.
+- **Grant owner.** Check [launcher grants](../policy_controller/internal/rpc/launcher.go)
+  for places where the Sandbox controls cleanup, is the resource being accessed, or stands
+  in for a principal. Preserve lifetime and target checks when changing the subject.
+
+[Follow-up inventory](task_dag.md#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
 
 ### What has to survive a mailbox append retry?
 
@@ -536,6 +577,32 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+#### What must stop before an Environment can go away?
+
+**Open design question.** Why should deleting an Environment require one operation that
+coordinates compute shutdown, Session admission, journal sealing and delivery to History?
+For each dependency, name the guarantee that would fail without it. Compare the current
+[deletion protocol](../environments/SPEC.md#deletion) with a design where each owner can
+finish its own work after another owner goes offline.
+
+Consider whether hosting Sessions has a lifetime of its own alongside registration,
+credentials, runtime attachment and provisioning. Test the split against three cases.
+
+- **Unused Environment.** What durable evidence rules out local work and Session journals once
+  concurrent starts are fenced? Could deletion finish without starting a Runtime to seal them?
+- **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
+  with an Environment where a central Session runs commands while its harness lives elsewhere.
+  Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
+  What happens to the central Session when it loses this executor?
+- **Hosted a harness.** Which local state must survive compute shutdown? Could the host hand
+  off a sealed journal for independent delivery to History? What evidence would allow storage
+  reclamation if delivery stalls or a previous incarnation cannot return?
+
+An empty list of open Sessions cannot rule out a prior journal or an in-flight start.
+Distinguish stopping compute, detaching a host, deleting a registration and reclaiming
+storage. For each, identify what must complete synchronously, what can finish later and
+who can recover after a crash. This review leaves the object boundaries and protocol open.
+
 #### Sketch: two ways to start an Environment
 
 The rows illustrate responsibilities in two example workflows. They can share API objects,
@@ -605,6 +672,12 @@ receive input independently. Harness placement and process diagnostics remain op
 [Harness placement decision](task_dag.md#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy)
 
 #### Could an Action box be an execution-only Environment?
+
+**Operator direction, 2026-12-11.** Use one Environment model for Sandbox Pods created by
+Actions and for Environments that can host Sessions. An Action box should be able to run a
+command and be disposed of without acquiring a harness, a Session journal or a dependency
+on History. Keep approval and the Action outcome with Actions. The API, storage layout and
+migration are still open.
 
 Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
 `sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels
@@ -892,8 +965,9 @@ has at most one answer.
 
 - **Stored references hold UIDs.** An Environment would record its acting Identity UID, as the
   [Environment sketch](#sketch-two-ways-to-start-an-environment) already shows, and its template
-  UID. Bindings would point at PolicySets by UID, and rules at credentials. Egress history and
-  mailbox senders would record UIDs. A deleted target leaves a UID that never resolves to a
+  UID. Bindings would point at PolicySets by UID, and rules at credentials. Egress history
+  records the acting Identity UID. Mail already identifies its sender by Identity UID. Any
+  Sandbox UID is optional provenance. A deleted target leaves a UID that never resolves to a
   successor. That is what would let Identity deletion revoke authority yet keep the UID for
   attribution; with today's name references, items 1, 3 and 4 above would adopt a successor.
 - **Names are resolved at the edges.** APIs, the CLI and the UI accept a name, resolve it to the
@@ -903,13 +977,13 @@ has at most one answer.
 - **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
   provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
   [staging data preservation](../docs/staging_data_preservation.md) procedure.
-- **Git declarations still use names.** _Open:_ resolve once or on every reconcile. The operator,
-  December 5: "i think Always sounds _tentatively_ good but i'm not 100% sure about that". The
-  planned Crossplane kinds can resolve a name before calling the API. Crossplane's standard
+- **Git declarations still use names.** Have the provider resolve names before calling the API.
+  The operator chose per-reference resolution on December 11. Crossplane's standard
   cross-resource references make this an explicit choice per reference: resolve once
   (`IfNotPresent`, the default) or on every reconcile (`Always`). Following a reused name becomes a
-  visible property of the declaration, not of the stored record. A successor is adopted on the
-  provider's next reconcile, not at once. Those references resolve against other managed resources,
+  visible property of the declaration. Only an explicit write can adopt a successor. For Ducktape,
+  prefer `Always` where Git owns both ends and intends to follow replacements. Crossplane's
+  standard references resolve against other managed resources,
   so a declaration naming an API-created record needs a lookup through the Agentplane API instead.
   [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
 
@@ -917,8 +991,9 @@ Already consistent with the direction: Session IDs, Connections, Action requests
 a Dispatcher queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
 and the [attachment key](#where-does-workload-registration-end-and-provisioning-begin) by
 Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
-carries today's record over as one row, name references included. Switching those to UIDs comes
-after the move, like the other refactors.
+preserved name references in the record. Migrate each reference independently. After verifying
+the new readers, writers and backfill in deployment, remove the old string fields, name-based
+joins and compatibility code in a follow-up PR for that reference.
 [Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
