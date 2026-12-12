@@ -1434,10 +1434,12 @@ executable_test(
     src = "Operations/MoveTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_open_call",
