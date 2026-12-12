@@ -8,6 +8,7 @@ from grafana_foundation_sdk.builders.dashboard import QueryVariable
 from grafana_foundation_sdk.cog.runtime import UnknownDataquery
 from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import (  # Builder/model name collision.
+    barchart,
     common,
     dashboard,
     prometheus as prometheus_model,
@@ -240,6 +241,33 @@ def mimir_multi_query_variable(name: str, label: str, query: str) -> QueryVariab
         .all_value(".*")
         .refresh(dashboard.VariableRefresh.ON_DASHBOARD_LOAD)
         .current(dashboard.VariableOption(text="All", value=["$__all"]))
+    )
+
+
+def storage_bar_options(axis: str) -> barchart.Options:
+    return barchart.Options(
+        x_field=axis,
+        orientation=common.VizOrientation.HORIZONTAL,
+        stacking=common.StackingMode.NORMAL,
+        show_value=common.VisibilityMode.NEVER,
+        bar_width=0.8,
+        tooltip=common.VizTooltipOptions(
+            mode=common.TooltipDisplayMode.MULTI, sort=common.SortOrder.DESCENDING, hide_zeros=True
+        ),
+    )
+
+
+def storage_bar_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverrides]) -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit="bytes",
+            min_val=0,
+            color=dashboard.FieldColor(mode=dashboard.FieldColorModeId.PALETTE_CLASSIC),
+            custom=barchart.FieldConfig(
+                line_width=0, fill_opacity=85, axis_placement=common.AxisPlacement.AUTO, axis_soft_min=0
+            ),
+        ),
+        overrides=overrides,
     )
 
 

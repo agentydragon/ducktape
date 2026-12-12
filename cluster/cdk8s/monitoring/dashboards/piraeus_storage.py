@@ -1,6 +1,6 @@
 """Piraeus LVM storage dashboard."""
 
-from grafana_foundation_sdk.models import barchart, common, dashboard, stat, text
+from grafana_foundation_sdk.models import common, dashboard, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     field_override,
@@ -11,6 +11,8 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     mimir_query,
     mimir_table_query,
     series_options,
+    storage_bar_fields,
+    storage_bar_options,
 )
 
 _POOL_COLORS = (("ssd", "#5794F2"), ("hdd", "#FF9830"))
@@ -293,27 +295,8 @@ def build_dashboard() -> dashboard.Dashboard:
                         },
                     ),
                 ],
-                options=barchart.Options(
-                    x_field="copy",
-                    orientation=common.VizOrientation.HORIZONTAL,
-                    stacking=common.StackingMode.NORMAL,
-                    show_value=common.VisibilityMode.NEVER,
-                    bar_width=0.8,
-                    tooltip=common.VizTooltipOptions(
-                        mode=common.TooltipDisplayMode.MULTI, sort=common.SortOrder.DESCENDING, hide_zeros=True
-                    ),
-                ),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="bytes",
-                        min_val=0,
-                        color=dashboard.FieldColor(mode=dashboard.FieldColorModeId.PALETTE_CLASSIC),
-                        custom=barchart.FieldConfig(
-                            line_width=0, fill_opacity=85, axis_placement=common.AxisPlacement.AUTO, axis_soft_min=0
-                        ),
-                    ),
-                    overrides=_pool_color_overrides(),
-                ),
+                options=storage_bar_options("copy"),
+                field_config=storage_bar_fields(_pool_color_overrides()),
             ),
             dashboard.Panel(
                 type_val="table",
