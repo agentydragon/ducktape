@@ -319,20 +319,8 @@ func (e *PolicyReferencesError) Error() string {
 }
 
 func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) error {
-	rows, err := p.tx.QueryContext(p.ctx, `SELECT name FROM policy_object WHERE identity_uid = $1 AND NOT identity_owned ORDER BY name`, uid)
+	names, err := postgres.QueryColumn[string](p.ctx, p.tx, `SELECT name FROM policy_object WHERE identity_uid = $1 AND NOT identity_owned ORDER BY name`, uid)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return err
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	if len(names) != 0 {
