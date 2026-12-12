@@ -2509,6 +2509,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.Renames.intermediate",
         "EsmSplit.Approaches.Operations.Renames.restore_reuse",
         "EsmSplit.Approaches.Operations.RenameOperation.emits_target",
+        "EsmSplit.Approaches.Operations.RenameFacts.omitted_shorthand_preserved",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.applyCheckedNaming_afterPrefix",

@@ -136,13 +136,32 @@ def opensBody : Node → Bool
   | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
   | _ => false
 
+/-- The inner binding of a class declaration is nested too, but the emitter
+respells references to it. -/
+def RenameFacts.recordShorthand (facts : RenameFacts) (self : Option ClassSelf.Binding)
+    (id : Identifier) : RenameFacts :=
+  if id.binding == some .nested && id.binder.isSome && !ClassSelf.references self id then facts
+  else { facts with shorthand := facts.shorthand.insert id.name }
+
+/-- Every shorthand omitted from the refusal set keeps its exact identifier
+under any display table, so the implicit property key cannot change. -/
+theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Option ClassSelf.Binding}
+    {id : Identifier} (omitted : (facts.recordShorthand self id).shorthand.contains id.name = false)
+    (display : String → String) : ESTreeEmit.displayIdentifier display self id = id := by
+  unfold recordShorthand at omitted
+  split at omitted
+  · rename_i localId
+    simp only [Bool.and_eq_true] at localId
+    have notSelf : ClassSelf.references self id = false := by simpa using localId.2
+    have distinct : (id.binding == some .nested) = true → (id.binding == some .module) = false := by
+      cases id.binding with
+      | none => decide
+      | some b => cases b <;> decide
+    simp [ESTreeEmit.displayIdentifier, distinct localId.1.1, notSelf]
+  · simp at omitted
+
 def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
-  -- An unrelated local keeps its spelling. The inner binding of a class
-  -- declaration is nested too, but the emitter respells references to it.
-  let shorthand (id : Identifier) :=
-    if id.binding == some .nested && id.binder.isSome && !ClassSelf.references self id then facts
-    else { facts with shorthand := facts.shorthand.insert id.name }
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -177,10 +196,10 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
       | none => facts
     | .property p =>
       match p.shorthand, p.value with
-      | true, .identifier id => shorthand id
+      | true, .identifier id => facts.recordShorthand self id
       | _, _ => facts
     | .patternProperty _ (.identifier id) true
-    | .patternProperty _ (.assign (.identifier id) _) true => shorthand id
+    | .patternProperty _ (.assign (.identifier id) _) true => facts.recordShorthand self id
     | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
       { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
     | _ => facts
