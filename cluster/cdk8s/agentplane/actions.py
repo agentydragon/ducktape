@@ -641,7 +641,7 @@ class Actions(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
-                database.egress(namespace),
+                database.egress(self.env),
                 policy_controller.tls_service(namespace).egress(),
                 *([self.dispatcher.egress()] if dispatcher_egress else []),
                 *([self.history.egress()] if history_egress else []),

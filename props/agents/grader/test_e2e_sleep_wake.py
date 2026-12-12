@@ -7,12 +7,11 @@ from uuid import UUID
 
 import pytest
 import pytest_bazel
-from sqlalchemy import text
 
 from openai_utils.testing.responses import PlayGen
 from props.agents.grader.drift_handler import get_drift
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import EdgeSpec, FPRef, TPRef
+from props.agents.grader.testing.mocks import GraderMock, matchable_refs
+from props.agents.grader.tools import EdgeSpec
 from props.db.database import Database
 from props.db.models import GradingEdge
 from props.testing.assertions import assert_no_pending
@@ -24,15 +23,8 @@ pytest_plugins = ("props.agents.testing.e2e_pytest_plugins",)
 
 
 async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope, grader_image, db: Database):
-    # Use the fixture's matchable occurrences independently of what the grader reports as pending.
     file = "subtract.py"
-    with db.session() as session:
-        matches = session.execute(
-            text("SELECT * FROM matchable_occurrences(:snapshot, ARRAY[:file])"),
-            {"snapshot": test_snapshot, "file": file},
-        ).all()
-    tps = [TPRef(tp_id=row.tp_id, occurrence_id=row.tp_occurrence_id) for row in matches if row.tp_id]
-    fps = [FPRef(fp_id=row.fp_id, occurrence_id=row.fp_occurrence_id) for row in matches if row.fp_id]
+    tps, fps = matchable_refs(db, test_snapshot, file)
     assert tps
     assert fps
 
@@ -57,7 +49,7 @@ async def test_grader_sleep_wake_cycle(e2e_stack, test_snapshot, all_files_scope
     def assert_credits(run_id: UUID, issue: str, credit: float) -> None:
         with db.session() as session:
             edges = session.query(GradingEdge).filter_by(critique_run_id=run_id, critique_issue_id=issue).all()
-            assert len(edges) == len(matches)
+            assert len(edges) == len(tps) + len(fps)
             assert {(e.tp_id, e.tp_occurrence_id): e.credit for e in edges if e.tp_id} == pytest.approx(
                 {(tp.tp_id, tp.occurrence_id): credit for tp in tps}
             )

@@ -67,16 +67,15 @@ class Agent:
         *,
         thread_id: UUID,
         cursor: int,
-        sandbox: str | None = None,
         sandbox_uid: str | None = None,
     ) -> None:
-        if (sandbox is None) != (sandbox_uid is None):
-            raise ValueError("Sandbox name and UID must be supplied together")
+        if sandbox_uid == "":
+            raise ValueError("Sandbox UID must be nonempty")
         self._client = client
         self._dispatcher = dispatcher
         self._thread_id = thread_id
         self._cursor = cursor
-        self._target = (sandbox, sandbox_uid) if sandbox and sandbox_uid else None
+        self._sandbox_uid = sandbox_uid
 
     @property
     def thread_id(self) -> UUID:
@@ -124,9 +123,7 @@ class Agent:
                         overrides=MessageToDict(spec),
                     )
                     thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-                    return cls(
-                        client, dispatcher, thread_id=thread.id, cursor=0, sandbox=sandbox, sandbox_uid=sandbox_uid
-                    )
+                    return cls(client, dispatcher, thread_id=thread.id, cursor=0, sandbox_uid=sandbox_uid)
             raise AssertionError("unreachable: reraise=True either returns an agent or raises")
 
     async def run(self, prompt: str) -> Turn:
@@ -139,10 +136,9 @@ class Agent:
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
         """Send one command directly to Dispatcher with this Session's pinned target."""
-        if self._target is None:
-            self._target = await self._dispatcher.session_target(str(self._thread_id))
-        sandbox, sandbox_uid = self._target
-        return await self._dispatcher.submit_input(str(self._thread_id), command_id, sandbox, sandbox_uid, text)
+        if self._sandbox_uid is None:
+            self._sandbox_uid = await self._dispatcher.session_sandbox_uid(str(self._thread_id))
+        return await self._dispatcher.submit_input(str(self._thread_id), command_id, self._sandbox_uid, text)
 
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         """Collect the next turn after the last one collected, whatever started it: an inbox notice

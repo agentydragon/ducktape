@@ -5,40 +5,20 @@ from typing import cast
 import pytest_bazel
 from playwright.async_api import expect
 
-from agentplane.app.testing.browser_certificate import BrowserCertificate
-from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import http2_proxy
-from agentplane.app.testing.replication_process import GatewayAccess, SandboxesAccess, app_process
-from agentplane.history_service.testing.electric_service import ElectricService
+from agentplane.app.testing.replication_process import GatewayAccess
+from agentplane.app.testing.thread_browser import BrowserApp
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from testing.frontend_visual.capture import VisualPage
 
 
 async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_state_rule(
-    review_view: VisualPage,
-    db_url: str,
-    event_logs: SessionHistory,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
-    sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
+    review_view: VisualPage, browser_app: BrowserApp, sandbox: SandboxCluster, gateway_access: GatewayAccess
 ) -> None:
     """The browser uses real BFF, Gateway, PostgreSQL and Kubernetes mutation paths."""
     identity = await gateway_access.policy_controller.create_identity("browser-identity", "Browser identity change")
     assert identity.identity.uid
 
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         page = review_view.page
         await app.login(page)
         await page.goto(f"{ingress.url}/#/sandboxes/{sandbox.name}?tab=status")

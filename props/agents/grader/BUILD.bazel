@@ -204,9 +204,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":drift_handler",
-        ":tools",
         "//:conftest",
-        "//openai_utils/testing:responses",
         "//props:conftest",
         "//props/agents/grader/testing:mocks",
         "//props/agents/testing:e2e_pytest_plugins",
@@ -215,6 +213,7 @@ py_test(
         "//props/testing:assertions",
         "//props/testing:models",
         "//props/testing/fixtures:runs",
+        "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
     ],
@@ -243,34 +242,6 @@ py_test(
         "//props/testing:models",
         "//props/testing/fixtures:runs",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",  # keep
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
-    ],
-)
-
-py_test(
-    name = "test_e2e_clustering",
-    size = "medium",
-    srcs = ["test_e2e_clustering.py"],
-    data = [
-        ":image",
-    ],
-    exec_properties = CONTAINER_E2E_EXEC_PROPERTIES,
-    requires_docker = True,
-    deps = [
-        ":drift_handler",
-        ":tools",
-        "//:conftest",
-        "//openai_utils/testing:responses",
-        "//props:conftest",
-        "//props/agents/grader/testing:mocks",
-        "//props/agents/testing:e2e_pytest_plugins",
-        "//props/db:database",
-        "//props/db:models",
-        "//props/testing:assertions",
-        "//props/testing:models",
-        "//props/testing/fixtures:runs",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
     ],

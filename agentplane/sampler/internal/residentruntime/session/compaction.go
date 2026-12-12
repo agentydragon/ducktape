@@ -13,14 +13,22 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return err
 	}
-	frontier, err := r.providerFrontier(ctx, owner, session)
+	state, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
+	if err != nil {
+		var providerRead *sessionstore.ProviderAdvanceReadError
+		if errors.As(err, &providerRead) {
+			return &deferredProviderError{cause: providerRead.Cause}
+		}
+		return err
+	}
+	frontier, err := r.providerFrontier(ctx, owner, session, state)
 	if err != nil {
 		return err
 	}
 	if frontier != nil && frontier.Kind != sessionstore.PendingIntentCompaction {
 		return protocol.ErrPrecondition
 	}
-	if err := r.store.CheckLiveCells(ctx, owner, live != nil && live.code.Err() == nil); err != nil {
+	if err := state.CheckLiveCells(live != nil && live.code.Err() == nil); err != nil {
 		return err
 	}
 	conversation, err := r.store.Read(ctx, owner)

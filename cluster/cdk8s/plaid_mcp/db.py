@@ -27,7 +27,7 @@ from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import DataFrom, ExternalSecret, SecretStoreRef
 from cluster.cdk8s.secret_ref import SecretRef
 
@@ -161,7 +161,7 @@ def _readonly_provisioner(chart: Chart) -> None:
         ),
         endpoint_selector=_PROVISIONER_LABELS,
         # Cilium exposes Kubernetes pod labels with the k8s: prefix.
-        egress=[cilium.dns_egress(), EgressRule.to_endpoints({"k8s:cnpg.io/cluster": POSTGRES.name}, 5432)],
+        egress=[cilium.dns_egress(), POSTGRES.rw.k8s_egress(same_namespace=True)],
     )
     k8s.KubeJob(
         chart,

@@ -1,7 +1,6 @@
 package chatcompletions
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -95,7 +94,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 		}
 		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
 	}
-	return readStream(ctx, io.LimitReader(reader, protocol.MaxProviderStreamBytes), evidence, compaction, hooks)
+	return readStream(ctx, reader, evidence, compaction, hooks)
 }
 
 type stream struct {
@@ -110,54 +109,41 @@ type stream struct {
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Result, error) {
 	state := stream{compaction: compaction}
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 16*1024), protocol.MaxProviderStreamBytes)
-	var lines []string
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "data:") {
-			lines = append(lines, strings.TrimPrefix(line[5:], " "))
-			continue
-		}
-		if line != "" || len(lines) == 0 {
-			continue
-		}
-		data := strings.Join(lines, "\n")
-		lines = lines[:0]
+	var result *Result
+	dispatch := func(data string, batch *providerio.Batch) error {
 		if data == "[DONE]" {
-			return state.finish(ctx, evidence)
-		}
-		semanticProgress, err := state.consume(ctx, []byte(data), evidence)
-		if err != nil {
-			return nil, err
-		}
-		if semanticProgress && hooks.Progress != nil {
-			if err := hooks.Progress(); err != nil {
-				return nil, err
+			var err error
+			result, err = state.finish(ctx, batch)
+			if err != nil {
+				return err
 			}
+			return providerio.ErrComplete
 		}
+		return state.consume([]byte(data), batch)
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleChatCompletions, dispatch)
+	if err == io.EOF {
+		return nil, providerio.ProviderTransportError(ctx, errors.New("Chat Completions stream ended before [DONE]"))
 	}
-	return nil, providerio.ProviderTransportError(ctx, errors.New("Chat Completions stream ended before [DONE]"))
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
-func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence protocol.EvidenceSink) (bool, error) {
+func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 	var c chunk
 	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || json.Unmarshal(raw, &c) != nil {
-		return false, malformed("invalid streamed JSON object")
+		return malformed("invalid streamed JSON object")
 	}
 	var observations []*eventpb.Event
 	if len(c.Error) > 0 && string(c.Error) != "null" {
-		if err := protocol.RecordProviderEvidence(ctx, evidence, frame{Data: raw}, false); err != nil {
-			return false, err
-		}
-		return false, &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
+		s.record(batch, frame{Data: raw}, false, nil)
+		return &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
 	}
 	if c.ID != "" {
 		if s.audit.ID != "" && s.audit.ID != c.ID {
-			return false, malformed("response ID changed mid-stream")
+			return malformed("response ID changed mid-stream")
 		}
 		s.audit.ID = c.ID
 	}
@@ -166,7 +152,7 @@ func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence prot
 			TotalTokens *int `json:"total_tokens"`
 		}
 		if err := json.Unmarshal(c.Usage, &usage); err != nil {
-			return false, malformed("invalid usage")
+			return malformed("invalid usage")
 		}
 		if usage.TotalTokens != nil && *usage.TotalTokens >= 0 {
 			s.contextTokens = usage.TotalTokens
@@ -176,18 +162,19 @@ func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence prot
 	semanticProgress := false
 	if len(c.Choices) > 0 {
 		if len(c.Choices) != 1 || c.Choices[0].Index != 0 {
-			return false, malformed("unexpected choice")
+			return malformed("unexpected choice")
 		}
 		if s.audit.FinishReason != "" {
 			if !isTrailingUsageChoice(raw, c.Usage) {
-				return false, malformed("unexpected choice")
+				return malformed("unexpected choice")
 			}
-			return false, protocol.RecordProviderEvidence(ctx, evidence, frame{Data: raw}, false)
+			s.record(batch, frame{Data: raw}, false, nil)
+			return nil
 		}
 		choice := c.Choices[0]
 		d := choice.Delta
 		if s.audit.ID == "" || (d.Role != "" && d.Role != "assistant") {
-			return false, malformed("missing response ID or invalid role")
+			return malformed("missing response ID or invalid role")
 		}
 		if d.Reasoning != "" {
 			id := s.audit.ID + "#reasoning"
@@ -210,7 +197,7 @@ func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence prot
 		}
 		for _, fragment := range d.ToolCalls {
 			if fragment.Index == nil || *fragment.Index < 0 || *fragment.Index > len(s.calls) {
-				return false, malformed("invalid tool call index")
+				return malformed("invalid tool call index")
 			}
 			i := *fragment.Index
 			if i == len(s.calls) {
@@ -219,7 +206,7 @@ func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence prot
 			}
 			call := &s.calls[i]
 			if !mergeStable(&call.ID, fragment.ID) || !mergeStable(&call.Type, fragment.Type) {
-				return false, malformed("tool call identity changed")
+				return malformed("tool call identity changed")
 			}
 			call.Function.Name += fragment.Function.Name
 			s.arguments[i].WriteString(fragment.Function.Arguments)
@@ -227,7 +214,8 @@ func (s *stream) consume(ctx context.Context, raw json.RawMessage, evidence prot
 		s.audit.FinishReason = choice.FinishReason
 		semanticProgress = d.Content != "" || d.Reasoning != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
 	}
-	return semanticProgress, s.record(ctx, evidence, frame{Data: raw}, semanticProgress, observations)
+	s.record(batch, frame{Data: raw}, semanticProgress, observations)
+	return nil
 }
 
 // LiteLLM can attach a usage-only chunk to an empty choice after the finish
@@ -274,7 +262,7 @@ func mergeStable(dst *string, value string) bool {
 	return true
 }
 
-func (s *stream) finish(ctx context.Context, evidence protocol.EvidenceSink) (*Result, error) {
+func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
 	for i := range s.calls {
 		s.calls[i].Function.Arguments = s.arguments[i].String()
 	}
@@ -331,17 +319,15 @@ func (s *stream) finish(ctx context.Context, evidence protocol.EvidenceSink) (*R
 				ToolArguments: &eventpb.ToolArguments{ItemId: call.ID, ArgumentsJson: args},
 			}})
 	}
-	if err := s.record(ctx, evidence, frame{Done: true}, false, observations); err != nil {
-		return nil, err
-	}
+	s.record(batch, frame{Done: true}, false, observations)
 	return &Result{Record: record, Audit: s.audit, ContextTokens: s.contextTokens}, nil
 }
 
-func (s *stream) record(ctx context.Context, evidence protocol.EvidenceSink, frame frame, semanticProgress bool, observations []*eventpb.Event) error {
+func (s *stream) record(batch *providerio.Batch, frame frame, semanticProgress bool, observations []*eventpb.Event) {
 	if s.compaction {
 		observations = nil
 	}
-	return protocol.RecordProviderEvidence(ctx, evidence, frame, semanticProgress, observations...)
+	batch.Add(protocol.EvidenceRecord{Payload: frame, SemanticProgress: semanticProgress, Observations: observations}, nil)
 }
 
 func startItem(id string, kind eventpb.ItemKind, toolName string) *eventpb.Event {

@@ -47,25 +47,37 @@ def _issuer(**updates: object) -> PrivateEquityRiskIssuerConfig:
     return PrivateEquityRiskIssuerConfig.model_validate(fields)
 
 
-def _sample(issuer: PrivateEquityRiskIssuerConfig, *, horizon_months: int = 4) -> SampledExogenousBundle:
+def _sample(
+    issuer: PrivateEquityRiskIssuerConfig, *, horizon_months: int = 4, rollout_seeds: tuple[int, ...] = (7,)
+) -> SampledExogenousBundle:
     model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
     return model.sample(
         ExogenousSamplingRequest(
-            horizon_months=horizon_months, rollout_seeds=(7,), required_private_equity_issuers=frozenset({ACME})
+            horizon_months=horizon_months,
+            rollout_seeds=rollout_seeds,
+            required_private_equity_issuers=frozenset({ACME}),
         )
     )
 
 
-def _float(sampled: SampledExogenousBundle, channel: PrivateEquityFloatChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+def _float(
+    sampled: SampledExogenousBundle, channel: PrivateEquityFloatChannel, horizon: int, *, rollout_count: int = 1
+) -> np.ndarray:
+    return sampled.private_equity.issuer_float_matrix(
+        ACME, str(channel), rollout_count=rollout_count, horizon_months=horizon
+    )
 
 
-def _int(sampled: SampledExogenousBundle, channel: PrivateEquityIntChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_int_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+def _int(
+    sampled: SampledExogenousBundle, channel: PrivateEquityIntChannel, horizon: int, *, rollout_count: int = 1
+) -> np.ndarray:
+    return sampled.private_equity.issuer_int_matrix(
+        ACME, str(channel), rollout_count=rollout_count, horizon_months=horizon
+    )
 
 
 def _bool(sampled: SampledExogenousBundle, channel: PrivateEquityBoolChannel, horizon: int) -> np.ndarray:
-    return sampled.private_equity.issuer_bool_matrix("acme", str(channel), rollout_count=1, horizon_months=horizon)
+    return sampled.private_equity.issuer_bool_matrix(ACME, str(channel), rollout_count=1, horizon_months=horizon)
 
 
 def test_private_equity_risk_provider_config_roundtrips_through_union() -> None:
@@ -606,59 +618,36 @@ def test_valuation_channel_off_is_byte_identical_to_pre_m2_baseline() -> None:
         "annual_legal_event_probability": 0.05,
         "annual_forced_sale_probability": 0.02,
     }
-    rollout_count = 256
-    rollout_seeds = tuple(range(4242, 4242 + rollout_count))
-    request = ExogenousSamplingRequest(
-        horizon_months=18, rollout_seeds=rollout_seeds, required_private_equity_issuers=frozenset({ACME})
+    horizon = 18
+    seeds = tuple(range(4242, 4242 + 256))
+    bare = _sample(_issuer(**legacy_params), horizon_months=horizon, rollout_seeds=seeds)
+    # The missing valuation anchor leaves the channel off. Nonzero parameters must not leak
+    # into the mark or event streams while it is disabled.
+    disabled = _sample(
+        _issuer(
+            valuation_monthly_log_return_mu=0.5,
+            valuation_monthly_log_return_sigma=0.5,
+            valuation_student_t_nu=3.0,
+            annual_dilution_rate=0.4,
+            **legacy_params,
+        ),
+        horizon_months=horizon,
+        rollout_seeds=seeds,
     )
 
-    # Pre-M2 shape: no valuation fields set at all.
-    bare = PrivateEquityRiskProviderConfig(issuers={ACME: _issuer(**legacy_params)}).realize_model().sample(request)
-    # M2 fields present but channel OFF (current_valuation_usd unset). Set the inert
-    # valuation RW params to NON-zero values to prove they cannot leak when the channel
-    # is off (their seed stream is never derived).
-    disabled = (
-        PrivateEquityRiskProviderConfig(
-            issuers={
-                ACME: _issuer(
-                    valuation_monthly_log_return_mu=0.5,
-                    valuation_monthly_log_return_sigma=0.5,
-                    valuation_student_t_nu=3.0,
-                    annual_dilution_rate=0.4,
-                    **legacy_params,
-                )
-            }
+    mark = PrivateEquityFloatChannel.MARK_USD_PER_UNIT
+    np.testing.assert_array_equal(
+        _float(bare, mark, horizon, rollout_count=len(seeds)), _float(disabled, mark, horizon, rollout_count=len(seeds))
+    )
+    for channel in (PrivateEquityIntChannel.EVENT_KIND_CODE, PrivateEquityIntChannel.REGIME_CODE):
+        np.testing.assert_array_equal(
+            _int(bare, channel, horizon, rollout_count=len(seeds)),
+            _int(disabled, channel, horizon, rollout_count=len(seeds)),
+            err_msg=str(channel),
         )
-        .realize_model()
-        .sample(request)
-    )
-
-    def matrix(bundle: SampledExogenousBundle, channel: PrivateEquityFloatChannel) -> np.ndarray:
-        return bundle.private_equity.issuer_float_matrix(
-            "acme", str(channel), rollout_count=rollout_count, horizon_months=18
-        )
-
-    def int_matrix(bundle: SampledExogenousBundle, channel: PrivateEquityIntChannel) -> np.ndarray:
-        return bundle.private_equity.issuer_int_matrix(
-            "acme", str(channel), rollout_count=rollout_count, horizon_months=18
-        )
-
-    # Mark and event-kind arrays must be byte-identical between the bare and disabled issuers.
     np.testing.assert_array_equal(
-        matrix(bare, PrivateEquityFloatChannel.MARK_USD_PER_UNIT),
-        matrix(disabled, PrivateEquityFloatChannel.MARK_USD_PER_UNIT),
-    )
-    np.testing.assert_array_equal(
-        int_matrix(bare, PrivateEquityIntChannel.EVENT_KIND_CODE),
-        int_matrix(disabled, PrivateEquityIntChannel.EVENT_KIND_CODE),
-    )
-    np.testing.assert_array_equal(
-        int_matrix(bare, PrivateEquityIntChannel.REGIME_CODE), int_matrix(disabled, PrivateEquityIntChannel.REGIME_CODE)
-    )
-    # Disabled channel emits the all-zeros sentinel.
-    np.testing.assert_array_equal(
-        matrix(disabled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        np.zeros((rollout_count, 19), dtype=np.float64),
+        _float(disabled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD, horizon, rollout_count=len(seeds)),
+        np.zeros((len(seeds), horizon + 1), dtype=np.float64),
     )
 
 
@@ -951,21 +940,29 @@ def test_mint_streams_determinism_under_fixed_seeds() -> None:
     b = model.sample(request)
     for channel in (PrivateEquityFloatChannel.COMPANY_VALUATION_USD, PrivateEquityFloatChannel.MARK_USD_PER_UNIT):
         np.testing.assert_array_equal(
-            a.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=3, horizon_months=24),
-            b.private_equity.issuer_float_matrix("acme", str(channel), rollout_count=3, horizon_months=24),
+            _float(a, channel, request.horizon_months, rollout_count=request.rollout_count),
+            _float(b, channel, request.horizon_months, rollout_count=request.rollout_count),
         )
+
+
+def _sample_mint_shares(
+    issuer: PrivateEquityRiskIssuerConfig, *, seeds: tuple[int, ...], horizon_months: int
+) -> npt.NDArray[np.float64]:
+    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
+        issuer,
+        valuation_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_valuation"),
+        round_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_rounds"),
+        mint_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_mint"),
+        horizon_months=horizon_months,
+    )
+    return shares
 
 
 def test_mint_streams_shares_non_decreasing() -> None:
     """Employee mint and primary rounds both ADD shares; the trajectory must be monotone-up."""
 
     issuer = _mint_streams_issuer()
-    valuation_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=tuple(range(50)), horizon_months=120)
     deltas = np.diff(shares, axis=1)
     assert np.all(deltas >= -1e-9), "shares trajectory must be non-decreasing"
 
@@ -973,15 +970,12 @@ def test_mint_streams_shares_non_decreasing() -> None:
 def test_mint_streams_round_events_fire_at_expected_rate() -> None:
     """Realized round count per rollout over the horizon ≈ hazard × horizon."""
 
+    monthly_hazard = 1.0 / 12.0
+    horizon = 120
     issuer = _mint_streams_issuer(
-        primary_round_config=PrimaryRoundConfig(monthly_hazard=1.0 / 12.0, cash_over_v_pre_median=0.08)
+        primary_round_config=PrimaryRoundConfig(monthly_hazard=monthly_hazard, cash_over_v_pre_median=0.08)
     )
-    valuation_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=tuple(range(500)), horizon_months=horizon)
     # Round events are the discrete jumps in `shares` beyond what continuous employee mint
     # contributes per month. log_step_per_month ≈ log(1 + m_mature)/12 for the no-round
     # baseline; jumps exceed that by orders of magnitude (round dilution is ~5-15%).
@@ -991,7 +985,7 @@ def test_mint_streams_round_events_fire_at_expected_rate() -> None:
     mint_per_month_log = math.log1p(0.03) / 12.0
     round_mask = monthly_delta > 2.0 * mint_per_month_log
     rounds_per_rollout = round_mask.sum(axis=1)
-    expected_rounds = (1.0 / 12.0) * 120  # = 10
+    expected_rounds = monthly_hazard * horizon
     # Mean realized rounds should be within ~10% of the Poisson expectation at this sample size.
     assert abs(rounds_per_rollout.mean() - expected_rounds) < 1.5
 
@@ -1003,12 +997,7 @@ def test_mint_streams_zero_hazard_is_continuous_mint_only() -> None:
         primary_round_config=PrimaryRoundConfig(monthly_hazard=1e-9, cash_over_v_pre_median=0.08),
         employee_mint_config=EmployeeMintConfig(annual_mint_rate_mature=0.03),
     )
-    valuation_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=(1, 2, 3), horizon_months=120)
     # At month 120, shares should equal shares0 * (1.03)^10 (10 years of 3%/yr smooth mint).
     expected_terminal = 1.0e9 * (1.03**10)
     np.testing.assert_allclose(shares[:, -1], expected_terminal, rtol=1e-6)
@@ -1067,6 +1056,22 @@ def test_public_market_marginal_cdf_horizon_shorter_than_last_anchor() -> None:
     assert np.all(np.diff(cdf) >= 0.0)
 
 
+def _ten_year_medians(issuer: PrivateEquityRiskIssuerConfig, *, label: str) -> tuple[float, float]:
+    horizon = 120
+    seeds = tuple(range(1, 501))
+    sampled = _sample(issuer, horizon_months=horizon, rollout_seeds=seeds)
+    mark = _float(sampled, PrivateEquityFloatChannel.MARK_USD_PER_UNIT, horizon, rollout_count=len(seeds))
+    valuation = _float(sampled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD, horizon, rollout_count=len(seeds))
+    low, median, high = np.percentile(mark[:, horizon], [5, 50, 95])
+    valuation_median = float(np.percentile(valuation[:, horizon], 50))
+    print(
+        f"\n{label} 10y central trajectory: "
+        f"mark p5/p50/p95 = ${low:.0f} / ${median:.0f} / ${high:.0f}; "
+        f"V p50 = ${valuation_median / 1e9:.0f}B"
+    )
+    return float(median), valuation_median
+
+
 def test_legacy_bayesian_central_trajectory_collapses() -> None:
     """Documents the defect that motivated the mint-streams model: with a flat 28%/yr smooth
     dilution + scale-reverting V drift, the central 10y per-share mark collapses despite V
@@ -1098,32 +1103,7 @@ def test_legacy_bayesian_central_trajectory_collapses() -> None:
         annual_public_market_probability=0.07,
         public_market_lockup_months=6,
     )
-    model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
-    rollout_count = 500
-    horizon = 120
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            horizon_months=horizon,
-            rollout_seeds=tuple(range(1, rollout_count + 1)),
-            required_private_equity_issuers=frozenset({ACME}),
-        )
-    )
-    mark = sampled.private_equity.issuer_float_matrix(
-        "acme", str(PrivateEquityFloatChannel.MARK_USD_PER_UNIT), rollout_count=rollout_count, horizon_months=horizon
-    )
-    val = sampled.private_equity.issuer_float_matrix(
-        "acme",
-        str(PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        rollout_count=rollout_count,
-        horizon_months=horizon,
-    )
-    mark_p50_120 = float(np.percentile(mark[:, 120], 50))
-    val_p50_120 = float(np.percentile(val[:, 120], 50))
-    print(
-        f"\nlegacy-bayesian 10y central trajectory: "
-        f"mark p5/p50/p95 = ${np.percentile(mark[:, 120], 5):.0f} / ${mark_p50_120:.0f} / ${np.percentile(mark[:, 120], 95):.0f}; "
-        f"V p50 = ${val_p50_120 / 1e9:.0f}B"
-    )
+    mark_p50_120, val_p50_120 = _ten_year_medians(issuer, label="legacy-bayesian")
     # The defect reproduces: central mark collapses despite V growing.
     assert mark_p50_120 < 600.0, f"legacy preset's mark collapse did not reproduce: ${mark_p50_120:.0f}"
     assert val_p50_120 > 852e9
@@ -1171,37 +1151,7 @@ def test_mint_streams_central_trajectory_does_not_collapse() -> None:
         annual_public_market_probability=0.07,
         public_market_lockup_months=6,
     )
-    model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
-    rollout_count = 500
-    horizon = 120
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            horizon_months=horizon,
-            rollout_seeds=tuple(range(1, rollout_count + 1)),
-            required_private_equity_issuers=frozenset({ACME}),
-        )
-    )
-    mark = sampled.private_equity.issuer_float_matrix(
-        "acme", str(PrivateEquityFloatChannel.MARK_USD_PER_UNIT), rollout_count=rollout_count, horizon_months=horizon
-    )
-    val = sampled.private_equity.issuer_float_matrix(
-        "acme",
-        str(PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        rollout_count=rollout_count,
-        horizon_months=horizon,
-    )
-    mark_p50_120 = float(np.percentile(mark[:, 120], 50))
-    mark_p5_120 = float(np.percentile(mark[:, 120], 5))
-    mark_p95_120 = float(np.percentile(mark[:, 120], 95))
-    val_p50_120 = float(np.percentile(val[:, 120], 50))
-    # Echo to stdout so the test log records the actual realized central trajectory; useful
-    # for iterating on the hand-tuned bayesian_mint_streams parameters until a real fitter lands.
-    print(
-        f"\nmint-streams 10y central trajectory: "
-        f"mark p5/p50/p95 = ${mark_p5_120:.0f} / ${mark_p50_120:.0f} / ${mark_p95_120:.0f}; "
-        f"V p50 = ${val_p50_120 / 1e9:.0f}B"
-    )
-
+    mark_p50_120, val_p50_120 = _ten_year_medians(issuer, label="mint-streams")
     # The structural fix: 10y central mark is not driven into the ground by forced dilution +
     # mature-only drift. Generous range; the point is "not $280".
     assert 400.0 < mark_p50_120 < 5000.0, f"central mark at 10y outside expected range: ${mark_p50_120:.0f}"

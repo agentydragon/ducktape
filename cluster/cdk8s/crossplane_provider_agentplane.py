@@ -11,21 +11,10 @@ from pathlib import PurePosixPath
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
-    DeploymentRuntimeConfig,
-    DeploymentRuntimeConfigSpec,
-    DeploymentRuntimeConfigSpecDeploymentTemplate,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpec,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpecSelector,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplate,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpec,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainers,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv,
-    DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersVolumeMounts,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret,
-    DeploymentRuntimeConfigSpecServiceAccountTemplate,
-    DeploymentRuntimeConfigSpecServiceAccountTemplateMetadata,
 )
 from crossplane_pkg_provider_crds.io.crossplane.pkg import (
     Provider,
@@ -48,6 +37,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGEJO_PULL_SECRET
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
+from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
 from cluster.providers.agentplane.settings import EnvironmentServicePeer, Settings
@@ -61,13 +51,9 @@ _PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset
 _SERVICE_ACCOUNT = "crossplane-provider-agentplane"
 _SETTINGS_PATH = "/etc/crossplane-provider-agentplane/settings.yaml"
 _SVID_SECRET = "crossplane-provider-agentplane-workload-tls"
-_CONTAINER = "package-runtime"
 
 # Crossplane labels a package's runtime Pods with the Provider's name.
 PODS = Pods(namespace=crossplane.NAMESPACE, labels=(("pkg.crossplane.io/provider", PROVIDER_NAME),))
-
-_Volumes = DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes
-_VolumeMounts = DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersVolumeMounts
 
 
 def chart(app: App) -> Chart:
@@ -101,63 +87,37 @@ def chart(app: App) -> Chart:
     )
     svid_dir = str(PurePosixPath(workload_tls.CERT_FILE).parent)
     trust_dir = str(PurePosixPath(workload_tls.TRUST_BUNDLE_FILE).parent)
+    settings_dir = str(PurePosixPath(_SETTINGS_PATH).parent)
     runtime = DeploymentRuntimeConfig(
         chart,
         "runtime",
         metadata=ApiObjectMetadata(name=NAME),
-        spec=DeploymentRuntimeConfigSpec(
-            service_account_template=DeploymentRuntimeConfigSpecServiceAccountTemplate(
-                metadata=DeploymentRuntimeConfigSpecServiceAccountTemplateMetadata(name=_SERVICE_ACCOUNT)
+        service_account_name=_SERVICE_ACCOUNT,
+        mounts={
+            svid_dir: DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes(
+                name="workload-tls",
+                secret=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret(
+                    secret_name=_SVID_SECRET
+                ),
             ),
-            deployment_template=DeploymentRuntimeConfigSpecDeploymentTemplate(
-                spec=DeploymentRuntimeConfigSpecDeploymentTemplateSpec(
-                    selector=DeploymentRuntimeConfigSpecDeploymentTemplateSpecSelector(),
-                    template=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplate(
-                        spec=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpec(
-                            containers=[
-                                DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainers(
-                                    name=_CONTAINER,
-                                    volume_mounts=[
-                                        _VolumeMounts(name="workload-tls", mount_path=svid_dir, read_only=True),
-                                        _VolumeMounts(name="workload-trust", mount_path=trust_dir, read_only=True),
-                                        _VolumeMounts(
-                                            name="settings",
-                                            mount_path=str(PurePosixPath(_SETTINGS_PATH).parent),
-                                            read_only=True,
-                                        ),
-                                    ],
-                                    env=[
-                                        DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
-                                            name=Settings.config_file_env, value=_SETTINGS_PATH
-                                        )
-                                    ],
-                                )
-                            ],
-                            volumes=[
-                                _Volumes(
-                                    name="workload-tls",
-                                    secret=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret(
-                                        secret_name=_SVID_SECRET
-                                    ),
-                                ),
-                                _Volumes(
-                                    name="workload-trust",
-                                    config_map=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap(
-                                        name=cluster_ca.WORKLOAD_BUNDLE
-                                    ),
-                                ),
-                                _Volumes(
-                                    name="settings",
-                                    config_map=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap(
-                                        name=settings_file.config_map.name
-                                    ),
-                                ),
-                            ],
-                        )
-                    ),
-                )
+            trust_dir: DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes(
+                name="workload-trust",
+                config_map=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap(
+                    name=cluster_ca.WORKLOAD_BUNDLE
+                ),
             ),
-        ),
+            settings_dir: DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumes(
+                name="settings",
+                config_map=DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap(
+                    name=settings_file.config_map.name
+                ),
+            ),
+        },
+        env=[
+            DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
+                name=Settings.config_file_env, value=_SETTINGS_PATH
+            )
+        ],
     )
     Provider(
         chart,

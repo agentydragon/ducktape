@@ -57,6 +57,24 @@ def _samples() -> str:
     ]:
         for bucket, rate in [(scale / 2, 5), (scale, 10), ("+Inf", 10)]:
             series(f"sampler_{metric}_seconds_bucket", f'{job}{extra},le="{bucket}"', rate, counter=True)
+    for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
+        labels = f'{job},direction="{direction}"'
+        for phase, seconds in [
+            ("result_transaction_finish", 2),
+            ("intervening_transactions", 6),
+            ("outside_transactions", 1),
+            ("dispatch_transaction_begin", 3),
+        ]:
+            values = f'{labels},phase="{phase}"'
+            series("sampler_handoff_phase_seconds_sum", values, seconds * scale, counter=True)
+            series("sampler_handoff_phase_seconds_count", values, 10, counter=True)
+        for group, seconds in [("read", 4), ("execution", 2)]:
+            series(
+                "sampler_handoff_intervening_transaction_seconds_sum",
+                f'{labels},operation_group="{group}"',
+                seconds * scale,
+                counter=True,
+            )
     series("sampler_evidence_batch_size_sum", job, 90, counter=True)
     series("sampler_evidence_batch_size_count", job, 10, counter=True)
     for service, amount in [("central-sampler", 2), ("actions", 1)]:
