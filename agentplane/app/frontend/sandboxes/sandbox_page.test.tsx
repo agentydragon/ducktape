@@ -1498,11 +1498,11 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   const sandboxLink = menuItem("Find Sandbox traces in Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
-  const langfuseLink = menuItem("Find Sandbox LLM traces in Langfuse");
+  const langfuseLink = menuItem("Find Identity LLM traces in Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((langfuseLink as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
-    "metadata;stringObject;attributes.agentplane.namespace;=;agentplane-test," +
-      "metadata;stringObject;attributes.agentplane.service_account;=;startup-test"
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;test-identity," +
+      "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid;=;test-identity-uid"
   );
   await act(async () => sandboxMenuButton.click());
 
@@ -1511,6 +1511,17 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
+});
+
+it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
+  readySandbox.identityUid = undefined;
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
+      node.textContent?.includes("Find Identity LLM traces in Langfuse")
+    )
+  ).toBe(false);
+  await act(async () => sandboxMenuButton.click());
 });
 
 it("hides trace links when the app leaves trace search unconfigured", async () => {

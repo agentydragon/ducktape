@@ -176,6 +176,13 @@ not yet present on Identities.
 The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
 Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
 
+## Langfuse trace links
+
+Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox's bound Identity name and UID. The
+Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
+when the descriptor does not include both Identity fields.
+
 ## Thread names
 
 An operator can set, rename, or clear a Thread name from the thread view. An unnamed Thread displays

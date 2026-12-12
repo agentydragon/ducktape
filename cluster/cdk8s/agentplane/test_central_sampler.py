@@ -162,12 +162,34 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
+    search = app_config["frontend_config"]["langfuse_search"]
+    assert search["sandbox_namespace_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace"
+    )
+    assert search["sandbox_service_account_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+    )
+    assert (
+        search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
+    )
+    assert search["sandbox_identity_uid_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
+    )
 
     history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
+    header = one(
+        header for header in llm["attribution"]["json_headers"] if header["name"] == "x-litellm-spend-logs-metadata"
+    )
+    header_fields = {field["key"]: field["source"] for field in header["fields"]}
+    assert header_fields["agentplane.identity"] == "identity"
+    assert header_fields["agentplane.identity_uid"] == "identity_uid"
+    baggage = {field["key"]: field["source"] for field in llm["attribution"]["baggage"]}
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity"] == "identity"
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity_uid"] == "identity_uid"
 
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
     assert _admits(environments, source=central_sampler.NAME, port=8082)

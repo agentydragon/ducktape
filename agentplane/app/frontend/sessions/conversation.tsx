@@ -306,6 +306,15 @@ function ConversationBody({
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
+  const sandboxTraceIdentity =
+    sandbox?.identityName && sandbox.identityUid ? { name: sandbox.identityName, uid: sandbox.identityUid } : null;
+  const langfuseTraceUrl = !langfuseSearch
+    ? null
+    : llmTraceScope === "session"
+      ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
+      : sandboxTraceIdentity
+        ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
+        : null;
   const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const [modelError, setModelError] = useState<string | null>(null);
@@ -706,21 +715,9 @@ function ConversationBody({
                     Find Thread traces in Grafana
                   </Menu.Item>
                 )}
-                {langfuseSearch && (sandbox || llmTraceScope === "session") && (
-                  <Menu.Item
-                    component="a"
-                    href={
-                      llmTraceScope === "session"
-                        ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
-                        : langfuseSandboxTraceUrl(langfuseSearch, {
-                            namespace: sandbox!.executionAccount?.account?.namespace ?? "",
-                            serviceAccount: sandbox!.executionAccount?.account?.name ?? "",
-                          })
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {llmTraceScope === "session" ? "Session" : "Sandbox"} LLM traces in Langfuse
+                {langfuseTraceUrl && (
+                  <Menu.Item component="a" href={langfuseTraceUrl} target="_blank" rel="noreferrer">
+                    {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces in Langfuse
                   </Menu.Item>
                 )}
                 <Menu.Divider />
