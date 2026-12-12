@@ -5,9 +5,10 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
@@ -43,17 +44,13 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    response = await http.post(
-        f"/sandboxes/{SANDBOX}/sessions",
-        json={
-            "session_id": str(uuid4()),
-            "sandbox_uid": sandbox.uid,
-            "identity_name": sandbox.execution_identity_name,
-            "spec": MessageToDict(spec),
-        },
+    session = await Client(http).create_session(
+        sandbox.name,
+        uuid4(),
+        sandbox_uid=sandbox.uid,
+        identity_name=sandbox.execution_identity_name,
+        overrides=MessageToDict(spec),
     )
-    assert response.status_code == 201, response.text
-    session = ParseDict(response.json(), session_dispatcher_pb2.Session())
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
     assert runner_session.session_id == session.session_id

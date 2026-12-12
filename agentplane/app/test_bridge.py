@@ -50,8 +50,6 @@ from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
-SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
-
 
 @pytest.fixture
 async def failed_bridge_state(
@@ -89,21 +87,16 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(
-    http: httpx.AsyncClient, spec: session_pb2.SessionSpec, session_id: UUID, sandbox_uid: str, identity_name: str
-) -> str:
-    """Create a Session through the app, then wait for History to project its Thread."""
-    opened = await http.post(
-        SESSIONS,
-        json={
-            "session_id": str(session_id),
-            "sandbox_uid": sandbox_uid,
-            "identity_name": identity_name,
-            "spec": MessageToDict(spec),
-        },
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
+    """Create a Session through the app, then wait for App metadata and History projection."""
+    session = await Client(http).create_session(
+        sandbox.name,
+        uuid4(),
+        sandbox_uid=sandbox.uid,
+        identity_name=sandbox.execution_identity_name,
+        overrides=MessageToDict(spec),
     )
-    assert opened.status_code == 201, opened.text
-    thread_id = str(opened.json()["sessionId"])
+    thread_id = UUID(session.session_id)
     async for attempt in AsyncRetrying(
         stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
     ):
@@ -264,14 +257,13 @@ async def _open_thread_with_seed(
     http: httpx.AsyncClient,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
-    sandbox_uid: str,
-    identity_name: str,
+    sandbox: SandboxCluster,
     *,
     seed_prompt: str,
     seed_answer: str,
 ) -> str:
-    thread_id = await _create(http, spec, uuid4(), sandbox_uid, identity_name)
-    await _submit_input(http, thread_id, sandbox_uid, command_id="seed-input", text=seed_prompt)
+    thread_id = str(await _create(http, spec, sandbox))
+    await _submit_input(http, thread_id, sandbox.uid, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
     await model.reply(request, Text(seed_answer))
@@ -300,17 +292,10 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 ) -> None:
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="streaming-input", text="Start a long answer")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="streaming-input", text="Start a long answer")
     request = await _next_model_request(model)
     await model.hold_after_first_delta(request, Text(partial))
     items, chunks = await _wait_for_folded_items(
@@ -322,7 +307,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     assert items[item_id].item.WhichOneof("completion") is None
     turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
     await _submit_input(
-        http, thread_id, sandbox_uid, command_id="stream-recovery-input", text="Continue after recovery"
+        http, thread_id, sandbox.uid, command_id="stream-recovery-input", text="Continue after recovery"
     )
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
@@ -476,17 +461,10 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
             event_pb2.RECOVERY_DISPOSITION_REVISED,
         }
     )
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-input", text="Run the blocking side effect once")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-input", text="Run the blocking side effect once")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("inflight-tool", command))
     async for attempt in AsyncRetrying(
@@ -513,7 +491,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 
     item_id = incomplete_tools[0].entity_id
     turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, thread_id, sandbox.uid, command_id="tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
     items, chunks = await _wait_for_folded_items(
@@ -571,17 +549,10 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         f"printf '%s\\n' {shlex.quote(token)} >> {shlex.quote(str(marker))}; printf '%s' {shlex.quote(tool_output)}"
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
-    sandbox_uid = sandbox_runner.destination.target.uid
     thread_id = await _open_thread_with_seed(
-        http,
-        model,
-        spec,
-        sandbox_uid,
-        sandbox.execution_identity_name,
-        seed_prompt=seed_prompt,
-        seed_answer=seed_answer,
+        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
-    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-input", text="Run one completed tool")
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-input", text="Run one completed tool")
     request = await _next_model_request(model)
     await model.reply(request, ShellCall("completed-tool", command))
     continuation = await _next_model_request(model)
@@ -623,7 +594,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     ]
     assert len(completed_tools) == 1
     assert completed_tools[0].item.tool.succeeded
-    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    await _submit_input(http, thread_id, sandbox.uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
     async with request._exchange as exchange:
@@ -677,7 +648,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
         ) as survivor_http,
     ):
-        thread = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+        thread = await _create(http, spec, sandbox)
         await accepted_session(session_dispatcher, thread)
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
@@ -737,7 +708,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
 ) -> None:
     """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    thread_id = await _create(http, spec, sandbox)
     await accepted_session(session_dispatcher, thread_id)
     await history.service.settled(thread_id, lambda _summary: True)
     opened_cursor = runner.journal_cursor(str(thread_id))
@@ -909,7 +880,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
 ) -> None:
     """Independent readers resume at observed cursors; command IDs remain idempotent."""
     client = Client(http)
-    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    thread_id = await _create(http, spec, sandbox)
     first_reader = SessionEventReader(client, thread_id)
     second_reader = SessionEventReader(client, thread_id)
 
@@ -1013,7 +984,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
 ) -> None:
     """No history reader is open while either turn runs; the runner archives both outcomes."""
     client = Client(http)
-    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    thread_id = await _create(http, spec, sandbox)
 
     failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
     await _submit_history_input(session_dispatcher, thread_id, sandbox, failing)
@@ -1082,8 +1053,8 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
     instructed_spec = session_pb2.SessionSpec()
     instructed_spec.CopyFrom(spec)
     instructed_spec.instructions = instruction
-    instructed = UUID(await _create(http, instructed_spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
-    control = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
+    instructed = await _create(http, instructed_spec, sandbox)
+    control = await _create(http, spec, sandbox)
     client = Client(http)
 
     async def check(thread_id: UUID, *, has_instruction: bool) -> None:
