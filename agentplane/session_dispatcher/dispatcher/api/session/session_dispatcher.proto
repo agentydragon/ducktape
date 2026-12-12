@@ -634,6 +634,9 @@ message MailboxMessage {
   // The verified sender Identity and the Sandbox its credential is controlled by.
   agentplane.proto.Identity sender = 2;
   string sender_sandbox = 3;
+  // Credential owner at append time. Empty for old entries and legacy service senders.
+  // Identity callers must leave both Sandbox fields unset.
+  string sender_sandbox_uid = 7;
   // Unique per sender and Session mailbox.
   string idempotency_key = 4;
   // 1 to 32768 UTF-8 bytes.
