@@ -71,11 +71,6 @@ locals {
             disk  = node.install_disk
             image = local.drbd_installer_image
           }
-          # haku-ci's rootless dind needs user namespaces. Scoped to OptiPlex rather
-          # than all Talos workers because it is the only home worker approved for CI.
-          sysctls = {
-            "user.max_user_namespaces" = "1048576"
-          }
           network = merge(local.worker_machine_base.network, {
             interfaces = [{
               deviceSelector = { hardwareAddr = node.lan_mac }

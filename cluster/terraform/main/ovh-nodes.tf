@@ -375,13 +375,6 @@ locals {
           image = "factory.talos.dev/metal-installer/${talos_image_factory_schematic.kimsufi.id}:${local.kimsufi_installer_version[k]}"
           disk  = v.install_disk
         }
-        # Talos hardens user.max_user_namespaces to 0; the haku-ci runner's rootless
-        # dind (docker:dind-rootless) needs user namespaces to start. Scoped to the
-        # OVH/hil workers, not cluster-wide; the runner has no node affinity, so any
-        # Talos worker that should take CI jobs needs this too (home-nodes.tf: OptiPlex). Applies live — no reboot. See cluster/cdk8s/haku_ci.
-        sysctls = {
-          "user.max_user_namespaces" = "1048576"
-        }
         # `storage.allegedly.works/tier` pins media-specific workloads (ClickHouse) and is
         # exported as a node metric label by kube-state-metrics.
         nodeLabels = {
