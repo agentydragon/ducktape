@@ -266,16 +266,19 @@ description and evidence. A reason code this release does not name reads as `REA
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
 request is observable as pending only while it waits for a human.
 
-A caller can read an effective policy: the bindings admission would resolve now for its own
-subject, or for a ServiceAccount it names, the sets that resolved, and the auto-approve entries
-in evaluation order, each entry named as a Decision's evidence names the matching policy. The read
-and the Decision come from one resolution, so they cannot disagree; the answer says whose it is; a
-subject the service does not watch reads as no bindings; and it carries `synced`, which is false
-until the watch has synced -- then nothing auto-decides
-and every request takes the human path, whatever the objects say. A set that is missing or
-refused contributes nothing and is simply absent from the caller's view; verdicts, validation
-reports and labels are shown only to the operator, who can read the same resolution for any
-named subject.
+An admitted workload can read its own effective policy by omitting the selector in `GetActionPolicy`.
+Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
+Identity incarnation in the policy namespace by name and UID (`identity`). The UID is a canonical UUID. An operator
+must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
+Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
+or `identity.name` and `identity.uid`.
+
+The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
+entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
+the matching policy as Decision evidence does. A subject with no matching bindings has an empty policy.
+This includes an unknown or retired Identity incarnation, even if a same-name successor has bindings.
+While `synced` is false every request takes the human path. Verdicts, validation reports and labels
+are only visible to operators. The workload view omits missing and refused sets.
 
 `WatchActionPolicy` uses the same subject and viewer rules as `GetActionPolicy`. It sends the current
 policy followed by changed snapshots, including changes in the index's availability; intermediate
