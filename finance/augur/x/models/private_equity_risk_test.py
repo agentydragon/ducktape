@@ -1056,6 +1056,22 @@ def test_public_market_marginal_cdf_horizon_shorter_than_last_anchor() -> None:
     assert np.all(np.diff(cdf) >= 0.0)
 
 
+def _ten_year_medians(issuer: PrivateEquityRiskIssuerConfig, *, label: str) -> tuple[float, float]:
+    horizon = 120
+    seeds = tuple(range(1, 501))
+    sampled = _sample(issuer, horizon_months=horizon, rollout_seeds=seeds)
+    mark = _float(sampled, PrivateEquityFloatChannel.MARK_USD_PER_UNIT, horizon, rollout_count=len(seeds))
+    valuation = _float(sampled, PrivateEquityFloatChannel.COMPANY_VALUATION_USD, horizon, rollout_count=len(seeds))
+    low, median, high = np.percentile(mark[:, horizon], [5, 50, 95])
+    valuation_median = float(np.percentile(valuation[:, horizon], 50))
+    print(
+        f"\n{label} 10y central trajectory: "
+        f"mark p5/p50/p95 = ${low:.0f} / ${median:.0f} / ${high:.0f}; "
+        f"V p50 = ${valuation_median / 1e9:.0f}B"
+    )
+    return float(median), valuation_median
+
+
 def test_legacy_bayesian_central_trajectory_collapses() -> None:
     """Documents the defect that motivated the mint-streams model: with a flat 28%/yr smooth
     dilution + scale-reverting V drift, the central 10y per-share mark collapses despite V
@@ -1087,32 +1103,7 @@ def test_legacy_bayesian_central_trajectory_collapses() -> None:
         annual_public_market_probability=0.07,
         public_market_lockup_months=6,
     )
-    model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
-    rollout_count = 500
-    horizon = 120
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            horizon_months=horizon,
-            rollout_seeds=tuple(range(1, rollout_count + 1)),
-            required_private_equity_issuers=frozenset({ACME}),
-        )
-    )
-    mark = sampled.private_equity.issuer_float_matrix(
-        "acme", str(PrivateEquityFloatChannel.MARK_USD_PER_UNIT), rollout_count=rollout_count, horizon_months=horizon
-    )
-    val = sampled.private_equity.issuer_float_matrix(
-        "acme",
-        str(PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        rollout_count=rollout_count,
-        horizon_months=horizon,
-    )
-    mark_p50_120 = float(np.percentile(mark[:, 120], 50))
-    val_p50_120 = float(np.percentile(val[:, 120], 50))
-    print(
-        f"\nlegacy-bayesian 10y central trajectory: "
-        f"mark p5/p50/p95 = ${np.percentile(mark[:, 120], 5):.0f} / ${mark_p50_120:.0f} / ${np.percentile(mark[:, 120], 95):.0f}; "
-        f"V p50 = ${val_p50_120 / 1e9:.0f}B"
-    )
+    mark_p50_120, val_p50_120 = _ten_year_medians(issuer, label="legacy-bayesian")
     # The defect reproduces: central mark collapses despite V growing.
     assert mark_p50_120 < 600.0, f"legacy preset's mark collapse did not reproduce: ${mark_p50_120:.0f}"
     assert val_p50_120 > 852e9
@@ -1160,37 +1151,7 @@ def test_mint_streams_central_trajectory_does_not_collapse() -> None:
         annual_public_market_probability=0.07,
         public_market_lockup_months=6,
     )
-    model = PrivateEquityRiskProviderConfig(issuers={ACME: issuer}).realize_model()
-    rollout_count = 500
-    horizon = 120
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            horizon_months=horizon,
-            rollout_seeds=tuple(range(1, rollout_count + 1)),
-            required_private_equity_issuers=frozenset({ACME}),
-        )
-    )
-    mark = sampled.private_equity.issuer_float_matrix(
-        "acme", str(PrivateEquityFloatChannel.MARK_USD_PER_UNIT), rollout_count=rollout_count, horizon_months=horizon
-    )
-    val = sampled.private_equity.issuer_float_matrix(
-        "acme",
-        str(PrivateEquityFloatChannel.COMPANY_VALUATION_USD),
-        rollout_count=rollout_count,
-        horizon_months=horizon,
-    )
-    mark_p50_120 = float(np.percentile(mark[:, 120], 50))
-    mark_p5_120 = float(np.percentile(mark[:, 120], 5))
-    mark_p95_120 = float(np.percentile(mark[:, 120], 95))
-    val_p50_120 = float(np.percentile(val[:, 120], 50))
-    # Echo to stdout so the test log records the actual realized central trajectory; useful
-    # for iterating on the hand-tuned bayesian_mint_streams parameters until a real fitter lands.
-    print(
-        f"\nmint-streams 10y central trajectory: "
-        f"mark p5/p50/p95 = ${mark_p5_120:.0f} / ${mark_p50_120:.0f} / ${mark_p95_120:.0f}; "
-        f"V p50 = ${val_p50_120 / 1e9:.0f}B"
-    )
-
+    mark_p50_120, val_p50_120 = _ten_year_medians(issuer, label="mint-streams")
     # The structural fix: 10y central mark is not driven into the ground by forced dilution +
     # mature-only drift. Generous range; the point is "not $280".
     assert 400.0 < mark_p50_120 < 5000.0, f"central mark at 10y outside expected range: ${mark_p50_120:.0f}"
