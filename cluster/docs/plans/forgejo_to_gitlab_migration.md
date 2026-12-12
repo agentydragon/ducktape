@@ -45,7 +45,7 @@ any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape f
 
 ## Outstanding checks
 
-- **haku-state** — after #23789 sets `HAKU_IMAGE_PUBLISH` to `"true"`, verify that a GitLab `main` pipeline
+- **haku-state** — #23789 made GitLab CI the image publisher. Verify that a GitLab `main` pipeline
   publishes images and that Flux deploys them. Verify Haku's first run end to end: clone, direct content push,
   and a code merge request that auto-merges only after a green pipeline. Retire `haku-ci` (the Forgejo runner)
   and the Forgejo credentials Haku no longer uses.
