@@ -1471,25 +1471,81 @@ theorem applyKeepGoing_replay {step : σ → α → Except Refusal σ} {init fin
       rw [List.zipIdx_append, List.foldlM_append, replay]
       simp [List.zipIdx_cons, h, Except.mapError, bind, Except.bind, pure, Except.pure]
 
+/-- A successful replay can start numbering its refusals at any offset.
+Erasing levels leaves the execution unchanged, and there is one slot per
+accepted request, even when a request records no move level. -/
+private theorem GraphState.replayLevels {state next : GraphState} {ops : List Operation} {offset : Nat}
+    {existing : List String} {initial levels : Array (Option Level)}
+    (replay : (ops.zipIdx offset).foldlM (init := (state, initial)) (fun pair (op, i) =>
+      (leveled (fun s : GraphState => s.layout.strength) (·.apply · existing) pair op).mapError fun refusal =>
+        ({ operation := i + 1, refusal } : LogRefusal)) = .ok (next, levels)) :
+    (∀ start, (ops.zipIdx start).foldlM (init := state) (fun graph (op, i) =>
+      (graph.apply op existing).mapError fun refusal => ({ operation := i + 1, refusal } : LogRefusal)) = .ok next) ∧
+      ∃ added, levels.toList = initial.toList ++ added ∧ added.length = ops.length := by
+  induction ops generalizing state initial offset with
+  | nil => cases replay; exact ⟨fun _ => rfl, [], by simp⟩
+  | cons op rest ih =>
+    cases h : state.apply op existing with
+    | error => simp [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
+    | ok intermediate =>
+      simp only [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind,
+        pure, Except.pure] at replay ⊢
+      obtain ⟨ran, added, recorded, len⟩ := ih replay
+      rw [Array.toList_push, List.append_assoc] at recorded
+      exact ⟨fun start => ran (start + 1), _, recorded, by simp [len]⟩
+
 private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused)) :
-    applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next := by
+    applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
+  (replayLevels (ops := acceptedOperations ops refused) (offset := 0) (existing := existing)
+    (state := state) (initial := #[]) (applyKeepGoing_replay run)).1 0
+
+/-- Locate any batch in the final retained log. The level at that slot
+comes from its own intermediate installation, even after later operations
+change the layout. An ordered tag there relates it to the original graph. -/
+theorem GraphState.applyKeepGoing_batchAt {ps entry input} {state next : GraphState}
+    {ops pre post : List Operation} {existing moves imports} {levels : Array (Option Level)}
+    {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post) :
+    ∃ prior checked : GraphState, applyAll (·.apply · existing) state pre = .ok prior ∧
+      prior.apply (.batch moves imports) existing = .ok checked ∧
+      applyAll (·.apply · existing) checked post = .ok next ∧
+      levels.toList[pre.length]? = some (some (checked.layout.strength, moves)) ∧
+      LinkedInput.installTemplates checked.checked.program checked.templates = .ok checked.layout.installed ∧
+      ((checked.layout.proof matches .ordered _) = true →
+        HoistedFunctionLink.OrderedLinks state.installed checked.layout.installed) := by
   have replay := applyKeepGoing_replay run
-  clear run
-  unfold applyAll at replay ⊢
-  generalize (acceptedOperations ops refused).zipIdx = steps at replay ⊢
-  generalize (#[] : Array (Option Level)) = initial at replay
-  induction steps generalizing state initial with
-  | nil => cases replay; rfl
-  | cons head rest ih =>
-    obtain ⟨op, i⟩ := head
-    cases h : state.apply op existing with
-    | error => simp [List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
-    | ok next =>
-      simp only [List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind, pure, Except.pure] at replay ⊢
-      exact ih _ replay
+  rw [kept, applyAll, List.zipIdx_append, List.foldlM_append] at replay
+  generalize earlier : applyAll (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) pre = first
+  unfold applyAll at earlier
+  rw [earlier] at replay
+  cases first with
+  | error => contradiction
+  | ok pair =>
+    obtain ⟨prior, priorLevels⟩ := pair
+    obtain ⟨accepted, added, recorded, len⟩ := replayLevels earlier
+    have size : priorLevels.toList.length = pre.length := by
+      rw [recorded]
+      simp [len]
+    cases h : prior.apply (.batch moves imports) existing with
+    | error => simp [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
+    | ok checked =>
+      simp only [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind,
+        pure, Except.pure] at replay
+      obtain ⟨continued, _, final, _⟩ := replayLevels replay
+      obtain ⟨base, _, installed⟩ := applyAll_installed (state := state) (ops := pre) (existing := existing) (accepted 0)
+      refine ⟨prior, checked, accepted 0, h, continued 0, ?_,
+        (apply_installed h).2.2 (installed (init_installed initialized)), ?_⟩
+      · rw [final, Array.toList_push, List.append_assoc, List.getElem?_append_right (Nat.le_of_eq size)]
+        rw [size]
+        simp [Operation.moveOps]
+      · rw [← base]
+        exact apply_orderedLinks h
 
 /-- Replay the CLI's retained steps through the graph checker without
 requiring any ordered tag on an intermediate layout. -/

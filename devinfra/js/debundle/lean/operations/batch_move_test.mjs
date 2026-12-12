@@ -41,6 +41,33 @@ test("a batch publishes the same modules as its moves one at a time", () => {
   assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
 
+test("only the successful occurrence of a repeated batch has a level in the final log", () => {
+  const seed = { op: "batch", moves: [moves[0]] };
+  const dependent = { op: "batch", moves: [moves[1]] };
+  const effect = {
+    op: "batch",
+    moves: [{ source: "entry.mjs", target: "ready.mjs", units: [2], importOrder: ["b.mjs"] }],
+  };
+  const log = [dependent, seed, dependent, dependent, effect];
+  const kept = split("retry-batch", log, entry, ["--placement-only", "--keep-going"]);
+  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  assert.deepEqual(kept.verdict.accepted, [2, 3, 5]);
+  assert.deepEqual(
+    kept.verdict.guarantees.map(({ operation }) => operation),
+    [2, 3, 5]
+  );
+  const [early, stale] = kept.verdict.refused;
+  assert.deepEqual([early.operation, stale.operation], [1, 4]);
+  assert.deepEqual(early.request, dependent);
+  assert.deepEqual(stale.request, dependent);
+  assert.match(early.reason, /missing entry\.mjs/);
+  assert.match(stale.reason, /target `b\.mjs` must be a new module/);
+  const strict = split("retry-replay", [seed, dependent, effect], entry, ["--placement-only"]);
+  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  assert.deepEqual(tree(kept.out), tree(strict.out));
+  assert.equal(observe(path.join(kept.out, "entry.mjs")), observe(entry));
+});
+
 test("a bare import in a declared batch is not an exact dependency of a standalone move", () => {
   const source = "ordered-entry.mjs";
   const input = path.join(tmp, source);
