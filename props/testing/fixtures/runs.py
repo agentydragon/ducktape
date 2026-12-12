@@ -23,7 +23,6 @@ from props.db.models import (
     LLMRequest,
     ReportedIssue,
     ReportedIssueOccurrence,
-    Snapshot,
     TruePositiveOccurrenceORM,
 )
 from props.db.snapshots import LocationAnchor
@@ -293,15 +292,6 @@ def _make_example_with_runs(slug: SnapshotSlug, credit: float, db: Database) -> 
         session.commit()
 
         return (example_spec, critic_run, grader_run)
-
-
-@pytest.fixture
-def test_trivial_snapshot(synced_db: Database) -> Snapshot:
-    """Provide the train1 snapshot (train split)."""
-    with synced_db.session() as session:
-        snapshot = session.query(Snapshot).filter_by(slug="test-fixtures/train1").one()
-        session.expunge(snapshot)
-        return snapshot
 
 
 @pytest.fixture
