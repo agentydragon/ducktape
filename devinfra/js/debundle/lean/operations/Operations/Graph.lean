@@ -5,6 +5,8 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.OpenCall
+import EsmSplit.CoreJS.Reachability
 import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTree.StandInSummary
 import EsmSplit.ESTreeUnits
@@ -1083,6 +1085,13 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
     rename_i result
     repeat' first | (cases result <;> rfl) | contradiction | split at result
 
+private theorem GraphState.orderedLinks (state : GraphState)
+    (ordered : (state.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
+  cases h : state.layout.proof with
+  | ordered links => exact links
+  | behavioral => simp [h] at ordered
+
 /-- The ordered tag on a successful graph operation certifies the original
 installed graph and the actual resulting layout, including template setup.
 An exact initializer exchange can also prove equal runs but lacks this tag. -/
@@ -1091,9 +1100,7 @@ theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation}
     (ordered : (next.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
   rw [← GraphState.apply_installed accepted]
-  cases h : next.layout.proof with
-  | ordered links => exact links
-  | behavioral => simp [h] at ordered
+  exact next.orderedLinks ordered
 
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
@@ -1104,6 +1111,65 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
     Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
+
+/-- Each check compares with the original installation. Only the last
+layout needs ordered evidence, even if an earlier step used an exchange. -/
+theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  unfold applyAll at accepted
+  generalize ops.zipIdx = steps at accepted
+  induction steps generalizing state with
+  | nil =>
+    cases accepted
+    exact next.orderedLinks ordered
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      rw [← GraphState.apply_installed h]
+      exact ih accepted
+
+open HoistedFunctionLink in
+/-- An exported terminal call keeps its public cell after a checked log.
+A return writes only that cell, provided the handler left it allocated.
+A throw keeps the handler's entire state. Neither case assumes completion
+of a reference run. -/
+theorem GraphState.applyAll_terminalExport {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {linked : CheckedLink state.installed World.probe []} {site : TerminalCall}
+    (checked : terminalCall? linked = some site) {cells : EntryExports.Bindings} {name : Name}
+    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
+    (exported : (name, site.result) ∈ cells)
+    {w : World} (display : Display) (dispatch : Nat → Call w) (n : Nat) :
+    let output := next.layout.installed
+    let atCall := { linkState w display linked.ready with region := site.id + 1 }
+    let reply := dispatch (n + 2) site.callee .undef [site.argument] atCall
+    let run := (link output >>= fun ms => DirectCallSchedule.run dispatch (n + 4) (unitsOf ms))
+      (initialState w output.regions display)
+    (∃ published, exports w output = some published ∧ (name, site.result) ∈ published) ∧
+    (∀ v after, reply = .ok v after → ∃ final, run = .ok () final ∧
+      final.cellAt site.result = (after.cellAt site.result).map (fun b => { b with value := some v }) ∧
+      ∀ other, other ≠ site.result → final.cellAt other = after.cellAt other) ∧
+    (∀ e after, reply = .throw e after → run = .throw e after) := by
+  have links := GraphState.applyAll_orderedLinks accepted ordered
+  obtain ⟨returns, throws⟩ := links.terminalReplies checked display dispatch n
+  refine ⟨?_, ?_, fun e after h => (throws e after h).2⟩
+  · obtain ⟨before, published, original, output, same⟩ := links.sameExports w
+    rw [exports, link_from_probe linked w [], readExports, resolved] at original
+    cases original
+    exact ⟨published, output, same.mem_iff.mp exported⟩
+  · intro v after h
+    obtain ⟨final, resumed, _, run⟩ := returns v after h
+    refine ⟨final, run, ?_⟩
+    cases resumed
+    exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on

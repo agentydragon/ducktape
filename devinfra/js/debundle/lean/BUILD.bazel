@@ -2191,6 +2191,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.traceProgram_normal",
         "EsmSplit.Approaches.Operations.certified_normal_of_trace",
         "EsmSplit.Approaches.Operations.GraphState.apply",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
         "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
