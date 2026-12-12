@@ -310,20 +310,6 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
-js_test(
-    name = "label_origin_probe",
-    args = ["$(rootpath :real_bundles/acorn.mjs):410"],
-    data = _NATIVE_PARSE_DATA + [
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/lean:corejs",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "label_origin_probe.mjs",
-    env = _NATIVE_PARSE_ENV | {
-        "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-    },
-)
-
 _OPERATIONS_LADDER_DATA = [
     "operations_ladder/replay.mjs",
     "//:node_modules/esbuild",
