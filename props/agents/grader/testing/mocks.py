@@ -4,10 +4,8 @@ from collections.abc import Generator
 from typing import NoReturn
 from uuid import UUID
 
-from more_itertools import one
-
-from openai_utils.model import FunctionCallItem, FunctionCallOutputItem, ResponsesRequest
-from openai_utils.testing.responses import DecoratorMock, tool_roundtrip
+from openai_utils.model import FunctionCallItem, ResponsesRequest
+from openai_utils.testing.responses import DecoratorMock, raw_tool_roundtrip, tool_roundtrip
 from props.agents.grader.drift_handler import Drift
 from props.agents.grader.tools import (
     ClusterMemberSpec,
@@ -18,13 +16,6 @@ from props.agents.grader.tools import (
     ReportFailureArgs,
     SleepArgs,
 )
-
-
-def _extract_raw_output(req: ResponsesRequest, call: FunctionCallItem) -> str:
-    """Extract raw string output for a function call from request."""
-    return one(
-        item for item in req.input if isinstance(item, FunctionCallOutputItem) and item.call_id == call.call_id
-    ).output
 
 
 class GraderMock(DecoratorMock):
@@ -55,7 +46,7 @@ class GraderMock(DecoratorMock):
 
     def get_drift_roundtrip(self) -> Generator[FunctionCallItem, ResponsesRequest, Drift]:
         """Yield get_drift call and return parsed Drift result."""
-        return (yield from tool_roundtrip(self.tool_call("get_drift", {}), Drift))
+        return tool_roundtrip(self.tool_call("get_drift", {}), Drift)
 
     def fill_remaining_roundtrip(
         self, run: UUID, issue_id: str, expected_count: int, rationale: str
@@ -65,8 +56,7 @@ class GraderMock(DecoratorMock):
             "fill_remaining",
             FillRemainingArgs(run=run, issue_id=issue_id, expected_count=expected_count, rationale=rationale),
         )
-        req = yield call
-        return _extract_raw_output(req, call)
+        return raw_tool_roundtrip(call)
 
     def insert_edges_roundtrip(
         self, run: UUID, issue_id: str, edges: list[EdgeSpec], rationale: str
@@ -75,8 +65,7 @@ class GraderMock(DecoratorMock):
         call = self.tool_call(
             "insert_edges", InsertEdgesArgs(run=run, issue_id=issue_id, edges=edges, rationale=rationale)
         )
-        req = yield call
-        return _extract_raw_output(req, call)
+        return raw_tool_roundtrip(call)
 
     def create_cluster_roundtrip(
         self, cluster_id: str, rationale: str, members: list[ClusterMemberSpec]
@@ -85,8 +74,7 @@ class GraderMock(DecoratorMock):
         call = self.tool_call(
             "create_cluster", CreateClusterArgs(cluster_id=cluster_id, rationale=rationale, members=members)
         )
-        req = yield call
-        return _extract_raw_output(req, call)
+        return raw_tool_roundtrip(call)
 
     def check_no_drift(self) -> Generator[FunctionCallItem, ResponsesRequest]:
         """Assert no pending work (grading or clustering)."""
