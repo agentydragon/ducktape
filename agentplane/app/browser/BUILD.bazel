@@ -116,7 +116,6 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
-        "//agentplane/app/testing:gateway_fixtures",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:thread_browser",
         "//agentplane/app/testing:thread_browser_backends",

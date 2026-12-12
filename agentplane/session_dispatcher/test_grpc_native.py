@@ -30,6 +30,7 @@ from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRu
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from testing.postgres import DatabaseNames
@@ -97,9 +98,12 @@ async def test_dispatcher_get_session_requires_workload_certificate(gateway_serv
 
 
 async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path, app_token_file: Path
+    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path, api_server: KubernetesApiServer
 ) -> None:
-    bearer = (await asyncio.to_thread(app_token_file.read_text)).strip()
+    # A valid legacy App bearer must not substitute for the workload certificate.
+    bearer = await api_server.workload_token(
+        ServiceAccountRef(namespace="test-app-namespace", name="test-app"), ["test-dispatcher", "test-gateway"]
+    )
     root_certificates = gateway_service.environment_service.ca_file.read_bytes()
 
     async def list_sessions(*, client_certificate: tuple[Path, Path] | None = None, token: str | None = None) -> None:
