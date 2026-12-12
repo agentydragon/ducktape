@@ -2,18 +2,20 @@
 
 ## Progress and next steps (2026-12-12)
 
-**First proof milestone: open.** [GraphTrace](Operations/GraphTrace.lean) proves two useful parts:
+**First proof milestone: open.** These results cover startup and public bindings:
 
-- [x] Given an exact check (`.runs`) and a source startup trace in an admitted world, `Checked.startupTraceRead` gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
+- [x] Given an exact check (`.runs`) and a source startup trace in an admitted world, [`Checked.startupTraceRead`](Operations/GraphTrace.lean) gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
 - [x] On the standalone path, `standaloneStartup_readback` carries the normal startup result through readback when the decoded output equals the checked program.
+- [x] For a checked rename chain, [`Renames.checked_export_target`](Operations/Rename.lean) shows that reading back a public export distinguishes two different resolved bindings even if their values agree. Observable function and class names remain a separate obligation.
 - [ ] Next, connect an order-preserving move and rename on the installed graph to [D1](#the-first-theorem). Exercise a host call with both return and throw replies. Require refusal when only the other branch changes. Keep the publication gate until the proof covers the graph the CLI actually emits.
 
 **Test cleanup.** Use [small JavaScript fixtures](../AGENTS.md#testing-debundle) for regressions and run real packages for integration.
 
 - [x] [Four library tests](../integration/library_splits/library_split_test.mjs) run nonempty `--placement-only` splits of the complete Acorn, Lodash, SemVer and Zod input bundles. Node compares exports and [API results](../integration/library_splits/smoke.mjs). Each recipe moves one group. This measures behavior on those inputs; it does not certify the packages or recover their full source layouts.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
-- [ ] Replace the remaining hand-built library excerpts with direct tests of loader reentry, class initialization, object spread and observable property reads. Start with SemVer, the remaining Acorn and Lodash cases and React/Excalidraw. Follow with Zod spread, Retrier and Rough.js. Keep the real API and browser checks.
-- [ ] Remove extraction helpers with their last callers. For example, replace the Zod spread projection before retiring `object-spread-sites`. Check production consumers separately: authored move specs still need to identify bindings.
+- [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
+- [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
+- [ ] Replace the remaining Rough.js heritage, field helper and Acorn label projections with small inputs. Remove extraction helpers with their last callers. Keep the real API and browser checks.
 
 ## The first theorem
 
