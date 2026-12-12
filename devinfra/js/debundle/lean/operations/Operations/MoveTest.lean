@@ -29,19 +29,20 @@ private def checkModule (program : Program) (name : String) (units : List Nat)
   unless decide (m.imports = imports) do
     throw (IO.userError s!"wrong ordered binding imports in {name}")
 
-private def checkResult (baseline output : Program) : IO Unit := do
-  let some before := exports World.probe baseline | throw (IO.userError "source exports failed")
-  let some after := exports World.probe output | throw (IO.userError "output exports failed")
-  unless decide (before = after) do
-    throw (IO.userError "the operation changed the public live cell")
-  let some [("result", resultCell)] := some after
+private def resultCell (output : Program) : IO Addr := do
+  let some [("result", cell)] := exports World.probe output
     | throw (IO.userError "the operation changed the public export")
   let .ok () state := runProgram World.probe [] 16 output
     | throw (IO.userError "the moved bundle did not complete normally")
-  let .ok (.num value) _ := readCell resultCell state
+  let .ok (.num value) _ := readCell cell state
     | throw (IO.userError "the moved bundle did not publish a number")
   unless value == 7 do
     throw (IO.userError "the moved bundle changed its result")
+  return cell
+
+private def checkResult (baseline output : Program) : IO Unit := do
+  unless exports World.probe baseline == some [("result", ← resultCell output)] do
+    throw (IO.userError "the operation changed the public live cell")
 
 private def reject (state : ProvenCoreJS) (request : MoveOperation) (reason : String) : IO Unit := do
   match applyChecked state request with
@@ -66,6 +67,19 @@ private def testChain : IO Unit := do
   unless movedB.program.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
     throw (IO.userError "wrong module evaluation order")
   checkResult baseline movedB.program
+  let .ordered links := movedB.proof | throw (IO.userError "the ordered moves discarded their link proof")
+  have _exports : SameExports movedB.baseline movedB.program := links.sameExports
+  -- Only the entry export changes. Both cells contain 7 and every executable
+  -- unit still captures the same addresses.
+  let wrong := { movedB.program with modules := movedB.program.modules.map fun m =>
+    if m.name == movedB.program.entry then { m with exports := [("result", "b")] } else m }
+  if (← resultCell wrong) == (← resultCell movedB.program) then
+    throw (IO.userError "the edit did not retarget the live cell")
+  for swaps in [false, true] do
+    let .error refusal := checkMoveSchedule [] baseline wrong swaps
+      | throw (IO.userError "accepted an export of the wrong live cell")
+    unless refusal.reason.startsWith "entry exports do not resolve to the same live cells" do
+      throw (IO.userError s!"wrong reason for refusing the retargeted export: {refusal.reason}")
   reject movedA { first with target := "stale.mjs" } "source unit 0 belongs to `a.mjs`"
   reject movedA { second with source := "missing.mjs" } "the operation source `missing.mjs`"
   reject movedA { second with units := [1, 1] } "the operation selects a unit more than once"
@@ -86,6 +100,8 @@ private def testRequestedOrder : IO Unit := do
   unless movedPair.program.evalOrder == ["x.mjs", "a.mjs", "pair.mjs", "entry.mjs"] do
     throw (IO.userError "the requested dependency order did not drive evaluation")
   checkResult baseline movedPair.program
+  if movedPair.proof matches .ordered _ then
+    throw (IO.userError "an initializer exchange claimed ordered links")
 
 private def opaqueWorld (shouldThrow : Bool) : World where
   σ := Nat
@@ -302,7 +318,8 @@ private def testDirectCallContinuation : IO Unit := do
   let kept := split (.var "reply")
   let changed := split (.bool false)
   let pair ← IO.ofExcept (checkProbePair before kept)
-  let _ ← IO.ofExcept (checkLinkedMove [] pair)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
+  have _openCalls := checked.orderedLinks.directCalls
   -- The callback is still a bound name, but resolves to the host's cell.
   let retargeted : Program := { kept with modules := kept.modules.map fun m =>
     if m.name != "entry" then m else

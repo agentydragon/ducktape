@@ -68,6 +68,12 @@ def test : IO Unit := do
         failure.module == "trace.mjs" && failure.ordinal == FileUnitOrdinal.ofNat 1 &&
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
+  -- Extract the completed prefix even though the reference execution stops.
+  let moved ← IO.ofExcept ((graph.apply (.phases "trace.mjs" [⟨"start.mjs", [0]⟩]) []).mapError (·.reason))
+  let .ordered links := moved.layout.proof | throw (IO.userError "phase extraction lost its ordered links")
+  have _same : ∀ w display fuel, runProgram w display fuel moved.installed =
+      runProgram w display fuel moved.layout.installed := links.equalRuns
+  pure ()
 
 private def publicationTest : IO Unit := do
   let name := "main.js"

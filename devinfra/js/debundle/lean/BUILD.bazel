@@ -2086,10 +2086,13 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
         "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
+        "EsmSplit.Approaches.Operations.Checked.orderedLinks",
+        "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.checkLinkedMove",
         "EsmSplit.Approaches.Operations.checkMoveNaming",
+        "EsmSplit.Approaches.Operations.checkMoveSchedule_ordered",
     ],
     deps = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
