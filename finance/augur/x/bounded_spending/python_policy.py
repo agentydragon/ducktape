@@ -16,13 +16,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from finance.augur.policy.sleeves import withdraw
-from finance.augur.sim.actions import Consume, DecisionActions, PayClaim
-from finance.augur.sim.books import AccountRef
+from finance.augur.sim.actions import DecisionActions
 from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId
 from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import ConsumptionTarget, Finished
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.world import World
+from finance.augur.x.payments import annual_consumption_cause, annual_payments
 
 
 @dataclass(frozen=True)
@@ -199,7 +199,6 @@ class SpendingPolicy:
         for decision, amount in zip(batch, self.rule(Observations.from_decisions(batch)), strict=True):
             observation = decision.observation
             claims = observation.claims
-            cause = f"annual_consumption_m{observation.month}"
             actions = (
                 withdraw(
                     observation,
@@ -208,32 +207,12 @@ class SpendingPolicy:
                     amount=max(
                         0, amount + sum(claim.amount_due for claim in claims) - dict(observation.accounts)[CHECKING]
                     ),
-                    cause_id=f"fund-{cause}",
+                    cause_id=f"fund-{annual_consumption_cause(observation.month)}",
                 )
                 if self.targets
                 else []
             )
-            actions.extend(
-                PayClaim(
-                    request_id=index,
-                    cause_id=f"pay-{claim.cause_id}",
-                    claim=claim,
-                    from_account=claim.from_account,
-                    amount=claim.amount_due,
-                )
-                for index, claim in enumerate(claims)
-            )
-            if amount:
-                actions.append(
-                    Consume(
-                        request_id=len(claims),
-                        cause_id=cause,
-                        component_id="annual_consumption",
-                        from_account=AccountRef(agent_id=observation.agent_id, account_id=CHECKING),
-                        to_account=AccountRef(agent_id=AgentId("world"), account_id=CHECKING),
-                        amount=amount,
-                    )
-                )
+            actions.extend(annual_payments(observation, amount))
             responses.append(DecisionActions(decision.rollout_id, observation.month, actions))
         return responses
 

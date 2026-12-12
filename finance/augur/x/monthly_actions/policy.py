@@ -5,10 +5,11 @@ within the explicit budget; execution owns prices, basis and taxes.
 """
 
 from finance.augur.policy.cash_band import Invest, Raise, cash_band
-from finance.augur.sim.actions import Action, Buy, DecisionActions, LotSale, PayClaim, Sell
+from finance.augur.sim.actions import Action, Buy, DecisionActions, LotSale, Sell
 from finance.augur.sim.fixed_point import quantity_for_value
 from finance.augur.sim.ids import CHECKING, LotId
 from finance.augur.sim.observations import Decision
+from finance.augur.x.payments import claim_payments
 
 
 def decide(batch: list[Decision]) -> list[DecisionActions]:
@@ -50,15 +51,6 @@ def decide(batch: list[Decision]) -> list[DecisionActions]:
                 )
                 for position in positions
             )
-        actions.extend(
-            PayClaim(
-                request_id=request_id,
-                cause_id=f"pay-{claim.cause_id}",
-                claim=claim,
-                from_account=claim.from_account,
-                amount=claim.amount_due,
-            )
-            for request_id, claim in enumerate(claims)
-        )
+        actions.extend(claim_payments(claims))
         responses.append(DecisionActions(rollout_id=decision.rollout_id, month=observation.month, actions=actions))
     return responses

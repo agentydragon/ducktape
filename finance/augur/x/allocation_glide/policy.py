@@ -2,9 +2,10 @@
 
 from finance.augur.policy import sleeves
 from finance.augur.policy.cash_band import Invest, Raise, cash_band
-from finance.augur.sim.actions import Action, DecisionActions, PayClaim
+from finance.augur.sim.actions import Action, DecisionActions
 from finance.augur.sim.ids import CHECKING, AssetId
 from finance.augur.sim.observations import Decision, Observation
+from finance.augur.x.payments import claim_payments
 
 
 def propose_trades(observation: Observation, *, annual_step: int, cash_reserve: int) -> list[Action]:
@@ -43,16 +44,7 @@ def decide(batch: list[Decision], *, annual_step: int) -> list[DecisionActions]:
         cash = dict(observation.accounts)[CHECKING]
         due = sum(claim.amount_due for claim in observation.claims)
         trades = propose_trades(observation, annual_step=annual_step, cash_reserve=due)
-        payments: list[Action] = [
-            PayClaim(
-                request_id=index,
-                cause_id=f"pay-{claim.cause_id}",
-                claim=claim,
-                from_account=claim.from_account,
-                amount=claim.amount_due,
-            )
-            for index, claim in enumerate(observation.claims)
-        ]
+        payments = claim_payments(observation.claims)
         actions = trades + payments if cash < due else payments + trades
         responses.append(DecisionActions(rollout_id=decision.rollout_id, month=observation.month, actions=actions))
     return responses
