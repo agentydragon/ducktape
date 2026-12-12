@@ -322,7 +322,10 @@ type competingLaunchEnvironment struct {
 }
 
 func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest, options ...grpc.CallOption) (*identitypb.EnvironmentTarget, error) {
-	competing := proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)
+	if request.GetIdentityUid() == "" {
+		return nil, status.Error(codes.FailedPrecondition, "launch omitted its Identity UID")
+	}
+	competing := proto.CloneOf(request)
 	competing.Bootstrap = "competing launch"
 	if _, err := e.EnvironmentServiceClient.CreateEnvironment(ctx, competing, options...); err != nil {
 		return nil, err

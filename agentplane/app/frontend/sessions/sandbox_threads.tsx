@@ -9,7 +9,7 @@ import { attachedHarness } from "./harness_behavior";
 import { traceSearchUrl } from "../observability/trace_search";
 
 import { TimeAgo } from "../ui/time_ago";
-import { archiveBlockReason, threadStatusFromSnapshot } from "./thread_status";
+import { archiveBlockReason, threadDisplayStatus } from "./thread_status";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { timestampLabel } from "./thread_presentation";
 
@@ -45,14 +45,20 @@ export function SandboxThreadsTable({
           const metadata = thread.metadata;
           const summary = thread.summary;
           const spec = summary.attached?.spec;
-          const status = threadStatusFromSnapshot(thread, fresh);
+          const status = threadDisplayStatus(thread, fresh);
           const archiveBlock = archiveBlockReason(thread, fresh);
           const lastEventAt = timestampLabel(summary.lastEventAt);
           const activity = lastEventAt ? <TimeAgo value={lastEventAt} /> : "No events yet";
           return (
             <Table.Tr key={threadId}>
               <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                <ThreadStatusIndicator kind={status.kind} label={status.label} closed={status.closed} />
+                <ThreadStatusIndicator
+                  threadId={threadId}
+                  kind={status.kind}
+                  label={status.label}
+                  stale={status.stale}
+                  closed={status.closed}
+                />
               </Table.Td>
               <Table.Td>
                 {/* The id is only useful once you're in the Thread's own detail view (which

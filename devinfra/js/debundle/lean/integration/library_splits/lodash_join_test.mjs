@@ -4,9 +4,8 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileS
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
 const require = createRequire(import.meta.url);
@@ -27,18 +26,14 @@ assert.equal(sha256(packageBytes), "83d054ea84cf0efe4db931cf24c4ca9dde533a0e4977
 const { name, version, type } = JSON.parse(packageBytes);
 assert.deepEqual([name, version, type], ["lodash-es", "4.18.1", "module"]);
 
-const code = bytes.toString("utf8");
-const parse = (text) => parseModule(text, acorn.parse, eslintScope);
-const parsed = parse(code);
-const rows = topLevelStatements(parsed.ast);
+const parsed = parseModule(source);
+const code = parsed.sourceText;
+const rows = topLevelStatements(parsed);
 assert.deepEqual(
   rows.map(({ node }) => node.type),
   ["VariableDeclaration", "VariableDeclaration", "FunctionDeclaration", "ExportDefaultDeclaration"]
 );
-assert.deepEqual(
-  parsed.scopes.globalScope.through.map(({ identifier }) => identifier.name),
-  ["Array"]
-);
+assert.deepEqual(globalReferences(parsed), ["Array"]);
 const [prototype, save, fn, snapshot] = rows.map(({ node }) => node);
 assert.equal(prototype.declarations[0].init.property.name, "prototype");
 assert.equal(save.declarations[0].init.property.name, "join");
@@ -88,17 +83,16 @@ assert.deepEqual(before, {
 });
 
 function checkLayout(root) {
-  const read = (file) => readFileSync(path.join(root, file), "utf8");
-  const ownerCode = read(helper);
-  const entryCode = read(publish);
-  const actual = topLevelStatements(parse(ownerCode).ast);
+  const owner = parseModule(path.join(root, helper));
+  const published = parseModule(path.join(root, publish));
+  const actual = topLevelStatements(owner);
   assert.deepEqual(
-    actual.slice(0, 3).map(({ start, end }) => ownerCode.slice(start, end)),
+    actual.slice(0, 3).map(({ start, end }) => owner.sourceText.slice(start, end)),
     rows.slice(0, 3).map(({ start, end }) => code.slice(start, end))
   );
-  const publishRow = parse(entryCode).ast.body.find(({ type }) => type === "ExportDefaultDeclaration");
+  const publishRow = published.body.find(({ type }) => type === "ExportDefaultDeclaration");
   assert(publishRow);
-  assert.equal(entryCode.slice(publishRow.start, publishRow.end), code.slice(snapshot.start, snapshot.end));
+  assert.equal(published.sourceText.slice(publishRow.start, publishRow.end), code.slice(snapshot.start, snapshot.end));
 }
 // A concrete reference for the exact placement, used only as a Node oracle.
 // It keeps the complete original prefix (including comments) and the
@@ -119,22 +113,21 @@ const formatCheck = spawnSync(process.execPath, ["--check", path.join(wrongForma
 assert.equal(formatCheck.status, 1, formatCheck.stderr);
 assert.match(formatCheck.stderr, /Cannot use import statement outside a module/);
 
+// Mutate the one dispatch in the pinned source. Lean does not emit identifier offsets.
+const call = "nativeJoin.call(array, separator)";
+assert.equal(body.split(call).length, 2);
 const edits = [
   [
     "reread",
-    dispatch.callee.object,
-    "arrayProto.join",
+    "arrayProto.join.call(array, separator)",
     ({ replacements, result }) => replacements === 1 && result === "replacement",
   ],
-  ["receiver", dispatch.arguments[0], "[]", ({ receiver, result }) => !receiver && result === ""],
+  ["receiver", "nativeJoin.call([], separator)", ({ receiver, result }) => !receiver && result === ""],
 ];
-for (const [name, node, insert, distinguish] of edits) {
+for (const [name, insert, distinguish] of edits) {
   const tree = path.join(dir, name);
   cpSync(reference, tree, { recursive: true });
-  writeFileSync(
-    path.join(tree, helper),
-    body.slice(0, node.start) + insert + body.slice(node.end) + "export { join };\n"
-  );
+  writeFileSync(path.join(tree, helper), body.replace(call, insert) + "export { join };\n");
   const observed = observe(tree);
   assert.equal(observed.identicalThrown, false, name);
   assert.equal(observed.writes, 0, name);

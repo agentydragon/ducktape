@@ -153,7 +153,7 @@ async def _environment_grant(
     create_uid: str | None = None,
 ) -> AsyncIterator[None]:
     """Grant one operation on the fixture's exact Environment to its bound Identity."""
-    rules = [
+    rules: list[dict[str, Any]] = [
         {
             "type": "environment",
             "operations": [operation],

@@ -65,40 +65,30 @@ var (
 type (
 	callerContextKey struct{}
 	routedClientConn struct {
-		mu                                         sync.RWMutex
+		address                                    string
 		unauthenticated, identity, other, operator *grpc.ClientConn
 	}
 )
 
-func (r *routedClientConn) connection(ctx context.Context) (grpc.ClientConnInterface, context.Context) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+func (r *routedClientConn) connection(ctx context.Context) *grpc.ClientConn {
 	switch ctx.Value(callerContextKey{}) {
 	case identityCaller:
-		return r.identity, ctx
+		return r.identity
 	case otherIdentityCaller:
-		return r.other, ctx
+		return r.other
 	case operatorCaller:
-		return r.operator, ctx
+		return r.operator
 	default:
-		return r.unauthenticated, ctx
+		return r.unauthenticated
 	}
 }
 
 func (r *routedClientConn) Invoke(ctx context.Context, method string, args, reply any, options ...grpc.CallOption) error {
-	connection, ctx := r.connection(ctx)
-	return connection.Invoke(ctx, method, args, reply, options...)
+	return r.connection(ctx).Invoke(ctx, method, args, reply, options...)
 }
 
 func (r *routedClientConn) NewStream(ctx context.Context, description *grpc.StreamDesc, method string, options ...grpc.CallOption) (grpc.ClientStream, error) {
-	connection, ctx := r.connection(ctx)
-	return connection.NewStream(ctx, description, method, options...)
-}
-
-func (r *routedClientConn) replaceIdentity(connection *grpc.ClientConn) {
-	r.mu.Lock()
-	r.identity = connection
-	r.mu.Unlock()
+	return r.connection(ctx).NewStream(ctx, description, method, options...)
 }
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
@@ -195,7 +185,7 @@ func nativeSession(sessionID, name, uid string) *dispatcherpb.Session {
 func sessionWithIdentity(sessionID, name, uid string, identity *identitypb.Identity) *dispatcherpb.Session {
 	session := nativeSession(sessionID, name, uid)
 	if identity != nil {
-		session.Identity = proto.Clone(identity).(*identitypb.Identity)
+		session.Identity = proto.CloneOf(identity)
 	}
 	return session
 }
@@ -222,30 +212,25 @@ func (o *fakeSessions) GetSession(ctx context.Context, request *dispatcherpb.Get
 }
 
 type serverConfig struct {
-	requestTimeout         time.Duration
-	githubDisabled         bool
-	operatorReaderServices []string
+	requestTimeout time.Duration
+	githubDisabled bool
 }
 
 type testServer struct {
-	notifications   *Notifications
-	client          notificationspb.NotificationsClient
-	serviceClient   notificationspb.NotificationsClient
-	clientRoutes    *routedClientConn
-	store           *subscriptionstore.Store
-	hub             *wakeups.Hub
-	db              *sql.DB
-	actions         *fakeActions
-	github          *fakeGitHub
-	openings        *fakeSessions
-	identity        *identitypb.Identity
-	identities      auth.IdentityUIDReader
-	workload        *workloadauthtesting.IdentityWorkload
-	otherWorkload   *workloadauthtesting.IdentityWorkload
-	ca              *transporttesting.CA
-	identityAddress string
-	serviceAddress  string
-	config          serverConfig
+	notifications *Notifications
+	client        notificationspb.NotificationsClient
+	routes        *routedClientConn
+	store         *subscriptionstore.Store
+	hub           *wakeups.Hub
+	db            *sql.DB
+	actions       *fakeActions
+	github        *fakeGitHub
+	openings      *fakeSessions
+	identity      *identitypb.Identity
+	methods       auth.Methods
+	workload      *workloadauthtesting.IdentityWorkload
+	otherWorkload *workloadauthtesting.IdentityWorkload
+	ca            *transporttesting.CA
 }
 
 // newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
@@ -255,27 +240,50 @@ func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name strin
 	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
 }
 
-func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload, address string) *grpc.ClientConn {
+func (s testServer) connect(t *testing.T, address, uri string) *grpc.ClientConn {
 	t.Helper()
-	clientCredentials, err := ca.Issue(t, workload.URI).ClientCredentials(peertls.NotificationsURI)
+	var security credentials.TransportCredentials
+	var err error
+	if uri == "" {
+		security, err = (&peertls.ClientTLS{CAFile: s.ca.RootFile, ServerURI: peertls.NotificationsURI}).Credentials()
+	} else {
+		security, err = s.ca.Issue(t, uri).ClientCredentials(peertls.NotificationsURI)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(clientCredentials), grpc.WithNoProxy())
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return connection
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func (s testServer) serve(t *testing.T, methods auth.Methods, timeout time.Duration, handler notificationspb.NotificationsServer) *routedClientConn {
+	t.Helper()
+	serving := s.ca.Issue(t, peertls.NotificationsURI)
+	serverTLS, err := serving.WorkloadServerTLSConfigWithServices(peertls.NotificationsURI, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(append(methods.ServerOptions(timeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	notificationspb.RegisterNotificationsServer(server, handler)
+	address := grpcserver.Serve(t, server)
+	return &routedClientConn{
+		address:         address,
+		identity:        s.connect(t, address, s.workload.URI),
+		other:           s.connect(t, address, s.otherWorkload.URI),
+		operator:        s.connect(t, address, peertls.AppURI),
+		unauthenticated: s.connect(t, address, ""),
+	}
 }
 
 // newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
 // the channel the watches follow. Its workloads register in a PolicyService of their own.
 func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	t.Helper()
-	config := serverConfig{
-		requestTimeout:         callDeadline,
-		operatorReaderServices: []string{peertls.AppURI},
-	}
+	config := serverConfig{requestTimeout: callDeadline}
 	for _, configure := range configure {
 		configure(&config)
 	}
@@ -299,10 +307,10 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		}),
-		hub: hub, db: db, config: config,
+		hub: hub, db: db,
 		actions:  &fakeActions{},
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
-		identity: testIdentity, identities: identities,
+		identity: testIdentity,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
 		ca: transporttesting.NewCA(t),
 		openings: &fakeSessions{sessions: map[string]*dispatcherpb.Session{
@@ -312,7 +320,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	options := Options{
 		Store: server.store, Wakeups: hub,
 		Actions:                server.actions,
-		OperatorReaderServices: config.operatorReaderServices,
+		OperatorReaderServices: []string{peertls.AppURI},
 		Sessions:               server.openings, RequestTimeout: config.requestTimeout,
 	}
 	if !config.githubDisabled {
@@ -320,46 +328,12 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	server.notifications = NewNotifications(options)
 	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
-	methods, err := Methods(options, svidResolver)
+	server.methods, err = Methods(options, svidResolver)
 	if err != nil {
 		t.Fatal(err)
 	}
-	serving := server.ca.Issue(t, peertls.NotificationsURI)
-	serverTLS, err := serving.WorkloadServerTLSConfigWithServices(peertls.NotificationsURI, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer(append(methods.ServerOptions(config.requestTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	notificationspb.RegisterNotificationsServer(grpcServer, server.notifications)
-	address := grpcserver.Serve(t, grpcServer)
-	server.identityAddress, server.serviceAddress = address, address
-	identityConn := connectIdentityClient(t, server.ca, identityWorkload.Workload, address)
-	otherConn := connectIdentityClient(t, server.ca, otherWorkload.Workload, address)
-	serviceCredentials, err := server.ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.NotificationsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serviceConn, err := grpc.NewClient(address, grpc.WithTransportCredentials(serviceCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	unauthenticatedCredentials, err := (&peertls.ClientTLS{CAFile: serving.CAFile, ServerURI: peertls.NotificationsURI}).Credentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(unauthenticatedCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	server.serviceClient = notificationspb.NewNotificationsClient(serviceConn)
-	server.clientRoutes = &routedClientConn{unauthenticated: connection, identity: identityConn, other: otherConn, operator: serviceConn}
-	t.Cleanup(func() {
-		_ = connection.Close()
-		_ = identityConn.Close()
-		_ = otherConn.Close()
-		_ = serviceConn.Close()
-	})
-	server.client = notificationspb.NewNotificationsClient(server.clientRoutes)
+	server.routes = server.serve(t, server.methods, config.requestTimeout, server.notifications)
+	server.client = notificationspb.NewNotificationsClient(server.routes)
 	return server
 }
 
@@ -413,20 +387,14 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 }
 
 // recreateSandbox deletes the test Sandbox and creates another under its name, whose UID becomes successorUID.
-func (s testServer) recreateSandbox(t *testing.T) {
+func (s testServer) recreateSandbox(t *testing.T) notificationspb.NotificationsClient {
 	t.Helper()
-	if s.workload == nil || s.clientRoutes == nil || s.ca == nil {
-		t.Fatal("Identity workload fixture is unavailable")
-	}
 	s.workload.Workload.Revoke(t)
 	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, s.workload.Policy, testNamespace, sandboxName, s.workload.Identity)
-	s.workload = &successor
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID
 	s.openings.sessions["another-session"] = sessionWithIdentity("another-session", sandboxName, successorUID, s.identity)
-	connection := connectIdentityClient(t, s.ca, successor.Workload, s.identityAddress)
-	s.clientRoutes.replaceIdentity(connection)
-	t.Cleanup(func() { _ = connection.Close() })
+	return notificationspb.NewNotificationsClient(s.connect(t, s.routes.address, successor.URI))
 }
 
 // record sets the subscription's Action source as read through the given sequence.

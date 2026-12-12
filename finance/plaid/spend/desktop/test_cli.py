@@ -183,7 +183,6 @@ def test_sparkline_scale_thresholds_gaps_and_history_span() -> None:
     assert "\x1b[" not in _sparkline(history, "7d", 7, "zero", False)
 
 
-@pytest.mark.asyncio
 async def test_compact_cli_snapshot(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
 ) -> None:
@@ -229,7 +228,6 @@ async def test_compact_cli_snapshot(
     assert capsys.readouterr().out.rstrip("\n") == snapshot
 
 
-@pytest.mark.asyncio
 async def test_partial_cli_marks_incomplete_history_without_color(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -290,7 +288,6 @@ async def test_partial_cli_marks_incomplete_history_without_color(
     assert "\x1b[" not in output
 
 
-@pytest.mark.asyncio
 async def test_cli_history_failure_does_not_hide_current_view(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -329,7 +326,6 @@ async def test_cli_history_failure_does_not_hide_current_view(
     assert calls == ["GetView"]
 
 
-@pytest.mark.asyncio
 async def test_history_response_uses_shared_wire_model(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = {
         "generated_at": NOW.isoformat(),

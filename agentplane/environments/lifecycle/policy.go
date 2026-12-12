@@ -329,7 +329,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		if err != nil {
 			return nil, status.Error(codes.Unavailable, "target Identity state is unavailable")
 		}
-		granted = found && bound != nil && view.Spec.Identity != nil && bound.GetName() == view.Spec.Identity.Name
+		granted = found && bound != nil && view.Spec.Identity.Matches(bound.GetName(), bound.GetUid())
 	}
 	if view.StopRequested() {
 		if !granted {

@@ -70,50 +70,45 @@ type SessionSpec struct {
 	Instructions    string  `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
 }
 
-type SubmitInputArgs struct {
+type SessionTarget struct {
 	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
 	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
-	Text      string     `json:"text" jsonschema:"minLength=1"`
+}
+
+type SessionCommand struct {
+	SessionTarget
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
+}
+
+type SubmitInputArgs struct {
+	SessionCommand
+	Text string `json:"text" jsonschema:"minLength=1"`
 }
 
 type InterruptTurnArgs struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
-	TurnID    string     `json:"turn_id" jsonschema_description:"The running turn to interrupt." jsonschema:"minLength=1"`
+	SessionCommand
+	TurnID string `json:"turn_id" jsonschema_description:"The running turn to interrupt." jsonschema:"minLength=1"`
 }
 
 type ChangeModelArgs struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
-	Model     string     `json:"model" jsonschema:"minLength=1"`
+	SessionCommand
+	Model string `json:"model" jsonschema:"minLength=1"`
 }
 
 type ChangeReasoningEffortArgs struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	CommandID uuid.UUID  `json:"command_id" jsonschema_description:"A fresh UUID you mint for this command. Repeating a call with the same ID and fields does not send it twice; the same ID with other fields is refused."`
-	Effort    string     `json:"effort" jsonschema:"minLength=1"`
+	SessionCommand
+	Effort string `json:"effort" jsonschema:"minLength=1"`
 }
 
 type ReadTurnsArgs struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	Count     int        `json:"count" jsonschema_description:"How many recent turns to read, oldest first." jsonschema:"minimum=1,maximum=100"`
+	SessionTarget
+	Count int `json:"count" jsonschema_description:"How many recent turns to read, oldest first." jsonschema:"minimum=1,maximum=100"`
 }
 
 type WaitForTurnArgs struct {
-	Sandbox     SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID   uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
-	ResumeToken string     `json:"resume_token" jsonschema_description:"The opaque token returned by read_turns or wait_for_turn for this Session." jsonschema:"minLength=1,maxLength=2048"`
-	WaitSeconds float64    `json:"wait_seconds" jsonschema_description:"Maximum wait, also capped below the deployment direct-tool budget." jsonschema:"exclusiveMinimum=0,maximum=30"`
-}
-
-type GetSessionArgs struct {
-	Sandbox   SandboxRef `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
-	SessionID uuid.UUID  `json:"session_id" jsonschema_description:"The Session's ID, as create_session was given it."`
+	SessionTarget
+	ResumeToken string  `json:"resume_token" jsonschema_description:"The opaque token returned by read_turns or wait_for_turn for this Session." jsonschema:"minLength=1,maxLength=2048"`
+	WaitSeconds float64 `json:"wait_seconds" jsonschema_description:"Maximum wait, also capped below the deployment direct-tool budget." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
 
 type ListSessionsArgs struct {
@@ -130,7 +125,7 @@ type Inputs struct {
 	ChangeReasoningEffort catalog.Input[ChangeReasoningEffortArgs]
 	ReadTurns             catalog.Input[ReadTurnsArgs]
 	WaitForTurn           catalog.Input[WaitForTurnArgs]
-	GetSession            catalog.Input[GetSessionArgs]
+	GetSession            catalog.Input[SessionTarget]
 	ListSessions          catalog.Input[ListSessionsArgs]
 }
 
@@ -141,51 +136,46 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	sandboxNote := fmt.Sprintf("The Sandbox is the one %s returned, by name and UID.", ActionLaunchSandbox)
 	commandNote := "Answers with the command's Dispatch once the Session Dispatcher has queued it, not once it ran; a " +
 		"suspended Sandbox with wake_on_send resumes for it. " + sandboxNote
-	if inputs.ListLaunchPresets, err = newInput[NoArgs](patternBudget, ActionListLaunchPresets, fmt.Sprintf("The reviewed launch presets, each as the %s and %s fields it stands for. Copy them into those Actions' arguments, adding your own name, launcher_grants, sandbox and session_id: a preset is not an argument of either, so what you launch is what you name.", ActionLaunchSandbox, ActionCreateSession), "List launch presets", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, nil); err != nil {
+	if inputs.ListLaunchPresets, err = catalog.NewServiceInput[NoArgs](patternBudget, ActionListLaunchPresets, fmt.Sprintf("The reviewed launch presets, each as the %s and %s fields it stands for. Copy them into those Actions' arguments, adding your own name, launcher_grants, sandbox and session_id: a preset is not an argument of either, so what you launch is what you name.", ActionLaunchSandbox, ActionCreateSession), "List launch presets", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.CreateSession, err = newInput[CreateSessionArgs](patternBudget, ActionCreateSession, "Create a Session in a launched Sandbox, under an ID you mint, with its spec and setup script. Answers with the Session resource once the Session Dispatcher records it as waiting; owner admission proceeds once the Sandbox is Ready, before any command for the Session. With a caller_identity execution profile, the Sandbox must act as the calling Identity; the Dispatcher checks the live Identity and bind_session grant.", "Create Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}, nil); err != nil {
+	if inputs.CreateSession, err = catalog.NewServiceInput[CreateSessionArgs](patternBudget, ActionCreateSession, "Create a Session in a launched Sandbox, under an ID you mint, with its spec and setup script. Answers with the Session resource once the Session Dispatcher records it as waiting; owner admission proceeds once the Sandbox is Ready, before any command for the Session. With a caller_identity execution profile, the Sandbox must act as the calling Identity; the Dispatcher checks the live Identity and bind_session grant.", "Create Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.SubmitInput, err = newInput[SubmitInputArgs](patternBudget, ActionSubmitInput, "Send a user message to a Session. "+commandNote, "Submit Session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}, nil); err != nil {
+	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput, "Send a user message to a Session. "+commandNote, "Submit Session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.InterruptTurn, err = newInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn, "Queue an interrupt for the exact observed Session turn and return its Dispatch. "+sandboxNote, "Interrupt Session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}, nil); err != nil {
+	if inputs.InterruptTurn, err = catalog.NewServiceInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn, "Queue an interrupt for the exact observed Session turn and return its Dispatch. "+sandboxNote, "Interrupt Session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ChangeModel, err = newInput[ChangeModelArgs](patternBudget, ActionChangeModel, "Change the model a Session's next turns run on. "+commandNote, "Change Session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}, nil); err != nil {
+	if inputs.ChangeModel, err = catalog.NewServiceInput[ChangeModelArgs](patternBudget, ActionChangeModel, "Change the model a Session's next turns run on. "+commandNote, "Change Session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ChangeReasoningEffort, err = newInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeReasoningEffort, "Change the reasoning effort of a Session's next turns. "+commandNote, "Change Session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}, nil); err != nil {
+	if inputs.ChangeReasoningEffort, err = catalog.NewServiceInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeReasoningEffort, "Change the reasoning effort of a Session's next turns. "+commandNote, "Change Session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ReadTurns, err = newInput[ReadTurnsArgs](patternBudget, ActionReadTurns, "Read the last count turns in cursor order, including confirmed input, tool names, status and final assistant message visible through the selected execution profile. Returns an opaque resume_token for wait_for_turn; it carries no authority. "+sandboxNote, "Read Session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, nil); err != nil {
+	if inputs.ReadTurns, err = catalog.NewServiceInput[ReadTurnsArgs](patternBudget, ActionReadTurns, "Read the last count turns in cursor order, including confirmed input, tool names, status and final assistant message visible through the selected execution profile. Returns an opaque resume_token for wait_for_turn; it carries no authority. "+sandboxNote, "Read Session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.WaitForTurn, err = newInput[WaitForTurnArgs](patternBudget, ActionWaitForTurn, "Wait for the first turn completion after resume_token, for at most wait_seconds within this deployment's direct-tool budget. Returns completed=false with the newest token when still running; repeat with that token. Read full messages with read_turns. "+sandboxNote, "Wait for Session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, nil); err != nil {
+	if inputs.WaitForTurn, err = catalog.NewServiceInput[WaitForTurnArgs](patternBudget, ActionWaitForTurn, "Wait for the first turn completion after resume_token, for at most wait_seconds within this deployment's direct-tool budget. Returns completed=false with the newest token when still running; repeat with that token. Read full messages with read_turns. "+sandboxNote, "Wait for Session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.GetSession, err = newInput[GetSessionArgs](patternBudget, ActionGetSession, fmt.Sprintf("A Session in a launched Sandbox: whether the Sandbox is Ready; the Session summary and recent History facts visible through the selected execution profile, including whether a turn runs (its ID is what %s takes), how the last one ended and since when the harness is idle; its owner materialization status; and its %d most recent commands' Dispatches, newest first. Missing History facts mean none were observed, not that the command had no effect. %s", ActionInterruptTurn, RecentDispatches, sandboxNote), "Get Session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, nil); err != nil {
+	if inputs.GetSession, err = catalog.NewServiceInput[SessionTarget](patternBudget, ActionGetSession, fmt.Sprintf("A Session in a launched Sandbox: whether the Sandbox is Ready; the Session summary and recent History facts visible through the selected execution profile, including whether a turn runs (its ID is what %s takes), how the last one ended and since when the harness is idle; its owner materialization status; and its %d most recent commands' Dispatches, newest first. Missing History facts mean none were observed, not that the command had no effect. %s", ActionInterruptTurn, RecentDispatches, sandboxNote), "Get Session", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.ListSessions, err = newInput[ListSessionsArgs](patternBudget, ActionListSessions, fmt.Sprintf("Retained History Session summaries for this Sandbox UID that the selected execution profile can read, newest first. A Session is listed once its runner has written it; %s shows one still queued. The result is bounded by History retention and caller authorization. %s", ActionGetSession, sandboxNote), "List Sessions", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, nil); err != nil {
+	if inputs.ListSessions, err = catalog.NewServiceInput[ListSessionsArgs](patternBudget, ActionListSessions, fmt.Sprintf("Retained History Session summaries for this Sandbox UID that the selected execution profile can read, newest first. A Session is listed once its runner has written it; %s shows one still queued. The result is bounded by History retention and caller authorization. %s", ActionGetSession, sandboxNote), "List Sessions", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.LaunchSandbox, err = newInput[LaunchArgs](patternBudget, ActionLaunchSandbox, fmt.Sprintf("Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; %s queues until it is. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.", ActionCreateSession), "Launch Session Sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}, configureLauncherGrants(inputs.SandboxActions())); err != nil {
-		return Inputs{}, err
-	}
-	return inputs, nil
-}
-
-func newInput[T any](patternBudget time.Duration, name, description, title string, annotations *catalog.ToolAnnotations, configure func(*jsonschema.Schema) error) (catalog.Input[T], error) {
-	input, err := catalog.NewInput[T](catalog.InputOptions{
-		PatternBudget: patternBudget,
-		Name:          name, Description: description, Title: new(title), Annotations: annotations, Configure: configure,
+	inputs.LaunchSandbox, err = catalog.NewInput[LaunchArgs](catalog.InputOptions{
+		PatternBudget: patternBudget, Name: ActionLaunchSandbox, Title: new("Launch Session Sandbox"),
+		Description: fmt.Sprintf("Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; %s queues until it is. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.", ActionCreateSession),
+		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
+		Configure:   configureLauncherGrants(inputs.SandboxActions()),
 	})
 	if err != nil {
-		return input, fmt.Errorf("%s input: %w", name, err)
+		return Inputs{}, fmt.Errorf("%s input: %w", ActionLaunchSandbox, err)
 	}
-	return input, nil
+	return inputs, nil
 }
 
 func configureLauncherGrants(grants []string) func(*jsonschema.Schema) error {

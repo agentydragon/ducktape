@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/lib/pq"
@@ -13,13 +14,7 @@ import (
 
 func prepareEnumRetirement(t *testing.T, db *sql.DB) {
 	t.Helper()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 30); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 30)
 	insertRetainedEvidence(t, db)
 	postgres.Exec(t, db, `INSERT INTO dispatch
 		(command_id,session_id,sandbox_name,sandbox_uid,operation,command,state,reason,
@@ -69,13 +64,7 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	before := queryRetirementValue[string](t, db, snapshot)
 	indexes := queryRetirementValue[string](t, db, numericIndexes)
 	// Stop at 00034: 00035 drops retired attribution columns, a deliberate row-shape change.
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 34); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 34)
 	if got := queryRetirementValue[string](t, db, snapshot); got != before {
 		t.Fatalf("cleanup rewrote retained rows or watch state\nbefore %s\nafter  %s", before, got)
 	}
@@ -133,12 +122,11 @@ func TestDispatcherNumericRetirementPreservesEvidenceAndVersions(t *testing.T) {
 	}
 
 	// The pre-cleanup numeric binary embeds migrations only through 33.
-	numericSchema := schema
-	numericSchema.Files = migrationFilesThrough(t, 33)
+	numericSchema := migratetest.Through(t, schema, 33)
 	if err := numericSchema.Up(t.Context(), db); err != nil {
 		t.Fatal("pre-cleanup numeric migration startup:", err)
 	}
-	_, err = db.ExecContext(t.Context(), `UPDATE dispatch SET state='FAILED' WHERE command_id='uncertain-command'`)
+	_, err := db.ExecContext(t.Context(), `UPDATE dispatch SET state='FAILED' WHERE command_id='uncertain-command'`)
 	var pgErr *pq.Error
 	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
 		t.Fatalf("legacy write after cleanup returned %v, want undefined_column", err)

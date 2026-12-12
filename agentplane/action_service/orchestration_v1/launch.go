@@ -15,6 +15,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
@@ -53,7 +54,8 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		return Launched{}, err
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: args.Name, Template: args.Template, Identity: identity.GetIdentity().GetName(), InboxTags: args.InboxTags,
+		Name: args.Name, Template: args.Template, InboxTags: args.InboxTags,
+		Identity: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(),
 		Bootstrap: args.Bootstrap, WakeOnSend: args.WakeOnSend,
 		LaunchOrigin: origin,
 	}
@@ -63,7 +65,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	target, err := e.environment.CreateEnvironment(ctx, request)
 	if err != nil {
 		failure := launchError(err)
-		var refused *refusal
+		var refused *serviceexec.Refusal
 		if errors.As(failure, &refused) {
 			// Roll back this launch's Identity after a definite refusal. Its key is this launch's, so it is this
 			// attempt's or an earlier attempt's of the same launch, never another launch's.
@@ -82,9 +84,9 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
 	}
 	if err := e.grant(ctx, caller, target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
-		var refused *refusal
+		var refused *serviceexec.Refusal
 		if errors.As(err, &refused) {
-			refused.message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.message)
+			refused.Message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.Message)
 		}
 		return Launched{}, err
 	}
@@ -118,7 +120,7 @@ func (e *Executor) launchCaller(ctx context.Context, caller store.Caller) (*envi
 			return &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}}, "identity:" + caller.Identity.Name + "/" + caller.Identity.UID, nil
 		}
 	}
-	return nil, "", refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown or its Identity was replaced")
+	return nil, "", serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown or its Identity was replaced")
 }
 
 // launchKeys are the PolicyService idempotency keys of a launch's Identity and of its grant: digests of the launcher,
@@ -149,7 +151,7 @@ func (e *Executor) launchIdentity(ctx context.Context, launcher string, args con
 		Description: fmt.Sprintf("Agent of Sandbox %s, launched by %s through %s.", args.Name, launcher, e.group),
 	})
 	if status.Code(err) == codes.AlreadyExists {
-		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "Identity %s exists and is not this launch's", args.Name)
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "Identity %s exists and is not this launch's", args.Name)
 	}
 	if err != nil {
 		return nil, policyError("creating Identity "+args.Name, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
@@ -182,10 +184,10 @@ func (e *Executor) requireBindablePolicySets(ctx context.Context, names []string
 		}
 	}
 	if len(missing) > 0 {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_POLICY_SET, "unknown PolicySets: %s", strings.Join(missing, ", "))
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_POLICY_SET, "unknown PolicySets: %s", strings.Join(missing, ", "))
 	}
 	if len(launcher) > 0 {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET, "PolicySets %s are other Sandboxes' launcher grants", strings.Join(launcher, ", "))
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_POLICY_SET, "PolicySets %s are other Sandboxes' launcher grants", strings.Join(launcher, ", "))
 	}
 	return nil
 }
@@ -216,10 +218,10 @@ func (e *Executor) deleteLaunchIdentity(ctx context.Context, identity *policypb.
 func launchError(err error) error {
 	result := status.Convert(err)
 	if result.Code() == codes.AlreadyExists {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "%s", result.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS, "%s", result.Message())
 	}
 	if result.Code() == codes.InvalidArgument {
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", result.Message())
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "%s", result.Message())
 	}
 	return environmentError("EnvironmentService create", err)
 }
@@ -241,7 +243,7 @@ func (e *Executor) grant(ctx context.Context, caller store.Caller, target *ident
 		request.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Identity.Name}}
 		request.IdentityUid = caller.Identity.UID
 	default:
-		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown")
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown")
 	}
 	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {
 		return policyError("writing launcher grants for "+target.GetName(), err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
@@ -255,7 +257,7 @@ func policyError(doing string, err error, kind action_servicepb.ExecutionErrorKi
 	result := status.Convert(err)
 	switch result.Code() {
 	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.FailedPrecondition, codes.PermissionDenied, codes.Unauthenticated:
-		return refuse(kind, "%s: %s", doing, result.Message())
+		return serviceexec.Refuse(kind, "%s: %s", doing, result.Message())
 	}
 	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }

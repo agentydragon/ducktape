@@ -36,8 +36,11 @@ message DecisionFilter {
     // A ServiceAccount subject.
     agentplane.proto.ServiceAccount subject = 1;
     Unauthenticated unauthenticated = 2;
-    // An Identity; its decisions span every incarnation of the name.
+    // Without a UID, include every incarnation of this name and legacy rows.
     IdentitySubject identity = 3;
+    // A separate scope prevents older readers from ignoring an unknown UID
+    // and returning all decisions under the name.
+    agentplane.proto.Identity exact_identity = 4;
   }
 }
 
@@ -91,6 +94,8 @@ message Decision {
   // The ServiceAccount the proxy acted as on the API server by impersonation, when it did. The API
   // server's audit log names the proxy as the original user.
   agentplane.proto.ServiceAccount impersonated = 13;
+  // Empty for legacy decisions and non-Identity subjects.
+  string identity_uid = 15;
 }
 
 message ListDecisionsRequest {

@@ -27,15 +27,20 @@ export function useWatchValue<T>(
     setState({ key, value: null });
     setConnection({ phase: "connecting", since: Date.now() });
     if (follow === null) return;
+    let connected: StreamConnection = { phase: "connecting", since: Date.now() };
     const stop = follow({
       onOpen: () => {
-        setState({ key, value: null });
+        if (clearOnReconnect) setState({ key, value: null });
         setConnection({ phase: "connecting", since: Date.now() });
       },
-      onValue: (value) => setState({ key, value }),
+      onValue: (value) => {
+        setState({ key, value });
+        setConnection(connected);
+      },
       onConnection: (next) => {
         if (clearOnReconnect && next.phase !== "live") setState({ key, value: null });
-        setConnection(next);
+        connected = next;
+        if (next.phase !== "live") setConnection(next);
       },
     });
     return stop;

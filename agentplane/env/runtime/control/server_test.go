@@ -26,7 +26,7 @@ func (s *watchStateTestStream) Context() context.Context { return s.ctx }
 
 func (s *watchStateTestStream) Send(response *environmentruntimepb.WatchStateResponse) error {
 	select {
-	case s.responses <- proto.Clone(response).(*environmentruntimepb.WatchStateResponse):
+	case s.responses <- proto.CloneOf(response):
 		return nil
 	case <-s.ctx.Done():
 		return s.ctx.Err()
@@ -63,7 +63,7 @@ func TestWatchStatePublishesChangesAndPeriodicHeartbeat(t *testing.T) {
 			done <- server.forwardWatchState(ctx, server.authorizeProxyPeer, func() (*environmentruntimepb.WatchStateResponse, error) {
 				return &environmentruntimepb.WatchStateResponse{
 					SandboxUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "environment-runtime-boot-id",
-					Facts: proto.Clone(facts).(*environmentruntimestatepb.EnvironmentRuntimeFacts),
+					Facts: proto.CloneOf(facts),
 				}, nil
 			}, stream.Send)
 		}()

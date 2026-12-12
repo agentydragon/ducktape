@@ -8,19 +8,17 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 ## 1. Operations naming
 
-The CLI modules and tests live under `operations/`; their Lean module names are `Operations.*`. The declaration namespace is still `EsmSplit.Approaches.Operations`; rename it to `Operations` in a follow-up. Also:
-
-- `Operations/Hoisted.lean` → `Schedule.lean` (`checkHoistedMove` → `checkMoveSchedule`, `checkLinkedMoveNaming` → `checkMoveNaming`); it is the general reorder check, not a hoisting one. Targets `operations_hoisted`, `operations_axioms_test` follow.
-- `Graph.lean` → `OperationLog.lean`, `Resolved.lean` → `ResolverPlacement.lean`.
+- Align the declaration namespace `EsmSplit.Approaches.Operations` with the `Operations.*` modules in [operations/Operations/](../operations/Operations/).
+- Rename `Graph.lean` to `OperationLog.lean` and `Resolved.lean` to `ResolverPlacement.lean`.
 
 ## 2. `Linked*` → `CoreJS/Schedule/`
 
-"Linked" names the post-link schedule checker (namespace `CoreJS.LinkedBehavior`, 12 files) and, separately, graph lowering (`LinkedInput`). One PR per namespace so rebases are one `sed`.
+"Linked" names the post-link schedule checker (namespace `CoreJS.LinkedBehavior`) and, separately, graph lowering (`LinkedInput`). One PR per namespace so rebases are one `sed`.
 
 | Old                                                                                                            | New                                                                        |
 | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | namespace `CoreJS.LinkedBehavior`                                                                              | `CoreJS.Schedule`                                                          |
-| `CoreJS/LinkedBehavior.lean` (`Equivalent`, `NormalEquivalent`, `ScheduleEquivalent`, `Guarantee`)             | `CoreJS/Schedule/Equivalence.lean`                                         |
+| `CoreJS/LinkedBehavior.lean` (`NormalEquivalent`, `ScheduleEquivalent`, `Guarantee`)                           | `CoreJS/Schedule/Equivalence.lean`                                         |
 | `CoreJS/LinkedPivotCertificate.lean`, `checkLinkedSchedules`                                                   | `CoreJS/Schedule/Check.lean`, `checkSchedules`                             |
 | `CoreJS/LinkedPivot{,Check,Init,Reads}.lean`                                                                   | `CoreJS/Schedule/{Pivot,PivotFrame,PivotInit,PivotReads}.lean`             |
 | `CoreJS/KeptPivot.lean`                                                                                        | `CoreJS/Schedule/PivotEnvelope.lean` (its subject is the envelope `A`)     |
@@ -34,8 +32,6 @@ The CLI modules and tests live under `operations/`; their Lean module names are 
 | `CoreJS/LinkedCells.lean`                                                                                      | `CoreJS/LinkCells.lean`                                                    |
 | `CoreJS/LinkedDeployment.lean`                                                                                 | `CoreJS/DynamicImportScope.lean` (it resolves dynamic-import target names) |
 
-Glossary line for "pivot" (a unit moved earlier across framed units) in the operations README.
-
 ## 3. Vocabulary from dead designs (after 2; one PR per term)
 
 - **"Certificate" on checkers:** reserve _certificate_ for an untrusted input the checker verifies (README § Certificates for expensive transitions). `BindingCertificate`/`bindingCertificate` → `…Check`/`bindingSummaryOk`; same for `HeritageCertificate`, `StructuralCertificate`, `Declaration/Certificate`.
@@ -43,11 +39,11 @@ Glossary line for "pivot" (a unit moved earlier across framed units) in the oper
 - **`World.probe`/`StateMatch.probe`** (the one concrete world the link check runs in) → `World.linkCheck`; fix the docstring that still cites the linked certificate.
 - **Kernel-era constraints** in docstrings (`Split.lean`, `ModulePath.lean`, `Bundle.lean`, `Fast.lean`, `LinkedBehavior.lean`): confirm no proof test reduces these definitions in the kernel, then delete the comments. They can block `lean-perf` optimizations.
 - **Not approved (#22260):** `Operations/Move.lean` still builds the first planner's `EsmSplit.{Spec, Selector, Bundle, Stmt, Plan}` internally (`Selector` collides with `../selectors/`, `EsmSplit.Stmt` with `CoreJS.Stmt`). Proposed: `Placement`, `UnitRef`, `Footprints`/`Footprint`, `Fast.lean` → `Planner.lean`, `ModulePlan`. Ask the owner.
-- `lakefile.toml`: add `operations` and drop dead exes, or reduce to the `lean_lib`s editors need; it disagrees with Bazel.
+- Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
 ## 4. Research tracks → `x/`, frontend split
 
-The [Node frontend](../frontend/README.md) owns parsing, annotations, printing, and module I/O. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`. Paired gaffer PR for `host_inventory/run.sh`.
+Remaining moves after the [Node frontend](../frontend/README.md) split: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`. Paired gaffer PR for `host_inventory/run.sh`.
 
 Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`: keep lessons in `docs/lessons_learned.md`, delete the rest. Split `operations/README.md` by section into `operations/docs/`.
 

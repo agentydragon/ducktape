@@ -15,7 +15,7 @@ import { ChronologicalDebugProvider } from "./chronological_debug";
 import { ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
-import { sessionActivityFresh, sessionMaterializationLabel, threadStatusFromSnapshot } from "./thread_status";
+import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./thread_status";
 import {
   sandboxReady,
   sandboxStarting,
@@ -77,7 +77,6 @@ export function ThreadPage(props: ThreadPageProps): JSX.Element {
 
 function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
   const sync = useThreadSync();
-  const drafts = useComposerDrafts(threadId);
   const [historySession, setHistorySession] = useState<string | null>(null);
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
@@ -85,6 +84,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const threadWindowReady = threadsLive.snapshot !== null;
   const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
   const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
+  const drafts = useComposerDrafts(threadId, delivery.local);
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
@@ -98,7 +98,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       candidate.target.name === target?.name &&
       candidate.target.uid === target?.uid
   );
-  const topbarStatus = threadStatusFromSnapshot(snapshotThread, sessionActivityFresh(threadsLive));
+  const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
@@ -176,8 +176,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     document.title = documentTitle;
   }, [documentTitle]);
   useEffect(
-    () => installThreadFavicon(topbarStatus.kind, topbarStatus.closed),
-    [topbarStatus.kind, topbarStatus.closed]
+    () => installThreadFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
+    [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
     <ChronologicalDebugProvider key={threadId} threadId={threadId}>
@@ -185,8 +185,10 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           {thread && (
             <ThreadStatusIndicator
+              threadId={threadId}
               kind={topbarStatus.kind}
               label={topbarStatus.label}
+              stale={topbarStatus.stale}
               closed={topbarStatus.closed}
               status={notices.bySession.get(thread.metadata.threadId)}
               live={notices.live.has(thread.metadata.threadId)}

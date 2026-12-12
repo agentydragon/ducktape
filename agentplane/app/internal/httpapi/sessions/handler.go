@@ -119,10 +119,13 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
-	// The browser knows only the Identity's name; its live UID comes from PolicyService, never from the browser.
+	// Confirm the recorded binding against PolicyService before creating Thread metadata.
 	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: request.GetIdentityName()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
+	}
+	if sandbox.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetUid() != sandbox.GetIdentityUid() {
+		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.sandboxPresets, h.threadPresets, sandbox, request.GetSetupScript() != nil, setupScript)
 	if err != nil {

@@ -35,6 +35,20 @@ func unfiltered(events []EventName) []EventFilter {
 	return filters
 }
 
+// BranchHeadObservationsSelected reports whether a branch follower selected ref activity. A current-head
+// observation complements those webhooks; it is never presented as a GitHub push delivery.
+func (s Source) BranchHeadObservationsSelected() bool {
+	if _, ok := s.Subject.(BranchSubject); !ok {
+		return false
+	}
+	for _, filter := range s.Filters() {
+		if slices.Contains(refEvents, filter.Event) {
+			return true
+		}
+	}
+	return false
+}
+
 // CommitObservationSelection reports which generated commit facts a PR source selects.
 func (s Source) CommitObservationSelection() CommitObservationSelection {
 	if _, ok := s.Subject.(PullRequestSubject); !ok {

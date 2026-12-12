@@ -32,11 +32,7 @@ import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
-import {
-  ThreadCommandOutcome,
-  ThreadFeedStatus,
-  type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
+import { ThreadCommandOutcome, ThreadFeedStatus } from "../../../history_service/api/history/history_service_pb";
 import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
@@ -220,12 +216,10 @@ function AutosuspendHint({
   );
 }
 
-interface ConversationBodyProps {
+interface ThreadConversationProps {
   drafts: ThreadComposerProps["drafts"];
   threadId: string;
-  entities: ThreadEntity[];
   thread: ThreadView;
-  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlder" | "loadOlder" | "connection" | "caughtUp" | "error">;
   available: boolean;
   canQueueCommands: boolean;
   canResumeSandbox: boolean;
@@ -241,7 +235,6 @@ interface ConversationBodyProps {
 function ConversationBody({
   threadId,
   drafts,
-  entities,
   thread,
   history,
   available,
@@ -254,7 +247,8 @@ function ConversationBody({
   langfuseSearch,
   sandbox,
   delivery,
-}: ConversationBodyProps): JSX.Element {
+}: ThreadConversationProps & { history: ThreadWindow }): JSX.Element {
+  const entities = history.rows;
   const now = useNow();
   const summary = thread.summary;
   const attachment = summary.attached;
@@ -267,7 +261,6 @@ function ConversationBody({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
-  const sync = useThreadSync().useThread();
   const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => commands.store.acknowledgeEcho(commandId),
@@ -277,7 +270,7 @@ function ConversationBody({
   const view = entities.find((row) => row.entity.case === "viewState");
   const controls = view?.entity.case === "viewState" ? view.entity.value.controls : null;
   const operational = view?.entity.case === "viewState" ? view.entity.value.operational : null;
-  const syncWritable = sync.window?.caughtUp === true && sync.window.error === null;
+  const syncWritable = history.caughtUp && history.error === null;
   const threadsLive = useRequiredThreadsLive();
   const activityFresh = sessionActivityFresh(threadsLive);
   const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
@@ -322,9 +315,9 @@ function ConversationBody({
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
   const modelPlaceholder =
-    sync.window?.error || operational?.status === ThreadFeedStatus.FAILED
+    history.error || operational?.status === ThreadFeedStatus.FAILED
       ? "Model unavailable"
-      : !sync.window?.caughtUp
+      : !history.caughtUp
         ? "Catching up…"
         : "Model";
   const modelData = modelOptions.map((option) => ({ value: option.model, label: option.displayName }));
@@ -740,37 +733,8 @@ function ConversationBody({
   );
 }
 
-export interface ThreadConversationProps {
-  drafts: ThreadComposerProps["drafts"];
-  threadId: string;
-  thread: ThreadView;
-  available: boolean;
-  canQueueCommands: boolean;
-  canResumeSandbox: boolean;
-  composerPlaceholder: string;
-  onResumeSandbox: () => void;
-  onOpenDeliveryHistory: () => void;
-  traceSearch: TraceSearchSettings | null;
-  langfuseSearch: LangfuseSearchSettings | null;
-  sandbox?: EnvironmentDescriptor;
-  delivery: ThreadDeliveryState;
-}
-
-export function ThreadConversation({
-  threadId,
-  drafts,
-  thread,
-  available,
-  canQueueCommands,
-  canResumeSandbox,
-  composerPlaceholder,
-  onResumeSandbox,
-  onOpenDeliveryHistory,
-  traceSearch,
-  langfuseSearch,
-  sandbox,
-  delivery,
-}: ThreadConversationProps): JSX.Element {
+export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
+  const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
   // A stopped window is not following the thread at all, and its alert says so.
   useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
@@ -802,23 +766,7 @@ export function ThreadConversation({
           <button onClick={shown.retry}>Retry now</button>
         </p>
       )}
-      <ConversationBody
-        threadId={threadId}
-        drafts={drafts}
-        entities={shown.rows}
-        thread={thread}
-        history={shown}
-        available={available}
-        canQueueCommands={canQueueCommands}
-        canResumeSandbox={canResumeSandbox}
-        composerPlaceholder={composerPlaceholder}
-        onOpenDeliveryHistory={onOpenDeliveryHistory}
-        onResumeSandbox={onResumeSandbox}
-        traceSearch={traceSearch}
-        langfuseSearch={langfuseSearch}
-        sandbox={sandbox}
-        delivery={delivery}
-      />
+      <ConversationBody {...props} history={shown} />
     </>
   );
 }

@@ -73,24 +73,29 @@ async def test_generic_families_are_browser_pinned(playwright: Playwright) -> No
             assert families == [family], f"{selector} used {families}, expected {family}"
 
 
-async def test_symbol_fallback_covers_clockwise_arrow(playwright: Playwright, test_outputs: BoundTestOutputs) -> None:
+async def test_symbol_and_emoji_fallbacks(playwright: Playwright, test_outputs: BoundTestOutputs) -> None:
+    generics = ("serif", "sans-serif", "monospace", "system-ui")
+    expected = {"arrow": "DejaVu Sans", "fire": "Noto Color Emoji", "thought": "Noto Color Emoji"}
     async with (
-        deterministic_browser_context(playwright, viewport={"width": 800, "height": 400}, frozen_now_ms=0) as context,
-        open_visual_page(context, test_outputs, title="Pinned primary fonts and symbol fallback") as view,
+        deterministic_browser_context(playwright, viewport={"width": 500, "height": 260}, frozen_now_ms=0) as context,
+        open_visual_page(context, test_outputs, title="Symbol and emoji fallback fonts") as view,
     ):
         await view.page.set_content(
-            "<style>body { font-size: 32px; } span { margin-right: 16px; }</style>"
+            "<style>p { margin: 0; font-size: 28px; line-height: 60px; }</style>"
             + "".join(
-                f'<p style="font-family: {family}">{family}: <span id="arrow-{index}">↻</span>in 4d</p>'
-                for index, family in enumerate(("serif", "sans-serif", "monospace", "system-ui"))
+                f'<p style="font-family: {family}">{family}: <span id="arrow-{family}">↻</span> in 4d '
+                f'<span id="fire-{family}">🔥</span> <span id="thought-{family}">💭</span></p>'
+                for family in generics
             )
         )
         families = {
-            family: await _platform_families(view.page, f"#arrow-{index}")
-            for index, family in enumerate(("serif", "sans-serif", "monospace", "system-ui"))
+            family: {name: await _platform_families(view.page, f"#{name}-{family}") for name in expected}
+            for family in generics
         }
         test_outputs.publish(checkpoint="platform-fonts", role="diagnostics", suffix="json", data=json.dumps(families))
-        assert all(fonts == ["DejaVu Sans"] for fonts in families.values()), families
+        for family, symbols in families.items():
+            for name, fonts in symbols.items():
+                assert fonts == [expected[name]], (family, name, fonts)
         await view.capture()
 
 

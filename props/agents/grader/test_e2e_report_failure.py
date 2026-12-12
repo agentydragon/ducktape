@@ -10,7 +10,6 @@ Verifies that when the LLM calls report_failure:
 from __future__ import annotations
 
 import asyncio
-from uuid import uuid4
 
 import pytest_bazel
 
@@ -18,7 +17,7 @@ from openai_utils.testing.responses import PlayGen
 from props.agents.grader.testing.mocks import GraderMock
 from props.db.database import Database
 from props.db.models import AgentRun, AgentRunStatus
-from props.testing.fixtures.runs import make_fake_critic_run, make_reported_issues
+from props.testing.fixtures.runs import make_critic_report
 from props.testing.models import DEFAULT_TEST_MODEL
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
@@ -46,15 +45,14 @@ async def test_grader_report_failure_exits_with_failure(
         yield m.report_failure("Cannot grade: injected test failure")
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
-        critic_run_id = uuid4()
         with db.session() as session:
-            critic_run = make_fake_critic_run(
-                session=session, example=all_files_scope, model=stack.model, agent_run_id=critic_run_id
+            make_critic_report(
+                session=session,
+                example=all_files_scope,
+                model=stack.model,
+                issue_id="fail-issue-1",
+                location_file="subtract.py",
             )
-            session.add(critic_run)
-            session.flush()
-            make_reported_issues(agent_run_id=critic_run_id, issue_ids=["fail-issue-1"], session=session)
-            session.commit()
 
         grader_handle = await stack.registry.start_snapshot_grader(
             image=stack.resolved_images["grader"], snapshot_slug=test_snapshot, model=stack.model

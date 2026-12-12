@@ -84,12 +84,15 @@ py_library(
     ],
     deps = [
         ":link_store",
+        ":models",
         "//testing:postgres",
+        "//testing:sqlalchemy_engines",
         "//util:db_url",
         "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
+        "@pypi//sqlalchemy",
     ],
 )
 
@@ -121,7 +124,6 @@ py_test(
     deps = [
         ":conftest",
         ":link_store",
-        ":models",
         ":read_model",
         "//:conftest",
         "@pypi//pytest",

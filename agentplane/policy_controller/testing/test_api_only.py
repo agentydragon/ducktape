@@ -9,6 +9,7 @@ import grpc
 import pytest
 import pytest_bazel
 
+from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy_controller.testing.policy_controller_process import (
@@ -17,8 +18,8 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     PolicyController,
     policy_controller,
 )
+from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
@@ -39,9 +40,28 @@ async def catalog(
             directory=tmp_path / "policy-service",
             client_uris={WRITER_URI, EGRESS_PROXY_URI},
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+            database_url=go_postgres_url(url),
         ) as controller:
             yield controller
+
+
+async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog: PolicyController) -> None:
+    name = "cleanup"
+    key = str(uuid4())
+    spec = {"rules": [{"type": "egress", "hosts": ["example.org"], "paths": ["/public"]}]}
+    async with catalog.client(POLICY_MANAGER_URI) as manager:
+        original = await manager.create_policy_set(name, spec, idempotency_key=key)
+        assert await manager.get_policy_set(name, create_idempotency_key=key) == original
+        await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        assert await manager.get_policy_set(name) is None
+
+        replacement = await manager.create_policy_set(name, spec, idempotency_key=str(uuid4()))
+        assert await manager.get_policy_set(name, create_idempotency_key=key) is None
+        with pytest.raises(ServiceError) as stale:
+            await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        assert stale.value.code == grpc.StatusCode.ABORTED
+        assert await manager.get_policy_set(name) == replacement
 
 
 async def test_identity_policy_watch(catalog: PolicyController) -> None:

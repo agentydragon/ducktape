@@ -35,7 +35,7 @@ include `pods_log`, `pods_exec`, and `resources_get`.
 
 Check `agentplane actions policy` against the exact operation and arguments. If manual approval is
 needed, explain why your own RBAC and other available routes cannot perform it, and submit only
-the missing operation/scope using the [Action lifecycle](/actions/action_lifecycle.md). For a database
+the missing operation/scope using `/actions/action_lifecycle.md`. For a database
 migration check, prefer a read-only query in the named database Pod over an administrative
 mutation. Do not read or print secrets as a diagnostic shortcut, impersonate the operator, or use
 another account's credentials after a refusal.

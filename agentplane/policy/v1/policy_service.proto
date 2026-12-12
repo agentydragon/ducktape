@@ -131,6 +131,8 @@ service PolicyService {
   // (identity_uid, owner kind, claim_key) and a repeat answers OK. Owners register before they commit
   // the object naming the Identity, and release if that commit fails.
   rpc RegisterIdentityClaim(RegisterIdentityClaimRequest) returns (RegisterIdentityClaimResponse);
+  // Reads a live Identity only if the caller's owner kind already claims it under this key.
+  rpc GetClaimedIdentity(GetClaimedIdentityRequest) returns (agentplane.proto.Identity);
   // Removes the caller's claim on one Identity incarnation. Idempotent: an unknown claim, and the
   // claim of a deleted Identity, answer OK. Owners release after the object naming the Identity is gone.
   rpc ReleaseIdentityClaim(ReleaseIdentityClaimRequest) returns (ReleaseIdentityClaimResponse);
@@ -166,6 +168,10 @@ message RegisterIdentityClaimRequest {
 message RegisterIdentityClaimResponse {
   // The record-set revision at which the claim is stored.
   int64 revision = 1;
+}
+message GetClaimedIdentityRequest {
+  string identity_name = 1;
+  string claim_key = 2;
 }
 message ReleaseIdentityClaimRequest {
   string identity_uid = 1;

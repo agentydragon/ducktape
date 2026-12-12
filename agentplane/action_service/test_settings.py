@@ -84,6 +84,16 @@ def test_service_profile_settings_require_the_peers_used_by_the_action(
     Settings.model_validate(source | {key: peer(uri) for key, uri in service_peers.items()})
 
 
+def test_retired_shared_executor_kind_is_rejected() -> None:
+    group = {
+        "title": "Sessions",
+        "description": "Session controls",
+        "executor": {"kind": "session_delegation", "description": "Forward caller identity"},
+    }
+    with pytest.raises(ValidationError, match="does not match any of the expected tags"):
+        Settings.model_validate(_settings_source() | {"action_groups": {"sessions": group}})
+
+
 def test_session_delegation_service_is_optional_and_only_trusts_the_central_sampler() -> None:
     source = _settings_source()
     settings = Settings.model_validate(source)

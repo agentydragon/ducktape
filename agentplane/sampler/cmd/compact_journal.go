@@ -6,11 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 )
@@ -21,55 +18,39 @@ func runCompactJournal(ctx context.Context, args []string) error {
 	all := flags.Bool("all", false, "compact every retained sampler Session")
 	apply := flags.Bool("apply", false, "commit journal replacements")
 	dryRun := flags.Bool("dry-run", false, "preview journal replacements without writing")
-	maxBlocks := flags.Int("max-blocks-per-txn", sessionstore.DefaultJournalBlocksPerTxn, "maximum output blocks per journal replacement transaction")
-	batchDelay := flags.Duration("batch-delay", 50*time.Millisecond, "minimum delay between completed batches")
-	lockWait := flags.Duration("lock-wait", sessionstore.DefaultJournalLockWait, "PostgreSQL lock acquisition timeout per batch")
-	lockHold := flags.Duration("lock-hold", sessionstore.DefaultJournalLockHold, "maximum time to hold the Session lock per batch")
-	pauseFile := flags.String("pause-file", "", "pause at batch boundaries while this file exists")
-	busyRetries := flags.Int("busy-retries", 3, "retries for Session lock contention or changed inputs")
-	retryDelay := flags.Duration("retry-delay", 250*time.Millisecond, "delay between contention retries")
-	defaults := eventblock.DefaultProfile(128)
-	targetBytes := flags.Int("event-block-target-bytes", defaults.TargetBytes, "event block target frame bytes; match the live sampler profile")
-	targetEntries := flags.Int("event-block-target-entries", defaults.TargetEntries, "event block target entry count; match the live sampler profile")
-	level := flags.Int("event-block-level", defaults.Level, "stock zstd compression level (1-4); match the live sampler profile")
+	options := sessionstore.DefaultJournalCompactionOptions()
+	flags.IntVar(&options.MaxBlocksPerTxn, "max-blocks-per-txn", options.MaxBlocksPerTxn, "maximum output blocks per journal replacement transaction")
+	flags.DurationVar(&options.BatchDelay, "batch-delay", options.BatchDelay, "minimum delay between completed batches")
+	flags.DurationVar(&options.LockBudget.Wait, "lock-wait", options.LockBudget.Wait, "PostgreSQL lock acquisition timeout per batch")
+	flags.DurationVar(&options.LockBudget.Hold, "lock-hold", options.LockBudget.Hold, "maximum time to hold the Session lock per batch")
+	flags.StringVar(&options.PauseFile, "pause-file", options.PauseFile, "pause at batch boundaries while this file exists")
+	flags.IntVar(&options.ContentionRetries, "busy-retries", options.ContentionRetries, "retries for Session lock contention or changed inputs")
+	flags.DurationVar(&options.RetryDelay, "retry-delay", options.RetryDelay, "delay between contention retries")
+	profile := samplersettings.Settings{}.PackingProfile()
+	flags.IntVar(&profile.TargetBytes, "event-block-target-bytes", profile.TargetBytes, "event block target frame bytes; match the live sampler profile")
+	flags.IntVar(&profile.TargetEntries, "event-block-target-entries", profile.TargetEntries, "event block target entry count; match the live sampler profile")
+	flags.IntVar(&profile.Level, "event-block-level", profile.Level, "stock zstd compression level (1-4); match the live sampler profile")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *all == (*session != "") || *apply == *dryRun {
 		return errors.New("select exactly one of --session ID / --all and --dry-run / --apply")
 	}
-	if *maxBlocks < 1 || *maxBlocks > eventblock.MaxEntries {
-		return fmt.Errorf("max-blocks-per-txn must be in [1,%d]", eventblock.MaxEntries)
-	}
-	if *batchDelay < 0 || *batchDelay > time.Minute || *busyRetries < 0 || *busyRetries > 10 || *retryDelay < 0 || *retryDelay > time.Minute {
-		return errors.New("batch delay or contention retry settings are outside supported bounds")
-	}
-	budget := sessionstore.JournalLockBudget{Wait: *lockWait, Hold: *lockHold}
-	if err := budget.Validate(); err != nil {
+	options.WaitForIdle = !*all
+	if err := options.Validate(); err != nil {
 		return err
 	}
-	profile := eventblock.Profile{TargetBytes: *targetBytes, TargetEntries: *targetEntries, Level: *level}
-	if _, err := eventblock.NewPacker(profile); err != nil {
-		return fmt.Errorf("invalid event block profile: %w", err)
+	if err := profile.Validate(); err != nil {
+		return err
 	}
-	databaseURL := os.Getenv(samplerDatabaseURLEnv)
-	if databaseURL == "" {
-		return fmt.Errorf("%s is required", samplerDatabaseURLEnv)
-	}
-	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	db, err := postgres.Open(connectCtx, databaseURL, 1, 1)
-	cancel()
+	db, err := openJournalDatabase(ctx)
 	if err != nil {
-		return fmt.Errorf("open sampler database: %v", safeErrorType(err))
+		return err
 	}
 	defer db.Close()
 	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{
 		EventBlockProfile: profile,
 	})
-	options := sessionstore.JournalCompactionOptions{
-		LockBudget: budget, MaxBlocksPerTxn: *maxBlocks, BatchDelay: *batchDelay, PauseFile: *pauseFile,
-		ContentionRetries: *busyRetries, RetryDelay: *retryDelay, WaitForIdle: !*all,
-	}
 	run := func(id string) error {
 		result, err := store.CompactJournalWithOptions(ctx, id, *apply, options)
 		level := slog.InfoContext
@@ -78,15 +59,12 @@ func runCompactJournal(ctx context.Context, args []string) error {
 		}
 		level(ctx, "sampler journal repack", "session_id", id, "apply", *apply,
 			"profile_target_bytes", profile.TargetBytes, "profile_target_entries", profile.TargetEntries, "profile_level", profile.Level,
-			"lock_wait", budget.Wait, "lock_hold", budget.Hold, "opening_cursor", result.OpeningCursor, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", *maxBlocks,
+			"lock_wait", options.LockBudget.Wait, "lock_hold", options.LockBudget.Hold, "opening_cursor", result.OpeningCursor, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", options.MaxBlocksPerTxn,
 			"events", result.Events, "blocks", result.Blocks, "stored_bytes", result.StoredBytes,
 			"output_bytes", result.OutputBytes,
 			"packed_bytes", result.PackedBytes, "lock_hold_total_ms", result.LockHoldTotal.Milliseconds(),
 			"lock_hold_max_ms", result.LockHoldMax.Milliseconds(), "error_type", safeErrorType(err))
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	}
 	if !*all {
 		if err := run(*session); err != nil {

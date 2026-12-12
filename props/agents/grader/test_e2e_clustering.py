@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from uuid import uuid4
 
 import pytest_bazel
 
@@ -23,7 +22,7 @@ from props.agents.grader.tools import ClusterMemberSpec
 from props.db.database import Database
 from props.db.models import IssueCluster, IssueClusterMember
 from props.testing.assertions import assert_no_pending
-from props.testing.fixtures.runs import make_fake_critic_run, make_reported_issues
+from props.testing.fixtures.runs import make_critic_report
 from props.testing.models import DEFAULT_TEST_MODEL
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
@@ -46,9 +45,6 @@ async def test_grader_clusters_novel_issues_from_two_critiques(
     """
 
     clustering_done = asyncio.Event()
-    # Store run IDs for explicit mock operations
-    critic_1_id = uuid4()
-    critic_2_id = uuid4()
 
     @GraderMock.mock()
     def mock(m: GraderMock) -> PlayGen:
@@ -85,20 +81,17 @@ async def test_grader_clusters_novel_issues_from_two_critiques(
         yield from m.sleep_forever("Graded and clustered all pending")
 
     async with e2e_stack({DEFAULT_TEST_MODEL: mock}, images=[grader_image]) as stack:
-        # Create 2 critic runs using the IDs defined above (for mock to reference)
         with db.session() as session:
-            for cid, issue_name in [(critic_1_id, "null-check-1"), (critic_2_id, "null-check-2")]:
-                critic_run = make_fake_critic_run(
-                    session=session, example=all_files_scope, model=stack.model, agent_run_id=cid
+            critic_1_id, critic_2_id = (
+                make_critic_report(
+                    session=session,
+                    example=all_files_scope,
+                    model=stack.model,
+                    issue_id=issue,
+                    location_file="parser.py",
                 )
-                session.add(critic_run)
-                session.flush()
-                make_reported_issues(
-                    agent_run_id=cid, issue_ids=[issue_name], session=session, location_file="parser.py"
-                )
-            session.commit()
-
-        logger.info(f"Created 2 critic runs: {critic_1_id}, {critic_2_id}")
+                for issue in ("null-check-1", "null-check-2")
+            )
 
         # Precondition: verify grading_pending has rows
         assert get_drift(test_snapshot, db).grading, "grading_pending should have rows"

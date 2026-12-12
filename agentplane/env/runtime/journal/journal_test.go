@@ -60,11 +60,11 @@ func TestAdmissionDeduplicatesFullCommandAndRejectsConflicts(t *testing.T) {
 	if err != nil || !admitted || entry.GetCursor() != 1 {
 		t.Fatalf("first admission = (%v, %t, %v)", entry, admitted, err)
 	}
-	duplicate, admitted, err := journal.Admit(ctx, proto.Clone(command).(*commandpb.Command), "")
+	duplicate, admitted, err := journal.Admit(ctx, proto.CloneOf(command), "")
 	if err != nil || admitted || duplicate == nil || !proto.Equal(duplicate, entry) || journal.LastCursor() != 1 {
 		t.Fatalf("duplicate admission = (%v, %t, %v), first=%v cursor=%d", duplicate, admitted, err, entry, journal.LastCursor())
 	}
-	conflict := proto.Clone(command).(*commandpb.Command)
+	conflict := proto.CloneOf(command)
 	conflict.GetSubmitInput().Text = "different"
 	if _, _, err := journal.Admit(ctx, conflict, ""); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("conflicting admission error = %v", err)
@@ -138,16 +138,16 @@ func TestDuplicateInterruptReturnsOriginalAdmissionAfterTurnEndsAndSeal(t *testi
 		t.Fatal(err)
 	}
 
-	retried, admitted, err := journal.Admit(ctx, proto.Clone(command).(*commandpb.Command), "turn-1")
+	retried, admitted, err := journal.Admit(ctx, proto.CloneOf(command), "turn-1")
 	if err != nil || admitted || retried == nil || !proto.Equal(retried, original) {
 		t.Fatalf("duplicate interrupt admission = (%v, %t, %v), original %v", retried, admitted, err, original)
 	}
-	conflicting := proto.Clone(command).(*commandpb.Command)
+	conflicting := proto.CloneOf(command)
 	conflicting.GetInterruptTurn().TurnId = "another-turn"
 	if _, _, err := journal.Admit(ctx, conflicting, "another-turn"); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("conflicting stale interrupt error = %v", err)
 	}
-	fresh := proto.Clone(command).(*commandpb.Command)
+	fresh := proto.CloneOf(command)
 	fresh.CommandId = "interrupt-2"
 	if _, _, err := journal.Admit(ctx, fresh, "turn-1"); !errors.Is(err, ErrSealed) {
 		t.Fatalf("fresh interrupt after seal error = %v", err)

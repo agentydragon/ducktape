@@ -38,7 +38,7 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid", ResourceVersion: "7"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	identity := requester.Identity{Name: "agent", UID: "identity-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
@@ -72,7 +72,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
 	}
 	oldIdentity := requester.Identity{Name: "agent", UID: "old-identity-uid"}
 	recreatedIdentity := LiveIdentity{Identity: requester.Identity{Name: "agent", UID: "new-identity-uid"}}
@@ -80,6 +80,8 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
 		Labels: map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)},
 	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: oldIdentity.Name, UID: oldIdentity.UID}}}}
+	rebound := sandbox.DeepCopy()
+	rebound.Spec.Identity.UID = string(recreatedIdentity.Identity.UID)
 	t.Run("running keeps deleted identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: MissingIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}
@@ -88,18 +90,28 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
 	})
-	t.Run("running rejects same-name recreated identity", func(t *testing.T) {
+	t.Run("running rejects a registration for the same-name successor", func(t *testing.T) {
+		successor := record.DeepCopy()
+		successor.Spec.Subject.Identity.UID = recreatedIdentity.Identity.UID
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(record, Owner(sandbox))}
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(successor, Owner(sandbox))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
 		if err != nil || !changed || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v, err=%v, requester=%+v", changed, err, credentials)
 		}
 	})
-	t.Run("next start revokes before changing subject", func(t *testing.T) {
+	t.Run("start refuses the same-name successor until an explicit rebind", func(t *testing.T) {
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(record, Owner(sandbox))}
 		_, gate, err := requests.RequestStart(context.Background(), sandbox)
+		if err != nil || gate == nil || gate.Reason != ReasonIdentityMissing || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
+			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
+		}
+	})
+	t.Run("next start revokes before changing subject", func(t *testing.T) {
+		credentials := &recordingRequester{}
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(record, Owner(rebound))}
+		_, gate, err := requests.RequestStart(context.Background(), rebound)
 		if err != nil || gate == nil || gate.Reason != "IdentityChanged" || len(credentials.requests) != 0 || len(credentials.revoked) != 1 {
 			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
 		}
@@ -111,8 +123,8 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		predecessor := record.DeepCopy()
 		predecessor.Labels[sandboxapi.SandboxUIDLabel] = "predecessor-sandbox-uid"
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(predecessor, Owner(sandbox))}
-		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(predecessor, Owner(rebound))}
+		_, changed, _, err := requests.RequestIncarnation(context.Background(), rebound, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
 		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != recreatedIdentity.Identity.UID {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
@@ -124,7 +136,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
 	}
 	recorded := requester.Identity{Name: "agent", UID: "recorded-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
@@ -170,7 +182,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
+		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	labels := map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, Annotations: labels}}

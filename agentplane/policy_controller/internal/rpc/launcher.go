@@ -210,6 +210,16 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err := record.Decode(&stored); err != nil {
 				return err
 			}
+			if err := pinBinding(tx, &binding.Spec, nil); err != nil {
+				return err
+			}
+			// Normalize legacy grants for comparison only. Never replace a stored pin.
+			if stored.Spec.PolicySetUIDs == nil {
+				stored.Spec.PolicySetUIDs = binding.Spec.PolicySetUIDs
+			}
+			if subject := stored.Spec.Subject.Identity; subject != nil && subject.UID == "" && record.IdentityUID.Valid {
+				subject.UID = record.IdentityUID.UUID.String()
+			}
 			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
 			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists

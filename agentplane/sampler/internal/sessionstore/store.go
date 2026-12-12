@@ -18,6 +18,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/environmentcontext"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -68,9 +69,14 @@ func (s *Store) DB() *sql.DB { return s.db }
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
+	ctx, commitMetrics := samplermetrics.TrackTransaction(ctx)
+	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
 		return f(ctx, tx)
 	})
+	if err == nil {
+		commitMetrics()
+	}
+	return err
 }
 
 func notify(ctx context.Context, tx *sql.Tx) error {
@@ -373,7 +379,10 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 		return nil, err
 	}
 	if s.eventBlockV2Writes {
-		if err := sealJournalTail(ctx, tx, session.ID, session.Cursor, s.eventBlockProfile); err != nil {
+		start := time.Now()
+		err := sealJournalTail(ctx, tx, session.ID, session.Cursor, s.eventBlockProfile)
+		samplermetrics.Phase(ctx, "journal_seal", start)
+		if err != nil {
 			return nil, err
 		}
 	}

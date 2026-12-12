@@ -48,7 +48,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "fake-action-sandbox"},
 				Spec: sandboxapi.SandboxSpec{
 					Template: "fake-template", Running: true, WakeOnSend: true, WakeGeneration: generation,
-					Identity: &sandboxapi.IdentityRef{Name: identity.GetName()},
+					Identity: &sandboxapi.IdentityRef{Name: identity.GetName(), UID: identity.GetUid()},
 				},
 				Status: sandboxapi.SandboxStatus{
 					OperatingMode:             sandboxapi.OperatingModeSuspended,

@@ -66,6 +66,7 @@ py_library(
         "//cluster/cdk8s/clickhouse:client",
         "//cluster/cdk8s/external_secrets:single_secret_store",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
+        "//cluster/cdk8s/providers/agentplane:policy_binding",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/crossplane:egress_credential",

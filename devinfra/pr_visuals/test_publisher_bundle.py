@@ -15,6 +15,7 @@ from PIL import Image
 
 from devinfra.pr_visuals.baseline import ResolvedBaseline, write_baseline_pointers
 from devinfra.pr_visuals.bundle import (
+    BuiltBundle,
     build_bundle,
     materialize_visual_tests,
     required_candidate_pixels,
@@ -58,14 +59,14 @@ def test_build_bundle_groups_tests_and_writes_target_pages(tmp_path: Path) -> No
 
     bundle = build_bundle([test], tmp_path / "site", commit_sha=sha, repository="agentydragon/ducktape")
 
-    assert bundle == tmp_path / "site" / "reviews-test-outputs" / sha
-    assert "//example:visuals" in (bundle / "index.html").read_text()
-    target_page = bundle / "tests" / test.slug / "index.html"
+    assert bundle.directory == tmp_path / "site" / "reviews-test-outputs" / sha
+    assert "//example:visuals" in (bundle.directory / "index.html").read_text()
+    target_page = bundle.directory / "tests" / test.slug / "index.html"
     assert f'id="{test.assets[0].review_filename}"' in target_page.read_text()
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     assert (tmp_path / "site" / "assets" / f"{digest}.png").read_bytes() == image.read_bytes()
     assert f"../../../../assets/{digest}.png" in target_page.read_text()
-    assert not list(bundle.rglob("*.png"))
+    assert not list(bundle.directory.rglob("*.png"))
 
 
 def test_build_bundle_rejects_abbreviated_sha(tmp_path: Path) -> None:
@@ -115,15 +116,8 @@ class PublishedObjects:
         self.events.append(key)
 
 
-def _upload(bundle: Path, client: PublishedObjects, *, key: str = "reviews/a", **kwargs: Any) -> None:
-    upload_bundle(
-        bundle,
-        staged_image_root=bundle.parent.parent,
-        bucket="visuals",
-        key=key,
-        client=cast("S3Client", client),
-        **kwargs,
-    )
+def _upload(bundle: BuiltBundle, client: PublishedObjects, **kwargs: Any) -> None:
+    upload_bundle(bundle, bucket="visuals", client=cast("S3Client", client), **kwargs)
 
 
 def test_upload_reuses_shared_images_and_publishes_indexes_last(tmp_path: Path) -> None:
@@ -132,7 +126,9 @@ def test_upload_reuses_shared_images_and_publishes_indexes_last(tmp_path: Path) 
     for sha in ("a" * 40, "b" * 40):
         bundle = build_bundle([source], tmp_path / "site", commit_sha=sha, repository="r")
         client.events.clear()
-        _upload(bundle, client, key=f"reviews-test-outputs/{sha}")
+        _upload(bundle, client)
+        published = client.objects[f"reviews-test-outputs/{sha}/metadata.json"]
+        assert ReviewBundleMetadata.model_validate_json(published) == bundle.metadata
         if sha == "a" * 40:
             assert client.events[0].startswith("assets/")
         first_index = next(index for index, key in enumerate(client.events) if key.endswith("index.html"))
@@ -141,6 +137,16 @@ def test_upload_reuses_shared_images_and_publishes_indexes_last(tmp_path: Path) 
     assert len(client.puts) == 1
     assert client.objects[client.puts[0]] == source.assets[0].variants[0].local_path.read_bytes()
     assert not any(key.startswith("commits/") for key in client.objects)
+
+
+def test_changed_metadata_blocks_upload_before_publishing_images(tmp_path: Path) -> None:
+    source = single_asset_test(tmp_path / "source")
+    bundle = build_bundle([source], tmp_path / "site", commit_sha="a" * 40, repository="r")
+    (bundle.directory / "metadata.json").write_text("{}")
+    client = PublishedObjects()
+    with pytest.raises(ValueError, match="staged review metadata"):
+        _upload(bundle, client)
+    assert not client.events
 
 
 def _unmaterialized_test(directory: Path, body: bytes, *, label: str = "//ex:visuals") -> CollectedVisualTest:
@@ -192,17 +198,17 @@ def test_published_cas_image_skips_candidate_download_and_keeps_fresh_provenance
     client = CountingBucket()
     image_key = f"assets/{hashlib.sha256(body).hexdigest()}.png"
     client.objects[image_key] = body
-    _upload(bundle, client, candidates=tests, run=lambda *_a, **_k: pytest.fail("downloaded"))
+    _upload(bundle, client, run=lambda *_a, **_k: pytest.fail("downloaded"))
 
     assert client.heads == [image_key]
     assert client.puts == []
     assert not any(test.assets[0].variants[0].local_path.exists() for test in tests)
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
+    metadata = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text())
     assert [test.assets[0].variants[0].results[0].invocation for test in metadata.tests] == [
         "test-invocation",
         "test-invocation",
     ]
-    assert client.events[-1] == "reviews/a/index.html"
+    assert client.events[-1] == f"{bundle.key}/index.html"
 
 
 def test_existing_historical_image_is_reused_without_revalidating_png(tmp_path: Path) -> None:
@@ -215,9 +221,9 @@ def test_existing_historical_image_is_reused_without_revalidating_png(tmp_path: 
     client = PublishedObjects()
     client.objects[f"assets/{hashlib.sha256(body).hexdigest()}.png"] = body
 
-    _upload(bundle, client, candidates=[test], run=lambda *_a, **_k: pytest.fail("downloaded"))
+    _upload(bundle, client, run=lambda *_a, **_k: pytest.fail("downloaded"))
     assert client.puts == []
-    assert client.events[-1] == "reviews/a/index.html"
+    assert client.events[-1] == f"{bundle.key}/index.html"
 
 
 @pytest.mark.parametrize("deferred", [False, True], ids=["staging", "upload"])
@@ -249,7 +255,7 @@ def test_candidate_image_must_be_verified_before_page_publication(
     client = PublishedObjects()
 
     with pytest.raises(ValueError, match=message):
-        _upload(bundle, client, candidates=[test], run=run)
+        _upload(bundle, client, run=run)
     assert client.events == []
 
 
@@ -261,11 +267,11 @@ def test_missing_cas_image_is_downloaded_once_for_duplicate_targets(tmp_path: Pa
     run = FakeArtifactRunner({Blob(body).uri: body})
 
     client = PublishedObjects()
-    _upload(bundle, client, candidates=tests, run=run)
+    _upload(bundle, client, run=run)
     assert len(run.manifests) == 1
     assert len(run.manifests[0]) == 1
     assert len(client.puts) == 1
-    assert client.events[-1] == "reviews/a/index.html"
+    assert client.events[-1] == f"{bundle.key}/index.html"
 
 
 def test_wrong_size_existing_image_cannot_publish_a_review(tmp_path: Path) -> None:
@@ -284,7 +290,7 @@ def test_wrong_size_existing_image_cannot_publish_a_review(tmp_path: Path) -> No
     client = WrongSizeBucket()
     client.objects[image_key] = b"wrong size"
     with pytest.raises(ValueError, match="wrong size"):
-        _upload(bundle, client, candidates=[test], run=FakeArtifactRunner({Blob(body).uri: body}))
+        _upload(bundle, client, run=FakeArtifactRunner({Blob(body).uri: body}))
     assert client.events == []
 
 
@@ -324,7 +330,7 @@ def test_pr_materializes_only_a_candidate_that_needs_pixel_comparison(tmp_path: 
         resolved_baselines=resolved,
         image_materialization=deferred,
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    review = bundle.metadata.tests[0]
     assert review.assets[0].classification == ("modified" if changed else "unchanged")
     assert len(run.manifests) == int(changed)
     assert test.assets[0].variants[0].local_path.exists() == changed
@@ -350,11 +356,11 @@ def test_shared_image_upload_errors_do_not_publish_broken_reviews(tmp_path: Path
 
     client = RacingOrFailingS3()
     if code == "PreconditionFailed":
-        _upload(bundle, client, key="reviews-test-outputs/sha")
-        assert client.events[-1] == "reviews-test-outputs/sha/index.html"
+        _upload(bundle, client)
+        assert client.events[-1] == f"{bundle.key}/index.html"
     else:
         with pytest.raises(ClientError):
-            _upload(bundle, client, key="reviews-test-outputs/sha")
+            _upload(bundle, client)
         assert not client.events
 
 
@@ -425,7 +431,7 @@ def test_build_bundle_classifies_structured_assets_against_eligible_baseline(tmp
         base_sha=base_sha,
         baseline_source=FakeBaselineSource(objects),
     )
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
+    metadata = bundle.metadata
     by_label = {asset.label: asset for asset in metadata.tests[0].assets}
     assert {label: asset.classification for label, asset in by_label.items()} == {
         "same": "unchanged",
@@ -446,7 +452,7 @@ def test_build_bundle_classifies_structured_assets_against_eligible_baseline(tmp
     with Image.open(overlay) as image:
         assert image.getpixel((0, 0)) == (255, 0, 0, 255)
     assert by_label["gone"].diff_sha256 is None
-    assert not list(bundle.rglob("*.png"))
+    assert not list(bundle.directory.rglob("*.png"))
 
 
 def test_exact_candidate_digest_skips_baseline_payload_read(tmp_path: Path) -> None:
@@ -477,7 +483,7 @@ def test_exact_candidate_digest_skips_baseline_payload_read(tmp_path: Path) -> N
     bundle = build_bundle(
         [candidate], tmp_path / "site", commit_sha="a" * 40, repository="r", base_sha=base_sha, baseline_source=source
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
+    review = bundle.metadata
     assert review.tests[0].assets[0].classification == "unchanged"
     assert f"assets/{digest}.png" not in source.fetches
 
@@ -510,7 +516,7 @@ def test_configuration_mismatch_and_incomplete_result_cannot_advance_baseline(tm
         base_sha=base_sha,
         baseline_source=FakeBaselineSource(objects),
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    review = bundle.metadata.tests[0]
     assert not review.baseline_eligible
     assert review.assets[0].classification is None
     assert any("configurations cannot be compared" in issue.message for issue in review.issues)
@@ -523,7 +529,7 @@ def test_configuration_mismatch_and_incomplete_result_cannot_advance_baseline(tm
         [ReviewIssue(message="incomplete result coverage")],
     )
     bundle = build_bundle([incomplete], tmp_path / "site", commit_sha="b" * 40, repository="r")
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    review = bundle.metadata.tests[0]
     assert not review.baseline_eligible
     assert any(issue.message == "incomplete result coverage" for issue in review.issues)
 
@@ -545,7 +551,7 @@ def test_unstable_variants_keep_all_images_and_disqualify_baseline(tmp_path: Pat
         base_sha="f" * 40,
         baseline_source=FakeBaselineSource({}),
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    review = bundle.metadata.tests[0]
     assert review.assets[0].classification == "unstable"
     assert len(review.assets[0].variants) == 2
     assert review.assets[0].candidate_sha256 is None
@@ -622,7 +628,7 @@ def test_upload_image_checks_are_bounded_and_drained_before_review_uploads(tmp_p
     assert failures == []
     image_keys = {
         f"assets/{asset.candidate_sha256}.png"
-        for review_test in ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests
+        for review_test in bundle.metadata.tests
         for asset in review_test.assets
         if asset.candidate_sha256 is not None
     }
@@ -630,8 +636,8 @@ def test_upload_image_checks_are_bounded_and_drained_before_review_uploads(tmp_p
     assert len(client.head_calls) == len(image_keys)
     assert client.max_active == S3_IMAGE_UPLOAD_WORKERS
     assert set(client.events[: len(image_keys)]) == image_keys
-    assert all(key.startswith("reviews/a/") for key in client.events[len(image_keys) :])
-    assert client.events[-1] == "reviews/a/index.html"
+    assert all(key.startswith(f"{bundle.key}/") for key in client.events[len(image_keys) :])
+    assert client.events[-1] == f"{bundle.key}/index.html"
 
 
 def test_upload_bundle_waits_for_all_image_checks_before_propagating_failure(tmp_path: Path) -> None:
@@ -640,7 +646,7 @@ def test_upload_bundle_waits_for_all_image_checks_before_propagating_failure(tmp
     paths = [png(source_dir / f"screen-{index}.png", (index, 20, 30, 255)) for index in range(4)]
     test = collected_test_from_files("//ex:visuals", "Ex", paths)
     bundle = build_bundle([test], tmp_path / "site", commit_sha="a" * 40, repository="r")
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
+    metadata = bundle.metadata
     image_keys = {
         f"assets/{asset.candidate_sha256}.png"
         for review_test in metadata.tests
@@ -659,7 +665,7 @@ def test_upload_bundle_waits_for_all_image_checks_before_propagating_failure(tmp
             self.head_calls.append(key)
             if key == failed_key:
                 raise ClientError({"Error": {"Code": "AccessDenied"}}, "HeadObject")
-            return {"ContentLength": (bundle.parent.parent / key).stat().st_size}
+            return {"ContentLength": (bundle.site / key).stat().st_size}
 
     client = OneFailureS3()
     with pytest.raises(ClientError, match="HeadObject"):
@@ -676,7 +682,7 @@ def test_shared_images_are_reused_across_targets_and_new_baselines(tmp_path: Pat
     second = single_asset_test(tmp_path / "second", label="//b:visual")
     base_sha = "a" * 40
     base = build_bundle([first, second], site, commit_sha=base_sha, repository="r")
-    metadata = ReviewBundleMetadata.model_validate_json((base / "metadata.json").read_text())
+    metadata = base.metadata
     digest = metadata.tests[0].assets[0].candidate_sha256
     assert digest == metadata.tests[1].assets[0].candidate_sha256
     assert len(list((site / "assets").glob("*.png"))) == 1
@@ -698,7 +704,7 @@ def test_shared_images_are_reused_across_targets_and_new_baselines(tmp_path: Pat
         base_sha="c" * 40 if pointer_fallback else base_sha,
         baseline_source=FakeBaselineSource(objects),
     )
-    review = ReviewBundleMetadata.model_validate_json((head / "metadata.json").read_text())
+    review = head.metadata
     assert review.tests[0].assets[0].classification == "unchanged"
     assert review.tests[0].baseline_fallback == pointer_fallback
     assert review.tests[1].assets[0].classification == "modified"
@@ -738,7 +744,7 @@ def test_build_bundle_falls_back_to_eligible_devel_pointer(tmp_path: Path) -> No
         base_sha=base_sha,
         baseline_source=FakeBaselineSource(objects),
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    review = bundle.metadata.tests[0]
     assert review.base_sha == pointer_sha
     assert review.baseline_fallback
     assert review.assets[0].classification == "modified"
@@ -759,7 +765,7 @@ def test_build_bundle_all_new_when_no_baseline_anywhere(tmp_path: Path) -> None:
         baseline_source=FakeBaselineSource({}),
     )
 
-    metadata = json.loads((bundle / "tests" / test.slug / "metadata.json").read_text())
+    metadata = json.loads((bundle.directory / "tests" / test.slug / "metadata.json").read_text())
     assert metadata["base_sha"] == base_sha
     assert "baseline_fallback" not in metadata
     assert metadata["assets"][0]["classification"] == "new"
@@ -767,7 +773,7 @@ def test_build_bundle_all_new_when_no_baseline_anywhere(tmp_path: Path) -> None:
     old_metadata = metadata | {"summary": {"modified": 1}}
     assert ReviewTest.model_validate(old_metadata).summary == ClassificationCounts(new=1)
     assert "preview" not in metadata
-    index = (bundle / "index.html").read_text()
+    index = (bundle.directory / "index.html").read_text()
     assert "0 modified, 1 new, 0 removed, 0 unchanged, 0 unstable" in index
     assert f'href="tests/{test.slug}/index.html#{metadata["assets"][0]["path"]}"' in index
     assert "(new)</figcaption>" in index

@@ -187,7 +187,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	var opened *executorpb.OpenSessionRequest
 	starts := 0
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		opened = proto.Clone(r).(*executorpb.OpenSessionRequest)
+		opened = proto.CloneOf(r)
 		return nil, changedIncarnationStatus(t, "sandbox-uid", "current-incarnation").Err()
 	}
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {

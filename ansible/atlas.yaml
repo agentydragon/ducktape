@@ -286,7 +286,7 @@
         # clearcpuid=510 masks X86_FEATURE_IDLE_HLT. Atlas recovered from guest
         # vCPU stalls and unexpected NMIs with this flag and halt polling disabled.
         # CLEANUP(added 2026-03-31): Remove after verifying a host kernel fix
-        # with idle and loaded guests. See debug/kernel_6_18_amd_kvm_stall.md.
+        # with idle and loaded guests. See debug/kvm_stalls/2026_03_atlas_guests.md.
         content: >-
           root=ZFS=rpool/ROOT/pve-1 boot=zfs amd_iommu=on iommu=pt
           pcie_aspm=off ahci.mobile_lpm_policy=1 clearcpuid=510
@@ -349,7 +349,7 @@
     # Disabling KVM halt polling suppressed the idle stall on Atlas. Loaded
     # 6.12 and 6.18 guests still stalled in the March tests.
     # CLEANUP(added 2026-03-30): Remove after verifying a host kernel fix
-    # with idle and loaded guests. See debug/kernel_6_18_amd_kvm_stall.md.
+    # with idle and loaded guests. See debug/kvm_stalls/2026_03_atlas_guests.md.
     - name: Disable KVM halt polling (AMD guest stall workaround)
       ansible.builtin.copy:
         dest: /etc/modprobe.d/kvm-halt-poll.conf

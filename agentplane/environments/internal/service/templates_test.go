@@ -68,7 +68,7 @@ func TestOnlyTemplateWritersReachTemplates(t *testing.T) {
 func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	rpc := serveTemplates(t)
 	ctx := serviceContext(t, templateWriter)
-	create := &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: podTemplateSpec(t, "test-image:1", nil), IdempotencyKey: "test-key"}
+	create := &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: podTemplateSpec(t, "test-image:1", nil), IdempotencyKey: "test\x00key"}
 	created, err := rpc.CreateEnvironmentTemplate(ctx, create)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	if err != nil || !proto.Equal(retried.GetTemplate(), created.GetTemplate()) {
 		t.Fatalf("retry = %v, %v; want the first create's template", retried, err)
 	}
-	byKey, err := rpc.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: "test-template", CreateIdempotencyKey: "test-key"})
+	byKey, err := rpc.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: "test-template", CreateIdempotencyKey: create.IdempotencyKey})
 	if err != nil || byKey.GetTemplate().GetUid() != created.GetTemplate().GetUid() {
 		t.Fatalf("template by create key = %v, %v", byKey, err)
 	}
@@ -108,6 +108,33 @@ func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	}
 	if _, err := rpc.CreateEnvironmentTemplate(ctx, create); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("retry after delete = %v, want AlreadyExists", err)
+	}
+}
+
+func TestTemplateCreateRetryRecoversAnnotationsWithNUL(t *testing.T) {
+	rpc := serveTemplates(t)
+	ctx := serviceContext(t, templateWriter)
+	const note = "before\x00after"
+	spec := podTemplateSpec(t, "test-image:1", nil)
+	pod := spec.Fields["pod"].GetStructValue()
+	pod.Fields["metadata"] = structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+		"annotations": structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+			"test.example/note": structpb.NewStringValue(note),
+		}}),
+	}})
+	request := &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: spec, IdempotencyKey: "test-key"}
+	created, err := rpc.CreateEnvironmentTemplate(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried, err := rpc.CreateEnvironmentTemplate(ctx, request)
+	if err != nil || retried.GetTemplate().GetUid() != created.GetTemplate().GetUid() {
+		t.Fatalf("retry = %v, %v; want the original template", retried, err)
+	}
+	metadata := retried.GetTemplate().GetSpec().GetFields()["pod"].GetStructValue().GetFields()["metadata"].GetStructValue()
+	got := metadata.GetFields()["annotations"].GetStructValue().GetFields()["test.example/note"].GetStringValue()
+	if got != note {
+		t.Fatalf("stored annotation = %q, want %q", got, note)
 	}
 }
 

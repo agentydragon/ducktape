@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -29,22 +30,48 @@ var _ sources.Provider = (*Provider)(nil)
 // under a lease that an invalidating event or a takeover cancels, so that however many subscriptions need an
 // answer, GitHub is asked once.
 type Provider struct {
-	client *client.Client
-	fanout *fanout.Coordinator
-	state  *githubstate.State
-	appID  int64
+	client                *client.Client
+	fanout                *fanout.Coordinator
+	state                 *githubstate.State
+	appID                 int64
+	metrics               *reconciliationMetrics
+	branchRefreshInterval time.Duration
 }
 
-func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) *Provider {
+func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings settings.Settings) (*Provider, error) {
+	metrics, err := newDefaultReconciliationMetrics()
+	if err != nil {
+		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)
+	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: settings.AppID,
-	}
+		metrics:               metrics,
+		branchRefreshInterval: time.Duration(settings.FreshnessSeconds) * time.Second,
+	}, nil
 }
 
 // Process reads the deliveries a due GitHub subscription is owed into the claimed Session's mailbox, one page at a time. It
 // refreshes the access the subscription was authorized under, and the subject, first; if GitHub cannot be asked
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
-func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error {
+func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) (result error) {
+	started := time.Now()
+	if p.metrics != nil {
+		p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
+	}
+	defer func() {
+		outcome := reconciliationOutcome(ctx, result)
+		if p.metrics != nil {
+			p.metrics.finish(ctx, started, outcome)
+		}
+		if outcome == "error" {
+			slog.WarnContext(ctx, "GitHub subscription reconciliation failed",
+				"outcome", outcome,
+				"error_type", fmt.Sprintf("%T", result),
+				"duration_seconds", time.Since(started).Seconds(),
+			)
+		}
+	}()
+
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)
 	state, stateOK := due.SourceState.(sourceadapter.GitHubDueState)
 	if !sourceOK || !stateOK {
@@ -106,6 +133,12 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		return err
 	}
 	retryAt = earlierRetryAt(retryAt, state.RetryAt)
+	if source.BranchHeadObservationsSelected() {
+		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
+		// an active branch subscription idle forever. Shared subject leases coalesce overlapping followers.
+		nextBranchRefresh := state.LastSuccessAt.Add(p.branchRefreshInterval)
+		retryAt = earlierRetryAt(retryAt, &nextBranchRefresh)
+	}
 	for _, selection := range []struct {
 		event    githubmodel.EventName
 		selected bool
