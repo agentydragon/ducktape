@@ -11,4 +11,4 @@ metadata:
   annotations:
     reloader.stakater.com/ignore: "true"
 data:
-  image-tag: devel-20261203071923-b7aaef9 # {"$imagepolicy": "flux-system:haku-console-static:tag"}
+  image-tag: devel-20261212134835-b29ac3c # {"$imagepolicy": "flux-system:haku-console-static:tag"}

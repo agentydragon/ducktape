@@ -4,4 +4,4 @@ images:
   - name: git.allegedly.works/ducktape-ci/haku-console
     newTag: devel-20261203150401-4fa2149 # {"$imagepolicy": "flux-system:haku-console:tag"}
   - name: git.allegedly.works/ducktape-ci/haku-console-static
-    newTag: devel-20261203071923-b7aaef9 # {"$imagepolicy": "flux-system:haku-console-static:tag"}
+    newTag: devel-20261212134835-b29ac3c # {"$imagepolicy": "flux-system:haku-console-static:tag"}
