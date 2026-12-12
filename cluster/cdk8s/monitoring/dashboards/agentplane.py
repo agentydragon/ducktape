@@ -152,9 +152,11 @@ def build_dashboard() -> dashboard.Dashboard:
     )
     chart(
         8,
-        "Tool dispatch and resampling · p95",
+        "Journal result to dispatch · p95",
         "s",
-        "From recording a result to recording the next opposite dispatch in the same turn. Includes the result commit and excludes the dispatch commit. See the phase breakdown below.",
+        "Gap between journal marks in the same turn. Includes the result commit only for separate transactions. "
+        "Excludes the dispatch commit, including any shared commit, and request preparation after it. "
+        "See the result-to-request panels for time to the actual send attempt.",
         (_quantile("sampling_result_to_cell_dispatch"), "Model result → tool dispatch"),
         (_quantile("cell_result_to_sampling_dispatch"), "Tool result → model dispatch"),
     )
@@ -227,6 +229,32 @@ def build_dashboard() -> dashboard.Dashboard:
                 f" / scalar({count})",
                 "{{operation_group}}",
             ),
+        )
+        boundary = (
+            "From a usable model reply to the host frame write attempt for the first tool."
+            if direction == "model_to_cell"
+            else "From the last tool result to the first model HTTP transport attempt."
+        )
+        chart(
+            18 + offset,
+            f"{label} · result to request",
+            "s",
+            f"{boundary} Includes local preparation and commit time. Excludes remote execution. "
+            "Five-minute percentiles split by whether the result and dispatch intent shared a commit. "
+            "Only paired requests contribute. Check coverage below.",
+            *[
+                (_quantile("handoff_to_request", q, group="commit_path", filters=f',direction="{direction}"'), legend)
+                for q, legend in [(0.5, "{{commit_path}} p50"), (0.95, "{{commit_path}} p95")]
+            ],
+        )
+        chart(
+            20 + offset,
+            f"{label} · pairing coverage · 5 min",
+            "short",
+            "Estimated counts over the last five minutes. Paired outcomes contribute to request latency. "
+            "Missing starts or sends, interruptions and superseded handoffs do not. "
+            "A process crash can lose an unfinished pair.",
+            (f"sum by (outcome) (increase(sampler_handoff_pairs_total{{{selector}}}[5m]))", "{{outcome}}"),
         )
     built = result.build()
     built.schema_version = 39

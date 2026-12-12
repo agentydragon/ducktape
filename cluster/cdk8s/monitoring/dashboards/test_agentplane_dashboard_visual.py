@@ -59,6 +59,25 @@ def _samples() -> str:
             series(f"sampler_{metric}_seconds_bucket", f'{job}{extra},le="{bucket}"', rate, counter=True)
     for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
         labels = f'{job},direction="{direction}"'
+        paths = [("separate", 12)]
+        if direction == "model_to_cell":
+            paths.append(("shared", 20))
+        for path, total in paths:
+            for bucket, count in [
+                ("1", total // 2 if path == "shared" else total // 4),
+                ("2.5", total if path == "shared" else total // 2),
+                ("5", total),
+                ("+Inf", total),
+            ]:
+                series(
+                    "sampler_handoff_to_request_seconds_bucket",
+                    f'{labels},commit_path="{path}",le="{bucket}"',
+                    count,
+                    counter=True,
+                )
+            series("sampler_handoff_pairs_total", f'{labels},outcome="paired_{path}"', total, counter=True)
+        for count, outcome in enumerate(["missing_start", "missing_send", "interrupted", "superseded"], start=1):
+            series("sampler_handoff_pairs_total", f'{labels},outcome="{outcome}"', count, counter=True)
         for phase, seconds in [
             ("result_transaction_finish", 2),
             ("intervening_transactions", 6),
@@ -125,6 +144,10 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
                 assert not query_errors, query_errors
                 await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
                 await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+                for legend in ("shared p50", "shared p95", "paired_shared"):
+                    await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+                for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
+                    await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
 
 
 if __name__ == "__main__":
