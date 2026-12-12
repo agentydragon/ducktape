@@ -6,6 +6,7 @@ go_library(
     name = "providerio",
     srcs = [
         "errors.go",
+        "http.go",
         "sse.go",
         "timeouts.go",
     ],

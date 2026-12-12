@@ -182,25 +182,13 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	for name, value := range attribution {
 		request.Header.Set(name, value)
 	}
-	response, err := client.Do(request)
+	response, err := providerio.Do(client, request, "x-request-id", evidence, hooks)
 	if err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
+		return nil, err
 	}
 	defer response.Body.Close()
-	reader := protocol.CaptureReader{Reader: response.Body, Context: ctx, Evidence: evidence}
-	providerRequestID := response.Header.Get("x-request-id")
-	if evidence != nil {
-		if err := protocol.RecordProviderEvidence(ctx, evidence, protocol.HTTPResponseHead{
-			HTTPStatus: response.StatusCode, ProviderRequestID: providerRequestID, ContentType: response.Header.Get("content-type"),
-		}, false); err != nil {
-			return nil, err
-		}
-		if hooks.ResponseHeadRecorded != nil {
-			hooks.ResponseHeadRecorded()
-		}
-	}
 	if response.StatusCode >= http.StatusBadRequest {
-		body, readErr := io.ReadAll(io.LimitReader(reader, protocol.MaxProviderStreamBytes))
+		body, readErr := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
 		if readErr != nil {
 			return nil, providerio.ProviderTransportError(ctx, readErr)
 		}
@@ -209,7 +197,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 		}
 		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
 	}
-	result, err := readStream(ctx, reader, evidence, hooks)
+	result, err := readStream(ctx, response.Body, evidence, hooks)
 	if err != nil {
 		return nil, providerio.ProviderContextError(ctx, err)
 	}

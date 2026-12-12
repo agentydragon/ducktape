@@ -79,29 +79,19 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
 	}
-	response, err := client.Do(request)
+	response, err := providerio.Do(client, request, "x-request-id", evidence, hooks)
 	if err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
-	}
-	defer response.Body.Close()
-	head := protocol.HTTPResponseHead{
-		HTTPStatus: response.StatusCode, ProviderRequestID: response.Header.Get("x-request-id"), ContentType: response.Header.Get("content-type"),
-	}
-	if err := protocol.RecordProviderEvidence(ctx, evidence, head, false); err != nil {
 		return nil, err
 	}
-	if hooks.ResponseHeadRecorded != nil {
-		hooks.ResponseHeadRecorded()
-	}
-	reader := protocol.CaptureReader{Reader: response.Body, Context: ctx, Evidence: evidence}
+	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		body, err := io.ReadAll(io.LimitReader(reader, 1024*1024))
+		body, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024))
 		if err != nil {
 			return nil, providerio.ProviderTransportError(ctx, err)
 		}
 		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
 	}
-	return readStream(ctx, reader, evidence, compaction, hooks)
+	return readStream(ctx, response.Body, evidence, compaction, hooks)
 }
 
 type stream struct {

@@ -55,7 +55,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	var batch Batch
 	// HTTP samples capture raw reads before parsing. Direct transcript readers
 	// already have their bytes and must not create extra wire evidence.
-	if captured, ok := reader.(protocol.CaptureReader); ok && sink != nil {
+	if captured, ok := reader.(capturedBody); ok && sink != nil {
 		batch.metrics = samplermetrics.NewStream(ctx, captured.Reader)
 		defer batch.metrics.Close()
 		captured.Reader = batch.metrics

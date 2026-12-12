@@ -201,37 +201,29 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 		request.Header.Set(name, value)
 	}
 	request.Header.Set("x-api-key", credential)
-	response, err := client.Do(request)
+	const requestIDHeader = "request-id"
+	response, err := providerio.Do(client, request, requestIDHeader, evidence, hooks)
 	if err != nil {
-		return nil, providerio.ProviderTransportError(ctx, err)
+		return nil, err
 	}
 	defer response.Body.Close()
-	reader := protocol.CaptureReader{Reader: response.Body, Context: ctx, Evidence: evidence}
-	head := protocol.HTTPResponseHead{HTTPStatus: response.StatusCode, ProviderRequestID: response.Header.Get("request-id"), ContentType: response.Header.Get("content-type")}
-	if evidence != nil {
-		if err := protocol.RecordProviderEvidence(ctx, evidence, head, false); err != nil {
-			return nil, err
-		}
-		if hooks.ResponseHeadRecorded != nil {
-			hooks.ResponseHeadRecorded()
-		}
-	}
+	requestID := response.Header.Get(requestIDHeader)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, err := io.ReadAll(io.LimitReader(reader, protocol.MaxProviderStreamBytes))
+		body, err := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
 		if err != nil {
 			return nil, providerio.ProviderTransportError(ctx, err)
 		}
 		return nil, providerio.ProviderStatusError(response, "Anthropic", map[string]any{
-			"http_status": head.HTTPStatus, "provider_request_id": head.ProviderRequestID, "content_type": head.ContentType, "body": string(body),
+			"http_status": response.StatusCode, "provider_request_id": requestID, "content_type": response.Header.Get("Content-Type"), "body": string(body),
 		})
 	}
-	result, err := ReadStream(ctx, reader, evidence, compaction, hooks)
+	result, err := ReadStream(ctx, response.Body, evidence, compaction, hooks)
 	if err != nil {
 		err = providerio.ProviderContextError(ctx, err)
 	}
 	if result != nil {
 		result.HTTPStatus = response.StatusCode
-		result.ProviderRequestID = response.Header.Get("request-id")
+		result.ProviderRequestID = requestID
 	}
 	return result, err
 }
