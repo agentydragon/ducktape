@@ -128,6 +128,38 @@ test("a renamed class respells the references its body makes to itself", async (
   assert.deepEqual([B.name, B.of(1).next().v, B.of(1).same(7)], ["Box", 2, 7]);
 });
 
+test("a moved initializer keeps the inferred name of its exported arrow", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-inferred-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(
+    entry,
+    "const answer = 42;\nlet task;\nfunction init() { task = () => answer; }\nexport { task, init };\n"
+  );
+  const observe = async (file) => {
+    const api = await import(file);
+    api.init();
+    return [api.task.name, api.task()];
+  };
+  const split = (binding, to, out) => {
+    const move = { source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] };
+    const rename = { op: "rename", module: "worker.mjs", binding, to };
+    writeFileSync(ops, JSON.stringify([move, rename]));
+    return operations(entry, ops, out);
+  };
+  const safe = path.join(tmp, "safe");
+  const run = split("answer", "result", safe);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(safe, "worker.mjs"), "utf8"), /task = \(\) => result/);
+  assert.deepEqual(await observe(entry), ["task", 42]);
+  assert.deepEqual(await observe(path.join(safe, "entry.mjs")), ["task", 42]);
+  const unsafe = path.join(tmp, "unsafe");
+  const refused = split("task", "job", unsafe);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(JSON.parse(refused.stdout).reason, /function body assigns.*task/);
+  assert.equal(existsSync(unsafe), false);
+});
+
 for (const [name, source, rename, reason] of [
   [
     "a function an opaque statement declares",
