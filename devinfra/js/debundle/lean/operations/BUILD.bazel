@@ -1148,6 +1148,34 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "full_layout_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.DeploymentStartup",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.noStandIns_iff",
+        "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
+    ],
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+    ],
+)
+
+executable_test(
+    name = "operations_full_layout_test",
+    src = "Operations/FullLayoutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_initializer_output",
     testonly = False,
