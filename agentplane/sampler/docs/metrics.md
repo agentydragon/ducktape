@@ -41,8 +41,35 @@ The names below use Prometheus unit and counter suffixes.
   **all** journal writes and overlaps append. Do not sum these histograms.
 - `sampler_sampling_result_to_cell_dispatch_seconds` and
   `sampler_cell_result_to_sampling_dispatch_seconds` pair adjacent result and
-  dispatch boundaries within a driver turn. Timestamps are taken at journal
-  recording, and only committed transactions contribute. Handoffs reset pairing.
+  dispatch boundaries within a driver turn. They measure from a committed
+  result boundary to the next opposite dispatch boundary. Timestamps are taken
+  at journal recording. A newer result or same-side dispatch clears the pending
+  pair.
+- `sampler_handoff_phase_seconds` decomposes each completed gap into
+  `result_transaction_finish`, `intervening_transactions`,
+  `dispatch_transaction_begin`, and `outside_transactions`. Its `direction` is
+  `model_to_cell` or `cell_to_model`. The phase `_sum` values are additive per
+  completed handoff; divide by the result phase `_count` to get mean seconds
+  per handoff. Phase decomposition is omitted when transactions overlap in the
+  turn or the durations cannot form a nonnegative partition. The end-to-end
+  histogram still records the boundary gap; compare it with the phase sum, but
+  do not add the two.
+- `sampler_handoff_intervening_transaction_seconds` breaks down the middle
+  phase by the bounded `operation_group` values `read`, `execution`, `process`,
+  `lease`, `intent`, `provider`, `notification`, `recovery`, and `other`. One
+  sample per present group records that group's cumulative transaction duration
+  within the handoff. Divide each group's `_sum` by the result phase `_count`
+  to get mean seconds per handoff, with an absent group contributing zero.
+  These group values overlap the `intervening_transactions` phase total; use
+  either the total or its breakdown when summing a gap.
+
+Transaction groups come from the Store transaction wrapper's fixed operation-name
+map. Raw operation names, Session IDs, and task IDs are not labels.
+`outside_transactions` is the remaining wall time between measured transaction
+slices; it can include provider work, scheduling, and other work outside Store
+transactions. The controlled-advance interrupt observer drops the turn tracker
+after the advance goroutine starts, so its concurrent reads do not distort the
+measured middle phase. The initial interrupt check remains tracked.
 
 For an incident, compare the p95 completion lag with the p95 generation time.
 If lag rises, check wire-to-projection and the storage phases. A high completion

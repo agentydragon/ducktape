@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -24,6 +25,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		return r.applyInterrupt(ctx, owner, live, interrupts)
 	}
 	advanceCtx, cancel := context.WithCancel(ctx)
+	observerCtx := samplermetrics.WithoutTurn(ctx)
 	type advanceResult struct {
 		result sessionstore.TurnResult
 		err    error
@@ -65,12 +67,12 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 		case <-changed:
 		case <-foreground:
 		}
-		interrupts, err := r.store.PendingInterrupts(ctx, owner)
+		interrupts, err := r.store.PendingInterrupts(observerCtx, owner)
 		if err != nil {
 			return "", err
 		}
 		if len(interrupts) == 0 && foreground != nil && live.code.HasForeground() {
-			steering, err := r.store.HasSteeringInput(ctx, owner, sessionID)
+			steering, err := r.store.HasSteeringInput(observerCtx, owner, sessionID)
 			if err != nil {
 				return "", err
 			}
@@ -81,7 +83,7 @@ func (r *Driver) controlledAdvance(ctx context.Context, sessionID string, owner 
 			}
 		}
 		if len(interrupts) > 0 {
-			conversation, readErr := r.store.Read(ctx, owner)
+			conversation, readErr := r.store.Read(observerCtx, owner)
 			if readErr != nil {
 				return "", readErr
 			}

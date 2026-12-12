@@ -70,7 +70,7 @@ func (s *Store) DB() *sql.DB { return s.db }
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	ctx, commitMetrics := samplermetrics.TrackTransaction(ctx)
+	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
 	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
 		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
@@ -79,9 +79,7 @@ func (s *Store) transaction(ctx context.Context, operation string, f func(contex
 		}
 		return journalBatch.flush(ctx, tx)
 	})
-	if err == nil {
-		commitMetrics()
-	}
+	finishMetrics(err == nil)
 	return err
 }
 
