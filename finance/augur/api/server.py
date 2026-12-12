@@ -24,7 +24,6 @@ from finance.augur.api.calibration_wire import (
     CALIBRATION_FAN_PERCENTILES,
     CalibrationRunRequest,
     CalibrationRunResponse,
-    sanity_band_to_wire,
 )
 from finance.augur.api.catalog import build_calibration_info, build_catalog, build_settings
 from finance.augur.api.config import Config, load_augur_config, resolve_augur_config_path
@@ -259,17 +258,14 @@ def build_app(*, lifespan: Lifespan[FastAPI] | None) -> FastAPI:
             )
         ]
         sanity_bands = (
-            [
-                sanity_band_to_wire(band)
-                for band in evaluate_sample_checks(
-                    spec,
-                    sampled,
-                    rollout_count=request.rollouts,
-                    horizon_months=request.horizon_months,
-                    unmodeled_level_keys=unmodeled_level,
-                    unmodeled_pe_issuers=unmodeled_pe,
-                )
-            ]
+            evaluate_sample_checks(
+                spec,
+                sampled,
+                rollout_count=request.rollouts,
+                horizon_months=request.horizon_months,
+                unmodeled_level_keys=unmodeled_level,
+                unmodeled_pe_issuers=unmodeled_pe,
+            )
             if spec is not None
             else []
         )

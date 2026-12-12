@@ -13,50 +13,10 @@ from pydantic import Field, PositiveInt
 from finance.augur.api.schemas import ApiModel
 from finance.augur.calibration.calibration import CalibrationResult, MarkFan
 from finance.augur.product.wire import MAX_HORIZON_MONTHS
-from finance.augur.x.models.sample_sanity import SanityBandResult, SanityStatus
+from finance.augur.x.models.sample_sanity import CalibrationSanityBand
 
 # Default percentile bands for the issuer mark fan (5/25/50/75/95).
 CALIBRATION_FAN_PERCENTILES: tuple[float, ...] = (5.0, 25.0, 50.0, 75.0, 95.0)
-
-
-class CalibrationSanityBand(ApiModel):
-    """Wire mirror of `augur.x.models.sample_sanity.SanityBandResult`: one evaluated
-    reasonableness band (expected bounds vs the observed value(s)) for the calibration page.
-
-    `expected_lower`/`expected_upper`/`month` are legitimately `None` for some bands (a one-sided
-    bound, or a check with no month index); the drop-None wire omits them and the frontend Zod
-    schema treats them as optional, so it can distinguish "no bound" from a present bound.
-    """
-
-    label: str
-    series_id: str
-    kind: str
-    month: int | None = None
-    expected_lower: float | None = None
-    expected_upper: float | None = None
-    observed: list[float] = Field(default_factory=list)
-    observed_labels: list[str] = Field(default_factory=list)
-    # `unmodeled` = this band's series/issuer isn't produced by the deployment's preset; the
-    # frontend renders these distinctly from `skipped` (band's month exceeds the sampled horizon
-    # but the series is otherwise emitted) and `fail` (band failed against an emitted series).
-    status: SanityStatus
-    detail: str
-
-
-def sanity_band_to_wire(result: SanityBandResult) -> CalibrationSanityBand:
-    """Map the pure-evaluator `SanityBandResult` dataclass onto its wire model."""
-    return CalibrationSanityBand(
-        label=result.label,
-        series_id=result.series_id,
-        kind=result.kind,
-        month=result.month,
-        expected_lower=result.expected_lower,
-        expected_upper=result.expected_upper,
-        observed=list(result.observed),
-        observed_labels=list(result.observed_labels),
-        status=result.status,
-        detail=result.detail,
-    )
 
 
 class CalibrationRunRequest(ApiModel):
