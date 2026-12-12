@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "ae787ea33dfc98b2a51bf01d95615ff66b4e6d743949c88296ea9c71fabd1ecf";
+        "87c1ff87af7d0f530e9c03591371465ad5c5746d7a3164ee161db98b37e8b68e";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -154,6 +154,7 @@
         );
       const get = (n) => e.cases.find((r) => r.pr == n);
       const path = (n) => inv(get(n).inv, "#" + n + " path");
+      const proof = e.proof_invalidation;
       const lean = e.lean_configurations;
       const leanCase = get(lean.case_pr);
       const leanSource = (file, label) =>
@@ -208,7 +209,7 @@
                 unobserved<//
               >
               <${Group} mt="sm"
-                >${link("#opportunities", "Top ten changes")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
+                >${link("#opportunities", "Top ten changes")}${link("#proof-invalidation", "Proof edits")}${link("#two-minutes", "2× model")}${link("#startup", "Worker queues")}${link("#methods", "Evidence")}<//
               >
             </header>
             ${section(
@@ -380,6 +381,70 @@
                   "The ",
                   link("./evidence.json", "evidence file"),
                   " records per-label CPU nanoseconds, execution time bounds and CLI action digests under lean_configurations. CPU totals exclude C compilation and linking.",
+                ),
+              ),
+              html`<${Title} id="proof-invalidation" order=${3} mt="sm"
+                >When a proof edit stops at one module<//
+              >`,
+              p(
+                "On 12 December, a new tactic proof in ReadyCompletion recompiled just that module and reran its axiom check. All eight downstream modules stayed cached. The native test executable was byte-identical. Changing an exposed definition rebuilt all eight and relinked it. Both tests passed in both runs.",
+              ),
+              p(
+                "The existing ",
+                link(
+                  `${repo}/blob/${proof.commit}/patches/martianoff_rules_lean_module_system.patch`,
+                  "rules_lean patch",
+                ),
+                " already separates ordinary imports from private proofs. Finish the module conversions first. On the fresh tactic run, compiling the edited file took 15.4 s and the audit took another 24.0 s on a 42.2 s Bazel path. Profile that audit before changing the build rules.",
+              ),
+              disclosure(
+                "Six runs comparing proof edits with a definition change",
+                p(
+                  "Separate RBE experiment at ",
+                  link(
+                    `${repo}/blob/${proof.commit}/devinfra/js/debundle/lean/EsmSplit/CoreJS/ReadyCompletion.lean#L49-L50`,
+                    proof.commit.slice(0, 10),
+                  ),
+                  ". The original graph mixed public and legacy imports. We tried the in-progress module conversions for FreshEnum and IntrinsicInitializer. A temporary executable tested keyLiteral on a boolean and this. A separate audit checked ReadyCompletion and required CoreJS.total_pure. We kept remote caching on and forced both tests to run each time.",
+                ),
+                table(
+                  [
+                    "BuildBuddy run",
+                    "Source rebuilt",
+                    "Downstream compiles",
+                    "Audit reran",
+                    "Relinked",
+                    "Bazel path (s)",
+                  ],
+                  proof.runs.map((r) => {
+                    const count = (kind) =>
+                      r.fresh_lean.filter((a) => a.action === kind).length;
+                    const own = r.fresh_lean.some(
+                      (a) =>
+                        a.action === "LeanCompile" &&
+                        a.label === "corejs_ready_completion",
+                    );
+                    return [
+                      inv(r.inv, r.name),
+                      own ? "Yes" : "No",
+                      count("LeanCompile") - Number(own),
+                      count("LeanProofCheck") ? "Yes" : "No",
+                      count("LeanLink") ? "Yes" : "No",
+                      r.path_s.toFixed(2),
+                    ];
+                  }),
+                  760,
+                ),
+                p(
+                  "Replacing the proof of total_pure changed private and editor artifacts while preserving the public .olean and IR. The two legacy importers still recompiled, consuming 24.2 CPU-seconds together. They ran alongside the audit and finished before it. Replaying the same proof after conversion also reused the source and audit results. Its 2.58 s path reflects a warm cache.",
+                ),
+                p(
+                  "The new tactic proof added two lines and produced a fresh source compile and audit. In the definition control we reversed the order of the boolean alternatives in Expr.keyLiteral and adapted its proof. The public .olean, IR and executable all changed. The ",
+                  link("./evidence.json", "proof_invalidation data"),
+                  " include the edits, fixture, action digests, timings and two excluded attempts that failed elaboration.",
+                ),
+                p(
+                  "These paths measure one small build per variant. The executable directly imports ReadyCompletion and FreezeInitializer. The other libraries were also requested as build targets. The full Operations CLI, meta imports, emitted JavaScript and time to green still need separate checks.",
                 ),
               ),
               disclosure(
@@ -601,14 +666,16 @@
               row(
                 "1. Finish the public Lean module boundary",
                 "Debundle · medium effort · strong local evidence · no new capacity",
-                "Convert the remaining initializer and pivot imports bottom-up, then Operations. Keep private proof bodies out of ordinary inputs. Compare public digests and fresh downstream actions for a tactic edit versus a definition edit. Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
+                "Convert the remaining initializer and pivot imports bottom-up, then Operations. Keep private proof bodies out of ordinary inputs. Repeat the ",
+                link("#proof-invalidation", "proof edit experiment"),
+                " on the full CLI. Retain the full axiom audit, near-miss refusals and emitted-JS tests. The three-library RBE probe saved 13 s on that part of the path. A public definition change can still invalidate everything. ",
                 source("devinfra/js/debundle/lean/BUILD.bazel", "Targets"),
                 ".",
               ),
               row(
                 "2. Separate proof checking from executable invalidation",
                 "CoreJS and Operations · high effort · potentially minutes · design to test",
-                "Move theorem-only dependencies out of executable imports when the checker consumes only the computational definition. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
+                "First check what still rebuilds with public imports. Where a proof change still invalidates an executable, isolate theorem-only dependencies if the checker needs only the computational definition. Run the theorem and axiom targets in parallel. Keep the proof about the exact shipped definition. Require both results. Compare action keys, certification, refusal cases and output bytes on ",
                 path(23415),
                 " and a proof-only edit. Reject any split that changes the theorem or reuses a stale certificate.",
               ),
