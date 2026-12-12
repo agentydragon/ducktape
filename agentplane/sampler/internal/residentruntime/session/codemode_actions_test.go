@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -44,6 +45,7 @@ type codeModeActionService struct {
 	profileMode        pb.ActionProfileMode
 	allowedProfileIDs  []string
 	profileCalls       int
+	catalogErr         error
 	delegations        []*delegationpb.Delegation
 	loseSubmitResponse bool
 	terminalState      pb.ActionState
@@ -80,6 +82,9 @@ func (s *codeModeActionService) recordPeer(ctx context.Context) error {
 func (s *codeModeActionService) ListActionGroups(ctx context.Context, _ *pb.ListActionGroupsRequest) (*pb.ListActionGroupsResponse, error) {
 	if err := s.recordPeer(ctx); err != nil {
 		return nil, err
+	}
+	if s.catalogErr != nil {
+		return nil, s.catalogErr
 	}
 	schema, err := structpb.NewStruct(map[string]any{
 		"type":       "object",
@@ -660,5 +665,44 @@ func assertActionReceiptEvents(t *testing.T, store *sessionstore.Store, sessionI
 	}
 	if !foundTerminal {
 		t.Fatalf("durable Action receipts never recorded terminal state %s", terminal)
+	}
+}
+
+func TestCatalogOutageFinishesCellWithoutHostDispatch(t *testing.T) {
+	call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "catalog-outage", Input: `{"code":"text(1)"}`}
+	store, owner, runtime, live, code, _ := newCodeModeAdvanceFixture(t, call)
+	session, err := store.GetSessionForConversation(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, false, false)
+	service.catalogErr = status.Error(codes.Unavailable, "PolicyBindings unavailable")
+	identity, err := session.ExecutionIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code.actions, err = client.Bind(session.ID, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No fake host response. Preparation must finish the intent on its own.
+	result, err := runtime.advance(t.Context(), owner, live, session)
+	if err != nil || result != sessionstore.TurnCell {
+		t.Fatalf("advance = (%q, %v), want model-visible tool failure", result, err)
+	}
+	assertToolResultSucceeded(t, store, owner, call.CallID, false)
+	conversation, err := store.Read(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	if conversation.Pending != nil || len(items) < 2 {
+		t.Fatalf("pending=%+v items=%+v", conversation.Pending, items)
+	}
+	output := items[len(items)-1]
+	if !output.IsToolOutput() || output.CallID != call.CallID || len(output.Output) != 1 ||
+		!strings.Contains(output.Output[0].Text, "not executed") || !strings.Contains(output.Output[0].Text, "PolicyBindings unavailable") {
+		t.Fatalf("unexpected tool output: %+v", output)
 	}
 }

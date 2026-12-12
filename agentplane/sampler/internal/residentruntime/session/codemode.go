@@ -99,14 +99,21 @@ func (r *CodeMode) prepareCall(ctx context.Context, call protocol.ToolInvocation
 	return r.prepareExecute(ctx, call.CallID, source)
 }
 
+// execPreparationError means session/execute was never sent to the host.
+type execPreparationError struct{ cause error }
+
+func (e *execPreparationError) Error() string {
+	return "Error: JavaScript was not executed because tool preparation failed: " + e.cause.Error()
+}
+
 func (r *CodeMode) prepareExecute(ctx context.Context, callID string, source toolcontract.ExecSource) (preparedCall, error) {
 	hostDefinitions, err := r.hostTools(ctx)
 	if err != nil {
-		return preparedCall{}, err
+		return preparedCall{}, &execPreparationError{cause: err}
 	}
 	definitions, err := json.Marshal(hostDefinitions)
 	if err != nil {
-		return preparedCall{}, err
+		return preparedCall{}, &execPreparationError{cause: err}
 	}
 	request := codemode.ExecuteRequest{ToolCallID: callID, Source: source.Code, EnabledTools: definitions, YieldTimeMS: source.YieldTimeMS, MaxOutputTokens: source.MaxOutputTokens}
 	return preparedCall{
