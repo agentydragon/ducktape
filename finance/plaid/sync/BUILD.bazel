@@ -1,4 +1,3 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
@@ -23,16 +22,11 @@ py_binary(
     deps = [":sync_cli"],
 )
 
-aspect_py_binary(
-    name = "sync_bin",
-    main = "sync_cli.py",
-    deps = [":sync_cli"],
-)
-
 py_oci_image(
     name = "sync_image",
     binary_name = "sync_bin",
     layer_name = "sync_layers",
+    module = "sync_cli",
     visibility = ["//visibility:public"],
 )
 

@@ -1,19 +1,12 @@
 """Home Assistant component installer OCI image."""
 
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-aspect_py_binary(
-    name = "install_bin",
-    main = "install.py",
-    deps = [":install"],
-)
-
 py_oci_image(
     name = "image",
-    binary_name = "install_bin",
+    module = "install",
 )
 
 oci_load(

@@ -1,4 +1,3 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
 load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -332,17 +331,12 @@ genrule(
     visibility = ["//finance/plaid/spend/ui:__pkg__"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//finance/plaid/spend/ui:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
 py_oci_image(
     name = "server_image",
     binary_name = "server_bin",
+    data = ["//finance/plaid/spend/ui:bundle"],
     layer_name = "server_layers",
+    module = "app",
     visibility = ["//visibility:public"],
 )
 
