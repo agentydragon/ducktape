@@ -807,6 +807,15 @@ the whole module uses its ordinary opaque stand-in.
 Operations collects typed stand-in summaries in Lean. The resolver refuses
 direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
 
+An ordered layout relates the two installed CoreJS programs, including
+any stand-ins. In the [BigInt example](static_graph_test.mjs), the placement
+check reports `all-outcomes` for a move that keeps the provider first. The
+reference world stops at that provider before the moved unit runs. The
+[ordered graph test](Operations/MoveTest.lean) checks that both installations
+contain the opaque provider and that deployment startup refuses the graph.
+Certified mode and `--placement-only --lower-all` both reject the BigInt
+literal during decoding.
+
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
 produce through its stand-in: it reads and writes only the stand-in's

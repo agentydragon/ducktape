@@ -24,13 +24,36 @@ function split(input, out, entry = "consumer.mjs", flags = []) {
   );
 }
 
-test("full lowering rejects the BigInt dependency before publication", () => {
+test("an all-outcomes placement with a BigInt stand-in cannot certify startup", () => {
   const input = copyInput("bigint", "stand_in");
-  const out = path.join(tmp, "bigint-out");
-  const refused = split(input, out, "entry.mjs", ["--lower-all"]);
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
-  assert.equal(existsSync(out), false);
+  const preview = path.join(tmp, "bigint-preview");
+  const placed = split(input, preview, "entry.mjs", ["--placement-only", "--keep-going"]);
+  assert.equal(placed.status, 0, placed.stdout + placed.stderr);
+  const verdict = JSON.parse(placed.stdout);
+  assert.equal(verdict.mode, "placement-only");
+  assert.deepEqual(verdict.accepted, [1]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.module, "dependency.mjs");
+  assert.equal(verdict.reference.ordinal, 0);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(
+    readFileSync(path.join(preview, "dependency.mjs")),
+    readFileSync(path.join(input, "dependency.mjs"))
+  );
+  const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });
+  assert.equal(execute(input), "total 18\n");
+  assert.equal(execute(preview), "total 18\n");
+
+  for (const flags of [[], ["--placement-only", "--lower-all"]]) {
+    const out = path.join(tmp, flags.length ? "bigint-lower-all" : "bigint-certified");
+    const refused = split(input, out, "entry.mjs", flags);
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
+    assert.equal(existsSync(out), false);
+  }
 });
 
 test("refuse direct eval in a stand-in before publication", () => {

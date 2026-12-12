@@ -1434,6 +1434,7 @@ executable_test(
     src = "Operations/MoveTest.lean",
     module_system = True,
     deps = [
+        ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
