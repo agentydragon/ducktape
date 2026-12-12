@@ -14,6 +14,7 @@ import base64
 import shutil
 import subprocess
 import tempfile
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -149,8 +150,10 @@ def test_external_credential_ownership(cluster: ParsedCluster) -> None:
 
 
 def test_external_secret_store_wiring(cluster: ParsedCluster) -> None:
-    errors = check_external_secret_store_wiring(cluster)
-    assert not errors, "\n".join(errors)
+    report = check_external_secret_store_wiring(cluster)
+    if report.unresolved:
+        warnings.warn("ExternalSecret wiring was not fully resolved:\n" + "\n".join(report.unresolved), stacklevel=1)
+    assert not report.errors, "\n".join(report.errors)
 
 
 def test_external_secret_store_wiring_uses_each_flux_owners_target_namespace(tmp_path: Path) -> None:
@@ -223,7 +226,7 @@ def test_external_secret_store_wiring_uses_each_flux_owners_target_namespace(tmp
     for owner_name, expected in (("first", "allowed"), ("second", "denied"), ("unspecified", "original")):
         [namespace] = [resource for resource in builds[owner_name] if resource.kind == "Namespace"]
         assert (namespace.name, namespace.namespace) == (expected, "")
-    errors = check_external_secret_store_wiring(parsed)
+    errors = check_external_secret_store_wiring(parsed).errors
     assert len(errors) == 2
     for secret in ("implicit", "explicit"):
         [error] = [
