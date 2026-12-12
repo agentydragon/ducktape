@@ -169,7 +169,7 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatalf("Close after preparation and fence settled: %v", err)
 	}
-	if err := waitClose(t, adoptionDone); err == nil {
+	if err := waitResult(t, adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("superseded adoption succeeded during Close")
 	}
 	if got := successor.fences.Load(); got != 1 {
@@ -247,7 +247,7 @@ func TestEngineWatchFailureWakesBlockedAdoptionBeforeWorkerJoin(t *testing.T) {
 	close(failWatch)
 	waitSignal(t, controller.joining, "engine watch failure did not cancel COSI before joining its controllers")
 	waitSignal(t, scenario.operationCoordinator.stopped, "engine watch failure did not stop operation owner")
-	if err := waitClose(t, scenario.adoptionDone); err == nil {
+	if err := waitResult(t, scenario.adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("adoption succeeded after engine watch failure")
 	}
 	if err := waitClose(t, scenario.closeDone); err == nil {
@@ -273,7 +273,7 @@ func TestDesiredStateReadFailureStopsBlockedOperationWithoutRuntimeRun(t *testin
 	scenario := startBlockedSuccessorClose(t, nil)
 	scenario.failRuntimeDesiredRead(t)
 	waitSignal(t, scenario.operationCoordinator.stopped, "desired state read failure did not stop operation owner")
-	if err := waitClose(t, scenario.adoptionDone); err == nil {
+	if err := waitResult(t, scenario.adoptionDone, "incarnation adoption"); err == nil {
 		t.Fatal("adoption succeeded after desired state read failure")
 	}
 	if err := waitClose(t, scenario.closeDone); err == nil || !strings.Contains(err.Error(), "injected Runtime desired read failure") {

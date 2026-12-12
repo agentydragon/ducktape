@@ -405,7 +405,7 @@ func holdJournalBatch(t *testing.T, ctx context.Context, s *session.Session) fun
 	releaseBatch := func() {
 		once.Do(func() {
 			close(release)
-			if err := <-done; err != nil {
+			if err := waitResult(t, done, "journal batch release"); err != nil {
 				t.Errorf("release journal transaction: %v", err)
 			}
 		})
@@ -688,7 +688,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	default:
 	}
 	releaseBatch()
-	if err := <-inputDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, inputDone, "held input admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("late input admission error = %v, want Aborted", err)
 	}
 	if err := waitClose(t, closeDone); err != nil {
@@ -928,7 +928,7 @@ func TestNewIncarnationWaitsForTeardown(t *testing.T) {
 		t.Fatal("replacement reopened admission before setup settled")
 	}
 	cancelAdoption()
-	if err := waitClose(t, adopted); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, adopted, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption: %v", err)
 	}
 	finishSetup()

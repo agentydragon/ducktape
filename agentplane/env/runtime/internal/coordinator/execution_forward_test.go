@@ -277,7 +277,7 @@ func TestExecutionDrainWaitsForInterleavedUnaryAndStream(t *testing.T) {
 		t.Fatalf("active admissions/calls = %d/%d, want 1/2 while both handlers are active", admissions, calls)
 	}
 	close(executor.release)
-	if err := waitClose(t, completed); err != nil {
+	if err := waitResult(t, completed, "StartProcess"); err != nil {
 		t.Fatalf("direct StartProcess: %v", err)
 	}
 
@@ -477,13 +477,8 @@ func TestPassiveWatchCancellationPreservesAdmittedExecution(t *testing.T) {
 		t.Fatalf("passive watch cancellation = %v", err)
 	}
 	close(executor.release)
-	select {
-	case err := <-completed:
-		if err != nil {
-			t.Fatalf("admitted execution after passive cancellation: %v", err)
-		}
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("admitted execution did not complete")
+	if err := waitResult(t, completed, "StartProcess after passive watch cancellation"); err != nil {
+		t.Fatalf("admitted execution after passive cancellation: %v", err)
 	}
 	if err := client.replaceWatch(client.incarnation); err != nil {
 		t.Fatalf("Gateway watch after passive cancellation: %v", err)

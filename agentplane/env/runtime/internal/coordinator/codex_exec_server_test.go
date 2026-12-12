@@ -106,7 +106,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 		t.Errorf("incarnation changed before fence: %q (%v)", uid, ok)
 	}
 	releaseFence()
-	if err := waitClose(t, done); err != nil {
+	if err := waitResult(t, done, "incarnation adoption"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -161,7 +161,7 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	r.mu.Unlock()
 	cancelEpoch()
 	releaseFence()
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
 	if err := r.adoptIncarnation(context.Background(), "successor"); err != nil {
@@ -264,10 +264,10 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	mu.Unlock()
 	finishFence()
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
-	if err := waitClose(t, retryDone); err != nil {
+	if err := waitResult(t, retryDone, "incarnation adoption"); err != nil {
 		t.Fatalf("same-incarnation retry = %v", err)
 	}
 	mu.Lock()

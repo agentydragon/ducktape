@@ -160,7 +160,7 @@ func TestExecutionControllerFencesBeforeReplacementAndDoesNotReplay(t *testing.T
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-started
+	first := waitResult(t, started, "initial Execution start")
 	first.exited <- childExit{}
 	select {
 	case <-fenceEntered:
@@ -205,7 +205,7 @@ func TestExecutionControllerFailedFenceIsTerminal(t *testing.T) {
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-started
+	first := waitResult(t, started, "initial Execution start")
 	first.exited <- childExit{}
 	current := waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionFailed })
 	input, _, err := cosi.Read(context.Background(), r.lifecycleState, executionSignalResource(executionSignal{}))
@@ -254,8 +254,8 @@ func TestExecutionControllerImmediateExitAndLatePriorLoss(t *testing.T) {
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-handles
-	second := <-handles
+	first := waitResult(t, handles, "initial Execution start")
+	second := waitResult(t, handles, "second Execution start")
 	if first == second {
 		t.Fatal("recovery reused the exited owner")
 	}
@@ -282,7 +282,7 @@ func TestExecutionControllerImmediateExitAndLatePriorLoss(t *testing.T) {
 	if input.Loss.Generation != 2 || input.Loss.Error != "" {
 		t.Fatalf("late prior exit overwrote current loss: %+v", input.Loss)
 	}
-	third := <-handles
+	third := waitResult(t, handles, "third Execution start")
 	if third == second {
 		t.Fatal("second loss reused its exited owner")
 	}
@@ -332,7 +332,7 @@ func TestExecutionControllerStopSuppressesRecoveryAndJoinsCanceledWait(t *testin
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-started
+	first := waitResult(t, started, "initial Execution start")
 	first.exited <- childExit{}
 	select {
 	case <-fenceEntered:
@@ -376,7 +376,7 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 	}
 	r := newLifecycleRuntime(t, config)
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
-	first := <-starts
+	first := waitResult(t, starts, "initial Execution API start")
 
 	stream, err := client.open(client.callCtx, "session-before-loss", "open-before-loss")
 	if err != nil {
@@ -395,21 +395,11 @@ func TestFencedExecutionLossRestartsAPIForSameIncarnation(t *testing.T) {
 	first.loseBackendAfterFence()
 	oldStreamDone := make(chan error, 1)
 	go func() { _, err := stream.Recv(); oldStreamDone <- err }()
-	select {
-	case err := <-oldStreamDone:
-		if err == nil {
-			t.Fatal("lost Execution service left its old OpenSession stream active")
-		}
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("old OpenSession stream did not settle after the fenced service exit")
+	if err := waitResult(t, oldStreamDone, "old OpenSession stream after fenced exit"); err == nil {
+		t.Fatal("lost Execution service left its old OpenSession stream active")
 	}
 
-	var replacement *localExecutionHandle
-	select {
-	case replacement = <-starts:
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("Runtime did not start a replacement Execution API service")
-	}
+	replacement := waitResult(t, starts, "replacement Execution API start")
 	if replacement == first {
 		t.Fatal("Runtime reused the exited Execution API process")
 	}
@@ -454,7 +444,7 @@ func TestExecutionControllerLossDuringQuiesceDoesNotRestart(t *testing.T) {
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-started
+	first := waitResult(t, started, "initial Execution start")
 	r.mu.Lock()
 	r.desired.Mode = lifecycle.Quiescing
 	r.mu.Unlock()
@@ -499,7 +489,7 @@ func TestExecutionControllerCanceledStartupJoinsFenceBeforeNewEpoch(t *testing.T
 		t.Fatal("initial startup did not begin")
 	}
 	cancel()
-	if err := <-waiter; !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, waiter, "canceled Execution startup"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled startup waiter = %v", err)
 	}
 	stopDone := make(chan error, 1)
@@ -635,7 +625,7 @@ func TestExecutionControllerDoesNotPublishStaleSameUIDStart(t *testing.T) {
 		t.Fatalf("new epoch result = %v", err)
 	}
 	cancel()
-	if err := <-firstDone; !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, firstDone, "first Execution epoch"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("first epoch result = %v", err)
 	}
 	current := waitExecutionStatus(t, r, func(s executionStatus) bool { return s.Phase == executionReady && s.Demand == input.Demand })
@@ -662,7 +652,7 @@ func TestExecutionLossRecoversWhileRunningPreparationClosesSessionAdmission(t *t
 		t.Fatal("test requires pending Running preparation")
 	}
 	r.mu.Unlock()
-	first := <-handles
+	first := waitResult(t, handles, "initial Execution start")
 	first.exited <- childExit{}
 	current := waitExecutionStatus(t, r, func(value executionStatus) bool { return value.Phase == executionReady && value.Generation == 2 })
 	if starts.Load() != 2 || current.FencedGeneration != 1 {
@@ -682,7 +672,7 @@ func TestDurableQuiesceSealRevokesExecutionRecoveryBeforeDesiredPublication(t *t
 	if err := r.startExecutionForUID(t.Context(), "incarnation"); err != nil {
 		t.Fatal(err)
 	}
-	first := <-handles
+	first := waitResult(t, handles, "initial Execution start")
 	if err := r.state.EnterLameduck(); err != nil {
 		t.Fatal(err)
 	}

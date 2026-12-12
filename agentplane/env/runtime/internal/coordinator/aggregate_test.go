@@ -626,7 +626,7 @@ func TestCloseCancelsBlockedAdoptionWithoutStartingSuccessor(t *testing.T) {
 	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Close admission gate")
 	releaseFence()
-	if err := waitClose(t, adoptionDone); status.Code(err) != codes.Canceled {
+	if err := waitResult(t, adoptionDone, "incarnation adoption"); status.Code(err) != codes.Canceled {
 		t.Fatalf("canceled adoption = %v, want context cancellation", err)
 	}
 	if err := waitClose(t, closeDone); err != nil {
@@ -678,7 +678,7 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 			waitRuntime(t, r, r.isClosing, "Close to cancel accepted adoption")
 			r.lifecycleCancel()
 			waitSignal(t, r.operationCoordinator.stopped, "Runtime coordinator did not announce exit before joining workers")
-			if err := waitClose(t, adoptionDone); err == nil {
+			if err := waitResult(t, adoptionDone, "incarnation adoption"); err == nil {
 				t.Fatal("adoption succeeded after lifecycle engine exit")
 			}
 			if err := waitClose(t, closed); err == nil {
