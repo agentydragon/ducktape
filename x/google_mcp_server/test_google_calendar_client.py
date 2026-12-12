@@ -169,6 +169,7 @@ def test_create_event_all_day_omits_reminders_when_unset(
     client.create_event(args)
     _calendar_id, body = service.events_.inserted[0]
     assert body["start"] == {"date": "2026-09-15"}
+    assert "attendees" not in body
     assert "reminders" not in body
     assert "recurrence" not in body
 
@@ -186,12 +187,12 @@ def test_update_event_sends_only_the_fields_the_caller_set(
     assert body == {"summary": "Court hearing"}
 
 
-def test_update_event_empty_reminders_reverts_to_calendar_default(
+def test_update_event_empty_lists_clear_guests_and_restore_default_reminders(
     service: _FakeCalendarService, client: CalendarToolsClient
 ) -> None:
-    client.update_event(UpdateCalendarEventArgs(event_id="evt1", reminders=[]))
+    client.update_event(UpdateCalendarEventArgs(event_id="evt1", attendees=[], reminders=[]))
     _calendar_id, _event_id, body = service.events_.patched[0]
-    assert body["reminders"] == {"useDefault": True, "overrides": []}
+    assert body == {"attendees": [], "reminders": {"useDefault": True, "overrides": []}}
 
 
 def test_update_event_set_reminders_overrides_the_calendar_default(
@@ -216,6 +217,7 @@ def test_update_event_recurrence_validated_against_the_patched_start(
     )
     client.update_event(args)
     _calendar_id, _event_id, body = service.events_.patched[0]
+    assert body["start"] == {"dateTime": "2026-09-15T09:00:00-07:00", "timeZone": "America/Los_Angeles"}
     assert body["recurrence"] == ["RRULE:FREQ=WEEKLY;COUNT=5"]
 
 

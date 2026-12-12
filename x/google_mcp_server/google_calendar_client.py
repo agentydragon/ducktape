@@ -19,8 +19,8 @@ class ReminderMethod(StrEnum):
 
 class EventDateTime(BaseModel):
     """Mirrors the Google Calendar API's `EventDateTime` — exactly one of `date`
-    (all-day) or `date_time` (+`time_zone`) is set. Snake-case tool-arg surface (Haku passes
-    these); `_EventDateTime` below is the camelCase request-body twin."""
+    (all-day) or `date_time` (+`time_zone`) is set. MCP uses snake_case. Only the Google
+    request body uses the camelCase fields of `_EventDateTime`."""
 
     date: str | None = Field(default=None, description="All-day event date, YYYY-MM-DD.")
     date_time: str | None = Field(
@@ -256,7 +256,7 @@ class ListCalendarEventInstancesArgs(BaseModel):
     page_token: str | None = None
 
 
-# --- Google Calendar `events.insert` request-body models (camelCase wire shape) ---
+# Google Calendar request bodies. Keep serialization aliases off shared MCP input/output types.
 class _EventDateTime(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -285,90 +285,61 @@ class _Attendee(BaseModel):
     email: str
 
 
-class _EventInsert(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+class _EventBody(BaseModel):
+    """Google accepts the same fields on insert and patch. CreateCalendarEventArgs
+    requires summary, start and end before we get here.
+    """
 
-    summary: str
-    start: _EventDateTime
-    end: _EventDateTime
-    description: str | None = None
-    location: str | None = None
-    attendees: list[_Attendee] | None = None
-    reminders: _Reminders | None = None
-    recurrence: list[str] | None = None
+    summary: str | None
+    start: _EventDateTime | None
+    end: _EventDateTime | None
+    description: str | None
+    location: str | None
+    attendees: list[_Attendee] | None
+    reminders: _Reminders | None
+    recurrence: list[str] | None
 
 
-# --- Google Calendar `events.patch` request-body model (camelCase wire shape) ---
-# Every field is optional: `model_dump(exclude_none=True)` sends only what the caller set, so an
-# unset field leaves the existing event's value alone (true partial update, not `events.update`'s
-# full replacement).
-class _EventPatch(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+def _event_body(args: CreateCalendarEventArgs | UpdateCalendarEventArgs) -> dict[str, Any]:
+    attendees = args.attendees
+    reminders = args.reminders
+    # On insert, empty lists mean no guests and calendar defaults. On patch they
+    # explicitly clear existing guests or overrides. Only None leaves a field untouched.
+    if isinstance(args, CreateCalendarEventArgs):
+        attendees = attendees or None
+        reminders = reminders or None
 
-    summary: str | None = None
-    start: _EventDateTime | None = None
-    end: _EventDateTime | None = None
-    description: str | None = None
-    location: str | None = None
-    attendees: list[_Attendee] | None = None
-    reminders: _Reminders | None = None
-    recurrence: list[str] | None = None
+    return _EventBody(
+        summary=args.summary,
+        start=_EventDateTime.of(args.start) if args.start is not None else None,
+        end=_EventDateTime.of(args.end) if args.end is not None else None,
+        description=args.description,
+        location=args.location,
+        attendees=[_Attendee(email=email) for email in attendees] if attendees is not None else None,
+        reminders=_Reminders(
+            use_default=not reminders,
+            overrides=[_ReminderOverride(method=r.method, minutes=r.minutes_before_start) for r in reminders],
+        )
+        if reminders is not None
+        else None,
+        recurrence=args.recurrence,
+    ).model_dump(by_alias=True, exclude_none=True)
 
 
 class CalendarToolsClient:
-    """Focused event reads and creation over a raw Calendar service."""
+    """Focused event reads and writes over a raw Calendar service."""
 
     def __init__(self, service: Any) -> None:
         self.service = service
 
     def create_event(self, args: CreateCalendarEventArgs) -> CalendarEvent:
-        body = _EventInsert(
-            summary=args.summary,
-            start=_EventDateTime.of(args.start),
-            end=_EventDateTime.of(args.end),
-            description=args.description,
-            location=args.location,
-            attendees=[_Attendee(email=email) for email in args.attendees] or None,
-            reminders=_Reminders(
-                use_default=False,
-                overrides=[_ReminderOverride(method=r.method, minutes=r.minutes_before_start) for r in args.reminders],
-            )
-            if args.reminders
-            else None,
-            recurrence=args.recurrence,
-        )
-        created = (
-            self.service.events()
-            .insert(calendarId=args.calendar_id, body=body.model_dump(by_alias=True, exclude_none=True))
-            .execute()
-        )
+        created = self.service.events().insert(calendarId=args.calendar_id, body=_event_body(args)).execute()
         return CalendarEvent.model_validate(created)
 
     def update_event(self, args: UpdateCalendarEventArgs) -> CalendarEvent:
-        body = _EventPatch(
-            summary=args.summary,
-            start=_EventDateTime.of(args.start) if args.start is not None else None,
-            end=_EventDateTime.of(args.end) if args.end is not None else None,
-            description=args.description,
-            location=args.location,
-            attendees=[_Attendee(email=email) for email in args.attendees] if args.attendees is not None else None,
-            # An explicit empty list reverts to the calendar default (clearing any prior
-            # overrides); `None` (unset) omits the key entirely, leaving existing reminders alone.
-            reminders=_Reminders(
-                use_default=not args.reminders,
-                overrides=[_ReminderOverride(method=r.method, minutes=r.minutes_before_start) for r in args.reminders],
-            )
-            if args.reminders is not None
-            else None,
-            recurrence=args.recurrence,
-        )
         updated = (
             self.service.events()
-            .patch(
-                calendarId=args.calendar_id,
-                eventId=args.event_id,
-                body=body.model_dump(by_alias=True, exclude_none=True),
-            )
+            .patch(calendarId=args.calendar_id, eventId=args.event_id, body=_event_body(args))
             .execute()
         )
         return CalendarEvent.model_validate(updated)
