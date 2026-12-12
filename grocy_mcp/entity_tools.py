@@ -1,18 +1,15 @@
 """Generic entity create, list and get batch tools."""
 
-from __future__ import annotations
-
 import asyncio
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
-from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.grocy_types import EntityType, GettableEntityType, ReadableEntityType
-from grocy_mcp.mcp_types import MAX_BATCH_SIZE, CreateError, CreateItem, CreateOk, GetError, GetOk, ShoppingItemNames
+from grocy_mcp.mcp_types import CreateError, CreateItem, CreateOk, GetError, GetOk, ShoppingItemNames
 from grocy_mcp.shopping_tools import row_name, shopping_product_and_unit
 
 
@@ -21,7 +18,7 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def entities_create(
-        items: Annotated[list[CreateItem], Field(description=f"Entities to create. Max {MAX_BATCH_SIZE} per call.")],
+        items: Annotated[list[CreateItem], ctx.batch_field("Entities to create.")],
         client: GrocyClient = client_dependency,
     ) -> list[CreateOk | CreateError]:
         """Create entities of any writeable type.
@@ -43,13 +40,11 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
                 client, f"/objects/{item.entity_type}", item.body, describe=f"create {item.entity_type}"
             )
 
-        return await ctx.ordered_batch(items, "items", _create, lambda _item, exc: CreateError(error=format_exc(exc)))
+        return await ordered_batch(items, _create, lambda _item, exc: CreateError(error=format_exc(exc)))
 
     @mcp.tool()
     async def entities_list(
-        entity_types: Annotated[
-            list[ReadableEntityType], Field(description=f"Entity types to fetch. Max {MAX_BATCH_SIZE} per call.")
-        ],
+        entity_types: Annotated[list[ReadableEntityType], ctx.batch_field("Entity types to fetch.")],
         client: GrocyClient = client_dependency,
     ) -> dict[str, list[Any]]:
         """Fetch every object of one or more entity types.
@@ -65,7 +60,6 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
         Returns `{entity_type: [objects, …]}`.
         """
-        ctx.check_batch_size(entity_types, "entity_types")
 
         async def _fetch(entity_type: ReadableEntityType) -> tuple[str, list[Any]]:
             r = await ctx.get_with_retry(client, f"/objects/{entity_type}")
@@ -77,7 +71,7 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
     @mcp.tool()
     async def entities_get(
         entity_type: GettableEntityType,
-        object_ids: Annotated[list[int], Field(description=f"Object IDs to fetch. Max {MAX_BATCH_SIZE} per call.")],
+        object_ids: Annotated[list[int], ctx.batch_field("Object IDs to fetch.")],
         client: GrocyClient = client_dependency,
     ) -> list[GetOk | GetError]:
         """Fetch specific objects by ID for one entity type.
@@ -103,9 +97,8 @@ def register_entity_tools(mcp: FastMCP, ctx: BatchContext) -> None:
                 )
             return GetOk(entity_type=entity_type, object_id=object_id, data=data, shopping_item_names=names)
 
-        return await ctx.ordered_batch(
+        return await ordered_batch(
             object_ids,
-            "object_ids",
             _fetch,
             lambda object_id, exc: GetError(entity_type=entity_type, object_id=object_id, error=format_exc(exc)),
         )
