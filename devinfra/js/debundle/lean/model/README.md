@@ -72,6 +72,18 @@ runtime coverage.
 
 ## `Reflect.get`
 
+[`test262_proxy_get_test`](BUILD.bazel) runs five unmodified Test262 Proxy `[[Get]]` cases
+through the Lean native JavaScript parser, CoreJS lowering, and interpreter. Node runs the same
+sources in strict and non-strict scripts as a reference. The fixtures are from
+[`tc39/test262` commit `a0d14da652463c0e3f2c8503d0f164a39ba6787d`](test262/proxy_get/) at
+`test/built-ins/Proxy/get/`; their source bytes and the upstream [`LICENSE`](test262/LICENSE) are
+included. The `.js.txt` suffix
+keeps the fixtures unchanged by source formatters. The subset covers trap arguments and receiver,
+a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
+propagation through a proxy prototype. Its harness supplies only the two assertion methods the
+cases use. This is bounded positive conformance coverage, not a general Test262 runner; it does not
+cover other Proxy internal methods or script-global behavior.
+
 [`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
 inherited getters, an explicit receiver, an omitted receiver versus explicit
 `undefined`, a proxy in the prototype chain, an own property shadowing that
