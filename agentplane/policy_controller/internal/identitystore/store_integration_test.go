@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
 )
@@ -139,13 +140,7 @@ func TestRetireActionsReadyMigration(t *testing.T) {
 func checkConditionRetirement(t *testing.T, version int64, legacy, clean, validUpdate string) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), version-1); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, version-1)
 	const noConditions = `{"status":{"conditions":null}}`
 	insert := func(kind, name, uid, object string) {
 		t.Helper()
@@ -180,13 +175,7 @@ func checkConditionRetirement(t *testing.T, version int64, legacy, clean, validU
 
 func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 12); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 12)
 	const set = `{ "spec" : {"argumentSchema":{"enum":["before\u0000after","before\ud800after"]}} }`
 	postgres.Exec(t, db, `INSERT INTO policy_object (kind, name, uid, revision, object)
 		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set)

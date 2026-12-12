@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -22,13 +23,7 @@ func migrationDB(t *testing.T) *sql.DB {
 
 func TestPendingIntentMigrationSupportsOverlappingWriters(t *testing.T) {
 	db := migrationDB(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 40); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 40)
 	const id = "10000000-0000-4000-8000-000000000001"
 	const first = "10000000-0000-4000-8000-000000000002"
 	const second = "10000000-0000-4000-8000-000000000003"
@@ -74,13 +69,7 @@ func TestPendingIntentMigrationSupportsOverlappingWriters(t *testing.T) {
 
 func TestDropLegacyPendingRequiresParity(t *testing.T) {
 	db := migrationDB(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 45); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 45)
 	const id = "10000000-0000-4000-8000-000000000011"
 	const intentID = "10000000-0000-4000-8000-000000000012"
 	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api,pending)

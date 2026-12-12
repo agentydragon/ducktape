@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -16,18 +17,6 @@ import (
 func baselineDB(t *testing.T) *sql.DB {
 	t.Helper()
 	return postgres.Open(t, migrationDatabase.Clone(t))
-}
-
-// upTo migrates db to version, for tests that exercise adopting an older schema.
-func upTo(t *testing.T, db *sql.DB, version int64) {
-	t.Helper()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
@@ -66,7 +55,7 @@ func TestHistoryBaselineCreatesUsableHistory(t *testing.T) {
 
 func TestHistoryBaselineAdoptsCompletedRewriteWithoutRecreatingTables(t *testing.T) {
 	db := baselineDB(t)
-	upTo(t, db, 18)
+	migratetest.UpTo(t, db, schema, 18)
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,3,'fixture-source')`, id)
 	postgres.Exec(t, db, `INSERT INTO session_event(session_id,cursor,payload,kind) VALUES($1,3,$2,31)`, id, []byte("fixture retained event"))
@@ -102,7 +91,7 @@ func TestHistoryBaselineRejectsIncompletePredecessors(t *testing.T) {
 	for _, mode := range []string{"unmarked", "before_rewrite", "partial_schema"} {
 		t.Run(mode, func(t *testing.T) {
 			db := baselineDB(t)
-			upTo(t, db, 18)
+			migratetest.UpTo(t, db, schema, 18)
 			postgres.Exec(t, db, `DELETE FROM history_service_goose_version WHERE version_id>0`)
 			if mode != "unmarked" {
 				version := 17
@@ -143,7 +132,7 @@ func TestHistoryBaselineSerializesConcurrentCreation(t *testing.T) {
 
 func TestBlockInventoryColumnsOnUpgrade(t *testing.T) {
 	db := baselineDB(t)
-	upTo(t, db, 20)
+	migratetest.UpTo(t, db, schema, 20)
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO session_history(id,last_cursor,source_id) VALUES($1,1,'fixture-source')`, id)
 	// A single gzip member containing "abc".
@@ -167,7 +156,7 @@ func TestBlockInventoryColumnsOnUpgrade(t *testing.T) {
 
 func TestHistoryEntityJSONCutoverKeepsLegacyAndOpaqueState(t *testing.T) {
 	db := baselineDB(t)
-	upTo(t, db, 24)
+	migratetest.UpTo(t, db, schema, 24)
 	id := uuid.New()
 	postgres.Exec(t, db, `INSERT INTO thread_entity (thread_id, projection_epoch, entity_kind, entity_id,
 		cursor, revision_cursor, pending, state, entity_index) VALUES
@@ -194,7 +183,7 @@ func TestHistoryEntityJSONCutoverKeepsLegacyAndOpaqueState(t *testing.T) {
 
 func TestDropHistoryProjectionJSONBCopiesKeepsOpaqueValues(t *testing.T) {
 	db := baselineDB(t)
-	upTo(t, db, 27)
+	migratetest.UpTo(t, db, schema, 27)
 	id := uuid.New()
 	const attached = `{ "value" : "before\u0000after" }`
 	const end = `{ "value" : "before\ud800after" }`
