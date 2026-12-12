@@ -1,23 +1,27 @@
-import Operations.ScheduleReport
-import Operations.Deployment
-import Operations.DeploymentStartup
-import Operations.Discover
-import Operations.Graph
-import Operations.FrameMap
-import Operations.Move
-import Operations.Reference
-import Operations.Resolved
-import Operations.SelectorCandidates
-import Operations.SelectorOutput
-import Operations.SelectorSpecTree
-import Operations.UnitTrace
-import Hash.Sha256.Fast
-import Hash.Sha256.Hex
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.ESTreeEmit
-import EsmSplit.ESTreeUnits
-import EsmSplit.ModuleFiles
+module
+
+public import Operations.ScheduleReport
+public import Operations.Deployment
+public import Operations.DeploymentStartup
+public import Operations.Discover
+public import Operations.Graph
+public import Operations.FrameMap
+public import Operations.Move
+public import Operations.Reference
+public import Operations.Resolved
+public import Operations.SelectorCandidates
+public import Operations.SelectorOutput
+public import Operations.SelectorSpecTree
+public import Operations.UnitTrace
+public import Hash.Sha256.Fast
+public import Hash.Sha256.Hex
+public import EsmSplit.CoreJS.ConstructedOutput
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeEmit
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.ModuleFiles
+
+public section
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
@@ -859,3 +863,4 @@ def main (args : List String) : IO UInt32 := do
   let code ← EsmSplit.Approaches.Operations.main args
   (← IO.getStdout).flush
   IO.Process.exit code.toUInt8
+end

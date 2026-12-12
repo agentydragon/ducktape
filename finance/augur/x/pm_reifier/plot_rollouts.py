@@ -6,7 +6,7 @@ prepends the real recent-history tail (real_history.json), and plots history (bo
 
 matplotlib is not in the repo env; run with uv-managed deps (the NixOS system python lacks pip and a
 working venv):
-  uv run --no-project --python 3.12 --with matplotlib python augur/x/pm_reifier/plot_rollouts.py
+  uv run --no-project --python 3.12 --with matplotlib python finance/augur/x/pm_reifier/plot_rollouts.py
 """
 
 from __future__ import annotations

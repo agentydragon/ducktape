@@ -63,8 +63,15 @@ def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := f
       | some left, some right => pure (left.identity == right.identity)
       | none, _ => inspectsHost a
       | _, none => inspectsHost b
-  | .host name, _ | _, .host name =>
-    if (hostObject name).isSome then pure false else inspectsHost name
+  | .host name, other | other, .host name =>
+    -- SameValue also uses this path without a world. An intrinsic object
+    -- cannot be the primitive on the other side of a descriptor check.
+    if (hostObject name).isSome then pure false
+    else if other.primitive?.isSome then
+      match intrinsicType? name with
+      | some .object | some .function => pure false
+      | _ => inspectsHost name
+    else inspectsHost name
   | .error .., .error .. => .error (.unknown "two engine errors are compared")
   | .undef, .undef | .null, .null => pure true
   | .wellKnownSymbol a, .wellKnownSymbol b => pure (a == b)

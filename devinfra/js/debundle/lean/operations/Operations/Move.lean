@@ -1,14 +1,18 @@
-import Operations.Schedule
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.CommutingMoveSplit
-import EsmSplit.CoreJS.OpenCall
-import EsmSplit.CoreJS.OrderPreservingSplit
-import EsmSplit.CoreJS.PlacementConstructor
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.Lower
-import EsmSplit.ModulePath
+module
+
+public import Operations.Schedule
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.CommutingMoveSplit
+public import EsmSplit.CoreJS.OpenCall
+public import EsmSplit.CoreJS.OrderPreservingSplit
+public import EsmSplit.CoreJS.PlacementConstructor
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.ModuleLocation
+public import EsmSplit.CoreJS.PrimitiveRhs
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+
+public section
 
 /-!
 # Operation-driven CoreJS moves
@@ -428,3 +432,5 @@ theorem preservesWithoutPremises (state : ProvenCoreJS) (none : state.promises =
     fun w _ v out world view => state.preserves.2 w (every w) v out world view⟩
 
 end EsmSplit.Approaches.Operations
+
+end

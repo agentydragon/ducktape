@@ -8,74 +8,6 @@ automountServiceAccountToken: false
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: agents-infra-forgejo-token-mint-haku-reader
-  namespace: forgejo
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - forgejo-token-mint-haku
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agents-infra-forgejo-token-mint-haku-reader
-  namespace: forgejo
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agents-infra-forgejo-token-mint-haku-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: forgejo-secret-reader
-    namespace: agents-infra
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agents-infra-forgejo-token-mint-haku-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agents-infra
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: forgejo-secret-reader
-      remoteNamespace: forgejo
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-token-mint-haku
-  namespace: agents-infra
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-token-mint-haku
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agents-infra-forgejo-token-mint-haku-secret-store
-  target:
-    creationPolicy: Owner
-    name: forgejo-token-mint-haku
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
   name: agents-infra-forgejo-token-mint-claude-reader
   namespace: forgejo
 rules:
@@ -189,9 +121,6 @@ spec:
                 - mountPath: /var/run/secrets/github-pat
                   name: github-pat
                   readOnly: true
-                - mountPath: /var/run/secrets/forgejo/haku
-                  name: haku-forgejo
-                  readOnly: true
                 - mountPath: /var/run/secrets/forgejo/claude
                   name: claude-forgejo
                   readOnly: true
@@ -214,9 +143,6 @@ spec:
             - name: github-pat
               secret:
                 secretName: github-secrets-sync-pat
-            - name: haku-forgejo
-              secret:
-                secretName: forgejo-token-mint-haku
             - name: claude-forgejo
               secret:
                 secretName: forgejo-token-mint-claude

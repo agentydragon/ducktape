@@ -16,6 +16,29 @@ from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESP
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
 
+def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -> None:
+    runner = {"image": {"reference": "runner-disk"}}
+    deployment_volumes: list[dict[str, Any]] = [{"emptyDir": {}}]
+    objects: list[dict[str, Any]] = [
+        {"kind": "PodTemplate", "template": {"spec": {"containers": [{"image": "tools"}], "volumes": [runner]}}},
+        {
+            "kind": "Deployment",
+            "spec": {
+                "template": {
+                    "spec": {
+                        "initContainers": [{"image": "tools"}],
+                        "containers": [{"image": "service"}],
+                        "volumes": deployment_volumes,
+                    }
+                }
+            },
+        },
+    ]
+    assert stack._pod_template_images(objects) - stack._deployment_images(objects) == {"runner-disk"}
+    deployment_volumes.append(runner)
+    assert not stack._pod_template_images(objects) - stack._deployment_images(objects)
+
+
 @pytest.fixture
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(

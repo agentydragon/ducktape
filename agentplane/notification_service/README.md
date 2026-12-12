@@ -9,11 +9,6 @@ and message through the Dispatcher's Session mailbox, not through this service.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
-**Inbox names that stay on purpose:** the migrations and their tests, which describe the tables they changed;
-the Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
-Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`). Migration `00032`
-stops the old wake channel `agentplane_notification_inbox`; an image older than `00031` needs it back.
-
 ## Running and deployment
 
 `:service_image` contains `notification-service`, which applies
@@ -57,18 +52,12 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Rollback
 
-Migration 36 adds branch observations without changing existing tables, so an older service image can run with
-the migration still applied. If the migration is explicitly rolled down, it retains the observation version
-sequence: mailbox events can outlive the observation tables, and a later upgrade must not reuse their keys.
-Rolling down discards branch snapshots and checkpoints; a later upgrade emits fresh snapshots.
+[Baseline 36](migrations/notifications/00036_baseline.sql) creates a fresh database or adds branch
+observations and checkpoints to staging version 35. Before upgrading version 35 it checks
+the repository and subscription tables and both delivery matching indexes. If that check fails,
+repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
-[Migration 22](migrations/notifications/00022_session_inbox_key_contract.sql) drops the Sandbox key, destination and owner columns that
-images predating it read; it deletes no subscription, entry, acknowledgement or notice. An image rolled back alone
-would query columns that no longer exist: restore a database backup taken before migration 22 beside the paired
-prior API and CLI images (their send and subscribe requests differ by the destination field).
-
-For a partial pre-v13 schema, first finish migrating with the predecessor image. Rollback requires a
-native-schema-capable service image. Restore a backup only before admitting
+Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
 verification also includes a fresh Action subscription and a real GitHub webhook delivery;
@@ -136,10 +125,9 @@ YAML `null` for infinite body retention. It cannot exceed fact retention, and nu
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies without backfilling. Migration 00033 marks old receipts without a compact fact as JSON null;
-matching skips those receipts, while the receipt and body remain intact until their configured
-retention expires. Receipt cleanup at the configured fact
-retention later deletes the whole receipt and its links; `fact_retention_hours: null`
+bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+column contains JSON null. The same body and fact retention settings apply to them.
+Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
 disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
 
@@ -154,17 +142,9 @@ For a rollback across the [hourly settings change](https://github.com/agentydrag
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
 newer binaries reject day keys. Convert custom windows when switching binaries (24 hours per day).
 
-Before shortening or disabling raw body retention, verify every replica writes and matches compact
-facts. Receipts predating compact facts are marked JSON null and are not matched; their raw bodies
-still expire at the configured raw-body cutoff, while the receipts remain until fact retention.
-PostgreSQL makes deleted space available for page reuse.
-
-Migration 00033 requires a writer that inserts compact facts. It safely overlaps the current
-Notification Service image, which does so. Do not roll back to an image from before compact-fact
-ingestion; those writers omit the now-required column. The immediately previous compact-fact image
-can roll back against the verified staging state, which had no legacy markers at preflight. On a
-database with markers, that image does not filter them and could publish a JSON-null payload; it
-cannot restore matching for those receipts.
+Use a rollback image that writes compact facts and skips JSON-null markers. Writers that omit
+the required fact column cannot insert receipts. Readers that treat a marker as a fact could
+publish a JSON-null payload.
 
 ### GitHub source work and mailbox delivery
 
@@ -235,6 +215,11 @@ and use fixture credentials for local mock services. These are deployment-owned 
 not subscription-controlled destinations, and do not alter egress authorization.
 
 ## GitHub webhook troubleshooting
+
+Webhook failures log a bounded event header, a parsed delivery UUID when valid, HTTP status, and a fixed reason.
+The `agentplane_notifications_github_webhook_failures_total` counter has only the fixed `reason` attribute.
+Failures before signature validation (including `body_too_large`, `body_timeout`, and `ingress_busy`) can carry
+untrusted headers. Backend errors use `ingest_unavailable` or `ingest_failed` without logging the payload or error text.
 
 HTTP 400/401 rejection logs include a parsed delivery UUID (or null for a malformed/missing ID),
 a JSON-escaped event header capped at 64 characters, and a stable reason: `invalid_delivery_id`,

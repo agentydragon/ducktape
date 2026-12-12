@@ -787,6 +787,12 @@ Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
+**Decision: [Identity-scoped Session access](../policy/sessionaccess/README.md).** Migrate
+Dispatcher and History reads together, then control, creation and launcher grants. Use the
+Session's recorded Identity for authorization regardless of placement. Keep the creator and
+controller attributable. Retire Sandbox-scoped broker checks only when the caller's replacement
+grant is enforced by the receiving service.
+
 **Ready in slices.** Use the [service facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services)
 to review these first changes. Each can be tried with a handwritten unary adapter.
 
@@ -807,8 +813,8 @@ to review these first changes. Each can be tried with a handwritten unary adapte
    against the compact turn projection in `history/read_turns`. [History RPCs](../history_service/api/history/history_service.proto)
    · [Session Action contracts](../action_service/session_delegation/README.md)
 4. **Review the Dispatcher command adapters.** `sessions/create` resolves the target Identity and
-   translates placement. Service-authority input, interrupt and model or effort changes check
-   Environment Service first. `sessions/cancel_input` reads the receipt before cancelling. Decide
+   translates placement. Input, interrupt and model or effort changes go directly to
+   Dispatcher by Session ID. `sessions/cancel_input` reads the receipt before cancelling. Decide
    which preconditions belong in Dispatcher and which workflows need a separate Action. Preserve
    authorization, exact-incarnation checks and retry semantics. [Executor](../action_service/session_dispatcher/executor.go)
 
@@ -4532,8 +4538,8 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
   agrees it is not a deliberate distinction. Source: [frontend TODO](../app/frontend/TODO.md#thread-view-ux).
-- **One result shape for executors:** the MCP edge's per-executor result rendering
-  (`mcp_edge/internal/mcpserver/results.go`) goes if the Sandbox executor answers as an MCP tool. Source:
+- **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/actionresult/results.go).
+  Remove its per-executor dispatch once all executors return MCP tool results. Source:
   [Action Service TODO](../action_service/TODO.md#executors-that-answer-as-mcp-tools).
 
 #### Authentication: waiting on a decision

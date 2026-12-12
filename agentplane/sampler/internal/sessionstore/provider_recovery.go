@@ -56,10 +56,10 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 }
 
 func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, sessionID, previousIntentID string,
-	request IntentPayload, original protocol.Context, prepare requestPreparation, policy ProviderAttemptPolicy,
+	request IntentPayload, original protocol.Context, preparation *providerrequest.Preparation, policy ProviderAttemptPolicy,
 ) (string, []byte, error) {
 	kind := request.Kind
-	if request.ProviderRequest == nil || prepare == nil || policy.validate() != nil ||
+	if request.ProviderRequest == nil || preparation == nil || policy.validate() != nil ||
 		(kind != PendingIntentSampling && kind != PendingIntentCompaction) ||
 		(kind == PendingIntentCompaction && original == nil) || (kind == PendingIntentSampling && original != nil) {
 		return "", nil, protocol.ErrInvalid
@@ -109,7 +109,7 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 				return protocol.ErrPrecondition
 			}
 		}
-		requestWire, err := request.prepareForInsert(ctx, tx, conversation, prepare, &policy)
+		requestWire, err := request.prepareForInsert(ctx, tx, conversation, preparation, &policy)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (s *Store) BeginSamplingAfterHostLoss(ctx context.Context, owner Owner, ses
 	if request.Kind != PendingIntentSampling {
 		return "", nil, protocol.ErrInvalid
 	}
-	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, nil, requestPreparationFor(preparation), policy)
+	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, nil, preparation, policy)
 }
 
 func (s *Store) BeginCompactionAfterHostLoss(ctx context.Context, owner Owner, sessionID, previousIntentID string,
@@ -139,5 +139,5 @@ func (s *Store) BeginCompactionAfterHostLoss(ctx context.Context, owner Owner, s
 	if request.Kind != PendingIntentCompaction {
 		return "", nil, protocol.ErrInvalid
 	}
-	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, original, requestPreparationFor(preparation), policy)
+	return s.beginProviderAfterHostLoss(ctx, owner, sessionID, previousIntentID, request, original, preparation, policy)
 }

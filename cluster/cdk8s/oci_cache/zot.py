@@ -27,7 +27,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/oci-cache"
 _NAMESPACE = "oci-cache"
 _NAME = "zot"
-_PODS = Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
+_PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # Zot's plain-HTTP registry on the `oci-cache` Service, where in-cluster Docker mirrors point.
 HTTP = ServiceRef(name=_NAMESPACE, port=Port(name="http", number=80), pods=_PODS, target_port=5000)
 # The nginx sidecar's authenticated port on the same Service.

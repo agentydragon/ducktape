@@ -1,14 +1,39 @@
 package samplermetrics
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	sdk "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+func TestJavaScriptSendJournal(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := t.Context()
+	for _, method := range []string{"session/execute", "session/wait", "unbounded-id"} {
+		frame := map[string]any{"type": "operation/request", "request": map[string]any{"method": method}}
+		JavaScriptSendJournal(ctx, frame, 250*time.Millisecond, nil)
+	}
+	JavaScriptSendJournal(ctx, nil, 250*time.Millisecond, context.Canceled)
+	got := collectMetrics(t, reader)["sampler_javascript_send_journal_seconds"].(metricdata.Histogram[float64])
+	want := map[string]bool{"execute/ok": true, "wait/ok": true, "other/ok": true, "other/error": true}
+	for _, point := range got.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		key := labels["operation"] + "/" + labels["outcome"]
+		if len(labels) != 2 || !want[key] || point.Count != 1 || point.Sum != 0.25 {
+			t.Fatal(point)
+		}
+		delete(want, key)
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}
 
 func TestStream(t *testing.T) {
 	ctx := t.Context()
@@ -67,10 +92,10 @@ func TestBoundariesOnlyAfterCommit(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())
 	tx, finish := TrackTransaction(ctx, "sampler.finish")
-	Boundary(tx, true, true)
+	Boundary(tx, "model", true, true)
 	finish(false)
 	tx, finish = TrackTransaction(ctx, "sampler.begin")
-	Boundary(tx, false, false)
+	Boundary(tx, "cell", false, false)
 	finish(true)
 	got := collectMetrics(t, reader)
 	for _, name := range []string{
@@ -88,14 +113,14 @@ func TestHandoffPhasesDecomposeGapAndGroupTransactions(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())
 	result, finish := TrackTransaction(ctx, "sampler.finish")
-	Boundary(result, true, true)
+	Boundary(result, "model", true, true)
 	finish(true)
 
 	_, finish = TrackTransaction(ctx, "sampler.read")
 	finish(true)
 
 	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
-	Boundary(dispatch, false, false)
+	Boundary(dispatch, "cell", false, false)
 	finish(true)
 
 	got := collectMetrics(t, reader)
@@ -142,17 +167,17 @@ func TestHandoffKeepsSameTransactionTotalAndSkipsAmbiguousPhases(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())
 	transaction, finish := TrackTransaction(ctx, "sampler.finish")
-	Boundary(transaction, true, true)
-	Boundary(transaction, false, false)
+	Boundary(transaction, "model", true, true)
+	Boundary(transaction, "cell", false, false)
 	finish(true)
 
 	result, finishResult := TrackTransaction(ctx, "sampler.finish")
-	Boundary(result, true, true)
+	Boundary(result, "model", true, true)
 	_, finishObserver := TrackTransaction(ctx, "sampler.read")
 	finishResult(true)
 	finishObserver(true)
 	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
-	Boundary(dispatch, false, false)
+	Boundary(dispatch, "cell", false, false)
 	finish(true)
 
 	got := collectMetrics(t, reader)
@@ -168,10 +193,10 @@ func TestHandoffCellToModelDirection(t *testing.T) {
 	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())
 	result, finish := TrackTransaction(ctx, "sampler.cell_result")
-	Boundary(result, false, true)
+	Boundary(result, "cell", false, true)
 	finish(true)
 	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
-	Boundary(dispatch, true, false)
+	Boundary(dispatch, "model", true, false)
 	finish(true)
 
 	got := collectMetrics(t, reader)
@@ -242,4 +267,92 @@ func stringAttributes(attributes []attribute.KeyValue) map[string]string {
 		result[string(item.Key)] = item.Value.AsString()
 	}
 	return result
+}
+
+func TestRequestHandoffIncludesCommitAndPreparation(t *testing.T) {
+	for _, shared := range []bool{true, false} {
+		direction, path := "model_to_cell", "shared"
+		if !shared {
+			direction, path = "cell_to_model", "separate"
+		}
+		t.Run(path, func(t *testing.T) {
+			reader, _ := testInstruments(t)
+			ctx := WithTurn(t.Context())
+			start := time.Now()
+			resultReady(WithRequest(ctx, "result"), start)
+			// A failed settlement must neither publish the dispatch nor lose the receive time.
+			tx, finish := TrackTransaction(ctx, "sampler.finish")
+			Boundary(tx, "result", shared, true)
+			Boundary(tx, "dispatch", !shared, false)
+			finish(false)
+			send := WithRequest(ctx, "dispatch")
+			requestStart(send, start.Add(time.Millisecond))
+			tx, finish = TrackTransaction(ctx, "sampler.finish")
+			Boundary(tx, "result", shared, true)
+			if !shared {
+				finish(true)
+				tx, finish = TrackTransaction(ctx, "sampler.begin")
+			}
+			Boundary(tx, "dispatch", !shared, false)
+			requestStart(send, start.Add(50*time.Millisecond))
+			finish(true)
+			requestStart(WithRequest(ctx, "other"), start.Add(200*time.Millisecond))
+			requestStart(send, start.Add(300*time.Millisecond))
+			requestStart(send, start.Add(time.Second))
+			EndTurn(ctx, false)
+			got := collectMetrics(t, reader)
+			points := got["sampler_handoff_to_request_seconds"].(metricdata.Histogram[float64]).DataPoints
+			if len(points) != 1 || points[0].Count != 1 || points[0].Sum != 0.3 {
+				t.Fatalf("latency %+v", points)
+			}
+			labels := stringAttributes(points[0].Attributes.ToSlice())
+			if labels["direction"] != direction || labels["commit_path"] != path || len(labels) != 2 {
+				t.Fatal(labels)
+			}
+			pairs := got["sampler_handoff_pairs_total"].(metricdata.Sum[int64]).DataPoints
+			if len(pairs) != 1 || pairs[0].Value != 1 || stringAttributes(pairs[0].Attributes.ToSlice())["outcome"] != "paired_"+path {
+				t.Fatal(pairs)
+			}
+		})
+	}
+}
+
+func TestRequestHandoffCoverage(t *testing.T) {
+	reader, _ := testInstruments(t)
+	for _, outcome := range []string{"missing_start", "missing_send", "superseded", "interrupted", "terminal", "initial", "same_direction"} {
+		ctx := WithTurn(t.Context())
+		tx, finish := TrackTransaction(ctx, "sampler.finish")
+		if outcome != "initial" {
+			Boundary(tx, "first", true, true)
+		}
+		if outcome != "terminal" {
+			Boundary(tx, "next", outcome == "same_direction", false)
+		}
+		finish(true)
+		switch outcome {
+		case "missing_start", "initial", "same_direction":
+			RequestStart(WithRequest(ctx, "next"))
+		case "superseded":
+			tx, finish = TrackTransaction(ctx, "sampler.begin")
+			Boundary(tx, "another", false, false)
+			finish(true)
+		}
+		EndTurn(ctx, outcome == "interrupted")
+		EndTurn(ctx, false)
+	}
+	got := collectMetrics(t, reader)
+	if histogramCount(got["sampler_handoff_to_request_seconds"]) != 0 {
+		t.Fatal("unexpected latency sample")
+	}
+	remaining := map[string]bool{"missing_start": true, "missing_send": true, "interrupted": true, "superseded": true}
+	for _, p := range got["sampler_handoff_pairs_total"].(metricdata.Sum[int64]).DataPoints {
+		labels := stringAttributes(p.Attributes.ToSlice())
+		if !remaining[labels["outcome"]] || labels["direction"] != "model_to_cell" || p.Value != 1 || len(labels) != 2 {
+			t.Fatal(p)
+		}
+		delete(remaining, labels["outcome"])
+	}
+	if len(remaining) > 0 {
+		t.Fatal(remaining)
+	}
 }

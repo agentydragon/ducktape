@@ -55,7 +55,13 @@ type SessionSpec struct {
 	ReasoningEffort string  `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
 }
 
+type ExecutionIdentity struct {
+	Name string    `json:"name" jsonschema:"minLength=1"`
+	UID  uuid.UUID `json:"uid"`
+}
+
 type CreateSessionArgs struct {
+	ExecutionIdentity      *ExecutionIdentity            `json:"execution_identity,omitempty"`
 	Target                 environmentcontract.TargetRef `json:"target"`
 	SessionID              uuid.UUID                     `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
 	Spec                   SessionSpec                   `json:"spec"`
@@ -64,9 +70,8 @@ type CreateSessionArgs struct {
 }
 
 type SessionCommand struct {
-	Target    environmentcontract.TargetRef `json:"target"`
-	SessionID uuid.UUID                     `json:"session_id"`
-	CommandID uuid.UUID                     `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
+	SessionID uuid.UUID `json:"session_id"`
+	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
 }
 
 type SubmitInputArgs struct {
@@ -93,10 +98,8 @@ type CancelInputArgs struct {
 }
 
 type InterruptTurnArgs struct {
-	Target    environmentcontract.TargetRef `json:"target"`
-	SessionID uuid.UUID                     `json:"session_id"`
-	CommandID uuid.UUID                     `json:"command_id" jsonschema_description:"Caller-minted idempotency UUID for this interrupt command."`
-	TurnID    string                        `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
+	SessionCommand
+	TurnID string `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
 }
 
 type ChangeModelArgs struct {
@@ -126,12 +129,12 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
 	if inputs.CreateSession, err = catalog.NewServiceInput[CreateSessionArgs](patternBudget, ActionCreateSession,
-		"Request a Session in one exact Environment. Caller Identity requires an Environment bound to that caller and permission to bind a Session. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the complete target, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
+		"Request a Session in one exact Environment. Caller Identity requires create on the execution Identity and bind_session on the Environment. Supply execution_identity (name and UID) to create as another Identity; otherwise it defaults to the caller. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the complete target, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
-		"Durably submit one message to a Session in the exact target incarnation. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires the Session and target to match your exact Identity incarnation. The Action Service profile requires its own Dispatcher grant on the exact target. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the retained turn with `history__read_turns` or `history__wait_for_turn`; this Action never replays the submission.",
+		"Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the retained turn with `history__read_turns` or `history__wait_for_turn`; this Action never replays the submission.",
 		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
@@ -157,17 +160,17 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.InterruptTurn, err = catalog.NewServiceInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn,
-		"Queue an interrupt for exactly the observed turn. Supply the full target UID, Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`.",
+		"Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`.",
 		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ChangeModel, err = catalog.NewServiceInput[ChangeModelArgs](patternBudget, ActionChangeModel,
-		"Queue a model change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.",
 		"Change session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.ChangeEffort, err = catalog.NewServiceInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeEffort,
-		"Queue a reasoning-effort change for the Session's next turns. Supply the exact target environment, Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.",
+		"Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.",
 		"Change session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}

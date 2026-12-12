@@ -241,6 +241,10 @@ private def parseStartup (dom : DOM.Features) (json : Json) : Except String (Sta
     (← value.getObj?).toList.mapM fun (key, value) => do
       return (("window", key), Primitive.str (← value.getStr?))
   let windowUndefined ← optionalField path json "windowUndefined" stringList
+  -- The direct host reference would otherwise mask the string value.
+  for key in windowUndefined.getD [] do
+    if ((windowStrings.getD []).lookup ("window", key)).isSome then
+      throw s!"startup.windowUndefined: {key} also has a value in startup.windowStrings"
   let undefinedGlobals ← optionalField path json "undefinedGlobals" stringList
   let expandos ← optionalField path json "expandos" (parseExpandos root)
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?

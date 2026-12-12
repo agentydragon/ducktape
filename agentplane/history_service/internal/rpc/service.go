@@ -1,15 +1,20 @@
 // Package rpc serves the History Service's HistoryService gRPC API: the reads of retained Session history and
 // of its folded Threads, raw entry follows and summary change watches.
 //
-// Methods admits a live workload SVID subject. An Identity reads only Sessions retained as executing
-// as that Identity incarnation: a public Session UUID is not itself authority to read a transcript.
+// Methods admits a live workload SVID subject. An Identity reads its own Sessions and those covered by session_access: a public Session UUID is not itself authority to read a transcript.
 package rpc
 
 import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"google.golang.org/grpc"
+	"k8s.io/apimachinery/pkg/types"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
@@ -24,6 +29,7 @@ import (
 type Service struct {
 	historypb.UnimplementedHistoryServiceServer
 	reader         *reads.Reader
+	access         func(reader.Identity) sessionaccess.Scope
 	wakeups        *wakeups.Hub
 	requestTimeout time.Duration
 	lease          time.Duration
@@ -34,6 +40,7 @@ type Service struct {
 // Options are what a Service reads.
 type Options struct {
 	Reader *reads.Reader
+	Access func(reader.Identity) sessionaccess.Scope
 	// Wakeups listens to raw history, summary changes and Sessions.
 	Wakeups *wakeups.Hub
 	// RequestTimeout bounds a call's backend work and each write to a watch or follow stream.
@@ -73,7 +80,7 @@ func ReadMethods() []string {
 func NewService(options Options) *Service {
 	draining, drain := context.WithCancel(context.Background())
 	return &Service{
-		reader: options.Reader, wakeups: options.Wakeups,
+		reader: options.Reader, access: options.Access, wakeups: options.Wakeups,
 		requestTimeout: options.RequestTimeout, lease: options.WatchLease, draining: draining, drain: drain,
 	}
 }
@@ -81,33 +88,53 @@ func NewService(options Options) *Service {
 // Drain ends every open watch and follow, so a shutdown that waits for open calls is not held up until their leases.
 func (s *Service) Drain() { s.drain() }
 
-func (s *Service) scopedReader(ctx context.Context) (*reads.Reader, error) {
+func (s *Service) scopedReader(ctx context.Context) (*reads.Reader, func() bool, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// An Identity reads the Sessions recorded with its exact incarnation, whether its own workload
-	// called or a trusted platform component acts for it.
+	var caller reader.Identity
 	switch identity := admission.(type) {
 	case auth.IdentityAdmission:
-		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{
-			Name: identity.Caller.Identity.Name, UID: identity.Caller.Identity.UID,
-		})), nil
+		caller = reader.Identity{Name: identity.Caller.Identity.Name, UID: types.UID(identity.Caller.Identity.UID)}
 	case auth.ServiceAdmission:
-		// Exact service reader allowlists grant the configured backend-wide read role.
-		return s.reader.WithReadScope(storage.AllSessions()), nil
+		return s.reader.WithReadScope(storage.AllSessions()), nil, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{
-			Name: identity.EffectiveCaller.Name, UID: identity.EffectiveCaller.UID,
-		})), nil
+		caller = reader.Identity{Name: identity.EffectiveCaller.Name, UID: types.UID(identity.EffectiveCaller.UID)}
+	default:
+		return s.reader.WithReadScope(storage.ReadScope{}), nil, nil
 	}
-	// A workload credential without a retained execution Identity has no History read scope.
-	return s.reader.WithReadScope(storage.ReadScope{}), nil
+	if s.access == nil {
+		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: caller.Name, UID: string(caller.UID)})), nil, nil
+	}
+	scope := s.access(caller)
+	var owners []storage.Identity
+	for owner := range scope {
+		if scope.Allows(owner, sessionaccess.Read) {
+			owners = append(owners, storage.Identity{Name: owner.Name, UID: string(owner.UID)})
+		}
+	}
+	// A stream pins its original view. Stop before sending any more data if a
+	// grant was withdrawn while waiting for or constructing the next frame.
+	current := func() bool { return maps.Equal(scope, s.access(caller)) }
+	return s.reader.WithReadScope(storage.OwnedByIdentities(owners)), current, nil
+}
+
+type scopedStream[T any] struct {
+	grpc.ServerStreamingServer[T]
+	current func() bool
+}
+
+func (s scopedStream[T]) Send(frame *T) error {
+	if s.current != nil && !s.current() {
+		return status.Error(codes.PermissionDenied, "Session access changed; reopen the stream")
+	}
+	return s.ServerStreamingServer.Send(frame)
 }
 
 // serve runs read, a method of the caller's scoped Reader, under the request timeout.
 func serve[Request, Response any](ctx context.Context, s *Service, request *Request, read func(*reads.Reader, context.Context, *Request) (*Response, error)) (*Response, error) {
-	reader, err := s.scopedReader(ctx)
+	reader, _, err := s.scopedReader(ctx)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}

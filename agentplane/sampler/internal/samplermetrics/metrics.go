@@ -27,11 +27,12 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 
 type instruments struct {
 	generation, lag, projection, transaction, phase, toCell, toSampling metric.Float64Histogram
-	handoffPhase, handoffIntervening                                    metric.Float64Histogram
+	handoffPhase, handoffIntervening, toRequest                         metric.Float64Histogram
 	batch                                                               metric.Int64Histogram
-	events                                                              metric.Int64Counter
+	events, pairs                                                       metric.Int64Counter
 	mu                                                                  sync.Mutex
 	pending                                                             map[*Stream]int
+	sendJournal                                                         metric.Float64Histogram
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -39,7 +40,8 @@ func newInstruments(m metric.Meter) *instruments {
 		return must(m.Float64Histogram("sampler_"+name+"_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
 	}
 	i := &instruments{
-		generation: seconds("provider_generation"), lag: seconds("provider_completion_lag"),
+		sendJournal: seconds("javascript_send_journal"),
+		generation:  seconds("provider_generation"), lag: seconds("provider_completion_lag"),
 		projection: seconds("wire_to_projection"), transaction: seconds("evidence_transaction"),
 		phase:      seconds("evidence_phase"),
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
@@ -48,9 +50,11 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
 		handoffIntervening: must(m.Float64Histogram("sampler_handoff_intervening_transaction_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))),
-		batch:   must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:  must(m.Int64Counter("sampler_provider_events_total")),
-		pending: make(map[*Stream]int),
+		toRequest: seconds("handoff_to_request"),
+		pairs:     must(m.Int64Counter("sampler_handoff_pairs_total")),
+		batch:     must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:    must(m.Int64Counter("sampler_provider_events_total")),
+		pending:   make(map[*Stream]int),
 	}
 	count := must(m.Int64ObservableGauge("sampler_pending_provider_events"))
 	age := must(m.Float64ObservableGauge("sampler_oldest_unpersisted_event_age_seconds", metric.WithUnit("s")))
@@ -170,6 +174,27 @@ func (s *Stream) Persisted(projected bool) {
 	}
 }
 
+// JavaScriptSendJournal covers the store transaction through commit, excluding
+// the initial frame conversion, host write and remote execution.
+func JavaScriptSendJournal(ctx context.Context, frame map[string]any, elapsed time.Duration, err error) {
+	operation := "other"
+	if frame["type"] == "operation/request" {
+		request, _ := frame["request"].(map[string]any)
+		switch request["method"] {
+		case "session/execute":
+			operation = "execute"
+		case "session/wait":
+			operation = "wait"
+		}
+	}
+	outcome := "ok"
+	if err != nil {
+		outcome = "error"
+	}
+	defaultMetrics().sendJournal.Record(ctx, elapsed.Seconds(), metric.WithAttributes(
+		attribute.String("operation", operation), attribute.String("outcome", outcome)))
+}
+
 func Phase(ctx context.Context, name string, start time.Time) {
 	defaultMetrics().phase.Record(ctx, time.Since(start).Seconds(), label("phase", name))
 }
@@ -188,9 +213,11 @@ func Transaction(ctx context.Context, start time.Time, size int, err error) {
 type (
 	turnKey struct{}
 	turn    struct {
-		mu      sync.Mutex
-		active  int
-		handoff *pendingHandoff
+		mu       sync.Mutex
+		active   int
+		handoff  *pendingHandoff
+		received receivedResult
+		request  *requestPair
 	}
 )
 
@@ -206,11 +233,13 @@ type (
 		marks     []boundary
 	}
 	boundary struct {
+		intent           string
 		at               time.Time
 		sampling, result bool
 	}
 	pendingHandoff struct {
 		sampling     bool
+		receivedAt   time.Time
 		resultAt     time.Time
 		resultEnd    time.Time
 		source       *trackedTransaction
@@ -240,9 +269,9 @@ func TrackTransaction(ctx context.Context, operation string) (context.Context, f
 	}
 }
 
-func Boundary(ctx context.Context, sampling, result bool) {
+func Boundary(ctx context.Context, intent string, sampling, result bool) {
 	if tx, ok := ctx.Value(txKey{}).(*trackedTransaction); ok {
-		tx.marks = append(tx.marks, boundary{time.Now(), sampling, result})
+		tx.marks = append(tx.marks, boundary{intent, time.Now(), sampling, result})
 	}
 }
 
@@ -266,14 +295,24 @@ func (t *turn) finishTransaction(ctx context.Context, tx *trackedTransaction, fi
 
 	for _, b := range marks {
 		if b.result {
+			t.closePair(ctx, "missing_send")
+			var receivedAt time.Time
+			if t.received.intent == b.intent {
+				receivedAt = t.received.at
+			}
+			t.received = receivedResult{}
 			t.handoff = &pendingHandoff{
-				sampling: b.sampling, resultAt: b.at, source: tx,
+				receivedAt: receivedAt, sampling: b.sampling, resultAt: b.at, source: tx,
 				attributable: true, groups: make(map[string]time.Duration),
 			}
 			continue
 		}
 
 		pending := t.handoff
+		t.closePair(ctx, "superseded")
+		if pending != nil && pending.sampling != b.sampling {
+			t.expectRequest(pending, tx, b)
+		}
 		if pending != nil && pending.sampling != b.sampling && b.at.After(pending.resultAt) {
 			if metrics == nil {
 				metrics = defaultMetrics()

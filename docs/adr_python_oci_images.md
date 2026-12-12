@@ -32,6 +32,17 @@ All Python OCI images use:
 - **Layering:** `py_image_layer` from `@aspect_rules_py`
 - **Entrypoint/env:** `py_image_entrypoint()` and `py_image_env()` helpers from `//devinfra/oci:py_image.bzl`
 
+## Building an image
+
+Use [`py_oci_image`](../devinfra/oci/py_image.bzl) for a single local
+`aspect_py_binary` on Debian slim when the process runs as the owner of the
+Python layers. The macro derives the entrypoint and virtual environment path
+from `binary_name` and uses `uid` for both file ownership and the runtime user
+and group. See [the GitHub rate exporter](../cluster/exporters/github_graphql_rate_limit/BUILD.bazel).
+
+Keep the lower-level helpers for images that need extra layers, a different
+runtime user or custom environment settings.
+
 ## Size impact
 
 | Component                     | Compressed size |

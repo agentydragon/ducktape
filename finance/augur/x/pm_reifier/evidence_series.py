@@ -7,8 +7,13 @@ already maintains these series, so the backtests don't duplicate that fetch.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from finance.evidence import sources as es
 from finance.evidence.loading import evidence_dir_from_env, read_monthly_levels
+
+T0 = "2024-06"  # glm-4.5's leakage-probed cutoff. Both one-step backtests start after it.
+N_HIST = 24
 
 # pm_reifier wire id -> the scraped EvidenceSource that backs it. (rent:sf_ca now tracks the SF
 # rent CPI rather than the old national proxy; sp500 reads FRED's S&P 500 index.)
@@ -29,3 +34,16 @@ def monthly_levels_by_wire() -> dict[str, dict[str, float]]:
         }
         for wire, source in WIRE_SOURCES.items()
     }
+
+
+def common_months(levels: dict[str, dict[str, float]]) -> list[str]:
+    """Sorted YYYY-MM labels with observations for every series."""
+    return sorted(set.intersection(*(set(series) for series in levels.values())))
+
+
+def one_step_windows(levels: dict[str, dict[str, float]]) -> Iterator[tuple[str, list[str]]]:
+    """Pair each post-cutoff target with the last N_HIST complete observations strictly before it."""
+    months = common_months(levels)
+    for i, target in enumerate(months[N_HIST:], start=N_HIST):
+        if target > T0:
+            yield target, months[i - N_HIST : i]

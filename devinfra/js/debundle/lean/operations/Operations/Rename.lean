@@ -90,6 +90,17 @@ theorem Renames.intermediate (r : Renames) (x tmp final : String) (fresh : x ≠
     (r.set x tmp).set x final = r.set x final := by
   simp [Renames.set, Renames.identity?, beq_eq_false_iff_ne.mpr fresh, List.filter_filter]
 
+/-- Restore one binding, then give its temporary spelling to another.
+Both the printer and the output reader must follow the final owner. -/
+theorem Renames.restore_reuse (x y tmp : String) (distinct : x ≠ y)
+    (freshX : x ≠ tmp) (freshY : y ≠ tmp) :
+    let r := ((Renames.set [] x tmp).set x x).set y tmp
+    r.display x = x ∧ r.display y = tmp ∧ r.restore x = x ∧ r.restore tmp = y := by
+  dsimp only
+  rw [(intermediate [] x tmp x freshX).2, display_set, display_set]
+  simp [distinct, Renames.set, Renames.display, Renames.restore,
+    beq_eq_false_iff_ne.mpr freshY, beq_eq_false_iff_ne.mpr (Ne.symm freshX)]
+
 /-- What a rename needs to know about the original module's syntax. -/
 structure RenameFacts where
   /-- Spellings of identifiers that eslint-scope resolved: bindings, their references and globals. -/

@@ -1,15 +1,19 @@
-import Operations.ScheduleReport
-import Operations.Move
-import Operations.Rename
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.ModuleLocation
+module
+
+public import Operations.ScheduleReport
+public import Operations.Move
+public import Operations.Rename
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Reachability
-import EsmSplit.CoreJS.StandIn
-import EsmSplit.ESTree.StandInSummary
-import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.StandIn
+public import EsmSplit.ESTree.StandInSummary
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
 modules share that interval's AST and the original module's lexical scope. -/
@@ -339,7 +343,7 @@ private def checkGraph (program : Program) : Except String Unit := do
 
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
-private def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
+def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
     Except String (Array EsmSplit.Stmt) := do
   let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
   let rows := Std.HashMap.ofList rowList
@@ -1449,3 +1453,5 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
     publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
 
 end EsmSplit.Approaches.Operations
+
+end

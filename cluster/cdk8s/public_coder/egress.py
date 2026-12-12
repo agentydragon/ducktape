@@ -25,7 +25,6 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s import cilium
 from cluster.cdk8s.agentplane import actions, egress, platform_routes
 from cluster.cdk8s.agentplane.egress_credentials import EXTERNAL_CREDS_STORE, credential_external_secret
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
@@ -266,9 +265,7 @@ def add_gateway_resources(
         "clickhouse-ingress",
         metadata=ApiObjectMetadata(name=POLICY, namespace=client.NAMESPACE),
         endpoint_selector=client.LABELS,
-        ingress=[
-            IngressRule.from_endpoints(cilium.endpoint_labels(namespace, egress.NAME), ports=[client.HTTP.pod_port])
-        ],
+        ingress=[egress.proxy(namespace).pods.admit(client.HTTP.pod_port)],
     )
 
 

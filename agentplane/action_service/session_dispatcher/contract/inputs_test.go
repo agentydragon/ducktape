@@ -25,20 +25,20 @@ func TestSessionInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
 	executortest.AssertProperties(t, inputs.CreateSession.Definition().InputSchema,
-		[]string{"additional_instructions", "session_id", "setup_script", "spec", "target"},
+		[]string{"additional_instructions", "execution_identity", "session_id", "setup_script", "spec", "target"},
 		[]string{"session_id", "spec", "target"})
 	executortest.AssertProperties(t, inputs.SubmitInput.Definition().InputSchema,
-		[]string{"command_id", "session_id", "target", "text"}, []string{"command_id", "session_id", "target", "text"})
+		[]string{"command_id", "session_id", "text"}, []string{"command_id", "session_id", "text"})
 	executortest.AssertProperties(t, inputs.DispatcherSession.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
 	executortest.AssertProperties(t, inputs.ListSessions.Definition().InputSchema, []string{"limit", "page_token"}, nil)
 	executortest.AssertProperties(t, inputs.GetDispatch.Definition().InputSchema, []string{"command_id"}, []string{"command_id"})
 	executortest.AssertProperties(t, inputs.CancelInput.Definition().InputSchema, []string{"command_id", "session_id"}, []string{"command_id", "session_id"})
 	executortest.AssertProperties(t, inputs.InterruptTurn.Definition().InputSchema,
-		[]string{"command_id", "session_id", "target", "turn_id"}, []string{"command_id", "session_id", "target", "turn_id"})
+		[]string{"command_id", "session_id", "turn_id"}, []string{"command_id", "session_id", "turn_id"})
 	executortest.AssertProperties(t, inputs.ChangeModel.Definition().InputSchema,
-		[]string{"command_id", "model", "session_id", "target"}, []string{"command_id", "model", "session_id", "target"})
+		[]string{"command_id", "model", "session_id"}, []string{"command_id", "model", "session_id"})
 	executortest.AssertProperties(t, inputs.ChangeEffort.Definition().InputSchema,
-		[]string{"command_id", "effort", "session_id", "target"}, []string{"command_id", "effort", "session_id", "target"})
+		[]string{"command_id", "effort", "session_id"}, []string{"command_id", "effort", "session_id"})
 }
 
 func TestSessionInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {

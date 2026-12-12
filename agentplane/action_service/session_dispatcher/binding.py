@@ -7,13 +7,19 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 SERVICE_PROFILE_PEERS = {
-    **{
-        name: {"environment_service", "session_service_dispatcher"}
-        for name in ("create", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort")
-    },
+    "create": {"environment_service", "session_service_dispatcher"},
     **{
         name: {"session_service_dispatcher"}
-        for name in ("cancel_input", "get_session", "list_sessions", "get_dispatch")
+        for name in (
+            "submit_input",
+            "interrupt_turn",
+            "change_model",
+            "change_reasoning_effort",
+            "cancel_input",
+            "get_session",
+            "list_sessions",
+            "get_dispatch",
+        )
     },
 }
 

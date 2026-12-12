@@ -70,7 +70,7 @@ func (s *Store) BeginPreparedSampling(ctx context.Context, owner Owner, source *
 		if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 			return err
 		}
-		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, requestPreparationFor(preparation), &policy)
+		prepared, err = s.beginIntent(ctx, tx, owner, conversation, session, id, request, preparation, &policy)
 		if err != nil {
 			return err
 		}

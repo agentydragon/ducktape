@@ -261,10 +261,12 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return "", &deferredProviderError{cause: err}
 	}
-	response, err := r.sampleProvider(ctx, owner, session, intentID, adapter, wire, false)
+	requestCtx := samplermetrics.WithRequest(ctx, intentID)
+	response, err := r.sampleProvider(requestCtx, owner, session, intentID, adapter, wire, false)
 	if err != nil {
 		return "", err
 	}
+	samplermetrics.ResultReady(requestCtx)
 	// A persistence retry should still save the model reply if creating the
 	// next intent failed. Leave dispatch to the regular advance path then.
 	allowHandoff := snapshot != nil
@@ -317,7 +319,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 }
 
 func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live *liveHost, intentID string, call protocol.ToolInvocation) (sessionstore.TurnResult, error) {
-	content, err := live.code.Execute(ctx, call)
+	content, err := live.code.Execute(samplermetrics.WithRequest(ctx, intentID), call)
 	result := sessionstore.ToolResult{Output: content}
 	if err != nil {
 		var preparation *execPreparationError

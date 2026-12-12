@@ -228,7 +228,7 @@ func (t *tools) directTool(group *pb.ActionGroup, action *pb.Action) *mcp.Tool {
 		Title: group.GetTitle() + ": " + title,
 		Description: description + "\n\nRuns as an Agentplane Action under your policy: a call it does not " +
 			"approve automatically is refused without running, and one still running after " +
-			seconds(t.directWaitSeconds) + "s answers with a request id to wait on with get_action_result.",
+			fmt.Sprintf("%gs answers with a request id to wait on with get_action_result.", t.directWaitSeconds),
 		InputSchema: schema,
 		Annotations: annotations,
 	}

@@ -312,11 +312,10 @@ claim, without a version parameter. It returns the canonical outcome (`cancelled
 executor. The cancelled receipt stays readable by request ID or submission key. It is independent
 of cancelling or disconnecting a wait.
 
-`get_action_result` presents an outcome as an MCP tool result (see the
-[implementation](../mcp_edge/internal/mcpserver/results.go)): an MCP group's stored `CallToolResult` is
-relayed with all content blocks, and a Sandbox group's
-stored JSON object is returned as structured content with the same JSON in one text block. A request
-still waiting on its decision or execution says so as an ordinary result; a denied, cancelled, failed
+`get_action_result` uses the [Action result formatter](actionresult/results.go) shared with the sampler.
+It relays an MCP group's stored `CallToolResult` with all content blocks. For other supported executors,
+it returns the stored JSON object as structured content and repeats that JSON in one text block.
+A request still waiting on its decision or execution says so as an ordinary result. A denied, cancelled, failed
 or unknown one is an error result carrying the decision's note or reason, or the executor's error.
 `request_action` answers the same way once its wait ends unless asked for its receipt, so an Action a
 policy approves comes back as its tool's own answer from the one call. A receipt's `execution` has
@@ -365,7 +364,7 @@ A call is submitted as decided-only with a server-minted idempotency key and the
 `Direct tool call`. If no policy approves it, nothing is persisted; the MCP error gives the policy
 reasons and points at `request_action`. A decided call waits up to the MCP edge's
 `direct_wait_seconds` setting, capped by `max_wait_seconds`, and answers through the same MCP result
-formatter (see the [implementation](../mcp_edge/internal/mcpserver/results.go)) as `get_action_result`, so an
+formatter as `get_action_result`, so an
 unfinished one names its request to keep waiting on. A configured name the caller's
 policy does not cover still resolves, so it is refused with a reason rather than unknown. Listing
 is per request with no `tools/list_changed`: a client holding an older list only meets refusals,

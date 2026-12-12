@@ -39,7 +39,7 @@ _PREFIX_CACHE = "tabbyapi-prefix-cache"
 _PREFIX_CACHE_PATH = "/prefix-cache"
 _HOSTNAME_LABEL = "kubernetes.io/hostname"
 _SWITCHING_LABEL = {"ducktape.org/tabbyapi-model-switching": "true"}
-_PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),))
+_PODS = Pods.for_app(namespace=NAMESPACE, name=NAME)
 SERVICE = ServiceRef(name=NAME, port=Port(name="http", number=PORT), pods=_PODS)
 MODELS_PATH = "/v1/models"
 _SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
@@ -316,7 +316,7 @@ def add_tabbyapi(scope: Construct) -> None:
                             pod_selector=k8s.LabelSelector(match_labels=peer.selector),
                         )
                         for peer in (
-                            Pods(namespace="litellm", labels=(("app.kubernetes.io/name", "litellm"),)),
+                            Pods.for_app(namespace="litellm", name="litellm"),
                             cilium.PROBER,
                             alloy_endpoints.NODE,
                         )

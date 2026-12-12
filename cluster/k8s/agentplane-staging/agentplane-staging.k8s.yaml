@@ -3040,6 +3040,10 @@ spec:
                   name: postgres-egress
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: OTEL_SERVICE_NAME
               value: egress
             - name: OTEL_RESOURCE_ATTRIBUTES
@@ -4175,6 +4179,7 @@ data:
       auth:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    policy_namespace: agentplane-staging
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -7511,7 +7516,6 @@ data:
 
     ```json
     {
-      "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
       "session_id": "11111111-1111-4111-8111-111111111111",
       "command_id": "22222222-2222-4222-8222-222222222222",
       "text": "<your task>"
@@ -7586,7 +7590,7 @@ data:
     - `sessions__cancel_input` cancels only the named input while its exact Dispatch is still queued,
       before delivery starts. It needs the Session and command IDs; it cannot undo delivered input.
     - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
-      also needs the full target UID and a caller-minted command UUID. The Dispatch reports delivery;
+      also needs a caller-minted command UUID. The Dispatch reports delivery;
       interruption is not rollback of effects.
     - If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
       with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the

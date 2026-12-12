@@ -28,7 +28,7 @@ from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy, grafana_instance
 from cluster.cdk8s.node_scheduling import OPTIPLEX
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from util.settings_contract import env_name
 
 NAME = "att-gateway-exporter"
@@ -38,9 +38,7 @@ _NAMESPACE = "monitoring"
 # Only home-LAN nodes reach the gateway.
 _GATEWAY_URL = f"http://{HOME_LAN.gateway}"
 _HTTP = Port(name="http", number=9173)
-_SERVICE = ServiceRef(
-    name=NAME, port=_HTTP, pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", NAME),))
-)
+_SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=NAME, port=_HTTP)
 # The tag is a placeholder: `PINS_DIR` sets the real one.
 _IMAGE = f"git.allegedly.works/ducktape-ci/{NAME}:unset"
 

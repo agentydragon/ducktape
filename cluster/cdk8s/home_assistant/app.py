@@ -71,9 +71,7 @@ _CADDY_CPU_REQUEST = "20m"
 _CADDY_MEMORY_LIMIT = "128Mi"
 # Caddy in the hostNetwork Pod answers on the node, so clients use an entity rule on `SERVICE.port`.
 SERVICE = HostNetworkServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=8123),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
+    name=_NAME, port=Port(name="http", number=8123), pods=Pods.for_app(namespace=NAMESPACE, name=_NAME)
 )
 CONFIG_CLAIM = "home-assistant-config-piraeus"
 # `password` is the ESO Password generator's own field, which `_metrics_token` copies verbatim.

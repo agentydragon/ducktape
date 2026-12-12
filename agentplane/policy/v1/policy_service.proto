@@ -287,6 +287,8 @@ message PutSandboxLauncherGrantRequest {
   agentplane.policy.resource.v1.Subject subject = 3;
   string identity_uid = 4;
   repeated string grants = 5;
+  // Required for session_access grants. Verified against the live Environment Identity.
+  string execution_identity_uid = 6;
 }
 message PutSandboxLauncherGrantResponse {}
 

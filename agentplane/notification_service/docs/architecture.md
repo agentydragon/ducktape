@@ -32,15 +32,14 @@ A source appends to the Session's mailbox, then advances its checkpoint in a fen
 
 The service owns a PostgreSQL database and role on the shared cluster. The serving process applies
 Goose migrations before it opens listeners or starts workers. Its migration-only mode uses the same
-binary and migration code. [The baseline](../migrations/notifications/00013_baseline.sql) creates
-a fresh schema or adopts a completed v12 schema and its migration history, without copying rows. A partial predecessor
-must finish migration under its previous image. See [deployment](../README.md#running-and-deployment).
+binary and migration code. [The baseline](../migrations/notifications/00036_baseline.sql) creates
+a fresh schema or adds branch observations to version 35 without copying rows. The upgrade checks
+for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
-Migration `00030` dropped the tables the Notification Service kept before Session mailboxes moved to the Dispatcher.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
-Migration 00033 marks older receipts without one as JSON null; they remain retained but are skipped by matching.
+Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and
@@ -64,9 +63,8 @@ source cursors and retry state.
 The November 30, 2026 staging rollout transferred mailbox reads, writes, acknowledgement and
 notice scheduling to the Dispatcher. It created mailboxes for all 155 existing Sessions
 ([#20993](https://github.com/agentydragon/ducktape/pull/20993)). The operator had retired the
-pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Staging
-ran the switch as image revision `3693d1a`. A separate rollout at revision `75708e0` reached
-migration `00030`. Read-only checks confirmed the old inbox, entry and notice tables were gone
+pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Read-only
+checks after the follow-up rollout confirmed the old inbox, entry and notice tables were gone
 ([#21059](https://github.com/agentydragon/ducktape/pull/21059)).
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
@@ -101,7 +99,7 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/notifications/00013_baseline.sql).
+[schema](../migrations/notifications/00036_baseline.sql).
 
 ### Mergeability freshness
 

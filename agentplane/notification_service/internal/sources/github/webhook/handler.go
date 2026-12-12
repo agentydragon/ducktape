@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,9 @@ import (
 
 	githubapi "github.com/google/go-github/v93/github"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 const (
@@ -84,6 +88,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
 	default:
+		logRequestFailure(r.Context(), r.Header, http.StatusServiceUnavailable, "ingress_busy", nil)
 		w.Header().Set("Retry-After", busyRetryAfter)
 		respond(r.Context(), w, http.StatusServiceUnavailable, refusal{Detail: "GitHub ingress busy"})
 		return
@@ -93,20 +98,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	deadline, _ := ctx.Deadline()
 	// The bound covers a body that never finishes, which no context can interrupt.
 	if err := http.NewResponseController(w).SetReadDeadline(deadline); err != nil {
-		slog.ErrorContext(ctx, "GitHub webhook body deadline unavailable", "error", err)
+		logRequestFailure(ctx, r.Header, http.StatusInternalServerError, "body_deadline_unavailable", nil)
 		respond(ctx, w, http.StatusInternalServerError, refusal{Detail: internalFault})
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, h.maxBodyBytes+1))
 	switch {
 	case timedOut(ctx, err):
+		logRequestFailure(ctx, r.Header, http.StatusServiceUnavailable, "body_timeout", nil)
 		respond(ctx, w, http.StatusServiceUnavailable, refusal{Detail: backendDown})
 		return
 	case err != nil:
-		slog.WarnContext(ctx, "GitHub webhook body unreadable", "error", err)
+		logRequestFailure(ctx, r.Header, http.StatusBadRequest, "body_unreadable", nil)
 		respond(ctx, w, http.StatusBadRequest, refusal{Detail: "request body unreadable"})
 		return
 	case int64(len(raw)) > h.maxBodyBytes:
+		logRequestFailure(ctx, r.Header, http.StatusRequestEntityTooLarge, "body_too_large", nil)
 		respond(ctx, w, http.StatusRequestEntityTooLarge, refusal{Detail: "GitHub payload exceeds configured limit"})
 		return
 	}
@@ -120,11 +127,11 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 	event := header.Get("X-GitHub-Event")
 	deliveryID, err := uuid.Parse(header.Get("X-GitHub-Delivery"))
 	if err != nil {
-		logRejection(ctx, event, nil, "invalid_delivery_id", nil)
+		logRequestFailure(ctx, header, http.StatusBadRequest, "invalid_delivery_id", nil)
 		return http.StatusBadRequest, refusal{Detail: invalidDelivery}
 	}
 	if !h.signed(raw, header.Get("X-Hub-Signature-256")) {
-		logRejection(ctx, event, &deliveryID, "invalid_signature", nil)
+		logRequestFailure(ctx, header, http.StatusUnauthorized, "invalid_signature", nil)
 		return http.StatusUnauthorized, refusal{Detail: "invalid GitHub signature"}
 	}
 	if event == "ping" {
@@ -133,16 +140,16 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 	ingest, err := github.ParseDelivery(h.appID, event, deliveryID, raw)
 	switch {
 	case errors.Is(err, github.ErrUnsupportedEvent):
-		logRejection(ctx, event, &deliveryID, "unsupported_event", nil)
+		logRequestFailure(ctx, header, http.StatusBadRequest, "unsupported_event", nil)
 		return http.StatusBadRequest, refusal{Detail: invalidDelivery}
 	case errors.Is(err, github.ErrMissingRepository):
-		logRejection(ctx, event, &deliveryID, "missing_repository", nil)
+		logRequestFailure(ctx, header, http.StatusBadRequest, "missing_repository", nil)
 		return http.StatusBadRequest, refusal{Detail: invalidDelivery}
 	case errors.Is(err, github.ErrInvalidPayload):
-		logRejection(ctx, event, &deliveryID, "payload_validation", err)
+		logRequestFailure(ctx, header, http.StatusBadRequest, "payload_validation", err)
 		return http.StatusBadRequest, refusal{Detail: invalidDelivery}
 	case err != nil:
-		slog.ErrorContext(ctx, "GitHub webhook payload unreadable", "error", err)
+		logRequestFailure(ctx, header, http.StatusInternalServerError, "payload_unreadable", nil)
 		return http.StatusInternalServerError, refusal{Detail: internalFault}
 	}
 	if h.payloadHours != nil && *h.payloadHours == 0 {
@@ -151,11 +158,13 @@ func (h *Handler) receive(ctx context.Context, header http.Header, raw []byte) (
 	created, err := h.database.Ingest(ctx, ingest)
 	switch {
 	case errors.Is(err, githubstate.ErrDeliveryReused):
+		logRequestFailure(ctx, header, http.StatusConflict, "delivery_reused", nil)
 		return http.StatusConflict, refusal{Detail: err.Error()}
 	case unavailable(ctx, err):
+		logRequestFailure(ctx, header, http.StatusServiceUnavailable, "ingest_unavailable", nil)
 		return http.StatusServiceUnavailable, refusal{Detail: backendDown}
 	case err != nil:
-		slog.ErrorContext(ctx, "GitHub webhook ingest failed", "error", err)
+		logRequestFailure(ctx, header, http.StatusInternalServerError, "ingest_failed", nil)
 		return http.StatusInternalServerError, refusal{Detail: internalFault}
 	}
 	return http.StatusAccepted, receipt{Accepted: true, Duplicate: !created}
@@ -180,15 +189,29 @@ func unavailable(ctx context.Context, err error) bool {
 	return timedOut(ctx, err) || errors.Is(err, driver.ErrBadConn) || errors.As(err, &network)
 }
 
-// logRejection reports a delivery that was refused for what it carries. The event and delivery ID are untrusted even
-// under a valid signature, so the event is bounded (and escaped by the JSON log handler); a malformed delivery ID,
-// the signature, the body and the secret are never logged. problem is an ErrInvalidPayload, whose text names fields
-// and array positions of the schema and quotes nothing of the body.
-func logRejection(ctx context.Context, event string, deliveryID *uuid.UUID, reason string, problem error) {
-	logged, truncated := boundedEvent(event)
-	attributes := []any{"event", logged, "event_truncated", truncated, "reason", reason}
-	if deliveryID != nil {
-		attributes = append(attributes, "delivery_id", deliveryID.String())
+var (
+	webhookFailuresOnce sync.Once
+	webhookFailures     metric.Int64Counter
+)
+
+// logRequestFailure records only fixed reasons and bounded, untrusted headers. The
+// payload, signature and raw transport errors never enter logs or metric labels.
+func logRequestFailure(ctx context.Context, header http.Header, status int, reason string, problem error) {
+	webhookFailuresOnce.Do(func() {
+		var err error
+		webhookFailures, err = otel.Meter("agentplane/notification_service/github").Int64Counter(
+			"agentplane_notifications_github_webhook_failures_total", metric.WithDescription("GitHub webhook failures by fixed reason"))
+		if err != nil {
+			slog.Warn("cannot create webhook failure metric", "error", err)
+		}
+	})
+	if webhookFailures != nil {
+		webhookFailures.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("reason", reason)))
+	}
+	event, truncated := boundedEvent(header.Get("X-GitHub-Event"))
+	attributes := []any{"event", event, "event_truncated", truncated, "status", status, "reason", reason}
+	if id, err := uuid.Parse(header.Get("X-GitHub-Delivery")); err == nil {
+		attributes = append(attributes, "delivery_id", id.String())
 	}
 	if problem != nil {
 		attributes = append(attributes, "problem", problem.Error())

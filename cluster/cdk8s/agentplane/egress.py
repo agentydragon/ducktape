@@ -93,7 +93,6 @@ _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
 POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
-_LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
@@ -149,7 +148,7 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 
 def _pods(namespace: str) -> Pods:
-    return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
+    return Pods.for_app(namespace=namespace, name=NAME)
 
 
 def proxy(namespace: str) -> ServiceRef:
@@ -816,6 +815,8 @@ class Egress(Construct):
             env_variables={
                 Settings.database_url_env: self.database_url,
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+                "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+                "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
                 **self.container_env,
             },
             extra_ports=extra_ports,
@@ -843,7 +844,9 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
+            node_scheduling.set_topology_spread(
+                workload.deployment, node_scheduling.zone_spread(zones, self.proxy.pods.selector)
+            )
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
         public_web_pki.mount(self, workload.container)
@@ -863,10 +866,12 @@ class Egress(Construct):
                 # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
                 # module, so its Pods are named here.
                 IngressRule.from_endpoints(
-                    runners.cilium, cilium.endpoint_labels(namespace, "sandbox"), ports=[self.proxy.pod_port]
+                    runners.cilium,
+                    Pods.for_app(namespace=namespace, name="sandbox").cilium,
+                    ports=[self.proxy.pod_port],
                 ),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.admin.pod_port]),
-                IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
+                Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
+                self.proxy.pods.admit(self.admin.pod_port),
             ],
             egress=[
                 database.egress(self.env),

@@ -27,7 +27,18 @@ func AdmissionMethods(rule auth.Rule) auth.Methods {
 }
 
 func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
-	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.CloseSession)
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.controlCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.CloseSession(ctx, request.GetSessionId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
 	if err != nil {
 		return nil, err
 	}

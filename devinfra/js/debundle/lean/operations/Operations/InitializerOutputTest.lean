@@ -1,7 +1,10 @@
+module
+
 import Operations.InitializerOutput
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.StateMatch
 import NativeJs.Input
+
 
 open EsmSplit.Approaches.Operations
 open InitializerOutput (ReadbackContext)
@@ -103,7 +106,7 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
     refuse first.next (secondCaller.replace ", initialize, " ", other as initialize, ") secondProvider
       "unchanged existing requests" 4 "initializeSecond"
 
-def main : IO Unit := do
+public def main : IO Unit := do
   oneExtraction
   twoExtractions false
   twoExtractions true
