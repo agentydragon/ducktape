@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from typing import cast
@@ -20,6 +21,7 @@ from testcontainers.core.container import DockerContainer
 from devinfra.testing.output_writer import BoundTestOutputs
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
+_HIDE_CLOCK = "hide-clock@test.invalid"
 _EXTENSIONS_DIR = Path("/usr/share/gnome-shell/extensions")
 
 
@@ -77,7 +79,7 @@ class GnomeSession:
         exports = " ".join(f"{key}={shlex.quote(value)}" for key, value in environment.items())
         self.exec(
             "gsettings set org.gnome.shell disable-user-extensions false; "
-            f"gsettings set org.gnome.shell enabled-extensions {shlex.quote(str([self.extension]))}; "
+            f"gsettings set org.gnome.shell enabled-extensions {shlex.quote(str([_HIDE_CLOCK, self.extension]))}; "
             f"{('export ' + exports + '; ') if exports else ''}nohup gnome-shell --x11 >/tmp/shell.log 2>&1 &",
             detach=True,
         )
@@ -90,15 +92,18 @@ class GnomeSession:
             description="gnome-shell never owned its bus name",
         )
 
-        def enabled() -> bool:
+        def enabled(extension: str) -> bool:
             result = self.exec(
                 "gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell "
-                f"--method org.gnome.Shell.Extensions.GetExtensionInfo {shlex.quote(self.extension)}"
+                f"--method org.gnome.Shell.Extensions.GetExtensionInfo {shlex.quote(extension)}"
             )
             stdout, _ = exec_output(result)
             return result.exit_code == 0 and b"'state': <1.0>" in stdout
 
-        wait_until(enabled, timeout=10, description=f"extension {self.extension} never reached ENABLED")
+        for extension in (_HIDE_CLOCK, self.extension):
+            wait_until(
+                partial(enabled, extension), timeout=10, description=f"extension {extension} never reached ENABLED"
+            )
         wait_until(
             lambda: (
                 self.exec(
@@ -222,6 +227,10 @@ def gnome_session(
     container = DockerContainer(image)
     container.with_env("RENDER_WIDTH", str(display_size[0]))
     container.with_env("RENDER_HEIGHT", str(display_size[1]))
+    # The clock belongs to the shell, so hide it independently of the packaged extension under test.
+    clock_dir = Runfiles.CreateOrRaise().root() / "ducktape/gnome/testing/hide_clock"
+    for filename in ("metadata.json", "extension.js"):
+        container.with_volume_mapping(str(clock_dir / filename), str(_EXTENSIONS_DIR / _HIDE_CLOCK / filename), "ro")
     install_dir = _EXTENSIONS_DIR / extension
     has_schemas = (extension_dir / "schemas").is_dir()
     container.with_volume_mapping(str(extension_dir), str(install_dir), "rw" if has_schemas else "ro")
