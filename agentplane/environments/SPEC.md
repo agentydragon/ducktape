@@ -74,7 +74,13 @@ operator-only reads through the App. They do not wake the Sandbox and return ava
 Only fresh readings generate warnings; unknown quantities are absent, including when a metric
 server is down or a driver does not report filesystem statistics.
 
-Enable the optional `environment_service.resource_metrics` after pinning an accepting image:
+[Staging](../../cluster/cdk8s/agentplane/staging.py) enables `environment_service.resource_metrics`.
+The [Environments deployment](../../cluster/cdk8s/agentplane/sandbox_controller.py) configures
+the Mimir gateway and allows egress to it. [Node Alloy](../../cluster/cdk8s/monitoring/node.alloy)
+scrapes kubelet and cAdvisor and forwards their samples to Mimir. Environments uses
+[instant queries](internal/resourcemetrics/prometheus.go) for current readings.
+
+The staging configuration uses these values.
 
 ```yaml
 resource_metrics:
@@ -90,13 +96,13 @@ No backend-specific auth settings are required by the query contract. Disabling 
 returns `NOT_CONFIGURED` and makes no query; remove it before rolling back to an image that
 does not recognize it.
 
-The first slice uses cAdvisor container working sets and the current Pod spec's container limits,
+Environments uses cAdvisor container working sets and the current Pod spec's container limits,
 plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup path must contain
 the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
 recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
 not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
-For KubeVirt and Firecracker, the existing Runtime proxy observation retains only the latest
-authenticated guest RAM and writable mount sample for root, state and workspace. Environments
+Guest readings come separately through the Runtime proxy. For KubeVirt and Firecracker it retains
+only the latest authenticated guest RAM and writable mount sample for root, state and workspace. Environments
 uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
 separately from its guest filesystem; block workspaces only have an in-guest reading.
 Follow-ups are tracked in [TODO.md](../TODO.md).

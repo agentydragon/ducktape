@@ -82,12 +82,11 @@
 - [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
       Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
-- [ ] Export Sandbox guest and launcher-specific resource samples through Alloy to the existing
-      Prometheus-compatible store (Mimir in staging). Use Sandbox, workload and volume UIDs so
-      samples can be correlated across replacements without mixing same-name resources.
-- [ ] Add Sandbox resource charts backed by bounded Prometheus range queries. Preserve gaps for
-      missing or suspended observations and show the lowest headroom per bucket. Separately add
-      recent OOM/eviction evidence with its provenance; retain it across workload replacement.
-- [ ] Enable the Sandbox resource query in staging after pinning images that accept the new
-      settings and publish guest samples. Allow Environments to reach the internal Mimir query
-      endpoint and verify real cAdvisor and PVC readings before enabling the feature broadly.
+- [ ] Verify that [staging's enabled Mimir queries](environments/SPEC.md#sandbox-resource-readings)
+      return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
+- [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
+- [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
+      Check which series Mimir already retains before adding guest or launcher exports through Alloy.
+      The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
+      volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
+      and show the lowest headroom per bucket.
