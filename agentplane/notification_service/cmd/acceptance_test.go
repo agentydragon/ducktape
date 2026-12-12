@@ -105,20 +105,20 @@ type losingDispatcher struct {
 	openingDispatcher
 	mu        sync.Mutex
 	submitted []command
-	mailbox   []*dispatcherpb.AppendMailboxEventRequest
+	mailbox   []*dispatcherpb.AppendMailboxEntryRequest
 }
 
-func (d *losingDispatcher) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
+func (d *losingDispatcher) AppendMailboxEntry(_ context.Context, in *dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.AppendMailboxEntryResponse, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.mailbox = append(d.mailbox, in)
-	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+	return &dispatcherpb.AppendMailboxEntryResponse{}, nil
 }
 
-func (d *losingDispatcher) appended() []*dispatcherpb.AppendMailboxEventRequest {
+func (d *losingDispatcher) appended() []*dispatcherpb.AppendMailboxEntryRequest {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), d.mailbox...)
+	return append([]*dispatcherpb.AppendMailboxEntryRequest(nil), d.mailbox...)
 }
 
 type openingDispatcher struct {
