@@ -41,15 +41,17 @@ for available operations and exit meanings. Notification commands use the local 
 bearer credential. The Notification Service HTTP listener is reserved for the signed GitHub webhook;
 the Session Dispatcher exposes gRPC only.
 
-Run `agentplane guide` for the guide index. Read `agentplane guide /platform.md` before other
-Agentplane service calls, and pass guide paths exactly as printed, including the leading `/` and
-`.md`.
+Use `agentplane guide PATH` only when you need help with a task. Pass the path as printed.
+Omit PATH for the index if you are unsure where to look.
 
-- Credentials and refusals: `/egress/credentials.md`
-- Actions: `/actions/action_lifecycle.md` and `/actions/recovery.md`
-- Delegation and Kubernetes: `/actions/session_delegation.md` and `/actions/kubernetes.md`
-- Notifications: `/notifications/subscriptions.md` and `/notifications/github.md`
-- On a notice, read `/notifications/inbox_handling.md`.
+- Choose a service or understand permissions: `/platform.md`
+- Use proxy credentials or diagnose refusals: `/egress/credentials.md`
+- Discover operations: `agentplane actions list` and `agentplane actions show GROUP/ACTION`
+- Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
+- Delegate work or read Session history: `/actions/session_delegation.md`
+- Check Kubernetes access or request grants: `/actions/kubernetes.md`
+- Follow Actions or GitHub activity: `/notifications/subscriptions.md` or `/notifications/github.md`
+- Handle a notice: `/notifications/inbox_handling.md`. Message another agent: `/notifications/messages.md`
 
 Before protected calls, check `agentplane egress rules` and applicable Action policy. Use authorized
 routes; never bypass the proxy or obtain substituted credentials. A Session ID is not permission.
