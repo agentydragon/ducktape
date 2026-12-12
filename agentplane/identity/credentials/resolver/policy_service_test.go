@@ -112,7 +112,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 		t.Fatalf("Action box proof = %v", proof)
 	}
 
-	standingSpec := workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity}}}
+	standingSpec := workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity, UID: types.UID(identity.UID)}}}
 	standing := register(t, fixture, ca, servedNamespace, "resolve-standing", nil, standingSpec, nil, credentialIDs[0])
 	proof = resolve(standing, identity.UID)
 	if proof.GetOwner() != nil || proof.GetAcceptedBinding() != nil || proof.GetPod() != nil {
@@ -160,12 +160,12 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	refuse(managed)
 	refuse(rotated)
 
-	// The same standing leaf follows the live UID by design; bound, UID-pinned leaves cannot.
+	// A same-name replacement invalidates both standing and bound credentials.
 	nextIdentity := fixture.ReplaceIdentityAndWait(t, identity)
 	refuse(replacement)
 	refuse(vm)
 	refuse(box)
-	resolve(standing, nextIdentity.UID)
+	refuse(standing)
 	fixture.DeleteOutOfBandAndWait(t, nextIdentity)
 	refuse(standing)
 }

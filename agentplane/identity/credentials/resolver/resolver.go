@@ -29,7 +29,7 @@ var (
 
 // Identity is an Identity in the policy namespace. A record naming the Identity's UID resolves only
 // to that incarnation, so its credential gains nothing from a same-named successor; a record naming
-// no UID (a standing record rendered from git) resolves to the live Identity of that name.
+// no UID (a legacy registration) resolves to the live Identity of that name.
 type Identity struct {
 	Name string
 	UID  types.UID
