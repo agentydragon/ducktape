@@ -196,12 +196,13 @@ targets and keys whose conversion would execute JavaScript remain outside this
 path.
 
 [`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
-shared parser/model harness from the `[[Get]]` subset. Four cases check trap
+shared parser/model harness from the `[[Get]]` subset. Six cases check trap
 arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
-and the permitted invariant branch for a configurable, non-writable target
-property. The rejecting invariant branch for a non-configurable, non-writable
-property remains outside this JavaScript-level subset: CoreJS cannot inspect the
-host `TypeError` value used by Test262's `assert.throws`. The existing
+Boolean `false` and `undefined` trap results through `Reflect.set`, and the
+permitted invariant branch for a configurable, non-writable target property.
+The rejecting invariant branch for a non-configurable, non-writable property
+remains outside this JavaScript-level subset: CoreJS cannot inspect the host
+`TypeError` value used by Test262's `assert.throws`. The existing
 [`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
 The subset does not cover every falsey trap result or all descriptor invariant
 branches, and it is not general Test262 coverage.

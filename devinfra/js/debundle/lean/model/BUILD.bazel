@@ -52,6 +52,8 @@ _TEST262_PROXY_GET_CASES = [
 ]
 
 _TEST262_PROXY_SET_CASES = [
+    "@test262//:test/built-ins/Proxy/set/boolean-trap-result-is-false-boolean-return-false.js",
+    "@test262//:test/built-ins/Proxy/set/boolean-trap-result-is-false-undefined-return-false.js",
     "@test262//:test/built-ins/Proxy/set/call-parameters.js",
     "@test262//:test/built-ins/Proxy/set/return-is-abrupt.js",
     "@test262//:test/built-ins/Proxy/set/return-true-target-property-is-not-writable.js",
