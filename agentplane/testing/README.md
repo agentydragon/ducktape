@@ -81,9 +81,6 @@ here or in the owning service's `testing/`.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
-- [`testscheme`](testscheme/): scheme with built-ins, KubeVirt and the Sandbox, policy and
-  WorkloadCredential Go types used by Environments tests. Registration in the scheme does not imply
-  that those Agentplane types are served as Kubernetes resources.
 - [`jsonassert`](jsonassert/): JSON equality without number rounding.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
@@ -110,7 +107,8 @@ here or in the owning service's `testing/`.
     [Workload registration helpers](../policy_controller/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
-  readiness, Sandbox record writes, watch inventories, and Go clients with Actions or Dispatcher permissions.
+  readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
+  The [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
   - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
