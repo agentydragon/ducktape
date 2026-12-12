@@ -41,6 +41,7 @@ go_test(
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",
+        "//agentplane/policy/identitycache",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",

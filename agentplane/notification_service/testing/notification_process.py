@@ -82,10 +82,6 @@ async def notification_process(
     client_key.chmod(0o600)
     client_ca = work / "client-ca.pem"
     client_ca.write_bytes(ca.cert_pem)
-    peer_token = work / "unused-peer-token"
-    peer_token.write_text("test-only unused peer token\n", encoding="utf-8")
-    peer_token.chmod(0o600)
-
     config_path = work / "process.json"
     config_path.write_text(
         json.dumps(
@@ -96,8 +92,6 @@ async def notification_process(
                 "server_cert_file": str(server_cert),
                 "server_key_file": str(server_key),
                 "client_ca_file": str(client_ca),
-                "peer_token_file": str(peer_token),
-                "seed_subscription": {},
             }
         ),
         encoding="utf-8",

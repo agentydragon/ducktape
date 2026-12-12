@@ -18,8 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -27,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
@@ -53,22 +52,16 @@ const (
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
 type processConfig struct {
-	DatabaseURL        string             `json:"database_url"`
-	Namespace          string             `json:"namespace"`
+	DatabaseURL string `json:"database_url"`
+	Namespace   string `json:"namespace"`
+	// The Go test owns a live PolicyService so it can rotate the caller's credential.
+	// The Python test asks the child to provide both the policy and the owner.
 	PolicyService      identitycache.Peer `json:"policy_service"`
+	Owner              model.Identity     `json:"owner"`
 	LocalPolicyService bool               `json:"local_policy_service,omitempty"`
 	ServerCertFile     string             `json:"server_cert_file"`
 	ServerKeyFile      string             `json:"server_key_file"`
 	ClientCAFile       string             `json:"client_ca_file"`
-	PeerTokenFile      string             `json:"peer_token_file"`
-	SeedSubscription   *subscriptionSeed  `json:"seed_subscription,omitempty"`
-}
-
-type subscriptionSeed struct {
-	SandboxName  string `json:"sandbox_name"`
-	SandboxUID   string `json:"sandbox_uid"`
-	IdentityName string `json:"identity_name"`
-	IdentityUID  string `json:"identity_uid"`
 }
 
 type seededSubscription struct {
@@ -78,8 +71,8 @@ type seededSubscription struct {
 }
 
 type processReady struct {
-	Address      string              `json:"grpc_address"`
-	Subscription *seededSubscription `json:"subscription,omitempty"`
+	Address      string             `json:"grpc_address"`
+	Subscription seededSubscription `json:"subscription"`
 }
 
 // Only the process hosting PolicyService needs a PostgreSQL container here.
@@ -124,10 +117,6 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	peerTokenFile := filepath.Join(t.TempDir(), "peer-token")
-	if err := os.WriteFile(peerTokenFile, []byte("unused-test-peer-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
 	encodedConfig, err := json.Marshal(processConfig{
 		DatabaseURL:    databaseURL,
@@ -136,11 +125,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		ServerCertFile: serverTLS.CertFile,
 		ServerKeyFile:  serverTLS.KeyFile,
 		ClientCAFile:   ca.RootFile,
-		PeerTokenFile:  peerTokenFile,
-		SeedSubscription: &subscriptionSeed{
-			SandboxName: workload.Sandbox.Name, SandboxUID: string(workload.Sandbox.UID),
-			IdentityName: workload.Identity.Name, IdentityUID: string(workload.Identity.UID),
-		},
+		Owner:          model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -185,9 +170,6 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	}
 	actual := listed.Subscriptions[0]
 	created := process.subscription
-	if created == nil {
-		t.Fatal("Notification driver did not return its seeded subscription")
-	}
 	if actual.GetId() != created.ID || actual.GetIdempotencyKey() != created.IdempotencyKey || actual.GetSource().GetActions().GetRequestId() != created.RequestID {
 		t.Fatalf("ListSubscriptions returned row %s (%q, %q), want owned row %s (%q, %q)",
 			actual.GetId(), actual.GetIdempotencyKey(), actual.GetSource().GetActions().GetRequestId(),
@@ -253,21 +235,14 @@ func TestNotificationProcessDriver(t *testing.T) {
 	for name, value := range map[string]string{
 		"database_url": input.DatabaseURL, "namespace": input.Namespace,
 		"server_cert_file": input.ServerCertFile, "server_key_file": input.ServerKeyFile,
-		"client_ca_file": input.ClientCAFile, "peer_token_file": input.PeerTokenFile,
+		"client_ca_file": input.ClientCAFile,
 	} {
 		if strings.TrimSpace(value) == "" {
 			t.Fatalf("driver configuration field %q is required", name)
 		}
 	}
-	if input.SeedSubscription != nil && !input.LocalPolicyService {
-		for name, value := range map[string]string{
-			"sandbox_name": input.SeedSubscription.SandboxName, "sandbox_uid": input.SeedSubscription.SandboxUID,
-			"identity_name": input.SeedSubscription.IdentityName, "identity_uid": input.SeedSubscription.IdentityUID,
-		} {
-			if strings.TrimSpace(value) == "" {
-				t.Fatalf("seed_subscription field %q is required", name)
-			}
-		}
+	if !input.LocalPolicyService && (strings.TrimSpace(input.Owner.Name) == "" || strings.TrimSpace(input.Owner.UID) == "") {
+		t.Fatal("the external PolicyService requires a subscription owner with a name and UID")
 	}
 
 	c := defaultConfig()
@@ -280,45 +255,23 @@ func TestNotificationProcessDriver(t *testing.T) {
 			{CAFile: input.ClientCAFile},
 		},
 	}
-	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	identityName, identityUID := "", ""
-	if input.SeedSubscription != nil {
-		identityName, identityUID = input.SeedSubscription.IdentityName, input.SeedSubscription.IdentityUID
+	// Actions and Dispatcher connect lazily. The seeded row is not due for delivery.
+	token := filepath.Join(t.TempDir(), "peer-token")
+	if err := os.WriteFile(token, []byte("unused-test-peer-token\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
+	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: token, RequestTimeoutSeconds: 5}
+	c.PolicyService = input.PolicyService
+	owner := input.Owner
 	if input.LocalPolicyService {
-		policy, identity := localProcessPolicyService(t, input.Namespace)
-		c.PolicyService = policy
-		identityName, identityUID = identity.Name, identity.UID
-	} else {
-		c.PolicyService = input.PolicyService
+		c.PolicyService, owner = localProcessPolicyService(t, input.Namespace)
 	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
 
-	var seeded *seededSubscription
-	if input.SeedSubscription != nil {
-		db := postgres.Open(t, input.DatabaseURL)
-		requestID := uuid.New()
-		idempotencyKey := "notification-process-" + uuid.NewString()
-		created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
-			Identity: model.Identity{Name: identityName, UID: identityUID},
-		}, sourceadapter.Subscribe{
-			SessionID:      "notification-process-" + uuid.NewString(),
-			IdempotencyKey: idempotencyKey,
-			Source:         sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}),
-			LifetimeDays:   7,
-		}, sourceadapter.ActionsAuthorization{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Keep the real row listable without letting the worker call an absent Action Service.
-		if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, created.ID); err != nil {
-			t.Fatal(err)
-		}
-		seeded = &seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
-	}
+	seeded := seedSubscription(t, c, owner)
 
 	grpcListener, err := net.Listen("tcp", c.RPC.ListenAddress)
 	if err != nil {
@@ -346,6 +299,29 @@ func TestNotificationProcessDriver(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscription {
+	t.Helper()
+	db := postgres.Open(t, c.DatabaseURL)
+	requestID := uuid.New()
+	idempotencyKey := "notification-process-" + uuid.NewString()
+	created, err := subscriptionstore.New(db, transaction.New(db), c.Quotas).Subscribe(t.Context(), subscriptionstore.Owner{
+		Identity: owner,
+	}, sourceadapter.Subscribe{
+		SessionID:      "notification-process-" + uuid.NewString(),
+		IdempotencyKey: idempotencyKey,
+		Source:         sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}),
+		LifetimeDays:   7,
+	}, sourceadapter.ActionsAuthorization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the real row listable without letting the worker call an absent Action Service.
+	if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	return seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
 }
 
 func localProcessPolicyService(t *testing.T, namespace string) (identitycache.Peer, model.Identity) {
@@ -377,25 +353,17 @@ type childProcess struct {
 	waitErr      error
 	stderrPath   string
 	address      string
-	subscription *seededSubscription
+	subscription seededSubscription
 	test         *testing.T
 }
 
 func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=^TestNotificationProcessDriver$")
-	command.Env = make([]string, 0, len(os.Environ())+2)
-	for _, variable := range os.Environ() {
-		if strings.HasPrefix(variable, "KUBECONFIG=") || strings.HasPrefix(variable, "KUBERNETES_SERVICE_HOST=") ||
-			strings.HasPrefix(variable, "KUBERNETES_SERVICE_PORT=") {
-			continue
-		}
-		command.Env = append(command.Env, variable)
-	}
-	command.Env = append(
-		command.Env,
-		processConfigEnv+"="+configPath,
+	// In case a package checks cluster discovery during initialization, clear it before exec.
+	command.Env = append(os.Environ(), processConfigEnv+"="+configPath,
 		"KUBECONFIG="+filepath.Join(t.TempDir(), "missing-kubeconfig"),
+		"KUBERNETES_SERVICE_HOST=", "KUBERNETES_SERVICE_PORT=",
 	)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
@@ -425,7 +393,7 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 	}()
 	line := make(chan struct {
 		address      string
-		subscription *seededSubscription
+		subscription seededSubscription
 		err          error
 	}, 1)
 	go func() {
@@ -433,7 +401,7 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 		if err != nil {
 			line <- struct {
 				address      string
-				subscription *seededSubscription
+				subscription seededSubscription
 				err          error
 			}{err: err}
 			return
@@ -445,7 +413,7 @@ func startNotificationProcess(t *testing.T, configPath string) *childProcess {
 		}
 		line <- struct {
 			address      string
-			subscription *seededSubscription
+			subscription seededSubscription
 			err          error
 		}{address: ready.Address, subscription: ready.Subscription, err: err}
 	}()
