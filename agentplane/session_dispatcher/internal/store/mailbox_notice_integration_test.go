@@ -16,7 +16,7 @@ var testNoticeDebounce = NoticeDebounce{Quiet: 10 * time.Second, MaxWait: time.M
 
 func appendTestMessage(t *testing.T, store *Store, sessionID, key string) {
 	t.Helper()
-	if _, err := store.AppendMailboxMessage(t.Context(), sessionID, testMailboxMessage(key, "x"), testMailboxLimits, testStoreCaller()); err != nil {
+	if _, err := store.AppendMailboxEntry(t.Context(), sessionID, testMailboxMessage(key, "x"), testMailboxLimits, testStoreCaller()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,7 +190,7 @@ func TestMailboxStatusReportsCountersAndWhyNoNoticeYet(t *testing.T) {
 func TestSentMailboxMessageShowsOnlyTheSenderHowFarItWent(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-sent")
-	entry, err := store.AppendMailboxMessage(ctx, "session-sent", testMailboxMessage("k", "x"), testMailboxLimits, testStoreCaller())
+	entry, err := store.AppendMailboxEntry(ctx, "session-sent", testMailboxMessage("k", "x"), testMailboxLimits, testStoreCaller())
 	if err != nil {
 		t.Fatal(err)
 	}

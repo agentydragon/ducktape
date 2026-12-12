@@ -225,105 +225,12 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 	return mailbox, err
 }
 
-// AppendMailboxEvent appends a provider event. A replay of the same provider and key with the same
-// payload returns the existing entry, with the replay's subscriptions added to it; another payload under
-// that key conflicts.
-func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event MailboxEvent, caller Caller) (*MailboxEntry, error) {
-	if err := requireServiceCaller(caller); err != nil {
-		return nil, err
+// AppendMailboxEntry serializes both kinds of entry with acknowledgement and Session closure.
+// A service verifies the sender before appending a message. Only messages consume sender quota.
+func (s *Store) AppendMailboxEntry(ctx context.Context, sessionID string, content MailboxContent, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
+	if !Privileged(caller) {
+		return nil, ErrMailboxServiceCallerOnly
 	}
-	if event.Provider == "" || event.SourceEventKey == "" {
-		return nil, errors.New("mailbox event requires a provider and source event key")
-	}
-	subscriptions := sortedUnique(event.SubscriptionIDs)
-	if subscriptions == nil {
-		// The column is never NULL: an event no subscription named stores an empty list.
-		subscriptions = []string{}
-	}
-	payload := event.Payload
-	if payload == nil {
-		payload = []byte{}
-	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND provider = $3 AND source_event_key = $4`,
-			sessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
-		if err == nil {
-			stored := existing.Content.(MailboxEvent)
-			if !bytes.Equal(stored.Payload, payload) {
-				return nil, ErrMailboxEntryConflict
-			}
-			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
-			merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
-			if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
-				return existing, nil
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
-				sessionID, existing.Cursor, pq.Array(merged)); err != nil {
-				return nil, err
-			}
-			stored.SubscriptionIDs = merged
-			existing.Content = stored
-			return existing, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxEventKind)+`, $3, $4, $5, $6)`,
-			event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
-	})
-}
-
-// AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
-// sender and idempotency key with the same body and label returns the existing entry.
-func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
-	if err := requireServiceCaller(caller); err != nil {
-		return nil, err
-	}
-	if err := limits.validate(); err != nil {
-		return nil, err
-	}
-	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderSandbox == "" || message.IdempotencyKey == "" {
-		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
-	}
-	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
-		return nil, ErrMailboxMessageBodyInvalid
-	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND sender_identity_name = $3 AND sender_identity_uid = $4 AND idempotency_key = $5`,
-			sessionID, mailboxMessageKind, message.SenderIdentityName, message.SenderIdentityUID, message.IdempotencyKey))
-		if err == nil {
-			stored := existing.Content.(MailboxMessage)
-			if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
-				stored.FromSession != nil && *stored.FromSession != *message.FromSession {
-				return nil, ErrMailboxEntryConflict
-			}
-			return existing, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		var pending int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND cursor > $3 AND sender_identity_name = $4 AND sender_identity_uid = $5`,
-			sessionID, mailboxMessageKind, mailbox.Acknowledged, message.SenderIdentityName, message.SenderIdentityUID).Scan(&pending); err != nil {
-			return nil, err
-		}
-		if pending >= limits.UnacknowledgedMessagesPerSender {
-			return nil, ErrMailboxQuota
-		}
-		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
-			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
-			message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
-	})
-}
-
-func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller Caller, build func(context.Context, *sql.Tx, *Mailbox) (*MailboxEntry, error)) (*MailboxEntry, error) {
 	var entry *MailboxEntry
 	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
 		mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
@@ -336,10 +243,100 @@ func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller
 		if mailbox.Closed {
 			return ErrSessionClosed
 		}
-		entry, err = build(ctx, tx, mailbox)
+		switch value := content.(type) {
+		case MailboxEvent:
+			entry, err = appendMailboxEvent(ctx, tx, mailbox, value)
+		case MailboxMessage:
+			entry, err = appendMailboxMessage(ctx, tx, mailbox, value, limits)
+		default:
+			return errors.New("mailbox entry requires an event or message")
+		}
 		return err
 	})
 	return entry, err
+}
+
+func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event MailboxEvent) (*MailboxEntry, error) {
+	if event.Provider == "" || event.SourceEventKey == "" {
+		return nil, errors.New("mailbox event requires a provider and source event key")
+	}
+	subscriptions := sortedUnique(event.SubscriptionIDs)
+	if subscriptions == nil {
+		// The column is never NULL: an event no subscription named stores an empty list.
+		subscriptions = []string{}
+	}
+	payload := event.Payload
+	if payload == nil {
+		payload = []byte{}
+	}
+	existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
+		WHERE session_id = $1 AND kind = $2 AND provider = $3 AND source_event_key = $4`,
+		mailbox.SessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
+	if err == nil {
+		stored := existing.Content.(MailboxEvent)
+		if !bytes.Equal(stored.Payload, payload) {
+			return nil, ErrMailboxEntryConflict
+		}
+		// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
+		merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
+		if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
+			return existing, nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
+			mailbox.SessionID, existing.Cursor, pq.Array(merged)); err != nil {
+			return nil, err
+		}
+		stored.SubscriptionIDs = merged
+		existing.Content = stored
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
+		(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
+		VALUES ($1, $2, `+fmt.Sprint(mailboxEventKind)+`, $3, $4, $5, $6)`,
+		event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
+}
+
+func appendMailboxMessage(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, message MailboxMessage, limits MailboxLimits) (*MailboxEntry, error) {
+	if err := limits.validate(); err != nil {
+		return nil, err
+	}
+	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderSandbox == "" || message.IdempotencyKey == "" {
+		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
+	}
+	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
+		return nil, ErrMailboxMessageBodyInvalid
+	}
+	existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
+		WHERE session_id = $1 AND kind = $2 AND sender_identity_name = $3 AND sender_identity_uid = $4 AND idempotency_key = $5`,
+		mailbox.SessionID, mailboxMessageKind, message.SenderIdentityName, message.SenderIdentityUID, message.IdempotencyKey))
+	if err == nil {
+		stored := existing.Content.(MailboxMessage)
+		if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
+			stored.FromSession != nil && *stored.FromSession != *message.FromSession {
+			return nil, ErrMailboxEntryConflict
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	var pending int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM mailbox_entry
+		WHERE session_id = $1 AND kind = $2 AND cursor > $3 AND sender_identity_name = $4 AND sender_identity_uid = $5`,
+		mailbox.SessionID, mailboxMessageKind, mailbox.Acknowledged, message.SenderIdentityName, message.SenderIdentityUID).Scan(&pending); err != nil {
+		return nil, err
+	}
+	if pending >= limits.UnacknowledgedMessagesPerSender {
+		return nil, ErrMailboxQuota
+	}
+	return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
+		(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
+		VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
+		uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
+		message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
 }
 
 // insertMailboxEntry assigns the next cursor, stores the row from statement (whose first two
@@ -358,13 +355,6 @@ func insertMailboxEntry(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, state
 		return nil, err
 	}
 	return entry, postgres.Notify(ctx, tx, MailboxNotifyChannel, mailbox.SessionID)
-}
-
-func requireServiceCaller(caller Caller) error {
-	if !Privileged(caller) {
-		return ErrMailboxServiceCallerOnly
-	}
-	return nil
 }
 
 func sortedUnique(groups ...[]string) []string {
