@@ -1,6 +1,7 @@
 package fanout
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -69,6 +71,50 @@ func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
 	g.deliver(t, "issue_comment", onPullRequest(8))
 	if got := g.wakeState(t, other); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
 		t.Fatalf("claimed worker not fenced with original deadline: %+v", got)
+	}
+}
+
+func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
+	for _, mode := range []string{"targeted", "shadow"} {
+		t.Run(mode, func(t *testing.T) {
+			g := routedFixture(t, mode)
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+			g.deliver(t, "issue_comment", onPullRequest(7))
+			before := g.wakeState(t, sub)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			claim, err := g.db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer claim.Rollback()
+			if _, err := claim.ExecContext(ctx, `UPDATE subscription SET claim = gen_random_uuid(),
+				claim_until = now() + interval '1 minute' WHERE id = $1`, sub.ID); err != nil {
+				t.Fatal(err)
+			}
+			// The publisher's statement snapshot still sees an unclaimed row that's already due.
+			// It must take the row lock and see the claim before deciding whether to skip the write.
+			publisher := postgres.Open(t, g.databaseURL)
+			publisher.SetMaxOpenConns(1)
+			blocked := postgres.BackendPID(t, ctx, publisher)
+			blocker := postgres.BackendPID(t, ctx, claim)
+			done := make(chan error, 1)
+			go func() {
+				done <- transaction.New(publisher).Run(ctx, func(tx transaction.Tx) error {
+					return g.coordinator.publication.Publish(ctx, tx, g.app, publication.ForSubject(publication.Subject(sub.Subject)))
+				})
+			}()
+			postgres.WaitForBlocker(t, ctx, g.db, blocked, blocker)
+			if err := claim.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if got := g.wakeState(t, sub); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
+				t.Fatalf("racing claim was not fenced: %+v -> %+v", before, got)
+			}
+		})
 	}
 }
 
@@ -148,8 +194,15 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
 	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
 	g.parkFollowers(t)
-	g.deliver(t, "issue_comment", onPullRequest(7), withAction("created"), labelled("match"))
 	g.deliver(t, "issues", onIssue(9))
+	g.checkSchedule(t, true, pr, unrelated)
+	unmatched := g.wakeState(t, unrelated)
+	g.deliver(t, "issue_comment", onPullRequest(7), withAction("created"), labelled("match"))
+	matched := g.wakeState(t, pr)
+	g.deliver(t, "issues", onIssue(9))
+	if g.wakeState(t, pr) != matched || g.wakeState(t, unrelated) != unmatched {
+		t.Fatal("another unrelated receipt rewrote an already-due shadow window")
+	}
 	g.checkSchedule(t, true, pr, unrelated)
 	marker := func(sub githubSubscription) sql.NullBool {
 		var v sql.NullBool
@@ -161,7 +214,13 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 	if marker(pr) != (sql.NullBool{Valid: true, Bool: true}) || marker(unrelated) != (sql.NullBool{Valid: true}) {
 		t.Fatal("shadow lost a candidate or selected an unrelated issue")
 	}
-	if err := g.reconcile(t, g.claimSubscription(t, pr.ID), pr); err != nil {
+	claim := g.claimSubscription(t, pr.ID)
+	claimed := g.wakeState(t, pr)
+	g.deliver(t, "issues", onIssue(9))
+	if got := g.wakeState(t, pr); got.generation != claimed.generation+1 || !got.nextAttempt.Equal(claimed.nextAttempt) {
+		t.Fatalf("shadow lost the broad wake for a claimed worker: %+v", got)
+	}
+	if err := g.reconcile(t, claim, pr); err != nil {
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "match")

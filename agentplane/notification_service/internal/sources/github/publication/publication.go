@@ -41,8 +41,9 @@ type Changes struct {
 
 func ForSubject(s Subject) Changes { return Changes{Subjects: []Subject{s}} }
 
-// Publish takes subscription locks in ID order. A claimed worker may already have read its page,
-// so the generation must change even when its current deadline is already due.
+// Publish locks subscriptions in ID order before deciding whether a write can be skipped.
+// A worker that races the publication must see its facts or get a generation bump. In shadow
+// mode an already-due row also needs a write to open the window or record its first candidate.
 func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, changes Changes) error {
 	started := time.Now()
 	defer func() { tx.Phase(ctx, transaction.PhaseWake, time.Since(started)) }()
@@ -76,22 +77,29 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 					LEFT JOIN github_pull_request p ON p.repository_id = subject.repository_id AND p.number::text = subject.subject_key
 					WHERE b."RepositoryID" = s.github_repository_id AND (subject.claim IS NOT NULL
 						OR subject.last_success_at IS NULL OR p.number IS NULL OR (p.state = 'OPEN' AND p.base_ref = b."Key")))))
-		), woken AS (
-			SELECT s.id, s.next_attempt, s.error, c.id IS NOT NULL AS candidate FROM subscription s LEFT JOIN candidates c ON c.id = s.id
+		), locked AS MATERIALIZED (
+			SELECT s.id, s.next_attempt, s.error, s.claim IS NOT NULL AS claimed,
+				s.github_shadow_candidate, c.id IS NOT NULL AS candidate
+			FROM subscription s LEFT JOIN candidates c ON c.id = s.id
 			WHERE s.github_app_id = $1 AND NOT s.cancelled AND s.expires_at > now()
-				AND ($4 <> 'targeted' OR (c.id IS NOT NULL AND (s.claim IS NOT NULL
-					OR (s.error IS NULL AND (s.next_attempt IS NULL OR s.next_attempt > $5)))))
+				AND ($4 <> 'targeted' OR c.id IS NOT NULL)
 			ORDER BY s.id FOR UPDATE OF s
+		), woken AS (
+			SELECT * FROM locked
+			WHERE $4 IN ('', 'app') OR claimed
+				OR (error IS NULL AND (next_attempt IS NULL OR next_attempt > $5))
+				OR ($4 = 'shadow' AND (github_shadow_candidate IS NULL
+					OR (candidate AND NOT github_shadow_candidate)))
 		), updated AS (
-		UPDATE subscription s SET generation = s.generation + 1,
-			next_attempt = CASE WHEN s.error IS NOT NULL THEN s.next_attempt ELSE least(s.next_attempt, $5) END,
-			github_shadow_candidate = CASE WHEN $4 = 'shadow'
-				THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
-		FROM woken WHERE s.id = woken.id
-        RETURNING woken.next_attempt AS previous_next_attempt, woken.error AS previous_error
-        )
-        SELECT count(*), count(*) FILTER (WHERE previous_error IS NULL
-            AND (previous_next_attempt IS NULL OR previous_next_attempt > $5)) FROM updated`, appID, string(payload), changes.All || a.Mode == "" || a.Mode == "app", a.Mode, now()).Scan(&selected, &rescheduled)
+			UPDATE subscription s SET generation = s.generation + 1,
+				next_attempt = CASE WHEN s.error IS NOT NULL THEN s.next_attempt ELSE least(s.next_attempt, $5) END,
+				github_shadow_candidate = CASE WHEN $4 = 'shadow'
+					THEN coalesce(s.github_shadow_candidate, false) OR woken.candidate END
+			FROM woken WHERE s.id = woken.id
+			RETURNING woken.next_attempt AS previous_next_attempt, woken.error AS previous_error
+		)
+		SELECT count(*), count(*) FILTER (WHERE previous_error IS NULL
+			AND (previous_next_attempt IS NULL OR previous_next_attempt > $5)) FROM updated`, appID, string(payload), changes.All || a.Mode == "" || a.Mode == "app", a.Mode, now()).Scan(&selected, &rescheduled)
 	if err != nil {
 		return err
 	}
