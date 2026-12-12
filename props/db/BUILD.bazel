@@ -158,7 +158,6 @@ py_test(
         "//props/agents/critic_dev/recipes:ground_truth",
         "//props/core:splits",
         "//props/testing/fixtures:db",
-        "//testing:postgres_fixtures",
         "@pypi//pytest_bazel",
     ],
 )
@@ -182,7 +181,6 @@ py_test(
         "//props/testing/fixtures:ground_truth",
         "//props/testing/fixtures:runs",
         "//props/testing/fixtures:scopes",
-        "//testing:postgres_fixtures",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],
@@ -201,7 +199,6 @@ py_test(
         "//:conftest",
         "//props:conftest",
         "//props/testing/fixtures:db",
-        "//testing:postgres_fixtures",
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -232,7 +229,6 @@ py_test(
         "//props/testing/fixtures:credentials",
         "//props/testing/fixtures:db",
         "//props/testing/fixtures:runs",
-        "//testing:postgres_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep
         "@pypi//pytest_bazel",
