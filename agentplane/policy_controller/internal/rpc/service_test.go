@@ -131,7 +131,6 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	if err != nil {
 		t.Fatal(err)
 	}
-	startInformers(t, service)
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)

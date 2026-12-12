@@ -2,7 +2,6 @@
 package policyservice
 
 import (
-	"context"
 	"slices"
 	"sync"
 	"testing"
@@ -155,9 +154,6 @@ func serveConfigured(
 			t.Fatal(err)
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go func() { _ = service.Start(ctx) }()
 	if err := service.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}

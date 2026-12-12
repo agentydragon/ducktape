@@ -158,7 +158,7 @@ func run(c config) error {
 	defer healthListener.Close()
 	health := healthProbeServer(healthListener, map[string]healthz.Checker{"ping": healthz.Ping, "policy-informers": api.Readyz})
 	if mgr != nil {
-		for _, runnable := range []manager.Runnable{api, rpc, health} {
+		for _, runnable := range []manager.Runnable{rpc, health} {
 			if err := mgr.Add(runnable); err != nil {
 				return err
 			}

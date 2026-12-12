@@ -26,7 +26,7 @@ import (
 // a retry resolves, or for a keyed grant, the binding an earlier call may have created.
 var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
 
-func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identity identityRecord) error {
+func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) error {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
 			return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
@@ -35,11 +35,7 @@ func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.Po
 		binding.Spec.ExpiresAt = &converted
 	}
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		expected, err := uuid.Parse(identity.UID)
-		if err != nil {
-			return errIdentityNotFound
-		}
-		return insertBinding(tx, binding, expected)
+		return insertBinding(tx, binding, identityUID)
 	})
 	if errors.Is(err, identitystore.ErrPolicyExists) {
 		return errBindingNameTaken
@@ -181,25 +177,18 @@ func validSandboxName(name string) error {
 
 // sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
-func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identityRecord, error) {
+func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
 	sandbox, err := s.sandbox(ctx, target.GetNamespace(), target.GetName(), target.GetUid())
 	if err != nil {
-		return identityRecord{}, err
+		return identitystore.Record{}, err
 	}
 	if sandbox.deleting {
-		return identityRecord{}, errSandboxNotFound
+		return identitystore.Record{}, errSandboxNotFound
 	}
 	if sandbox.identity == "" {
-		return identityRecord{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
+		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
 	}
-	identity, err := s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
-	if err != nil {
-		return identityRecord{}, err
-	}
-	if identity.DeletionRequested != nil {
-		return identityRecord{}, status.Error(codes.FailedPrecondition, "the Sandbox's Identity is being deleted")
-	}
-	return identity, nil
+	return s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
