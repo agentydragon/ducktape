@@ -35,26 +35,16 @@ match against "invocation-id/name".`,
 			return printToolLogs(logs)
 		}),
 	}
-	cmd.AddCommand(toolLogListCmd())
-	cmd.AddCommand(toolLogCatCmd())
-	cmd.AddCommand(toolLogDownloadCmd())
-	return cmd
-}
-
-func toolLogListCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd.AddCommand(&cobra.Command{
 		Use:     "list <invocation-id>",
 		Aliases: []string{"ls"},
 		Short:   "List build tool logs for an invocation",
 		Args:    cobra.ExactArgs(1),
-		RunE: withClient(func(c *client, args []string) error {
-			logs, err := listToolLogsResolved(c, args[0])
-			if err != nil {
-				return err
-			}
-			return printToolLogs(logs)
-		}),
-	}
+		RunE:    cmd.RunE,
+	})
+	cmd.AddCommand(toolLogCatCmd())
+	cmd.AddCommand(toolLogDownloadCmd())
+	return cmd
 }
 
 func toolLogCatCmd() *cobra.Command {

@@ -146,41 +146,21 @@ Prefer the explicit subcommands:
 	cmd.PersistentFlags().StringVar(&artifactKind, "kind", "",
 		fmt.Sprintf("only %q or %q artifacts (default: both)", kindTest, kindBuild))
 	addResultFlags(cmd)
-	cmd.AddCommand(artifactListCmd())
-	cmd.AddCommand(artifactCatCmd())
-	cmd.AddCommand(artifactDownloadCmd())
-	return cmd
-}
-
-func artifactListCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd.AddCommand(&cobra.Command{
 		Use:     "list <invocation-id>",
 		Aliases: []string{"ls"},
 		Short:   "List artifacts for an invocation",
 		Args:    cobra.ExactArgs(1),
-		RunE: withClient(func(c *client, args []string) error {
-			artifacts, err := listArtifactsResolved(c, args[0])
-			if err != nil {
-				return err
-			}
-			return printArtifacts(artifacts)
-		}),
-	}
-}
-
-func artifactCatCmd() *cobra.Command {
-	return &cobra.Command{
+		RunE:    cmd.RunE,
+	})
+	cmd.AddCommand(&cobra.Command{
 		Use:   "cat <invocation-id> <name-substr>",
 		Short: "Stream artifact content to stdout",
 		Args:  cobra.ExactArgs(2),
-		RunE: withClient(func(c *client, args []string) error {
-			artifacts, err := listArtifactsResolved(c, args[0])
-			if err != nil {
-				return err
-			}
-			return catArtifact(c, artifacts, args[1])
-		}),
-	}
+		RunE:  cmd.RunE,
+	})
+	cmd.AddCommand(artifactDownloadCmd())
+	return cmd
 }
 
 func artifactDownloadCmd() *cobra.Command {
