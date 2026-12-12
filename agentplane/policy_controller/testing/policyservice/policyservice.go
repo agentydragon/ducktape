@@ -77,13 +77,16 @@ func RunTests(run func() int) int {
 	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
 }
 
-// openRecords opens the Identity store of a PolicyService served now, on a new database at the returned URL.
-func openRecords(t *testing.T) (*identitystore.Store, string) {
+func cloneDatabase(t *testing.T) string {
 	t.Helper()
 	if database == nil {
 		t.Fatal("PolicyService requires PostgreSQL: call policyservice.RunTests from TestMain")
 	}
-	databaseURL := database.Clone(t)
+	return database.Clone(t)
+}
+
+func openRecords(t *testing.T, databaseURL string) *identitystore.Store {
+	t.Helper()
 	store, err := identitystore.Open(t.Context(), databaseURL, 8)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +96,7 @@ func openRecords(t *testing.T) (*identitystore.Store, string) {
 		t.Fatal(err)
 	}
 	startRegistrations(t, store)
-	return store, databaseURL
+	return store
 }
 
 // ServeClaimOwner serves PolicyService. Identity records and claims live in PostgreSQL.
@@ -104,9 +107,9 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := kind.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	records, _ := openRecords(t)
-	peer, _, _ := serve(t, namespace, records, nil, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, workloadResolution{})
-	return peer
+	records := openRecords(t, cloneDatabase(t))
+	peers := serve(t, namespace, records, nil, []string{ownerURI}, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, peertesting.NewCA(t), workloadResolution{})
+	return peers[ownerURI]
 }
 
 type workloadResolution struct {
@@ -117,27 +120,16 @@ type workloadResolution struct {
 }
 
 // serve serves PolicyService; environments, when not nil, answers its Sandbox checks.
-func serve(t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
+func serve(
+	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
+	writers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA, lookup workloadResolution,
+) map[string]identitycache.Peer {
 	t.Helper()
-	readers := []string{clientURI}
+	readers := slices.Clone(writers)
 	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
 		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
 	}
 	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
-	peers := serveConfigured(t, namespace, records, environments, readers, []string{clientURI}, managers, claimOwners, peertesting.NewCA(t), lookup)
-	var lookupPeer identitycache.Peer
-	if lookup.reader != "" {
-		lookupPeer = peers[lookup.reader]
-	}
-	return peers[clientURI], peers[peertls.CrossplaneProviderAgentplaneURI], lookupPeer
-}
-
-func serveConfigured(
-	t *testing.T, namespace string, records *identitystore.Store, environments policyrpc.EnvironmentReader,
-	readers, writers, managers []string, claimOwners map[string]policyrpc.ClaimOwnerKind, ca *peertesting.CA,
-	lookup workloadResolution,
-) map[string]identitycache.Peer {
-	t.Helper()
 	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes)
 	slices.Sort(workloadNamespaces)
 	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, readers, writers, managers, claimOwners, records)
@@ -181,8 +173,7 @@ func serveConfigured(
 			},
 		}
 	}
-	serviceURIs := append(slices.Clone(readers), writers...)
-	serviceURIs = append(serviceURIs, managers...)
+	serviceURIs := readers
 	if lookup.reader != "" {
 		serviceURIs = append(serviceURIs, lookup.reader)
 	}

@@ -107,29 +107,9 @@ func NewWithActionBoxes(t *testing.T, objects client.WithWatch, namespace string
 
 func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
 	t.Helper()
-	records, databaseURL := openRecords(t)
-	sandboxes := &environments{}
-	peer, managerPeer, lookupPeer := serve(t, namespace, records, sandboxes, nil, clientURI, lookup)
-	connection, err := peer.Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	f := &Fixture{
-		t: t, namespace: namespace, peer: peer,
-		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
-		policy: policypb.NewPolicyServiceClient(connection), records: records, databaseURL: databaseURL, objects: objects,
-		environments: sandboxes,
-	}
-	{
-		manager, err := managerPeer.Dial()
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = manager.Close() })
-		f.manager = policypb.NewPolicyServiceClient(manager)
-	}
-	return f, lookupPeer
+	f := startFixture(t, cloneDatabase(t), namespace, []string{clientURI}, nil, peertesting.NewCA(t), lookup)
+	f.objects = objects
+	return f, f.peers[lookup.reader]
 }
 
 // NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
@@ -140,7 +120,7 @@ func NewAPIOnly(
 	claimOwners map[string]string, ca *peertesting.CA,
 ) *Fixture {
 	t.Helper()
-	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
+	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca, workloadResolution{})
 }
 
 // NewAPIOnlyWithWorkloadReader serves the production PolicyService without a Kubernetes API client and grants one
@@ -153,58 +133,43 @@ func NewAPIOnlyWithWorkloadReader(
 	if workloadReaderURI == "" || len(workloadNamespaces) == 0 {
 		t.Fatal("API-only PolicyService workload reader requires a service caller and namespaces")
 	}
-	return newAPIOnly(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
+	return startFixture(t, databaseURL, namespace, serviceURIs, claimOwners, ca,
 		workloadResolution{reader: workloadReaderURI, namespaces: slices.Clone(workloadNamespaces)})
 }
 
-func newAPIOnly(
+func startFixture(
 	t *testing.T, databaseURL, namespace string, serviceURIs []string,
 	claimOwners map[string]string, ca *peertesting.CA, lookup workloadResolution,
 ) *Fixture {
 	t.Helper()
 	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
-		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
+		t.Fatal("PolicyService fixture requires a database, namespace, service callers, and CA")
 	}
-	serviceURIs = slices.Clone(serviceURIs)
 	sortedServiceURIs := slices.Clone(serviceURIs)
 	slices.Sort(sortedServiceURIs)
 	if len(slices.Compact(sortedServiceURIs)) != len(serviceURIs) {
-		t.Fatal("API-only PolicyService fixture service callers must be unique")
+		t.Fatal("PolicyService fixture service callers must be unique")
 	}
-	records, err := identitystore.Open(t.Context(), databaseURL, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = records.Close() })
-	if err := records.Listen(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	startRegistrations(t, records)
-	readers := slices.Clone(serviceURIs)
-	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
-		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
-	}
-	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	records := openRecords(t, databaseURL)
 	owners := make(map[string]policyrpc.ClaimOwnerKind, len(claimOwners))
 	for uri, kind := range claimOwners {
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
 	sandboxes := &environments{}
-	peers := serveConfigured(t, namespace, records, sandboxes, readers, serviceURIs, managers, owners, ca, lookup)
+	peers := serve(t, namespace, records, sandboxes, serviceURIs, owners, ca, lookup)
+	dial := func(uri string) policypb.PolicyServiceClient {
+		t.Helper()
+		connection, err := peers[uri].Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		return policypb.NewPolicyServiceClient(connection)
+	}
 	primary := serviceURIs[0]
-	connection, err := peers[primary].Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
-	managerConnection, err := peers[peertls.CrossplaneProviderAgentplaneURI].Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = managerConnection.Close() })
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
-		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
+		policy: dial(primary), manager: dial(peertls.CrossplaneProviderAgentplaneURI),
 		records: records, databaseURL: databaseURL, environments: sandboxes,
 	}
 }
