@@ -355,7 +355,7 @@ class SandboxController(Construct):
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             environments.egress(),
             policy_controller.tls_service(namespace).egress(),
-            database.egress(namespace),
+            database.egress(self.env),
             EgressRule.to_endpoints(
                 environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
             ),

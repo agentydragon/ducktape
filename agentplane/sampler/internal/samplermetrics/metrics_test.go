@@ -1,10 +1,11 @@
 package samplermetrics
 
 import (
+	"math"
 	"strings"
 	"testing"
-	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdk "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -63,21 +64,182 @@ func TestStream(t *testing.T) {
 }
 
 func TestBoundariesOnlyAfterCommit(t *testing.T) {
+	reader, _ := testInstruments(t)
 	ctx := WithTurn(t.Context())
-	tx, commit := TrackTransaction(ctx)
+	tx, finish := TrackTransaction(ctx, "sampler.finish")
 	Boundary(tx, true, true)
-	state := ctx.Value(turnKey{}).(*turn)
-	if !state.last.IsZero() {
-		t.Fatal("published before commit")
-	}
-	commit()
-	if state.last.IsZero() || state.last.After(time.Now()) {
-		t.Fatal(state.last)
-	}
-	tx, commit = TrackTransaction(ctx)
+	finish(false)
+	tx, finish = TrackTransaction(ctx, "sampler.begin")
 	Boundary(tx, false, false)
-	commit()
-	if !state.last.IsZero() {
-		t.Fatal("dispatch did not consume result")
+	finish(true)
+	got := collectMetrics(t, reader)
+	for _, name := range []string{
+		"sampler_sampling_result_to_cell_dispatch_seconds",
+		"sampler_cell_result_to_sampling_dispatch_seconds",
+		"sampler_handoff_phase_seconds",
+	} {
+		if histogramCount(got[name]) != 0 {
+			t.Fatalf("uncommitted result contributed to %s: %+v", name, got[name])
+		}
 	}
+}
+
+func TestHandoffPhasesDecomposeGapAndGroupTransactions(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := WithTurn(t.Context())
+	result, finish := TrackTransaction(ctx, "sampler.finish")
+	Boundary(result, true, true)
+	finish(true)
+
+	_, finish = TrackTransaction(ctx, "sampler.read")
+	finish(true)
+
+	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
+	Boundary(dispatch, false, false)
+	finish(true)
+
+	got := collectMetrics(t, reader)
+	total := got["sampler_sampling_result_to_cell_dispatch_seconds"].(metricdata.Histogram[float64])
+	if len(total.DataPoints) != 1 || total.DataPoints[0].Count != 1 {
+		t.Fatalf("total gap samples: %+v", total.DataPoints)
+	}
+	phases := got["sampler_handoff_phase_seconds"].(metricdata.Histogram[float64])
+	phaseSums := map[string]float64{}
+	for _, point := range phases.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		if labels["direction"] != "model_to_cell" {
+			t.Fatalf("phase direction labels: %v", labels)
+		}
+		phaseSums[labels["phase"]] = point.Sum
+	}
+	for _, phase := range []string{"result_transaction_finish", "intervening_transactions", "dispatch_transaction_begin", "outside_transactions"} {
+		if _, ok := phaseSums[phase]; !ok {
+			t.Fatalf("missing phase %q in %v", phase, phaseSums)
+		}
+	}
+	var decomposed float64
+	for _, duration := range phaseSums {
+		decomposed += duration
+	}
+	if math.Abs(decomposed-total.DataPoints[0].Sum) > 1e-9 {
+		t.Fatalf("phase sum %f does not decompose gap %f", decomposed, total.DataPoints[0].Sum)
+	}
+
+	intervening := got["sampler_handoff_intervening_transaction_seconds"].(metricdata.Histogram[float64])
+	if len(intervening.DataPoints) != 1 || intervening.DataPoints[0].Count != 1 {
+		t.Fatalf("intervening group samples: %+v", intervening.DataPoints)
+	}
+	labels := stringAttributes(intervening.DataPoints[0].Attributes.ToSlice())
+	if labels["direction"] != "model_to_cell" || labels["operation_group"] != "read" {
+		t.Fatalf("intervening labels: %v", labels)
+	}
+	if math.Abs(intervening.DataPoints[0].Sum-phaseSums["intervening_transactions"]) > 1e-9 {
+		t.Fatalf("group sum %f differs from middle phase %f", intervening.DataPoints[0].Sum, phaseSums["intervening_transactions"])
+	}
+}
+
+func TestHandoffKeepsSameTransactionTotalAndSkipsAmbiguousPhases(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := WithTurn(t.Context())
+	transaction, finish := TrackTransaction(ctx, "sampler.finish")
+	Boundary(transaction, true, true)
+	Boundary(transaction, false, false)
+	finish(true)
+
+	result, finishResult := TrackTransaction(ctx, "sampler.finish")
+	Boundary(result, true, true)
+	_, finishObserver := TrackTransaction(ctx, "sampler.read")
+	finishResult(true)
+	finishObserver(true)
+	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
+	Boundary(dispatch, false, false)
+	finish(true)
+
+	got := collectMetrics(t, reader)
+	if count := histogramCount(got["sampler_sampling_result_to_cell_dispatch_seconds"]); count != 2 {
+		t.Fatalf("total gap count %d, want 2", count)
+	}
+	if count := histogramCount(got["sampler_handoff_phase_seconds"]); count != 0 {
+		t.Fatalf("overlapping handoff was attributed to phases: %+v", got["sampler_handoff_phase_seconds"])
+	}
+}
+
+func TestHandoffCellToModelDirection(t *testing.T) {
+	reader, _ := testInstruments(t)
+	ctx := WithTurn(t.Context())
+	result, finish := TrackTransaction(ctx, "sampler.cell_result")
+	Boundary(result, false, true)
+	finish(true)
+	dispatch, finish := TrackTransaction(ctx, "sampler.begin")
+	Boundary(dispatch, true, false)
+	finish(true)
+
+	got := collectMetrics(t, reader)
+	total := got["sampler_cell_result_to_sampling_dispatch_seconds"].(metricdata.Histogram[float64])
+	if histogramCount(total) != 1 {
+		t.Fatalf("cell-to-model total samples: %+v", total.DataPoints)
+	}
+	phases := got["sampler_handoff_phase_seconds"].(metricdata.Histogram[float64])
+	if len(phases.DataPoints) != 4 {
+		t.Fatalf("phase samples: %+v", phases.DataPoints)
+	}
+	for _, point := range phases.DataPoints {
+		labels := stringAttributes(point.Attributes.ToSlice())
+		if labels["direction"] != "cell_to_model" {
+			t.Fatalf("phase direction labels: %v", labels)
+		}
+	}
+}
+
+func testInstruments(t *testing.T) (*sdk.ManualReader, *instruments) {
+	t.Helper()
+	reader := sdk.NewManualReader()
+	mp := sdk.NewMeterProvider(sdk.WithReader(reader))
+	i := newInstruments(mp.Meter("test-handoff"))
+	previous := defaultMetrics
+	defaultMetrics = func() *instruments { return i }
+	t.Cleanup(func() {
+		defaultMetrics = previous
+		if err := mp.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+	return reader, i
+}
+
+func collectMetrics(t *testing.T, reader *sdk.ManualReader) map[string]metricdata.Aggregation {
+	t.Helper()
+	var data metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &data); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]metricdata.Aggregation{}
+	for _, scope := range data.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			got[m.Name] = m.Data
+		}
+	}
+	return got
+}
+
+func histogramCount(data metricdata.Aggregation) uint64 {
+	if data == nil {
+		return 0
+	}
+	count := uint64(0)
+	switch histogram := data.(type) {
+	case metricdata.Histogram[float64]:
+		for _, point := range histogram.DataPoints {
+			count += point.Count
+		}
+	}
+	return count
+}
+
+func stringAttributes(attributes []attribute.KeyValue) map[string]string {
+	result := make(map[string]string, len(attributes))
+	for _, item := range attributes {
+		result[string(item.Key)] = item.Value.AsString()
+	}
+	return result
 }

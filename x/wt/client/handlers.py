@@ -129,10 +129,7 @@ async def handle_create_worktree(config, name: str, options: CreateWorktreeOptio
             click.echo(f"✓ {evt.message}")
 
     def on_hook(evt: HookOutputEvent):
-        if evt.stream == HookStream.STDERR:
-            click.echo(evt.output, err=True, nl=False)
-        else:
-            click.echo(evt.output, nl=False)
+        click.echo(evt.output, err=evt.stream == HookStream.STDERR, nl=False)
 
     daemon_client.set_progress_callback(on_progress)
     daemon_client.set_hook_output_callback(on_hook)

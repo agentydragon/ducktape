@@ -58,12 +58,12 @@ func (e *Executor) createSession(ctx context.Context, backend backendClients, ca
 // sandboxIdentity is the exact Identity incarnation the named Sandbox's Environment names now, which is the Identity a
 // Session created on it runs as. The Dispatcher checks the same fact again; this read only names it.
 func (e *Executor) sandboxIdentity(ctx context.Context, backend backendClients, caller store.Caller, sandbox string, environment *environmentpb.EnvironmentDescriptor) (*identitypb.Identity, error) {
-	if environment.IdentityName == nil {
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Sandbox %q names no Identity to run a Session as", sandbox)
+	if environment.GetIdentityName() == "" || environment.GetIdentityUid() == "" {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Sandbox %q has no verified Identity binding", sandbox)
 	}
 	name := environment.GetIdentityName()
 	if backend.callerIdentity != nil {
-		if name != backend.callerIdentity.GetName() {
+		if name != backend.callerIdentity.GetName() || environment.GetIdentityUid() != backend.callerIdentity.GetUid() {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a caller_identity profile may create a Session only on a Sandbox that acts as the calling Identity")
 		}
 		identityCaller, ok := caller.(store.IdentityCaller)
@@ -79,8 +79,8 @@ func (e *Executor) sandboxIdentity(ctx context.Context, backend backendClients, 
 		return nil, policyError("reading the Identity of Sandbox "+sandbox, err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED)
 	}
 	identity := response.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || identity.GetIdentity().GetUid() == "" {
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "Identity %q of Sandbox %q is being deleted", name, sandbox)
+	if identity.GetDeletionTimestamp() != nil || identity.GetIdentity().GetUid() != environment.GetIdentityUid() {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the bound incarnation of Identity %q for Sandbox %q is unavailable", name, sandbox)
 	}
 	return &identitypb.Identity{Name: name, Uid: identity.GetIdentity().GetUid()}, nil
 }

@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
 from datetime import date
 from decimal import Decimal
 
 import pytest
-import pytest_asyncio
 import pytest_bazel
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,16 +35,7 @@ from finance.budget.schema import (
     TransferDirection,
 )
 from finance.budget.wire import BudgetSnapshotResponse, BudgetTransactionsResponse
-from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow, async_session_factory
-
-
-@pytest_asyncio.fixture
-async def session_factory(db_url: str) -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
-    engine, factory = async_session_factory(db_url)
-    try:
-        yield factory
-    finally:
-        await engine.dispose()
+from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 
 def _budget_config(overrides: tuple[Override, ...] = ()) -> BudgetConfig:

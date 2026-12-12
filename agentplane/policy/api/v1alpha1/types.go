@@ -223,6 +223,9 @@ type CredentialRef struct {
 	UID string `json:"uid,omitempty" proto:"2"`
 }
 
+// UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
+const UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
+
 // +kubebuilder:validation:MinItems=1
 // +kubebuilder:validation:items:MinLength=1
 type ActionNames []string

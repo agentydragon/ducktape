@@ -206,6 +206,7 @@ spec:
         [[runners]]
         executor = "kubernetes"
         clone_url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+        request_concurrency = 4
         environment = [
             "HOME=/home/ci",
             "USER=ci",
@@ -245,6 +246,16 @@ spec:
 
         [runners.kubernetes.node_tolerations]
         "node-role.kubernetes.io/roaming=true" = "NoSchedule"
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+        weight = 100
+
+        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+        key = "topology.kubernetes.io/zone"
+        operator = "In"
+        values = [
+            "hil-ovh",
+        ]
 
         [runners.kubernetes.pod_security_context]
         run_as_non_root = true

@@ -104,6 +104,7 @@ js_test(
 test_runner(
     name = "apply_array_like_test_runner",
     src = "ApplyArrayLikeTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -197,6 +198,7 @@ executable_test(
 test_runner(
     name = "editor_bound_functions_test_runner",
     src = "EditorBoundFunctionsTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -318,6 +320,7 @@ executable_test(
 test_runner(
     name = "own_enumeration_test_runner",
     src = "OwnEnumerationTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -512,7 +515,7 @@ test_runner(
     name = "string_code_units_test_runner",
     src = "StringCodeUnitsTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_string_code_units"],
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls"],
 )
 
 js_test(
@@ -532,6 +535,7 @@ js_test(
 test_runner(
     name = "object_assign_test_runner",
     src = "ObjectAssignTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
@@ -630,6 +634,7 @@ js_test(
 test_runner(
     name = "linked_async_test_runner",
     src = "LinkedAsyncTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",

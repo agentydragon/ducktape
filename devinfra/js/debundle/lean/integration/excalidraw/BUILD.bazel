@@ -595,6 +595,7 @@ executable_test(
 executable_test(
     name = "editor_init_array_registration_test",
     src = "ArrayRegistrationTest.lean",
+    module_system = True,
     deps = [
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_run",
@@ -614,6 +615,7 @@ executable_test(
 executable_test(
     name = "editor_init_function_bind_test",
     src = "FunctionBindTest.lean",
+    module_system = True,
     deps = [
         ":editor_init_page",
         "//devinfra/js/debundle/lean:corejs_run",

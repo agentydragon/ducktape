@@ -28,7 +28,6 @@ from testing.frontend_visual.capture import VisualPage
 pytest_plugins = ("util.playwright", "finance.plaid.spend.ui.testing.spend_page")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("width", "inline_navigation"), [(320, False), (390, False), (1024, False), (1200, True), (1280, True)]
 )
@@ -280,7 +279,6 @@ async def test_spending_decision_render(
     )
 
 
-@pytest.mark.asyncio
 async def test_history_controls_and_category_highlighting(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     graph = page.get_by_role("region", name="Spending over time")
@@ -328,7 +326,6 @@ async def test_history_controls_and_category_highlighting(page: Page, view: Visu
     await expect(graph.locator("canvas")).to_have_attribute("data-highlighted-categories", "")
 
 
-@pytest.mark.asyncio
 async def test_history_refresh_on_initial_event_without_view_get(page: Page, dashboard_url: str) -> None:
     release_events = asyncio.Event()
     events_requested = asyncio.Event()
@@ -357,7 +354,6 @@ async def test_history_refresh_on_initial_event_without_view_get(page: Page, das
         release_events.set()
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844)])
 async def test_spending_decision_dark_theme(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
@@ -393,7 +389,6 @@ async def test_spending_decision_dark_theme(
     )
 
 
-@pytest.mark.asyncio
 async def test_partial_spending_shows_recent_reports_and_account_warning(
     page: Page, view: VisualPage, dashboard_url: str
 ) -> None:
@@ -419,7 +414,6 @@ async def test_partial_spending_shows_recent_reports_and_account_warning(
     )
 
 
-@pytest.mark.asyncio
 async def test_new_allowance_has_no_fake_zero_pace(page: Page, view: VisualPage, dashboard_url: str) -> None:
     async def serve_warmup(route: Route) -> None:
         await route.continue_(url=f"{dashboard_url}/api/v2/events?warmup=true")
@@ -439,7 +433,6 @@ async def test_new_allowance_has_no_fake_zero_pace(page: Page, view: VisualPage,
     )
 
 
-@pytest.mark.asyncio
 async def test_purchase_check_distinguishes_exhausted_and_over_allowance(page: Page, dashboard_url: str) -> None:
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await page.get_by_text("$200", exact=True).wait_for()
@@ -451,7 +444,6 @@ async def test_purchase_check_distinguishes_exhausted_and_over_allowance(page: P
     await expect(page.get_by_text("Over allowance", exact=True)).to_have_count(1)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844)])
 async def test_review_rule_configuration_render(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int

@@ -1184,18 +1184,5 @@ func (s *Store) SetDeliveryAssessment(
 
 // SandboxSessions limits a catalog invalidation to the affected incarnation.
 func (s *Store) SandboxSessions(ctx context.Context, sandboxUID string) ([]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT session_id FROM session WHERE sandbox_uid=$1 AND environment_deleted_at IS NULL`, sandboxUID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return postgres.QueryColumn[string](ctx, s.DB, `SELECT session_id FROM session WHERE sandbox_uid=$1 AND environment_deleted_at IS NULL`, sandboxUID)
 }

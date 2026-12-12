@@ -9,9 +9,15 @@
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
       rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
       plan used it but still filtered 281,822 rows, read 66,901 shared blocks, and took 1.08s with
-      no matches. The event-keyed index in migration 00035 targets this residual filter; verify its
-      plan and actual buffers after rollout, then consider a subject-driven query if broad reads
-      remain. The recent one-hour log sample still had over a thousand fanout statements above 1s.
+      no matches. On 2026-12-12 staging had both indexes ready and valid. A read-only
+      `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` of the single-repository
+      `issue_comment:created` fanout shape used the 00035 event index: one index search
+      constrained by app, repository, installation, event and start position; 944 rows removed
+      by the residual filter, zero returned (limit 128), 189 shared hits and 811 reads for
+      execution, 12.871 ms execution and 8.888 ms planning. The probe used the oldest retained
+      Ducktape PR subscription's start cursor and subject, and the production subject and
+      already-delivered predicates. This is one parameter set on a later dataset, not a paired
+      benchmark. Measure a default multi-event subscription before pursuing a subject-driven query. The recent one-hour log sample still had over a thousand fanout statements above 1s.
       `pg_stat_statements` since 2026-11-28 records 9.4M `githubIngressLock` acquisitions, with
       90ms mean and 40s maximum; a 10s live sample saw up to seven waiters. This measures time to
       acquire the lock, not exact hold duration. Decide whether commit-ordered `position` and global

@@ -153,7 +153,6 @@ js_test(
     data = _NATIVE_PARSE_DATA + [
         "semver_wrapper_controls.mjs",
         "smoke.mjs",
-        ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
@@ -283,15 +282,12 @@ js_test(
     name = "retrier_pending_test",
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "retrier_pending_test.mjs",
-    env = {
+    env = _NATIVE_PARSE_ENV | {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
     },
 )
@@ -373,15 +369,14 @@ js_test(
     name = "zod_object_spread_test",
     size = "medium",
     args = ["$(rootpath :real_bundles/zod.mjs)"],
-    data = [
+    data = _NATIVE_PARSE_DATA + [
         "source_ownership.mjs",
         "source_pins.json",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":real_bundles/zod.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_object_spread_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_test(

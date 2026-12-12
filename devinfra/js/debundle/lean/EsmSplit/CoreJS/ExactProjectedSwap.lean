@@ -192,6 +192,7 @@ def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List N
 structure ExchangeRefusal where
   reason : String
   units : List Nat := []
+  scheduleDifference : Option LinkedScheduleDifference := none
 
 instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 

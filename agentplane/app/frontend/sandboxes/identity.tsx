@@ -8,6 +8,9 @@ import { displayableError, HttpError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
 import { getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";
 
+// Allows clearing a legacy binding even when there is no UID to select for it.
+const UNVERIFIED_BINDING = "unverified";
+
 function apiMessage(reason: unknown): string {
   if (
     reason instanceof HttpError &&
@@ -34,25 +37,35 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
   const [record, setRecord] = useState<{ target: string; name: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [selection, setSelection] = useState<string | null>(sandbox.identityName || null);
+  const boundUid = sandbox.identityName ? sandbox.identityUid || UNVERIFIED_BINDING : null;
+  const [selection, setSelection] = useState<string | null>(boundUid);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const identities = useIdentities();
+  const options = (identities.identities ?? []).flatMap(({ identity }) =>
+    identity?.name && identity.uid ? [{ value: identity.uid, label: identity.name, disabled: false }] : []
+  );
+  if (boundUid && sandbox.identityName && !options.some((option) => option.value === boundUid)) {
+    options.push({ value: boundUid, label: `${sandbox.identityName} (unavailable)`, disabled: true });
+  }
+  const selectedIdentity = identities.identities?.find((item) => item.identity?.uid === selection)?.identity;
+  const changed = selection !== boundUid;
+  const unavailable = selection !== null && !selectedIdentity?.name;
   const key = target
     ? `${target.namespace}/${target.name}/${target.uid}/${sandbox.observedState?.runtimeIncarnationUid ?? ""}`
     : "";
   const stopped = sandbox.observedState?.stopStage === "Stopped";
 
   useEffect(() => {
-    setSelection(sandbox.identityName || null);
-  }, [sandbox.identityName]);
+    setSelection(boundUid);
+  }, [boundUid, uid]);
 
   async function save(): Promise<void> {
-    if (!target || !stopped || saving) return;
+    if (!target || !stopped || saving || !changed || unavailable || identities.error) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await setEnvironmentIdentity(target, selection);
+      await setEnvironmentIdentity(target, selectedIdentity ?? null);
     } catch (reason: unknown) {
       setSaveError(apiMessage(reason));
     } finally {
@@ -97,13 +110,11 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
           <Select
             label="Identity for next start"
             description="Choose none to clear the identity."
-            data={
-              identities.identities?.flatMap((identity) => (identity.identity?.name ? [identity.identity.name] : [])) ??
-              []
-            }
+            data={options}
             value={selection}
             onChange={setSelection}
             clearable
+            clearButtonProps={{ "aria-label": "Clear Identity selection" }}
             searchable
             disabled={!identities.identities || saving}
           />
@@ -112,7 +123,8 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
               Could not load identities: {identities.error}
             </Alert>
           )}
-          {selection !== (sandbox.identityName || null) && (
+          {changed && unavailable && <Text role="status">Choose the current Identity again.</Text>}
+          {changed && !unavailable && (
             <Alert color="yellow" role="status">
               The next identity can read anything earlier agents left in this workspace, including files written with
               greater privileges.
@@ -121,7 +133,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
           <Button
             size="sm"
             style={{ alignSelf: "flex-start" }}
-            disabled={!target || !identities.identities || selection === (sandbox.identityName || null)}
+            disabled={!target || !identities.identities || !!identities.error || !changed || unavailable}
             loading={saving}
             onClick={() => void save()}
           >

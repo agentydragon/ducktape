@@ -7,6 +7,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -81,6 +82,21 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 
 	late := f.policySet("test-late", testRule())
 	f.create(late)
+	// A set that appears after admission needs an explicit rebind.
+	late = f.policy.DatabasePolicySet(t, late.Name)
+	manager := f.policy.Manager()
+	got, err := manager.GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: written.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := got.GetBinding().GetSpec()
+	spec.PolicySetUids = map[string]string{late.Name: string(late.UID)}
+	if _, err := manager.UpdatePolicyBinding(t.Context(), &policypb.UpdatePolicyBindingRequest{
+		Name: written.Name, RecordUid: string(written.UID), Spec: spec,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	written = f.binding("test-grant")
 	ready := f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 	if ready.Reason != testCondition.Reason || ready.ObservedGeneration != written.Generation {
 		t.Errorf("a binding whose sets all exist: %+v", ready)

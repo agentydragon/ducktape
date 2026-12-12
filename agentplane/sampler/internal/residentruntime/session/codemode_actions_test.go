@@ -666,7 +666,7 @@ func TestDuplicateToolFinishesCellWithoutHostDispatch(t *testing.T) {
 	}
 	service.publish(t, code)
 	// No fake host response. Preparation must finish the intent on its own.
-	result, err := runtime.advance(t.Context(), owner, live, session)
+	result, err := advanceFixture(t, runtime, owner, live, session)
 	if err != nil || result != sessionstore.TurnCell {
 		t.Fatalf("advance = (%q, %v), want model-visible tool failure", result, err)
 	}

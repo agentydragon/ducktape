@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -9,17 +9,7 @@ import pytest_bazel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
-from finance.plaid.db.models import async_session_factory
 from finance.plaid.db.read_model import read_current_cash_balances, read_current_holdings
-
-
-@pytest.fixture
-async def session_factory(db_url: str) -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
-    engine, factory = async_session_factory(db_url)
-    try:
-        yield factory
-    finally:
-        await engine.dispose()
 
 
 async def _capture_holdings(

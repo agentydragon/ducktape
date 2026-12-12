@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -24,19 +23,7 @@ models:
     total_context_budget_tokens: 8192
 `
 
-func policyServiceSettings(target, clientURI, serverURI string) string {
-	return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /tls/ca
-    server_uri: %s
-    cert_file: /tls/cert
-    key_file: /tls/key
-    client_uri: %s
-`, target, serverURI, clientURI)
-}
-
-var validSettings = settingsWithoutPolicyService + policyServiceSettings("policy-controller:8443", peertls.LLMIngressURI, peertls.PolicyControllerURI)
+var validSettings = settingsWithoutPolicyService + configtest.PolicyServiceSettings(peertls.LLMIngressURI)
 
 func loadSettings(t *testing.T, contents string, extra ...string) (config, error) {
 	t.Helper()
@@ -196,30 +183,13 @@ func TestSamplerIdentityDelegationRequiresServiceActors(t *testing.T) {
 }
 
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheIngress(t *testing.T) {
-	block := policyServiceSettings
-	ingress, policy := peertls.LLMIngressURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("policy-controller:8443", ingress, policy), true},
-		{"no target", block("", ingress, policy), false},
-		{"another caller identity", block("policy-controller:8443", peertls.MCPEdgeURI, policy), false},
-		{"another server", block("policy-controller:8443", ingress, peertls.ActionsURI), false},
-		{"missing", "", false},
-		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /tls/ca\n    server_uri: " + policy + "\n", false},
-		{"future key", block("policy-controller:8443", ingress, policy) + "  surprise: true\n", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadSettings(t, settingsWithoutPolicyService+tc.settings)
-			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
+	configtest.CheckPolicyService(t, peertls.LLMIngressURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
+		c, err := loadSettings(t, settingsWithoutPolicyService+block)
+		return c.PolicyService.Target, err
+	})
+	c, err := loadSettings(t, validSettings+"  surprise: true\n")
+	if err != nil || c.PolicyService.Target != "policy-controller:8443" {
+		t.Fatalf("future policy_service setting: %+v, %v", c.PolicyService, err)
 	}
 }
 

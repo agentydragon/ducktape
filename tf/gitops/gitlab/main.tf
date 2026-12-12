@@ -537,7 +537,7 @@ resource "gitlab_group_membership" "haku_agentydragon" {
 # validate, image, linkcheck and lint gates in tf/gitops/haku-state pass on GitLab.
 # CI runs only on the project's own runner (cluster/cdk8s/haku_gitlab_ci).
 resource "gitlab_project" "haku_state" {
-  # checkov:skip=CKV_GLB_1:Required approvals are Premium. Merge requests are disabled during staging.
+  # checkov:skip=CKV_GLB_1:Required approvals are Premium. Haku's own merge requests auto-merge on a green pipeline.
   # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the state repository private.
   # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
   name                            = "haku-state"
@@ -546,16 +546,30 @@ resource "gitlab_project" "haku_state" {
   initialize_with_readme          = false
   repository_access_level         = "private"
   builds_access_level             = "private"
-  merge_requests_access_level     = "disabled"
+  merge_requests_access_level     = "private"
   container_registry_access_level = "disabled"
   shared_runners_enabled          = false
   group_runners_enabled           = false
   # Pipelines take no caller-supplied variables, so a trigger cannot reshape a job.
   ci_pipeline_variables_minimum_override_role = "no_one_allowed"
+  # The merge gate haku-state's code-change procedure relies on: a merge request merges only
+  # after its pipeline succeeds, so a skipped (`[skip ci]`) or missing pipeline blocks it too.
+  only_allow_merge_if_pipeline_succeeds = true
 
   lifecycle {
     prevent_destroy = true
   }
+}
+
+# haku-state's .gitlab-ci.yml publishes images to the Forgejo registry from `main` only when
+# this is "true". Protected, so merge-request and branch pipelines never see it.
+resource "gitlab_project_variable" "haku_state_image_publish" {
+  project     = gitlab_project.haku_state.id
+  key         = "HAKU_IMAGE_PUBLISH"
+  value       = "true"
+  protected   = true
+  raw         = true
+  description = "Publish images to the Forgejo registry from main."
 }
 
 # Haku writes content directly to main. Flux also pushes image updates.
@@ -567,12 +581,10 @@ resource "gitlab_branch_protection" "haku_state_main" {
   allow_force_push = false
 }
 
-# Reflector delivers each credential to its consumer namespace. Agentplane copies
-# its writer through ESO, so it has no Reflector target.
+# Reflector delivers each credential to its consumer namespace. Haku's own Git and API
+# access is haku-agent's token (`haku-gitlab` below).
 locals {
   haku_state_clients = {
-    runtime    = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
-    agentplane = { role = "developer", scope = "write_repository", namespace = null }
     flux-write = { role = "developer", scope = "write_repository", namespace = "haku-sandbox" }
     flux-read  = { role = "reporter", scope = "read_repository", namespace = "flux-system" }
     claude     = { role = "reporter", scope = "read_repository", namespace = "claude-sandbox" }
@@ -595,14 +607,13 @@ resource "gitlab_project_access_token" "haku_state" {
   depends_on = [gitlab_branch_protection.haku_state_main]
 }
 
-# Consumers keep reading Forgejo until the cutover switches URL and credential together.
 resource "kubernetes_secret_v1" "haku_state" {
   for_each = gitlab_project_access_token.haku_state
 
   metadata {
     name      = each.value.name
     namespace = "gitlab"
-    annotations = local.haku_state_clients[each.key].namespace == null ? null : {
+    annotations = {
       "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
       "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = local.haku_state_clients[each.key].namespace
       "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
@@ -727,8 +738,8 @@ locals {
   gitlab_host = "gitlab.allegedly.works"
 }
 
-# Mirrors haku-forgejo-tea: `config.yml` is a glab config for
-# ~/.config/glab-cli/config.yml, the other keys serve raw API and Git use.
+# `config.yml` is a glab config for ~/.config/glab-cli/config.yml; the other keys serve
+# raw API and Git use (username + token as Basic auth).
 resource "kubernetes_secret_v1" "haku" {
   metadata {
     name      = "haku-gitlab"

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -48,7 +47,7 @@ func (state *Context) UnmarshalJSON(data []byte) error {
 }
 
 func (state Context) MarshalJSON() ([]byte, error) {
-	if _, err := state.Records(); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return nil, err
 	}
 	type wire struct {
@@ -64,7 +63,7 @@ func (state *Context) Clone() protocol.Context {
 }
 
 func (state *Context) Records() ([]json.RawMessage, error) {
-	if err := validateItems(state.items); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return nil, err
 	}
 	return state.RecordsFrom(0)
@@ -80,7 +79,7 @@ func (state *Context) RecordsFrom(start int) ([]json.RawMessage, error) {
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, slices.Clone(encoded))
+		records = append(records, encoded)
 	}
 	return records, nil
 }
@@ -97,7 +96,8 @@ func (state *Context) AppendRecords(records []json.RawMessage) error {
 }
 
 func (state *Context) AppendContextRecords(records []protocol.ContextRecord) error {
-	appended := make([]Item, 0, len(records))
+	candidate := make([]Item, len(state.items), len(state.items)+len(records))
+	copy(candidate, state.items)
 	for index, sourced := range records {
 		record := sourced.Native
 		if len(bytes.TrimSpace(record)) == 0 || !bytes.HasPrefix(bytes.TrimSpace(record), []byte("{")) {
@@ -111,12 +111,10 @@ func (state *Context) AppendContextRecords(records []protocol.ContextRecord) err
 			return fmt.Errorf("Responses record %d: %w", index+1, err)
 		}
 		item.origin = sourced.Origin
-		appended = append(appended, item)
+		candidate = append(candidate, item)
 	}
-	candidate := make([]Item, 0, len(state.items)+len(appended))
-	candidate = append(candidate, state.items...)
-	candidate = append(candidate, appended...)
-	if err := validateItems(candidate); err != nil {
+	// The existing records were validated on admission. Check links across the batch boundary.
+	if _, err := pendingCalls(candidate); err != nil {
 		return err
 	}
 	state.items = candidate
@@ -146,27 +144,28 @@ func (state *Context) AddEnvironment(parts []protocol.ContentPart, afterCompacti
 }
 
 func (state *Context) appendMessage(role string, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	item, err := messageFromParts(role, parts)
+	if err != nil {
+		return err
+	}
+	// Locally authored messages own their encoded content and cannot change tool-call links.
+	item.origin = origin
+	state.items = append(state.items, item)
+	return nil
+}
+
+func messageFromParts(role string, parts []protocol.ContentPart) (Item, error) {
 	if len(parts) == 1 && parts[0].Type == "input_text" && len(parts[0].Raw) == 0 {
-		item, err := Message(role, parts[0].Text)
-		if err != nil {
-			return err
-		}
-		encoded, err := json.Marshal(item)
-		if err != nil {
-			return err
-		}
-		return state.AppendContextRecords([]protocol.ContextRecord{{Native: encoded, Origin: origin}})
+		return Message(role, parts[0].Text)
 	}
-	content, err := json.Marshal(append([]protocol.ContentPart{}, parts...))
+	if parts == nil {
+		parts = []protocol.ContentPart{}
+	}
+	content, err := json.Marshal(parts)
 	if err != nil {
-		return err
+		return Item{}, err
 	}
-	item := Item{Type: ItemMessage, Role: role, Content: content}
-	encoded, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
-	return state.AppendContextRecords([]protocol.ContextRecord{{Native: encoded, Origin: origin}})
+	return Item{Type: ItemMessage, Role: role, Content: content}, nil
 }
 
 func (*Context) ChangeEffort(string) error { return nil }
@@ -179,8 +178,7 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 	if err != nil {
 		return err
 	}
-	if known.Encoding != call.Encoding || known.Name != call.Name || known.Input != call.Input ||
-		(call.SourceRecord != 0 && known.SourceRecord != call.SourceRecord) {
+	if !call.MatchesRecord(known) {
 		return fmt.Errorf("tool invocation provenance changed for %q: %w", call.CallID, protocol.ErrInvalid)
 	}
 	outputType := ItemFunctionOutput
@@ -198,7 +196,7 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 // FindCall returns a call by ID even after its first output. Responses allows asynchronous
 // notifications to append further output records for the same call.
 func (state *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
-	if err := validateItems(state.items); err != nil {
+	if _, err := state.PendingCalls(); err != nil {
 		return protocol.ToolInvocation{}, err
 	}
 	for index, item := range state.items {
@@ -245,16 +243,6 @@ func (state *Context) TurnComplete() bool {
 	return last.Type == ItemMessage && last.Role == "assistant"
 }
 
-func validateItems(items []Item) error {
-	for index, item := range items {
-		if err := validateItem(item); err != nil {
-			return fmt.Errorf("Responses record %d: %w", index+1, err)
-		}
-	}
-	_, err := pendingCalls(items)
-	return err
-}
-
 func validateItem(item Item) error {
 	switch item.Type {
 	case ItemMessage, ItemReasoning, ItemCustomToolCall, ItemCustomToolOutput, ItemFunctionCall,
@@ -272,8 +260,8 @@ func validateItem(item Item) error {
 // Repeated outputs are retained and accepted for asynchronous tool notifications.
 func pendingCalls(items []Item) ([]protocol.ToolInvocation, error) {
 	seen := make(map[string]protocol.ToolInvocation)
-	completed := make(map[string]struct{})
-	var calls []protocol.ToolInvocation
+	answered := make(map[string]bool)
+	calls := []protocol.ToolInvocation{}
 	for index, item := range items {
 		if call, ok := item.ToolCall(); ok {
 			call.SourceRecord = index + 1
@@ -298,15 +286,9 @@ func pendingCalls(items []Item) ([]protocol.ToolInvocation, error) {
 		if item.Type != want {
 			return nil, &protocol.UnknownEffectError{Reason: fmt.Sprintf("tool output %s does not match %s call %s", item.Type, call.Encoding, item.CallID)}
 		}
-		completed[item.CallID] = struct{}{}
+		answered[item.CallID] = true
 	}
-	pending := make([]protocol.ToolInvocation, 0, len(calls))
-	for _, call := range calls {
-		if _, done := completed[call.CallID]; !done {
-			pending = append(pending, call)
-		}
-	}
-	return pending, nil
+	return protocol.DeleteAnsweredCalls(calls, answered), nil
 }
 
 var _ protocol.Context = (*Context)(nil)

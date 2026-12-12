@@ -68,6 +68,20 @@ def Renames.set (r : Renames) (x shown : String) : Renames :=
   let rest := r.filter (·.1 != x)
   if x == shown then rest else (x, shown) :: rest
 
+/-- The printer sees the requested spelling at precisely the selected identity,
+including when a rename restores its original spelling. -/
+theorem Renames.display_set (r : Renames) (x shown y : String) :
+    (r.set x shown).display y = if y = x then shown else r.display y := by
+  have rest : (r.filter (·.1 != x)).lookup y = if y = x then none else r.lookup y := by
+    induction r with
+    | nil => simp
+    | cons p r ih =>
+      obtain ⟨z, v⟩ := p
+      rw [List.filter_cons]
+      split <;> simp only [List.lookup_cons, ih] <;> grind
+  unfold Renames.set Renames.display
+  split <;> simp only [List.lookup_cons, rest] <;> grind
+
 /-- What a rename needs to know about the original module's syntax. -/
 structure RenameFacts where
   /-- Spellings of identifiers that eslint-scope resolved: bindings, their references and globals. -/

@@ -69,8 +69,14 @@ func snapshotFixtureCursor(t *testing.T, store *Store, sessionID string) uint64 
 
 func finishSnapshotFixture(t *testing.T, store *Store, owner Owner, id string, snapshot *ProviderAttemptSnapshot, tokens *int, validate func(protocol.Context) error) error {
 	t.Helper()
-	return store.FinishPreparedSampling(t.Context(), owner, id, snapshot, map[string]string{"status": "completed"},
-		[]json.RawMessage{json.RawMessage(snapshotFixtureReply)}, tokens, validate)
+	_, err := store.FinishPreparedSampling(t.Context(), owner, id, snapshot, map[string]string{"status": "completed"},
+		[]json.RawMessage{json.RawMessage(snapshotFixtureReply)}, tokens, func(transcript protocol.Context) (*CellHandoff, error) {
+			if validate == nil {
+				return nil, nil
+			}
+			return nil, validate(transcript)
+		})
+	return err
 }
 
 func TestPreparedSamplingParity(t *testing.T) {
@@ -442,5 +448,89 @@ func TestPreparedSamplingFinishRetriesAfterRollback(t *testing.T) {
 	if after.Pending != nil || after.Transcript.RecordCount() != before.Transcript.RecordCount()+1 ||
 		snapshotFixtureCursor(t, store, session.ID) != cursor+2 {
 		t.Fatal("retry did not settle exactly one reply and result record")
+	}
+}
+
+func TestPreparedSamplingCellHandoff(t *testing.T) {
+	const host = "10000000-0000-4000-8000-000000000001"
+	const reply = `{"type":"custom_tool_call","call_id":"next-call","name":"exec","input":"text(1)"}`
+	for _, mode := range []string{"connected", "host-changed", "interrupt", "dispatch-failed"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			store, session, owner := claimedSession(t)
+			admitProviderCommand(t, store, owner, session.ID, "handoff-command", false)
+			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
+				t.Fatal(err)
+			}
+			id, _, snapshot := beginSnapshotFixture(t, store, owner, snapshotFixtureRead(t, store, owner))
+			before := snapshotFixtureCursor(t, store, session.ID)
+			instance := host
+			switch mode {
+			case "host-changed":
+				instance = "10000000-0000-4000-8000-000000000002"
+			case "interrupt":
+				if _, err := store.RequestInterrupt(ctx, owner.ConversationID, owner.Generation); err != nil {
+					t.Fatal(err)
+				}
+			case "dispatch-failed":
+				if _, err := store.DB().ExecContext(ctx, `ALTER TABLE sampler_intent ADD CONSTRAINT reject_cell CHECK (effect_kind <> 'cell')`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			next, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, map[string]any{}, []json.RawMessage{json.RawMessage(reply)}, nil, func(transcript protocol.Context) (*CellHandoff, error) {
+				calls, err := transcript.PendingCalls()
+				if err != nil || len(calls) != 1 || !calls[0].IsModelTool(protocol.ExecEncodingFreeform) {
+					t.Fatalf("pending calls=%v err=%v", calls, err)
+				}
+				return &CellHandoff{HostInstance: instance, Call: calls[0]}, nil
+			})
+			current := snapshotFixtureRead(t, store, owner)
+			if mode == "interrupt" || mode == "dispatch-failed" {
+				if err == nil || next != nil || !pendingMatches(current.Pending, id, PendingIntentSampling) {
+					t.Fatalf("uncommitted handoff: next=%v pending=%v err=%v", next, current.Pending, err)
+				}
+				if mode == "interrupt" && !errors.As(err, new(InterruptPendingError)) {
+					t.Fatal(err)
+				}
+				if mode == "dispatch-failed" && snapshotFixtureCursor(t, store, session.ID) != before {
+					t.Fatal("result journal escaped rollback")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "host-changed" {
+				if next != nil || current.Pending != nil {
+					t.Fatalf("unexpected dispatch: next=%v pending=%v", next, current.Pending)
+				}
+				calls, err := current.Transcript.PendingCalls()
+				if err != nil || len(calls) != 1 {
+					t.Fatalf("recovery lost model call: %v %v", calls, err)
+				}
+				return
+			}
+			if next == nil || !pendingMatches(current.Pending, next.IntentID, PendingIntentCell) {
+				t.Fatalf("dispatch=%v pending=%v", next, current.Pending)
+			}
+			var sameTransaction bool
+			if err := store.DB().QueryRowContext(ctx, `SELECT model.xmin=cell.xmin FROM sampler_intent model, sampler_intent cell
+                WHERE model.id=$1 AND cell.id=$2 AND model.result_json IS NOT NULL AND cell.result_json IS NULL`, id, next.IntentID).Scan(&sameTransaction); err != nil || !sameTransaction {
+				t.Fatalf("settlement and dispatch must commit together: %v", err)
+			}
+			events, err := store.Events(ctx, session.ID, before, 10)
+			if err != nil || len(events) != 4 {
+				t.Fatalf("handoff events=%d err=%v", len(events), err)
+			}
+			for i, want := range []string{id, next.IntentID} {
+				progress := events[2*i+1].GetEvent().GetExecutionProgress()
+				if progress.GetOperationId() != want || progress.GetPhase() != []eventpb.ExecutionProgress_Phase{eventpb.ExecutionProgress_PHASE_RESULT, eventpb.ExecutionProgress_PHASE_DISPATCH}[i] {
+					t.Fatalf("handoff progress %d: %v", i, progress)
+				}
+			}
+			if err := store.FinishTool(ctx, owner, next.IntentID, next.Call, ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "ok"}}}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

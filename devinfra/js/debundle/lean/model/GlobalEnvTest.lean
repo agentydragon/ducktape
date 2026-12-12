@@ -69,7 +69,15 @@ private def scenario : M World.probe (List String) := do
   let stale ← resolveGlobal env global "accessor"
   let _ ← deleteGlobal "accessor" stale
   let l ← outcome (writeGlobal call "accessor" stale (.str "late") *> pure .undef)
-  pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l]
+  let original ← evalExpr 10 env (.obj [])
+  createData globalObject (.str "service") original
+  let saved ← read "service"
+  let replace ← makeFunc env (.mk (.fixed "replace") .normal false []
+    [.ret (.assign (.member .this (.str "service")) (.obj []))])
+  let replacement ← call replace (.obj globalObject) []
+  let fresh ← read "service"
+  pure [a, b, c, d, e, f, g, h, i, j, toString del, k, l,
+    toString (saved == original), toString (saved == fresh), toString (fresh == replacement)]
 
 def main : IO Unit := do
   let s := { initialState World.probe 1 [] with region := 1 }

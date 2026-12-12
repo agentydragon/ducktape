@@ -349,20 +349,11 @@ func TestPolicyServiceIsRequiredWithMutualTLSAsNotificationsToThePolicyControlle
 		c.PolicyService.TLS.ServerURI != peertls.PolicyControllerURI || c.PolicyService.TLS.ClientURI != peertls.NotificationsURI {
 		t.Errorf("policy_service was not read: %+v", c.PolicyService)
 	}
-	block := requiredFile[strings.Index(requiredFile, "policy_service:"):]
-	for name, file := range map[string]string{
-		"no block":         strings.Replace(requiredFile, block, "", 1),
-		"no target":        strings.Replace(requiredFile, "  target: test-policy.invalid:8443\n", "", 1),
-		"other client URI": strings.Replace(requiredFile, "client_uri: spiffe://agentplane/notifications", "client_uri: spiffe://agentplane/actions", 1),
-		"other server URI": strings.Replace(requiredFile, "server_uri: spiffe://agentplane/policy-controller", "server_uri: spiffe://agentplane/actions", 1),
-		"no service SVID":  strings.Replace(requiredFile, "    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: spiffe://agentplane/notifications\n", "", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, file); err == nil {
-				t.Fatal("accepted")
-			}
-		})
-	}
+	base, _, _ := strings.Cut(requiredFile, "policy_service:")
+	configtest.CheckPolicyService(t, peertls.NotificationsURI, peertls.ActionsURI, func(t *testing.T, block string) (string, error) {
+		c, err := loadTestConfig(t, base+block)
+		return c.PolicyService.Target, err
+	})
 }
 
 func TestSettingsIgnoreAdditions(t *testing.T) {

@@ -17,8 +17,8 @@ from agentplane.environments.testing.environment_service_process import (
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI, ServiceSPIFFEID
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 
 
 @pytest.fixture
@@ -65,7 +65,7 @@ async def run_policy_controllers(
             api_server.kubeconfig,
             directory,
             stack,
-            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+            database_url=go_postgres_url(url),
             environments_database_url=environments_url,
             environments=environments,
             workload_readers=workload_readers,

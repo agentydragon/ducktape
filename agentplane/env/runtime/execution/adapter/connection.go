@@ -20,10 +20,6 @@ func (e *nativeRequestLimitError) Error() string {
 	return "native execution request exceeds the 1 MiB encoded payload limit before send"
 }
 
-type nativeFrame struct {
-	payload []byte
-}
-
 type connection struct {
 	scope         *executorpb.ExecutionScope
 	id            string
@@ -32,10 +28,9 @@ type connection struct {
 	ws            *websocket.Conn
 	ctx           context.Context
 	cancel        context.CancelFunc
-	done          <-chan struct{}
 	rpcMu         sync.Mutex
 	pendingMu     sync.Mutex
-	pending       chan nativeFrame
+	pending       chan []byte
 	notifications chan []byte
 	calls         chan struct{}
 	terminalMu    sync.Mutex
@@ -67,6 +62,7 @@ func (c *connection) failure() (error, []byte) {
 // read routes JSON-RPC replies to the one serialized request and applies bounded
 // backpressure to notifications consumed by the held OpenSession stream.
 func (c *connection) read() {
+	defer close(c.notifications)
 	defer c.stop()
 	for {
 		kind, payload, err := c.ws.Read(c.ctx)
@@ -92,10 +88,12 @@ func (c *connection) read() {
 				c.fail(errors.New("local exec-server notification omitted method"), payload)
 				return
 			}
-			if !c.queueNotification(payload) {
+			select {
+			case c.notifications <- append([]byte(nil), payload...):
+				continue
+			case <-c.ctx.Done():
 				return
 			}
-			continue
 		}
 		c.pendingMu.Lock()
 		pending := c.pending
@@ -105,20 +103,11 @@ func (c *connection) read() {
 			return
 		}
 		select {
-		case pending <- nativeFrame{payload: append([]byte(nil), payload...)}:
+		case pending <- append([]byte(nil), payload...):
 		default:
 			c.fail(errors.New("native executor sent more than one reply for a request"), payload)
 			return
 		}
-	}
-}
-
-func (c *connection) queueNotification(payload []byte) bool {
-	select {
-	case c.notifications <- append([]byte(nil), payload...):
-		return true
-	case <-c.ctx.Done():
-		return false
 	}
 }
 
@@ -136,7 +125,7 @@ func (c *connection) rpc(requestID, method string, params any, frames *[]*execut
 		return nil, &nativeRequestLimitError{}
 	}
 	*frames = append(*frames, &executorpb.ExecutionNativeFrame{Direction: "request", Payload: payload})
-	reply := make(chan nativeFrame, 1)
+	reply := make(chan []byte, 1)
 	c.pendingMu.Lock()
 	if c.pending != nil {
 		c.pendingMu.Unlock()
@@ -158,8 +147,8 @@ func (c *connection) rpc(requestID, method string, params any, frames *[]*execut
 	}
 	select {
 	case native := <-reply:
-		*frames = append(*frames, &executorpb.ExecutionNativeFrame{Direction: "response", Payload: native.payload})
-		response, err := jsonrpc.Parse(native.payload)
+		*frames = append(*frames, &executorpb.ExecutionNativeFrame{Direction: "response", Payload: native})
+		response, err := jsonrpc.Parse(native)
 		if err != nil {
 			wrapped := fmt.Errorf("decode local exec-server RPC reply: %w", err)
 			c.fail(wrapped, nil)
@@ -182,7 +171,7 @@ func (c *connection) rpc(requestID, method string, params any, frames *[]*execut
 	case <-c.ctx.Done():
 		select {
 		case native := <-reply:
-			*frames = append(*frames, &executorpb.ExecutionNativeFrame{Direction: "response", Payload: native.payload})
+			*frames = append(*frames, &executorpb.ExecutionNativeFrame{Direction: "response", Payload: native})
 		default:
 		}
 		err, _ := c.failure()

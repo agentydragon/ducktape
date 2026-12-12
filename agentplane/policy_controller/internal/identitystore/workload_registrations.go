@@ -390,23 +390,11 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 }
 
 func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	rows, err := tx.QueryContext(ctx, `SELECT namespace || '/' || name FROM workload_registration
+	names, err := postgres.QueryColumn[string](ctx, tx, `SELECT namespace || '/' || name FROM workload_registration
 		WHERE NOT revoked AND subject_identity_name = $1
 		AND (subject_identity_uid IS NULL OR subject_identity_uid = $2)
 		ORDER BY namespace, name`, name, uid)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return err
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	if len(names) != 0 {

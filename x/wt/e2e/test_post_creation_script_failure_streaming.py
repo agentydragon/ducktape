@@ -28,9 +28,10 @@ def test_post_creation_script_failure_is_streamed_and_nonzero(failing_env, wtcli
     name = "hooked-fail"
     result = cli.sh_c(name, timeout=timedelta(seconds=20.0))
     assert result.returncode != 0
-    assert "hello from setup" in (result.stdout or "") + (result.stderr or "")
-    assert "setup error" in (result.stdout or "") + (result.stderr or "")
-    assert "Post-creation script failed" in (result.stdout or "") + (result.stderr or "")
+    output = result.stdout + result.stderr
+    assert output.count("hello from setup") == 1
+    assert output.count("setup error") == 1
+    assert "Post-creation script failed with exit code 42" in output
     wt_path = Path(repo) / "worktrees" / name
     assert wt_path.exists()
 

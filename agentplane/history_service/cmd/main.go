@@ -75,6 +75,16 @@ func openDatabase(ctx context.Context, databaseURL string, connections int) (*sq
 	return db, nil
 }
 
+// Inventory and settlement need only the database secret. Compaction also loads
+// the deployed packing profile and identifies itself as history-repack.
+func openMaintenanceDatabase(ctx context.Context) (*sql.DB, error) {
+	databaseURL, err := requiredDatabaseURL()
+	if err != nil {
+		return nil, err
+	}
+	return openDatabase(ctx, databaseURL, 2)
+}
+
 func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, connections int, applicationName string) (*sql.DB, error) {
 	target, err := url.Parse(databaseURL)
 	if err != nil {
@@ -276,24 +286,19 @@ func main() {
 		}
 		return
 	}
+	c, err := loadConfig()
+	if err != nil {
+		slog.Error("invalid History Service configuration", "error", err)
+		os.Exit(2)
+	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
-		c, err := loadConfig()
-		if err != nil {
-			slog.Error("invalid History Service configuration", "error", err)
-			os.Exit(2)
-		}
-		_, err = migrate.RunOnly(ctx, os.Args[1:], settingPrefix+"DATABASE_URL", migrations.Up,
+		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Up,
 			migrate.WithMigrationTimeout(seconds(c.MigrationTimeoutSeconds)))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)
 			os.Exit(1)
 		}
 		return
-	}
-	c, err := loadConfig()
-	if err != nil {
-		slog.Error("invalid History Service configuration", "error", err)
-		os.Exit(2)
 	}
 	shutdownTracing, err := observability.Init(ctx, "history-service")
 	if err != nil {

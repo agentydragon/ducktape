@@ -82,6 +82,8 @@ def _config() -> runner_config.Config:
             runner_config.Runner(
                 executor="kubernetes",
                 clone_url=_GITLAB_URL,
+                # Matches the manager's `concurrent`, so a pipeline's jobs start together.
+                request_concurrency=4,
                 environment=[f"{name}={value}" for name, value in _ENVIRONMENT.items()],
                 # Bazel test output on failure exceeds the 4 MiB default.
                 output_limit=16384,
@@ -106,13 +108,31 @@ def _config() -> runner_config.Config:
                     service_memory_limit="1Gi",
                     # Not overridable from `.gitlab-ci.yml`: the relay admits job Pods by this label.
                     pod_labels=JOB_PODS.selector,
-                    # As on haku-ci: a job may run on a roaming laptop; one lost with it is retried.
-                    # Control planes keep their NoSchedule taint.
+                    # Prefer hil-ovh, beside GitLab and the registry; home and roaming nodes are
+                    # overflow (README, Placement). Control planes keep their NoSchedule taint.
                     node_tolerations={
                         f"{node_scheduling.ROAMING_TOLERATION.key}={node_scheduling.ROAMING_TOLERATION.value}": str(
                             node_scheduling.ROAMING_TOLERATION.effect
                         )
                     },
+                    affinity=runner_config.Affinity(
+                        node_affinity=runner_config.NodeAffinity(
+                            preferred_during_scheduling_ignored_during_execution=[
+                                runner_config.PreferredSchedulingTerm(
+                                    weight=100,
+                                    preference=runner_config.NodeSelectorTerm(
+                                        match_expressions=[
+                                            runner_config.NodeSelectorRequirement(
+                                                key=node_scheduling.ZONE_LABEL,
+                                                operator="In",
+                                                values=[node_scheduling.HIL_OVH_ZONE],
+                                            )
+                                        ]
+                                    ),
+                                )
+                            ]
+                        )
+                    ),
                     pod_security_context=runner_config.PodSecurityContext(
                         run_as_non_root=True, run_as_user=_JOB_UID, run_as_group=_JOB_UID, fs_group=_JOB_UID
                     ),

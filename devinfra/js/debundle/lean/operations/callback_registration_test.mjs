@@ -67,6 +67,9 @@ test("one successful startup misses a write moved ahead of callback registration
   for (const [mode, expected, reordered] of [
     ["later", { immediate: undefined, after: 1 }, { immediate: undefined, after: 1 }],
     ["now", { immediate: 0, after: 1 }, { immediate: 1, after: 1 }],
+    // Both startups succeed and the synchronous callback returns 7 in both.
+    // Only the retained call reveals which write happened last.
+    ["write", { immediate: 7, after: 8 }, { immediate: 7, after: 7 }],
     ["throw", { immediate: undefined, after: 0 }, { immediate: undefined, after: 1 }],
   ]) {
     assert.deepEqual(await observe(fixture, mode), expected, `original: ${mode}`);

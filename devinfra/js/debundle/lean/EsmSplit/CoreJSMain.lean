@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.LinkedInputCensus
-import EsmSplit.CoreJS.Run
-import EsmSplit.ESTree.Decode
+module
+
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.LinkedInputCensus
+public import EsmSplit.CoreJS.Run
+public import EsmSplit.ESTree.Decode
+
+public section
 
 /-- Replay uses the recorded Node host; the census defaults to the empty production profile. -/
 def main (args : List String) : IO UInt32 := do

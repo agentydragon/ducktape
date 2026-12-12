@@ -23,8 +23,8 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     policy_controller,
 )
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 
 
 @asynccontextmanager
@@ -55,7 +55,7 @@ async def egress_policy_controller(
                 policy_namespace=namespace,
                 directory=directory / f"policy-controller-{namespace}",
                 client_uris=LAUNCHED_SERVICE_URIS,
-                database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+                database_url=go_postgres_url(url),
                 workload_issuer="test-workload-issuer",
                 workload_namespaces={workload_namespace},
                 workload_reader_namespaces={EGRESS_PROXY_URI: {workload_namespace}},

@@ -267,7 +267,7 @@ class RunnerGateway(Construct):
         ]
         outbound = [
             cilium.dns_egress(),
-            database.egress(namespace),
+            database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),

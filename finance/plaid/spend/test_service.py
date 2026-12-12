@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 import asyncpg
 import httpx
 import pytest
-import pytest_asyncio
 import pytest_bazel
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -126,7 +125,7 @@ def test_excluded_flows_keep_categories_and_uncategorized_rows() -> None:
     assert summarize_excluded_flows([]) == []
 
 
-@pytest_asyncio.fixture
+@pytest.fixture
 async def connection(postgres_url: str) -> AsyncGenerator[asyncpg.Connection]:
     conn = await asyncpg.connect(postgres_url)
     try:

@@ -48,6 +48,29 @@ class Volumes(BaseModel):
     empty_dir: list[EmptyDirVolume]
 
 
+class NodeSelectorRequirement(BaseModel):
+    key: str
+    operator: str
+    values: list[str]
+
+
+class NodeSelectorTerm(BaseModel):
+    match_expressions: list[NodeSelectorRequirement]
+
+
+class PreferredSchedulingTerm(BaseModel):
+    weight: int
+    preference: NodeSelectorTerm
+
+
+class NodeAffinity(BaseModel):
+    preferred_during_scheduling_ignored_during_execution: list[PreferredSchedulingTerm]
+
+
+class Affinity(BaseModel):
+    node_affinity: NodeAffinity
+
+
 class Kubernetes(BaseModel):
     namespace: str
     image: str = Field(description="The job image when `.gitlab-ci.yml` names none.")
@@ -67,6 +90,7 @@ class Kubernetes(BaseModel):
     service_memory_limit: str
     pod_labels: dict[str, str]
     node_tolerations: dict[str, str] = Field(description='`"key=value" = "Effect"` pairs.')
+    affinity: Affinity
     pod_security_context: PodSecurityContext
     build_container_security_context: ContainerSecurityContext
     helper_container_security_context: ContainerSecurityContext
@@ -77,6 +101,9 @@ class Kubernetes(BaseModel):
 class Runner(BaseModel):
     executor: str
     clone_url: str
+    request_concurrency: int = Field(
+        description="Concurrent job requests to GitLab. At 1, one long poll blocks pickup of further queued jobs."
+    )
     environment: list[str] = Field(description="`NAME=value` entries set in every job.")
     output_limit: int = Field(description="Job log cap in KiB.")
     kubernetes: Kubernetes

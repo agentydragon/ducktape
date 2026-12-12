@@ -63,6 +63,9 @@ func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.Ma
 			&egressapi.EgressCredential{}, credential, func(obj *egressapi.EgressCredential) *egressapi.EgressCredentialSpec { return &obj.Spec }); err != nil {
 			return err
 		}
+		if err := tx.PinPolicySetCredentials(&spec, nil); err != nil {
+			return err
+		}
 		return reconcileAccountUse(tx, account, r.PolicyNamespace, name, identitystore.Set, PolicySetConflict,
 			&policyapi.PolicySet{}, spec, func(obj *policyapi.PolicySet) *policyapi.PolicySetSpec { return &obj.Spec })
 	})

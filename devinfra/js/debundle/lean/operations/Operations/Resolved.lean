@@ -1,5 +1,6 @@
 import Lean.Util.SCC
 import Operations.Graph
+import Operations.Placement
 import EsmSplit.Bundle
 import EsmSplit.ResolverExport
 
@@ -92,20 +93,6 @@ def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit :=
     throw { category := .duplicateName
             reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
               ", ".intercalate (names.reverse.map (s!"`{·}`")) }
-
-/-- An authored import refers to one owner in this chunk or another chunk. -/
-inductive ImportEntry where
-  | module (owner : String)
-  | chunk (id : String)
-  | qualified (id owner : String)
-  deriving BEq
-
-structure Placement where
-  ownership : EsmSplit.ResolvedOwnership
-  members : Array (List (String × String))
-  imports : List (String × List ImportEntry)
-  /-- Exact requests of the original chunk after extraction, including side-effect imports. -/
-  chunkImports : Option (List ImportEntry) := none
 
 structure ChunkPlacement where
   chunk : String

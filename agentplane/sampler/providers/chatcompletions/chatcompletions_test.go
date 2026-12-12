@@ -15,13 +15,17 @@ import (
 )
 
 type observationSink struct {
+	batches  []int
 	events   []*eventpb.Event
 	progress []bool
 }
 
-func (s *observationSink) Record(_ context.Context, _ protocol.ProviderEvidence, semanticProgress bool, events ...*eventpb.Event) error {
-	s.events = append(s.events, events...)
-	s.progress = append(s.progress, semanticProgress)
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	s.batches = append(s.batches, len(records))
+	for _, r := range records {
+		s.events = append(s.events, r.Observations...)
+		s.progress = append(s.progress, r.SemanticProgress)
+	}
 	return nil
 }
 
@@ -44,7 +48,7 @@ func TestStreamingReasoningObservations(t *testing.T) {
 		sink := &observationSink{}
 		callbacks := 0
 		hooks := protocol.ProviderHooks{Progress: func() error {
-			if len(sink.progress) == 0 || !sink.progress[len(sink.progress)-1] {
+			if !slices.Equal(sink.batches, []int{len(frames)}) {
 				t.Fatal("idle callback ran before evidence with semantic progress was recorded")
 			}
 			callbacks++

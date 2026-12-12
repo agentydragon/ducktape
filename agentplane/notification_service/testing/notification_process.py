@@ -17,9 +17,9 @@ import grpc
 from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import NOTIFICATIONS_URI
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, workload_uri
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from util.db_url import render_postgresql_url
 
 _SERVICE_BINARY = "ducktape/agentplane/notification_service/cmd/notification-service_/notification-service"
 _DRIVER_BINARY = "ducktape/agentplane/notification_service/testing/process_contract_test_/process_contract_test"
@@ -63,7 +63,7 @@ async def notification_process(
     if missing:
         raise FileNotFoundError(f"Notification process runfiles are missing: {', '.join(missing)}")
 
-    go_database_url = render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
+    go_database_url = go_postgres_url(database_url)
     migration_log = undeclared_outputs_dir() / f"notification-migrate-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, service_binary, go_database_url, migration_log)
 

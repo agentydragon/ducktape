@@ -182,12 +182,14 @@ async def launcher_drives_only_the_sandbox_it_launched(
             binding_sets={f"{name}.launcher": {f"{name}.launcher"}},
         )
 
+        launcher_identity = await get_identity(cluster, launcher_view.identity_name)
         launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
         assert json_format.MessageToDict(launcher_binding.spec.subject) == {
-            "identity": {"name": launcher_view.identity_name}
+            "identity": {"name": launcher_view.identity_name, "uid": launcher_identity.uid}
         }
         assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
         launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
+        assert dict(launcher_binding.spec.policy_set_uids) == {f"{name}.launcher": launcher_set.identity.uid}
         assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
             {
                 "type": ACTION_RULE_TYPE,
@@ -210,7 +212,9 @@ async def launcher_drives_only_the_sandbox_it_launched(
         identity_binding = one(
             binding for binding in bindings if binding.labels.get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
-        assert json_format.MessageToDict(identity_binding.spec.subject) == {"identity": {"name": name}}
+        assert json_format.MessageToDict(identity_binding.spec.subject) == {
+            "identity": {"name": name, "uid": launched_identity.uid}
+        }
         assert list(identity_binding.spec.policy_sets) == sorted(LAUNCH_DEFAULT_POLICY_SETS)
 
         session_id = str(uuid4())

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -189,6 +190,21 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return nil
 	}
 	return atStartupStage("service_runtime", err)
+}
+
+// Journal commands use one connection and must not log credentials from a driver error.
+func openJournalDatabase(ctx context.Context) (*sql.DB, error) {
+	databaseURL := os.Getenv(samplerDatabaseURLEnv)
+	if databaseURL == "" {
+		return nil, fmt.Errorf("%s is required", samplerDatabaseURLEnv)
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	db, err := postgres.Open(connectCtx, databaseURL, 1, 1)
+	if err != nil {
+		return nil, fmt.Errorf("open sampler database: %v", safeErrorType(err))
+	}
+	return db, nil
 }
 
 func main() {

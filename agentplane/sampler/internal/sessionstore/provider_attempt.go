@@ -45,16 +45,22 @@ func (s *Store) validateProviderFailure(failure ProviderAttemptFailure) error {
 }
 
 func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, session *Session,
-	policy ProviderAttemptPolicy, stepID string, previousID *string, number, budget int,
+	policy ProviderAttemptPolicy, previous *ProviderAttempt,
 ) error {
-	if err := policy.validate(); err != nil || number <= 0 || budget < number || budget > math.MaxInt16 {
+	stepID, number := id, 1
+	var previousID *string
+	if previous != nil {
+		stepID, number = previous.StepID, previous.Number+1
+		previousID = &previous.IntentID
+	}
+	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(
 		id,conversation_id,generation,effect_kind,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
 		provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
 		VALUES($1,$2,$3,$11,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
-		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
+		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
 	return err
 }
 
@@ -175,35 +181,34 @@ const providerAttemptColumns = `id::text,provider_step_id::text,COALESCE(previou
 	COALESCE(COALESCE(provider_failure_class,'')='transient' AND provider_retry_not_before<=clock_timestamp() AND provider_attempt_no<provider_attempt_budget,FALSE),
 	GREATEST(COALESCE(EXTRACT(EPOCH FROM (provider_retry_not_before-clock_timestamp())),0),0),request_json,result_json`
 
-func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
+func scanProviderAttempt(row rowScanner) (*ProviderAttempt, IntentPayload, error) {
 	var attempt ProviderAttempt
 	var kind, failureClass, retrySuppressed string
-	var number, budget int
 	var retryInSeconds float64
 	var requestWire, resultWire []byte
-	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &number, &budget,
+	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &attempt.Number, &attempt.Budget,
 		&attempt.Generation, &attempt.Expired, &failureClass, &retrySuppressed,
 		&attempt.Retryable, &attempt.Ready, &retryInSeconds, &requestWire, &resultWire); err != nil {
-		return nil, err
+		return nil, IntentPayload{}, err
 	}
-	attempt.Kind, attempt.FailureClass, attempt.Number, attempt.Budget = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass), number, budget
+	attempt.Kind, attempt.FailureClass = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass)
 	attempt.RetrySuppressed = ProviderRetrySuppression(retrySuppressed)
 	attempt.RetryIn = time.Duration(retryInSeconds * float64(time.Second))
 	var request IntentPayload
 	if err := json.Unmarshal(requestWire, &request); err != nil {
-		return nil, err
+		return nil, IntentPayload{}, err
 	}
 	if len(resultWire) != 0 && (attempt.FailureClass != "" || attempt.RetrySuppressed != "") {
 		var result struct {
 			FailureReason string `json:"failure_reason"`
 		}
 		if err := json.Unmarshal(resultWire, &result); err != nil {
-			return nil, err
+			return nil, IntentPayload{}, err
 		}
 		attempt.FailureReason = result.FailureReason
 	}
 	attempt.ProviderRequest = request.ProviderRequest
-	return &attempt, nil
+	return &attempt, request, nil
 }
 
 func sameJSONValue(left, right []byte) bool {
@@ -213,6 +218,161 @@ func sameJSONValue(left, right []byte) bool {
 	}
 	rightCanonical, err := jsonwire.Canonical(right)
 	return err == nil && bytes.Equal(leftCanonical, rightCanonical)
+}
+
+// ProviderAdvanceState is the lightweight, owner-fenced state needed before a normal
+// Session advance can load its retained conversation. A live cell is unusable when
+// the runtime is unavailable or the cell belongs to another owner generation.
+type ProviderAdvanceState struct {
+	API                        protocol.APIStyle
+	Stopped                    bool
+	Pending                    *PendingIntent
+	Current                    *ProviderAttempt
+	Frontier                   *ProviderAttempt
+	LiveCellsPresent           bool
+	LiveCellGenerationMismatch bool
+}
+
+// CheckLiveCells preserves the host-availability and generation checks used by CheckLiveCells
+// without loading every execution handle into memory.
+func (state *ProviderAdvanceState) CheckLiveCells(runtimeAvailable bool) error {
+	if state.LiveCellsPresent && (!runtimeAvailable || state.LiveCellGenerationMismatch) {
+		return &protocol.UnknownEffectError{Reason: "live JavaScript cell lost its host; automatic replay and V8 recovery are unsafe"}
+	}
+	return nil
+}
+
+// ProviderAdvanceReadError marks failures reading a pending provider attempt or recovery
+// frontier. The runtime defers these failures so it does not settle unrelated work.
+type ProviderAdvanceReadError struct{ Cause error }
+
+func (e *ProviderAdvanceReadError) Error() string { return e.Cause.Error() }
+func (e *ProviderAdvanceReadError) Unwrap() error { return e.Cause }
+
+// ProviderAdvanceState reads the provider attempt, recovery frontier, and live-cell
+// host check under one owner-fenced transaction. It reads only the conversation and
+// Session headers; callers load the retained context only when they need to advance.
+func (s *Store) ProviderAdvanceState(ctx context.Context, owner Owner, sessionID string) (*ProviderAdvanceState, error) {
+	var state ProviderAdvanceState
+	err := s.transaction(ctx, "sampler.provider_advance_state", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		return state.read(ctx, tx, owner, sessionID, conversation)
+	})
+	return &state, err
+}
+
+// Advance contains the decision inputs for one subscribed turn step. Interrupts
+// take priority over recovery. Only an ordinary step needs the retained contexts.
+type Advance struct {
+	ProviderAdvanceState
+	Interrupts   []string
+	Conversation *Conversation
+}
+
+// ReadAdvance holds the conversation fence across the interrupt probe, recovery
+// checks and context read. Every eventual dispatch still checks interrupts and
+// pending work again under its own fence.
+func (s *Store) ReadAdvance(ctx context.Context, owner Owner, sessionID string, runtimeAvailable bool) (*Advance, error) {
+	var step Advance
+	err := s.transaction(ctx, "sampler.read_advance", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		step.Interrupts, err = pendingInterrupts(ctx, tx, owner)
+		if err != nil || len(step.Interrupts) != 0 {
+			step.Pending = conversation.Pending
+			return err
+		}
+		if err := step.read(ctx, tx, owner, sessionID, conversation); err != nil {
+			return err
+		}
+		// A retry must first pass its own eligibility checks. Abandonment can
+		// change the persisted state before recovery reads its context.
+		if step.Pending != nil || step.Stopped || step.Frontier != nil || step.CheckLiveCells(runtimeAvailable) != nil {
+			return nil
+		}
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
+		}
+		step.Conversation = conversation
+		return nil
+	})
+	return &step, err
+}
+
+func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string, conversation *Conversation) error {
+	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	var (
+		conversationID string
+		activeCommand  sql.NullString
+		sessionBlocked bool
+	)
+	err := tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,blocked
+			FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(
+		&conversationID, &activeCommand, &sessionBlocked,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &ProviderAdvanceReadError{Cause: protocol.ErrMissing}
+	}
+	if err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	if conversationID != owner.ConversationID {
+		return protocol.ErrPrecondition
+	}
+	state.API, state.Stopped = conversation.API, conversation.Stopped
+	state.Pending = conversation.Pending
+
+	if conversation.Pending != nil && (conversation.Pending.Kind == PendingIntentSampling || conversation.Pending.Kind == PendingIntentCompaction) {
+		state.Current, err = scanCurrentProviderAttempt(ctx, tx, owner, conversation.Pending)
+		if err != nil {
+			return &ProviderAdvanceReadError{Cause: err}
+		}
+	}
+	state.Frontier, err = scanProviderRecoveryFrontier(ctx, tx, owner, sessionID, activeCommand, sessionBlocked, conversation.Pending, state.Stopped)
+	if err != nil {
+		return &ProviderAdvanceReadError{Cause: err}
+	}
+	return tx.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live'), EXISTS(
+			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2)`,
+		owner.ConversationID, owner.Generation).Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch)
+}
+
+func scanCurrentProviderAttempt(ctx context.Context, tx *sql.Tx, owner Owner, pending *PendingIntent) (*ProviderAttempt, error) {
+	attempt, _, err := scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND result_json IS NULL AND effect_kind=$3`,
+		pending.ID, owner.ConversationID, string(pending.Kind)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, protocol.ErrPrecondition
+	}
+	return attempt, err
+}
+
+func scanProviderRecoveryFrontier(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string, activeCommand sql.NullString,
+	sessionBlocked bool, pending *PendingIntent, stopped bool,
+) (*ProviderAttempt, error) {
+	if pending != nil || stopped || sessionBlocked || !activeCommand.Valid {
+		return nil, nil
+	}
+	attempt, _, err := scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		FROM sampler_intent i WHERE i.conversation_id=$1 AND i.provider_command_id=$2
+			AND i.provider_result_status='abandoned'
+			AND (i.provider_failure_class IS NOT NULL OR i.provider_retry_suppression='host_loss')
+			AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
+			AND NOT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$3 AND result_json IS NULL)
+			AND EXISTS(SELECT 1 FROM sampler_command WHERE session_id=$4 AND id=$2 AND outcome=$5)
+		ORDER BY i.id LIMIT 1`, owner.ConversationID, activeCommand.String, owner.Generation, sessionID, samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return attempt, err
 }
 
 // CurrentProviderAttempt exposes the exact pending sampling/compaction intent, including its
@@ -236,12 +396,7 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 		if session.ConversationID != owner.ConversationID {
 			return protocol.ErrPrecondition
 		}
-		attempt, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND result_json IS NULL AND effect_kind=$3`,
-			conversation.Pending.ID, owner.ConversationID, string(conversation.Pending.Kind)))
-		if errors.Is(err, sql.ErrNoRows) {
-			return protocol.ErrPrecondition
-		}
+		attempt, err = scanCurrentProviderAttempt(ctx, tx, owner, conversation.Pending)
 		return err
 	})
 	return attempt, err
@@ -263,35 +418,14 @@ func (s *Store) ProviderRecoveryFrontier(ctx context.Context, owner Owner, sessi
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || conversation.Pending != nil || conversation.Stopped || session.Blocked {
+		if session.ConversationID != owner.ConversationID {
 			return nil
 		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if errors.Is(err, protocol.ErrMissing) {
-			return nil
+		var activeCommand sql.NullString
+		if session.ActiveCommand != nil {
+			activeCommand = sql.NullString{String: *session.ActiveCommand, Valid: true}
 		}
-		if err != nil {
-			return err
-		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return nil
-		}
-		var interrupted bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL)`, owner.ConversationID, owner.Generation).Scan(&interrupted); err != nil {
-			return err
-		}
-		if interrupted {
-			return nil
-		}
-		attempt, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM sampler_intent i WHERE i.conversation_id=$1 AND i.provider_command_id=$2
-				AND i.provider_result_status='abandoned'
-				AND (i.provider_failure_class IS NOT NULL OR i.provider_retry_suppression='host_loss')
-				AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
-			ORDER BY i.id LIMIT 1`, owner.ConversationID, *session.ActiveCommand))
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
+		attempt, err = scanProviderRecoveryFrontier(ctx, tx, owner, session.ID, activeCommand, session.Blocked, conversation.Pending, conversation.Stopped)
 		return err
 	})
 	return attempt, err
@@ -434,6 +568,20 @@ func lockProviderResumption(ctx context.Context, tx *sql.Tx, owner Owner, kind P
 	return conversation, nil
 }
 
+func requireResumableProviderCommand(ctx context.Context, tx *sql.Tx, session *Session) error {
+	if session.ActiveCommand == nil || session.Blocked {
+		return protocol.ErrPrecondition
+	}
+	accepted, err := commandAccepted(ctx, tx, session.ID, *session.ActiveCommand)
+	if err != nil {
+		return err
+	}
+	if !accepted {
+		return protocol.ErrPrecondition
+	}
+	return nil
+}
+
 func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousIntentID string, original protocol.Context, kind PendingIntentKind,
 	policy ProviderAttemptPolicy,
 ) (string, []byte, error) {
@@ -451,18 +599,11 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		if session.ActiveCommand == nil || session.Blocked {
-			return protocol.ErrPrecondition
-		}
-		command, err := commandFor(ctx, tx, session.ID, *session.ActiveCommand)
-		if err != nil {
+		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {
 			return err
 		}
-		if command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED {
-			return protocol.ErrPrecondition
-		}
 		var predecessor *ProviderAttempt
-		predecessor, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
+		predecessor, request, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.provider_result_status='abandoned'
 				AND i.provider_retry_not_before<=clock_timestamp() AND i.provider_attempt_no<i.provider_attempt_budget
 				AND i.provider_command_id=$3
@@ -476,13 +617,6 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		}
 		if predecessor.Kind != kind || predecessor.Budget != policy.Budget {
 			return protocol.ErrPrecondition
-		}
-		var requestWire []byte
-		if err := tx.QueryRowContext(ctx, `SELECT request_json FROM sampler_intent WHERE id=$1`, previousIntentID).Scan(&requestWire); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(requestWire, &request); err != nil {
-			return err
 		}
 		if request.Kind != kind || request.ProviderRequest == nil || request.API != conversation.API {
 			return protocol.ErrPrecondition
@@ -511,8 +645,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		attemptNo := predecessor.Number + 1
-		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor.StepID, &previousIntentID, attemptNo, predecessor.Budget); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

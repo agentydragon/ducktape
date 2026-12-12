@@ -123,20 +123,6 @@ type RecordedSession struct {
 	Position  uint64
 }
 
-type Observation struct {
-	Cursor uint64
-	Kind   historypb.EventKind
-}
-
-type CursorRange struct{ First, Last uint64 }
-
-type ObservationPage struct {
-	LastCursor   uint64
-	Observations []Observation
-	// Settled holds the settled and removed cursor ranges intersecting the page's window.
-	Settled []CursorRange
-}
-
 type SequenceRead struct {
 	Sequence  uint64
 	NextEntry *eventlogpb.EventEntry
@@ -746,14 +732,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if len(page.Entries) == limit {
 			removalWindowEnd = through
 		}
-		removed, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
+		page.Removed, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM session_event_removed_range
 			WHERE session_id = $1 AND first_cursor <= $3 AND last_cursor > $2 ORDER BY first_cursor`,
 			sessionID, afterCursor, removalWindowEnd)
 		if err != nil {
 			return err
-		}
-		for _, cursorRange := range removed {
-			page.Removed = append(page.Removed, &historypb.CursorRange{First: cursorRange.First, Last: cursorRange.Last})
 		}
 		if feedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
@@ -762,6 +745,19 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		return nil
 	})
 	return page, err
+}
+
+// visibleLastCursor scopes the read and fixes its upper bound in the same snapshot.
+// An inaccessible Session is indistinguishable from an absent one.
+func (s *Store) visibleLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
+	var last uint64
+	predicate, scopeArgs := s.sessionPredicate("h", 2)
+	args := append([]any{sessionID}, scopeArgs...)
+	err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
+	}
+	return last, err
 }
 
 // ReadSequences reads the next retained entry at each sequence from one retained-history snapshot,
@@ -777,15 +773,10 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	}
 	var page SequenceReadPage
 	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		args := append([]any{sessionID}, scopeArgs...)
-		if err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&page.LastCursor); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-			}
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
-
 		page.Reads = make([]SequenceRead, len(sequences))
 		var retained []int64
 		var retainedIndexes []int
@@ -943,15 +934,15 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	return settlements, rows.Err()
 }
 
-func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]CursorRange, error) {
+func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]*historypb.CursorRange, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ranges []CursorRange
+	var ranges []*historypb.CursorRange
 	for rows.Next() {
-		var cursorRange CursorRange
+		cursorRange := &historypb.CursorRange{}
 		if err := rows.Scan(&cursorRange.First, &cursorRange.Last); err != nil {
 			return nil, err
 		}
@@ -962,74 +953,64 @@ func readRanges(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]C
 
 // ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Sandboxes.
 // Neither bound selects the tail; observations ascend by cursor.
-func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (ObservationPage, error) {
+func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (*historypb.ReadSessionObservationsResponse, error) {
 	if limit < 1 || limit > 200 || (before != nil && after != nil) ||
 		(before != nil && *before > math.MaxInt64) || (after != nil && *after > math.MaxInt64) {
-		return ObservationPage{}, invalid("observation page")
+		return nil, invalid("observation page")
 	}
-	var page ObservationPage
+	page := &historypb.ReadSessionObservationsResponse{}
 	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		scopeArguments := append([]any{sessionID}, scopeArgs...)
-		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, scopeArguments...).Scan(&page.LastCursor)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-		}
-		if err != nil {
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
+		// Both queries use the same (lowCursor, highCursor] window.
 		lowCursor, highCursor := uint64(0), page.LastCursor
 		if after != nil {
 			lowCursor = *after
 		}
 		if before != nil {
 			if *before == 0 {
-				highCursor = 0
-			} else {
-				highCursor = min(highCursor, *before-1)
+				return nil
 			}
+			highCursor = min(highCursor, *before-1)
+		}
+		if lowCursor >= highCursor {
+			return nil
 		}
 		references, err := eventReferences(ctx, tx, sessionID, lowCursor, highCursor, nil, limit, after == nil)
 		if err != nil {
 			return err
 		}
 		for _, reference := range references {
-			page.Observations = append(page.Observations, Observation{Cursor: reference.cursor, Kind: reference.kind})
+			page.Observations = append(page.Observations, &historypb.SessionObservation{Cursor: reference.cursor, Kind: reference.kind})
 		}
 		if after == nil {
 			slices.Reverse(page.Observations)
 		}
-		// The window runs from the requested bound to the far end of what was returned, or for a short
-		// page forward to the end of the prefix, where the last cursors may be removed ones. Signed
-		// because a window below the first cursor is empty rather than wrapped.
-		observations, last := page.Observations, int64(page.LastCursor)
-		var low, high int64
-		if after != nil {
-			low, high = int64(*after)+1, last
-			if len(observations) == limit {
-				high = int64(observations[limit-1].Cursor)
-			}
-		} else {
-			high = last
-			if before != nil {
-				high = min(last, int64(*before)-1)
-			}
-			low = high + 1
-			if len(observations) > 0 {
-				low = int64(observations[0].Cursor)
+		// Only a full page stops at the last observation reached in the
+		// requested direction. A short page also covers any leading or trailing
+		// gaps, even when every entry in the window was removed.
+		if len(page.Observations) == limit {
+			if after == nil {
+				lowCursor = page.Observations[0].Cursor - 1
+			} else {
+				highCursor = page.Observations[limit-1].Cursor
 			}
 		}
-		ranges, err := readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
+		page.Settled, err = readRanges(ctx, tx, `SELECT first_cursor, last_cursor FROM (
 				SELECT first_cursor, last_cursor FROM session_event_settled_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3
 				UNION ALL
 				SELECT first_cursor, last_cursor FROM session_event_removed_range
-					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $3) ranges
-			ORDER BY first_cursor, last_cursor`, sessionID, high, low)
-		page.Settled = ranges
+					WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor > $3) ranges
+			ORDER BY first_cursor, last_cursor`, sessionID, highCursor, lowCursor)
 		return err
 	})
-	return page, err
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
 }
 
 // observationNumber stores the Event.observation field number for FollowSession's indexed reads.
