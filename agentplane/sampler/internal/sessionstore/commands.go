@@ -60,19 +60,14 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			if err := objects.Save(); err != nil {
 				return err
 			}
-			text := payload.GetSubmitInput().GetText()
-			if err := conversation.appendUserCommand(next.ID, text); err != nil {
+			input := userInput{commandID: next.ID, text: payload.GetSubmitInput().GetText()}
+			if err := conversation.appendUserCommand(input.commandID, input.text); err != nil {
 				return err
 			}
 			conversation.Stopped = false
 			session.ActiveTurn = &next.ID
 			session.ActiveCommand = &next.ID
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
-				HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
-					HarnessMessageId: next.ID,
-					Text:             text, OriginCommandIds: []string{next.ID}, TurnId: next.ID,
-				},
-			}}); err != nil {
+			if _, err := s.appendEvent(ctx, tx, session, input.confirmation(next.ID)); err != nil {
 				return err
 			}
 			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{
@@ -130,47 +125,58 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 	return next, err
 }
 
+type userInput struct {
+	commandID string
+	text      string
+}
+
+func (input userInput) confirmation(turnID string) *eventpb.Event {
+	return &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
+		HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
+			HarnessMessageId: input.commandID, Text: input.text, OriginCommandIds: []string{input.commandID}, TurnId: turnID,
+		},
+	}}
+}
+
 // steeringInputs returns the queued SubmitInput commands at the head of the session's queue, in
 // admission order, that can join its active input turn. Other queued commands keep their order: input
 // admitted after one waits for a later turn. A pending interrupt of the turn takes precedence.
-func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]*Command, []*commandpb.SubmitInput, error) {
+func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]userInput, error) {
 	if session.ActiveTurn == nil || session.ActiveCommand == nil || *session.ActiveCommand != *session.ActiveTurn {
-		return nil, nil, nil
+		return nil, nil
 	}
 	var interrupting bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
 		conversation.ID, conversation.Generation, *session.ActiveTurn).Scan(&interrupting); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if interrupting {
-		return nil, nil, nil
+		return nil, nil
 	}
 	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
-	var commands []*Command
-	var inputs []*commandpb.SubmitInput
+	var inputs []userInput
 	for rows.Next() {
 		command, err := scanCommand(rows)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if command.ID == *session.ActiveCommand {
 			continue
 		}
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(command.Payload, payload); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if payload.GetSubmitInput() == nil {
 			break
 		}
-		commands = append(commands, command)
-		inputs = append(inputs, payload.GetSubmitInput())
+		inputs = append(inputs, userInput{commandID: command.ID, text: payload.GetSubmitInput().GetText()})
 	}
-	return commands, inputs, rows.Err()
+	return inputs, rows.Err()
 }
 
 // HasSteeringInput snapshots the live owner, active turn, pending interrupt and first queued command
@@ -248,27 +254,21 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 		if conversation.Pending != nil {
 			return nil
 		}
-		commands, inputs, err := steeringInputs(ctx, tx, conversation, session)
-		if err != nil || len(commands) == 0 {
+		inputs, err := steeringInputs(ctx, tx, conversation, session)
+		if err != nil || len(inputs) == 0 {
 			return err
 		}
 		if err := loadConversationItems(ctx, tx, conversation); err != nil {
 			return err
 		}
-		for index, command := range commands {
-			text := inputs[index].GetText()
-			if err := conversation.appendUserCommand(command.ID, text); err != nil {
+		for _, input := range inputs {
+			if err := conversation.appendUserCommand(input.commandID, input.text); err != nil {
 				return err
 			}
-			if err := setCommandOutcome(ctx, tx, sessionID, command.ID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
+			if err := setCommandOutcome(ctx, tx, sessionID, input.commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
 				return err
 			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
-				HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{
-					HarnessMessageId: command.ID,
-					Text:             text, OriginCommandIds: []string{command.ID}, TurnId: *session.ActiveTurn,
-				},
-			}}); err != nil {
+			if _, err := s.appendEvent(ctx, tx, session, input.confirmation(*session.ActiveTurn)); err != nil {
 				return err
 			}
 		}

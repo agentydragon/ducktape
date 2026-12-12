@@ -2117,7 +2117,10 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
-	admitInput(t, store, session.ID, "steer-a", "steering text")
+	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
+	for _, input := range steering {
+		admitInput(t, store, session.ID, input.commandID, input.text)
+	}
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}, "fixture-account", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -2151,33 +2154,26 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, err := responses.Message("user", "steering text")
-	if err != nil {
-		t.Fatal(err)
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	if len(items) < len(steering) {
+		t.Fatalf("missing steering inputs in transcript: %v", items)
 	}
-	// Stored and freshly built items serialize their keys in different orders.
-	normalized := func(item responses.Item) string {
-		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
-			t.Fatal(err)
-		}
-		encoded, err := json.Marshal(fields)
+	for i, input := range steering {
+		index := len(items) - len(steering) + i
+		expected, err := responses.Message("user", input.text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(encoded)
-	}
-	items := testsupport.ResponsesItems(t, conversation.Transcript)
-	if got, want := normalized(items[len(items)-1]), normalized(expected); got != want {
-		t.Fatalf("last conversation item=%s, want %s", got, want)
-	}
-	if origin := conversation.Transcript.OriginAt(len(items) - 1); origin != (protocol.RecordOrigin{
-		Kind: protocol.RecordOriginUserInput, SourceID: "steer-a",
-	}) {
-		t.Fatalf("steering input did not reference its durable command: %+v", origin)
+		if got, want := wiretest.MustMarshalJSON(t, items[index]), wiretest.MustMarshalJSON(t, expected); !sameJSONValue(got, want) {
+			t.Fatalf("conversation item %d=%s, want %s", index, got, want)
+		}
+		if origin := conversation.Transcript.OriginAt(index); origin != (protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: input.commandID}) {
+			t.Fatalf("steering input %s origin=%+v", input.commandID, origin)
+		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
 		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
 		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
@@ -2189,17 +2185,20 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := false
+	var confirmed []userInput
 	for _, entry := range entries {
-		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil && message.GetHarnessMessageId() == "steer-a" {
-			joined = message.GetTurnId() == "turn-1" && message.GetText() == "steering text"
+		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil {
+			if message.GetTurnId() != "turn-1" || !slices.Equal(message.GetOriginCommandIds(), []string{message.GetHarnessMessageId()}) {
+				t.Fatalf("wrong turn or command for confirmed input: %v", message)
+			}
+			confirmed = append(confirmed, userInput{message.GetHarnessMessageId(), message.GetText()})
 		}
-		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() == "steer-a" {
-			t.Fatal("steering input started its own turn")
+		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
+			t.Fatalf("steering input started its own turn: %v", turn)
 		}
 	}
-	if !joined {
-		t.Fatal("steering input was not confirmed into the active turn")
+	if want := append([]userInput{{"turn-1", "start"}}, steering...); !slices.Equal(confirmed, want) {
+		t.Fatalf("confirmed inputs=%v, want %v", confirmed, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
