@@ -2,7 +2,7 @@ load("@aspect_bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
-load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load(":vitest.bzl", "util_vitest_test")
 
@@ -15,17 +15,9 @@ copy_to_bin(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = ["//util/frontend/transcript:typed_lint_srcs"] + glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
+    extra_srcs = ["//util/frontend/transcript:typed_lint_srcs"],
     visibility = [
         "//agentplane/app/frontend:__pkg__",
         "//ai_session_archive/frontend:__pkg__",

@@ -1,20 +1,12 @@
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//haku/console/frontend:vitest.bzl", "haku_vitest_test")
 
 package(default_visibility = ["//visibility:public"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//haku/console/frontend:__pkg__"],
 )
 
