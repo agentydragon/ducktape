@@ -282,6 +282,43 @@ def build_dashboard() -> dashboard.Dashboard:
                 "{{phase}}",
             ),
         )
+    chart(
+        26,
+        "Turn checkpoint lookups · 5 min",
+        "short",
+        "Estimated lookups by checkpoint source and outcome. Empty means no checkpoint was available. "
+        "Reload counts attempts to read from PostgreSQL, including failures. A turn can have several lookups.",
+        (
+            f"sum by (source, outcome) (increase(sampler_turn_checkpoint_lookups_total{{{_JOB}}}[5m]))",
+            "{{source}} · {{outcome}}",
+        ),
+    )
+    completions = f"sum(increase(sampler_terminal_wire_reads_count{{{_JOB}}}[5m]))"
+    chart(
+        27,
+        "Committed Responses completions · 5 min",
+        "short",
+        "Estimated number of successfully persisted completion events behind the read share and latency below. "
+        "Failed writes are excluded.",
+        (completions, "Completions"),
+    )
+    chart(
+        28,
+        "Completions in one read",
+        "percentunit",
+        "Share of committed Responses completion events received in one HTTP body read over five minutes. "
+        "One read can contain several events. Gaps mean no completions were observed.",
+        (f'sum(increase(sampler_terminal_wire_reads_bucket{{{_JOB},le="1"}}[5m])) / {completions}', "Single read"),
+    )
+    chart(
+        29,
+        "Completion · first read to commit",
+        "s",
+        "From the first read containing part of a Responses completion to the parsed event commit. "
+        "Includes raw writes, waits for more fragments, and parsing. Measured on the sampler clock over five minutes.",
+        (_quantile("terminal_first_read_to_commit", 0.5), "Median"),
+        (_quantile("terminal_first_read_to_commit"), "p95"),
+    )
     built = result.build()
     built.schema_version = 39
     return built
