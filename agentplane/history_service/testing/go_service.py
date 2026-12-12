@@ -46,9 +46,9 @@ from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
 from testing.postgres import PostgresDatabaseTemplate
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -63,11 +63,6 @@ _PROGRESS_BOUND_SECONDS = 30
 _UNCOVERED_CURSOR = 2**62
 
 WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
-
-
-def _go_database_url(database_url: str) -> str:
-    """`database_url` as the Go services' PostgreSQL driver reads it."""
-    return render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
 
 
 def migrate_history_database(database_url: str) -> None:
@@ -101,7 +96,7 @@ def migrate_history_database(database_url: str) -> None:
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
         result = subprocess.run(
             [_SERVICE, "--migrate-only"],
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+            env={_DATABASE_URL_ENV: go_postgres_url(database_url), _CONFIG_FILE_ENV: str(config)},
             capture_output=True,
             text=True,
             timeout=60,
@@ -470,7 +465,7 @@ async def go_history_service(
 
         async with restartable_grpc_service(
             _SERVICE,
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+            env={_DATABASE_URL_ENV: go_postgres_url(database_url), _CONFIG_FILE_ENV: str(config)},
             listener=reader_listener,
             credentials=reader_channel_credentials,
             log_name="history-service",

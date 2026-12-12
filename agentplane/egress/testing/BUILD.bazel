@@ -33,7 +33,7 @@ py_library(
         "//agentplane/egress:settings",
         "//agentplane/identity/auth:listener",
         "//agentplane/testing:go_process",
-        "//util:db_url",
+        "//agentplane/testing:postgres_url",
         "//util:net",
         "@pypi//grpcio",
         "@rules_python//python/runfiles",
@@ -50,7 +50,7 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:postgres_url",
         "//testing:postgres",
-        "//util:db_url",
     ],
 )

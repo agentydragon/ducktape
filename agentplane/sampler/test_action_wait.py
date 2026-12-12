@@ -35,12 +35,12 @@ from agentplane.proto import event_pb2
 from agentplane.sampler.settings import ActionsConfig, Settings
 from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
 from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import bind_http_server
 from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
@@ -80,7 +80,7 @@ async def action_fixture(
 
         def database() -> str:
             url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names))
-            return render_postgresql_url(url, "postgresql", query={"sslmode": "disable"})
+            return go_postgres_url(url)
 
         policy = await stack.enter_async_context(
             policy_controller(

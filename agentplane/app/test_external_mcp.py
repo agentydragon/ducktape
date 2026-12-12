@@ -42,12 +42,12 @@ from agentplane.system_tests.driver.action_requests import action_request, asser
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
@@ -142,7 +142,7 @@ async def external_mcp(
 
         def database_url() -> str:
             raw = resources.enter_context(create_temporary_database(postgres_admin_url, database_names))
-            return render_postgresql_url(raw, "postgresql", query={"sslmode": "disable"})
+            return go_postgres_url(raw)
 
         issuer, issuer_ca, _ = await resources.enter_async_context(
             oidc_provider(tmp_path / "oidc", client_id=app_secrets.client_id, options=issuer_options)
