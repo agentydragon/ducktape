@@ -266,6 +266,10 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       ∀ code inner told,
         (∀ a, some a ∈ inner → A (.cell a)) →
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
+    (reflectGet :
+      ∀ args, (∀ value ∈ args, SafeVal A value) →
+        ReachFrame G r R cells A (SafeVal A)
+          (reflectedGetWith (W := W) (m := M W) (fun run => run) (callFn (W := W) n) args))
     (reflectSet :
       ∀ args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
@@ -285,6 +289,9 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
               Flow.functionResult (← execStmts n env f.body) : M W Val)) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
+  by_cases reflectedGet : callee = .host IntrinsicName.reflectGet
+  · subst callee
+    exact reflectGet args ha
   by_cases reflectedSet : callee = .host IntrinsicName.reflectSet
   · subst callee
     exact reflectSet args ha
@@ -295,11 +302,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args := by
     cases callee with
     | host name =>
+      have notReflectGet : name ≠ IntrinsicName.reflectGet :=
+        fun same => reflectedGet (congrArg Val.host same)
       have notReflectSet : name ≠ IntrinsicName.reflectSet :=
         fun same => reflectedSet (congrArg Val.host same)
       have different : name ≠ Object.definePropertiesHandle :=
         fun same => native (congrArg Val.host same)
-      simp [callFn, notReflectSet, different]
+      simp [callFn, notReflectGet, notReflectSet, different]
     | _ => rfl
   simp only [regular, dispatchCall, dispatchCallWithDeferred]
   apply (reachFrame_proxyCallTarget away callee hc).bind

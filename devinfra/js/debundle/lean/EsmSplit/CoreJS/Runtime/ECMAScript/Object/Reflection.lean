@@ -28,6 +28,21 @@ abbrev reflectedSetWith {m : Type → Type} [Monad m]
   | .error _ _ => sync (unknown "Reflect.set reaches an engine error")
   | _ => sync (throwErr .type "Reflect.set target must be an object")
 
+/-- `Reflect.get` follows ECMA-262's target check, property-key conversion,
+receiver default, and `[[Get]]` ordering. Only modeled heap objects have a
+local `[[Get]]`; opaque host objects stop at the operation boundary. -/
+abbrev reflectedGetWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
+    (call : Val → Val → List Val → m Val) (args : List Val) : m Val := do
+  let target := args.headD .undef
+  match target with
+  | .obj a => do
+    let key ← sync (toKey (args[1]?.getD .undef))
+    let receiver := args[2]?.getD target
+    getFromWith sync call a receiver key
+  | .host name => sync (unknown s!"Reflect.get reaches opaque host object {name}")
+  | .error .. => sync (unknown "Reflect.get reaches an engine error")
+  | _ => sync (throwErr .type "Reflect.get target must be an object")
+
 inductive OwnKeyKind where
   | all | names | symbols
 

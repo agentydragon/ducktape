@@ -54,6 +54,8 @@ def callFnTurn (fuel : Nat) (callee this : Val) (args : List Val) : TurnM W Val 
   | 0 => TurnM.lift outOfFuel
   | n + 1 =>
     match callee with
+    | .host IntrinsicName.reflectGet =>
+      TurnM.lift (reflectedGetWith (fun run => run) (callFn n) args)
     | .host IntrinsicName.reflectSet =>
       TurnM.lift (reflectedSetWith (fun run => run) (callFn n) args)
     | .host Object.definePropertiesHandle =>
@@ -74,14 +76,17 @@ theorem callFnTurn_overlap (fuel : Nat) (callee this : Val) (args : List Val) :
   | succ n =>
     cases callee with
     | host name =>
-      by_cases reflectSet : name = IntrinsicName.reflectSet
+      by_cases reflectGet : name = IntrinsicName.reflectGet
       · subst name
         simp [callFnTurn, callFn]
-      · by_cases special : name = Object.definePropertiesHandle
+      · by_cases reflectSet : name = IntrinsicName.reflectSet
         · subst name
           simp [callFnTurn, callFn]
-        · simp [callFnTurn, callFn, reflectSet, special]
-          exact dispatchCall_lift _ _ _ _ _
+        · by_cases special : name = Object.definePropertiesHandle
+          · subst name
+            simp [callFnTurn, callFn]
+          · simp [callFnTurn, callFn, reflectGet, reflectSet, special]
+            exact dispatchCall_lift _ _ _ _ _
     | _ =>
       simp only [callFnTurn, callFn]
       exact dispatchCall_lift _ _ _ _ _

@@ -92,6 +92,31 @@ theorem getFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr) (ba
     | exact h _ _ _
     | mono_step
 
+theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
+    reflectedGetWith (fun run => run) call args ⊑ reflectedGetWith (fun run => run) call' args := by
+  unfold reflectedGetWith
+  cases args with
+  | nil => exact M.le_refl _
+  | cons target rest =>
+    cases target with
+    | obj a =>
+      let keyValue := (Val.obj a :: rest)[1]?.getD .undef
+      let receiver := (Val.obj a :: rest)[2]?.getD (.obj a)
+      change (toKey keyValue >>= fun key => getFromWith (fun run => run) call a receiver key) ⊑
+        (toKey keyValue >>= fun key => getFromWith (fun run => run) call' a receiver key)
+      refine M.le_bind (M.le_refl _) fun key => ?_
+      exact getFrom_le h a receiver key
+    | undef => exact M.le_refl _
+    | null => exact M.le_refl _
+    | bool _ => exact M.le_refl _
+    | num _ => exact M.le_refl _
+    | str _ => exact M.le_refl _
+    | wellKnownSymbol _ => exact M.le_refl _
+    | symbol _ => exact M.le_refl _
+    | registeredSymbol _ => exact M.le_refl _
+    | error _ _ => exact M.le_refl _
+    | host _ => exact M.le_refl _
+
 theorem copySpreadKeys_le {call call' : Call W} (h : Call.le call call') (target source : Addr)
     (keys : List PropertyKey) :
     copySpreadKeys call target source keys ⊑ copySpreadKeys call' target source keys := by
@@ -606,11 +631,16 @@ theorem Mono.call_succ (callee this : Val) (args : List Val) :
       change reflectedSetWith (W := W) (m := M W) (fun run => run) (callFn n) args ⊑
         reflectedSetWith (W := W) (m := M W) (fun run => run) (callFn m) args
       exact reflectedSetWith_le ih.callLe args
-    · by_cases special : name = Object.definePropertiesHandle
+    · by_cases reflectGet : name = IntrinsicName.reflectGet
       · subst name
-        change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
-        exact prim_le ih.callLe .defineProperties args
-      · simpa [callFn, reflectSet, special] using regular (.host name)
+        change reflectedGetWith (fun run => run) (callFn n) args ⊑
+          reflectedGetWith (fun run => run) (callFn m) args
+        exact reflectedGetWith_le ih.callLe args
+      · by_cases special : name = Object.definePropertiesHandle
+        · subst name
+          change prim (callFn n) .defineProperties args ⊑ prim (callFn m) .defineProperties args
+          exact prim_le ih.callLe .defineProperties args
+        · simpa [callFn, reflectSet, reflectGet, special] using regular (.host name)
   | _ => exact regular _
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :
