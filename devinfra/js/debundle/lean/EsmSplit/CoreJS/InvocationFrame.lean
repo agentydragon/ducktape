@@ -52,7 +52,7 @@ theorem perform_call {r R cells A} (call : Call W) (construct : Val → List Val
       (perform call construct code cells (.call f this args)) :=
   (reachFrame_fromW r R cells A f).bind fun callee hc =>
     (reachFrame_fromW r R cells A this).bind fun receiver hr =>
-      (ReachFrame.mapM args fun w _ => reachFrame_fromW r R cells A w).bind fun vs hv =>
+      (reachFrame_fromWList r R cells A args).bind fun vs hv =>
         (hf callee receiver vs hc hr hv).bind fun v safe =>
           (reachFrame_toW r R cells A v safe).bind fun w _ =>
             reachFrame_pure r R cells A (Told.value w) trivial
@@ -68,7 +68,7 @@ theorem perform_construct {r R cells A} (call : Call W) (construct : Val → Lis
     ReachFrame G r R cells A (fun _ => True)
       (perform call construct code cells (.construct f args)) :=
   (reachFrame_fromW r R cells A f).bind fun callee hc =>
-    (ReachFrame.mapM args fun w _ => reachFrame_fromW r R cells A w).bind fun vs hv =>
+    (reachFrame_fromWList r R cells A args).bind fun vs hv =>
       (hf callee vs hc hv).bind fun v safe =>
         (reachFrame_toW r R cells A v safe).bind fun w _ =>
           reachFrame_pure r R cells A (Told.value w) trivial
@@ -100,7 +100,7 @@ private theorem reachFrame_invokesOpaque {r R cells A n}
   intro f _
   apply (reachFrame_toW r R cells A this ht).bind
   intro receiver _
-  apply (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (ha a h)).bind
+  apply (reachFrame_toWList args ha).bind
   intro argv _
   exact (conversation code inner (.run code part f receiver argv isNew) roots).withCells roots
 
@@ -157,7 +157,7 @@ private theorem reachFrame_hostWorldCall {r R cells A n}
   unfold hostWorldCall
   apply (reachFrame_toW r R cells A this ht).bind
   intro receiver _
-  apply (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (ha a h)).bind
+  apply (reachFrame_toWList args ha).bind
   intro argv _
   exact (conversation hostCode [] (.host name receiver argv false) roots).withCells roots
 
@@ -223,7 +223,7 @@ private theorem reachFrame_hostNew {r R cells A n}
   have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
   apply (reachFrame_toW r R cells A target ht).bind
   intro receiver _
-  apply (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (ha a h)).bind
+  apply (reachFrame_toWList args ha).bind
   intro argv _
   apply ((conversation hostCode [] (.host name receiver argv true) roots).withCells roots).bind
   intro result hs
@@ -828,7 +828,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           intro f _
           apply (reachFrame_toW r R cells A (.obj receiver) hr).bind
           intro this _
-          apply (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (safeArgs a h)).bind
+          apply (reachFrame_toWList args safeArgs).bind
           intro argv _
           have roots (b : Addr) (hb : some b ∈ inner) : A (.cell b) := opaque_cells_safe caps hb
           apply
@@ -873,8 +873,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
               intro f _
               apply (reachFrame_toW r R cells A (.obj receiver) hr).bind
               intro this _
-              apply
-                (ReachFrame.mapM args fun a h => reachFrame_toW r R cells A a (safeArgs a h)).bind
+              apply (reachFrame_toWList args safeArgs).bind
               intro argv _
               let inner := free.map (closed.vars.lookup ·)
               have roots (b : Addr) (hb : some b ∈ inner) : A (.cell b) := env_cells_safe caps hb

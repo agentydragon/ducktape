@@ -3040,6 +3040,8 @@ lean_proof_test(
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
         "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_fromWList",
+        "CoreJS.reachFrame_toWList",
         "CoreJS.reachFrame_replayArraySort",
         "CoreJS.reachFrame_sortDistinctStringRecords",
         "CoreJS.reachFrame_sortNumericTuples",
