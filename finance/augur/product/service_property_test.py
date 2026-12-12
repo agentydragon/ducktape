@@ -274,29 +274,42 @@ def test_product_full_property_rent_scales_by_fraction_vacancy_and_rent_denomina
         horizon_months=12,
         property_purchase=_cash_purchase(
             initial_rental=RentalIncomePlan(
-                full_property_monthly_rent=Decimal(6_000), fraction_rented=0.5, vacancy_pct=0.10
+                full_property_monthly_rent=Decimal("6000.02"), fraction_rented=0.5, vacancy_pct=0.10
             ),
-            rental_management=RentalManagement(management_fee_pct=8.0, leasing_fee_months=1.0, avg_tenancy_months=24),
+            rental_management=RentalManagement(management_fee_pct=50.0, leasing_fee_months=1.0, avg_tenancy_months=24),
         ),
     )
 
-    home = _home(_situation(scenario, augur_config, catalog))
+    situation = _situation(scenario, augur_config, catalog)
+    home = _home(situation)
+    owner = resolve_primary_agent_id(augur_config)
+    agency = "property_management_agency"
+    balances = dict(situation.accounts)
+    payments = []
+    for flow in home.cashflows:
+        assert flow.property_id == LOCATION_A_PROPERTY
+        assert isinstance(flow.amount, IndexedAmount)
+        assert flow.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
+        for account in (flow.from_account, flow.to_account):
+            if account.agent_id != owner:
+                assert balances[account] == 0
+        payments.append(
+            (
+                flow.cause_id,
+                flow.schedule,
+                flow.from_account.agent_id,
+                flow.to_account.agent_id,
+                flow.amount.base_amount,
+            )
+        )
 
-    rent_transfer = one(_cashflows(home, Recurring, "rental_income:location_a_property"))
-    assert rent_transfer.property_id == "location_a_property"
-    assert isinstance(rent_transfer.amount, IndexedAmount)
-    assert rent_transfer.amount.base_amount == quanta_int(usd_quanta(6_000.0 * 0.5 * 0.90))
-    assert rent_transfer.amount.series_id == RentKey(location_id=LOCATION_A).wire_id
-
-    management_fee = one(_cashflows(home, Recurring, "management_fee:location_a_property"))
-    assert management_fee.property_id == "location_a_property"
-    assert isinstance(management_fee.amount, IndexedAmount)
-    assert management_fee.amount.base_amount == quanta_int(usd_quanta(6_000.0 * 0.5 * 0.90 * 0.08))
-
-    leasing_fee = one(_cashflows(home, Once, "leasing_fee:location_a_property:m0"))
-    assert leasing_fee.property_id == "location_a_property"
-    assert isinstance(leasing_fee.amount, IndexedAmount)
-    assert leasing_fee.amount.base_amount == quanta_int(usd_quanta(6_000.0 * 0.5))
+    # Half the property rents for $3000.01. After vacancy, $2700.009 rounds to $2700.01.
+    # Charging 50% before rounding would miss a cent. Leasing uses rent before vacancy.
+    assert payments == [
+        ("leasing_fee:location_a_property:m0", Once(month=0), owner, agency, 300_001),
+        ("rental_income:location_a_property", Recurring(start_month=0, end_month=11), "tenant", owner, 270_001),
+        ("management_fee:location_a_property", Recurring(start_month=0, end_month=11), owner, agency, 135_001),
+    ]
 
 
 def test_product_rental_lifecycle_resizes_tenant_rent_and_management_fees(
