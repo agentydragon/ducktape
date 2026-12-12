@@ -11,38 +11,36 @@ filegroup(
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
-js_test(
-    name = "lodash_sorted_uniq_test",
-    size = "small",
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "lodash_sorted_uniq_test.mjs",
-)
-
-js_test(
-    name = "lodash_is_length_test",
-    size = "small",
-    data = [
-        "lodash_is_length/default_export_list.mjs",
-        "lodash_is_length/default_expression.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "lodash_is_length_test.mjs",
-)
-
 _NATIVE_PARSE_DATA = [
     "//devinfra/js/debundle/lean/native_js:native_js",
     "//devinfra/js/debundle/lean/native_js:parse_module",
 ]
 
 _NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"}
+
+_LODASH_DATA = _NATIVE_PARSE_DATA + [
+    ":node_modules/lodash-es",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
+]
+
+js_test(
+    name = "lodash_sorted_uniq_test",
+    size = "small",
+    data = _LODASH_DATA,
+    entry_point = "lodash_sorted_uniq_test.mjs",
+    env = _NATIVE_PARSE_ENV,
+)
+
+js_test(
+    name = "lodash_is_length_test",
+    size = "small",
+    data = _LODASH_DATA + [
+        "lodash_is_length/default_export_list.mjs",
+        "lodash_is_length/default_expression.mjs",
+    ],
+    entry_point = "lodash_is_length_test.mjs",
+    env = _NATIVE_PARSE_ENV,
+)
 
 _ZOD_V3_DATA = _NATIVE_PARSE_DATA + [
     "zod_v3_static_graph/consumer.mjs",
@@ -386,22 +384,17 @@ js_test(
     entry_point = "zod_object_spread_test.mjs",
 )
 
-_LODASH_JOIN_DATA = [
-    "lodash_join/caller.mjs",
-    "lodash_join/oracle.mjs",
-    "lodash_join/split.json",
-    "source_ownership.mjs",
-    ":node_modules/acorn",
-    ":node_modules/eslint-scope",
-    ":node_modules/lodash-es",
-    "//devinfra/js/debundle/lean/frontend:scope_metadata",
-]
-
 js_test(
     name = "lodash_join_test",
     size = "small",
-    data = _LODASH_JOIN_DATA,
+    data = _LODASH_DATA + [
+        "lodash_join/caller.mjs",
+        "lodash_join/oracle.mjs",
+        "lodash_join/split.json",
+        "source_ownership.mjs",
+    ],
     entry_point = "lodash_join_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_test(

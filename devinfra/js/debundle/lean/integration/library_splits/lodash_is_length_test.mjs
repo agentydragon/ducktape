@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
 import isArrayLike from "lodash-es/isArrayLike.js";
 import * as isLengthModule from "lodash-es/isLength.js";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { globalReferences, parseModule } from "../../native_js/parse_module.mjs";
 import * as snapshot from "./lodash_is_length/default_expression.mjs";
 import * as live from "./lodash_is_length/default_export_list.mjs";
 
@@ -21,15 +20,15 @@ function checkedSource(file, size, sha256) {
   const bytes = readFileSync(source);
   assert.equal(bytes.length, size, file);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256, file);
-  return { source, code: bytes.toString("utf8") };
+  return source;
 }
 
-const { code } = checkedSource("isLength.js", 800, "ef8193123dc3fbd12be9893aa39aea7df0a779074e604d853c56da1c09d24e11");
+const source = checkedSource("isLength.js", 800, "ef8193123dc3fbd12be9893aa39aea7df0a779074e604d853c56da1c09d24e11");
 checkedSource("isArrayLike.js", 828, "46956ba526a01c3371fe26a492bf2a247b20d995e6891f2ac99a17b1ab64b49f");
 
-const parsed = parseModule(code, acorn.parse, eslintScope);
-assert.deepEqual(parsed.scopes.globalScope.through, []);
-const rows = topLevelStatements(parsed.ast).map(({ node }) => node);
+const parsed = parseModule(source);
+assert.deepEqual(globalReferences(parsed), []);
+const rows = topLevelStatements(parsed).map(({ node }) => node);
 assert.deepEqual(
   rows.map(({ type }) => type),
   ["VariableDeclaration", "FunctionDeclaration", "ExportDefaultDeclaration"]
