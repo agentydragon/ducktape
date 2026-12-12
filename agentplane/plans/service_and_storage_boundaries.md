@@ -454,8 +454,7 @@ Today on `devel` nothing deletes a Session's bulky data:
 - The central sampler deletes rows to repack journal blocks and to clear working state such as
   drained notifications. None removes a Session. Its one Session delete was a migration that dropped
   Sessions from before Identities.
-  [Sampler repack](../sampler/internal/sessionstore/compact_journal.go) ·
-  [Migration 17](../sampler/migrations/schema/0017_delete_pre_identity_sessions.sql)
+  [Sampler repack](../sampler/internal/sessionstore/compact_journal.go)
 - The Dispatcher has no Session delete, so commands, receipts and mailbox entries stay.
   [`SESSION_AND_INBOX_LIFETIME`](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
   owns explicit deletion and says to preserve unread entries and History until then.
