@@ -12,21 +12,23 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed migrations/*.sql
-var scripts embed.FS
+// The schema and the Go backfill share one transaction. PostgreSQL JSON extraction
+// can reject escaped NULs in unrelated fields of a stored Sandbox.
+//
+//go:embed migrations/00008_baseline.sql
+var baselineSQL string
 
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
-	Files: scripts, Dir: "migrations", Table: "environments_goose_version", LockID: 0x454E_5653,
-	GoMigrations: []*goose.Migration{goose.NewGoMigration(8, &goose.GoFunc{RunTx: pinLegacyTemplates}, nil)},
+	Files: embed.FS{}, Dir: ".", Table: "environments_goose_version", LockID: 0x454E_5653,
+	GoMigrations: []*goose.Migration{goose.NewGoMigration(8, &goose.GoFunc{RunTx: baseline}, nil)},
 }
 
 // Up applies the Environments database's pending migrations. It is the up function migrate.Run takes.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
 
-func pinLegacyTemplates(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `LOCK TABLE environment_template IN SHARE MODE;
-		ALTER TABLE sandbox_record ADD COLUMN template_uid uuid`); err != nil {
+func baseline(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, baselineSQL); err != nil {
 		return err
 	}
 	pins, err := legacyTemplatePins(ctx, tx)
