@@ -210,40 +210,30 @@ func TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession(t *test
 	}
 }
 
-func TestTypedResponseSerializationPreservesEmptyCollectionsAndBytes(t *testing.T) {
-	read, err := responseObject(MethodProcessRead, &executorpb.ReadProcessResponse{
-		Status: executorfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{},
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestEmptyOutputCollectionsAndBytes(t *testing.T) {
+	client := &executorfake.Client{}
+	transport, journal := newTestTransport(client, nil, "", transportOptions{})
+	t.Cleanup(func() { _ = transport.Close() })
+	read, err := transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
+	if err != nil || read.Value.Chunks == nil || len(read.Value.Chunks) != 0 {
+		t.Fatalf("empty read=%+v, error=%v", read, err)
 	}
-	encoded, err := json.Marshal(read)
-	if err != nil {
-		t.Fatal(err)
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		return &executorpb.ReadProcessResponse{Status: executorfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 1, Stream: "stdout"}}}, nil
 	}
-	var result ReadResult
-	if err := json.Unmarshal(encoded, &result); err != nil {
-		t.Fatal(err)
+	read, err = transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
+	if err != nil || len(read.Value.Chunks) != 1 || read.Value.Chunks[0].Chunk == nil {
+		t.Fatalf("empty output chunk=%+v, error=%v", read, err)
 	}
-	if result.Chunks == nil {
-		t.Fatalf("empty chunks decoded as nil: %s", encoded)
+	if chunks, ok := journal.result(read.IntentID)["chunks"].([]any); !ok || len(chunks) != 1 || chunks[0].(map[string]any)["chunk"] != "" {
+		t.Fatalf("journaled empty process chunk=%+v, want base64 empty string", chunks)
 	}
-	read, err = responseObject(MethodProcessRead, &executorpb.ReadProcessResponse{
-		Status: executorfake.CompletedStatus(),
-		Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 1, Stream: "stdout"}},
-	})
-	if err != nil {
-		t.Fatal(err)
+	file, err := transport.ReadBlock(t.Context(), ReadBlockRequest{HandleID: "h", Len: 1024})
+	if err != nil || !file.Value.EOF || file.Value.Chunk == nil || len(file.Value.Chunk) != 0 {
+		t.Fatalf("empty block=%+v, error=%v", file, err)
 	}
-	if chunks, ok := read["chunks"].([]any); !ok || len(chunks) != 1 || chunks[0].(map[string]any)["chunk"] != "" {
-		t.Fatalf("empty process output chunk=%+v, want base64 empty string", read["chunks"])
-	}
-	file, err := responseObject(MethodFSReadBlock, &executorpb.ReadFileResponse{Status: executorfake.CompletedStatus(), Eof: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if file["chunk"] != "" {
-		t.Fatalf("empty file block=%+v, want base64 empty string", file)
+	if chunk, ok := journal.result(file.IntentID)["chunk"].(map[string]any); !ok || chunk["base64_bytes"] != float64(0) {
+		t.Fatalf("journaled empty block=%+v", chunk)
 	}
 }
 

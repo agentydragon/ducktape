@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 )
 
@@ -164,24 +163,6 @@ func (t *Transport) ReadBlock(ctx context.Context, request ReadBlockRequest) (Op
 
 func (t *Transport) CloseFile(ctx context.Context, request CloseFileRequest) (Operation[struct{}], error) {
 	return callTyped[struct{}](t, ctx, MethodFSClose, request)
-}
-
-func callTyped[T any](t *Transport, ctx context.Context, method Method, request any) (Operation[T], error) {
-	raw, err := t.rpc(ctx, method, request)
-	if err != nil {
-		return Operation[T]{}, err
-	}
-	result := Operation[T]{
-		Outcome: raw.Outcome, IntentID: raw.IntentID, ExecutionSessionID: raw.ExecutionSessionID,
-		Evidence: raw.Evidence, Failure: raw.Failure,
-	}
-	if raw.Outcome != Completed {
-		return result, nil
-	}
-	if err := jsonrpc.UnmarshalObject(raw.Value, &result.Value); err != nil {
-		return Operation[T]{}, fmt.Errorf("decode typed execution %s result: %w", method, err)
-	}
-	return result, nil
 }
 
 func failureOperation[T any](failure *Failure) Operation[T] {

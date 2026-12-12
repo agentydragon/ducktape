@@ -18,10 +18,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operation[json.RawMessage], error) {
+func callTyped[T any](e *Transport, ctx context.Context, method Method, params any) (Operation[T], error) {
 	e.rpcMu.Lock()
 	defer e.rpcMu.Unlock()
-	var operation Operation[json.RawMessage]
+	var operation Operation[T]
 	processID := executorProcessID(params)
 	read, isRead := params.(ReadRequest)
 	if err := e.ensureSessionLocked(ctx, method, processID); err != nil {
@@ -29,7 +29,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		if failure == nil {
 			return operation, err
 		}
-		return failureOperation[json.RawMessage](failure), nil
+		return failureOperation[T](failure), nil
 	}
 	if e.rpcTimeout > 0 {
 		var cancel context.CancelFunc
@@ -74,7 +74,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			}
 			fence.Recorded = true
 			fence.Evidence = evidence
-			return failureOperation[json.RawMessage](fence), nil
+			return failureOperation[T](fence), nil
 		}
 	}
 	var transport *Failure
@@ -116,7 +116,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			}
 			failure.Recorded = true
 			failure.Evidence = evidence
-			return failureOperation[json.RawMessage](failure), nil
+			return failureOperation[T](failure), nil
 		}
 		if transport = failureFromError(err); transport != nil && transport.Kind == FailureTransport {
 			transport.IntentID, transport.ProcessID = intent, processID
@@ -128,10 +128,10 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			}
 			transport.Recorded = true
 			transport.Evidence = evidence
-			return failureOperation[json.RawMessage](transport), nil
+			return failureOperation[T](transport), nil
 		}
 		if failure = failureFromError(err); failure != nil {
-			return failureOperation[json.RawMessage](failure), nil
+			return failureOperation[T](failure), nil
 		}
 		return operation, err
 	}
@@ -173,7 +173,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 			RequestOutcome: new(Rejected),
 		}
 		failure.Evidence = evidenceJSON
-		return Operation[json.RawMessage]{Outcome: Rejected, IntentID: intent, ExecutionSessionID: e.sessionID, Evidence: evidenceJSON, Failure: failure}, nil
+		return Operation[T]{Outcome: Rejected, IntentID: intent, ExecutionSessionID: e.sessionID, Evidence: evidenceJSON, Failure: failure}, nil
 	}
 	if statusValue.Outcome != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
 		message := statusValue.Message
@@ -190,20 +190,19 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 		if frameJournalErr != nil {
 			return operation, frameJournalErr
 		}
-		return failureOperation[json.RawMessage](transport), nil
+		return failureOperation[T](transport), nil
 	}
-	result, err := responseObject(method, response)
-	if err != nil {
+	value, ok := responseValue(response).(T)
+	if !ok {
+		err := fmt.Errorf("unexpected typed execution response %T for %s", response, method)
 		finishErr := e.finishNested(ctx, intent, map[string]any{"outcome": Completed, "request_id": intent, "execution_session_id": e.sessionID, "result_decode_error": err.Error()})
 		return operation, errors.Join(frameJournalErr, err, finishErr)
 	}
-	encoded, err := json.Marshal(result)
+	evidence, err := jsonwire.Object(value)
 	if err != nil {
 		finishErr := e.finishNested(ctx, intent, map[string]any{"outcome": Completed, "request_id": intent, "execution_session_id": e.sessionID, "result_encoding_error": err.Error()})
 		return operation, errors.Join(frameJournalErr, err, finishErr)
 	}
-	// The caller's result is encoded. Only the journal needs the file block digest.
-	evidence := result
 	if method == MethodFSReadBlock {
 		if chunk, ok := evidence["chunk"].(string); ok {
 			digest := sha256.Sum256([]byte(chunk))
@@ -220,7 +219,7 @@ func (e *Transport) rpc(ctx context.Context, method Method, params any) (Operati
 	if frameJournalErr != nil {
 		return operation, frameJournalErr
 	}
-	return Operation[json.RawMessage]{Outcome: Completed, IntentID: intent, ExecutionSessionID: e.sessionID, Evidence: evidenceJSON, Value: encoded}, nil
+	return Operation[T]{Outcome: Completed, IntentID: intent, ExecutionSessionID: e.sessionID, Evidence: evidenceJSON, Value: value}, nil
 }
 
 func addTimeout(base, extra time.Duration) time.Duration {
@@ -428,10 +427,10 @@ func (e *Transport) recordResponse(ctx context.Context, intent string, method Me
 	return result, nil
 }
 
-func responseObject(method Method, response executionResponse) (map[string]any, error) {
+func responseValue(response executionResponse) any {
 	switch r := response.(type) {
 	case *executorpb.StartProcessResponse:
-		return jsonwire.Object(Started{ProcessID: r.ProcessId})
+		return Started{ProcessID: r.ProcessId}
 	case *executorpb.ReadProcessResponse:
 		chunks := make([]Chunk, 0, len(r.Chunks))
 		for _, c := range r.Chunks {
@@ -439,25 +438,28 @@ func responseObject(method Method, response executionResponse) (map[string]any, 
 		}
 		var code *int
 		if r.ExitCode != nil {
-			x := int(*r.ExitCode)
-			code = &x
+			code = new(int(*r.ExitCode))
 		}
-		return jsonwire.Object(ReadResult{Chunks: chunks, NextSeq: r.NextSeq, Exited: r.Exited, ExitCode: code, Closed: r.Closed, Failure: r.Failure})
+		var failure *string
+		if r.Failure != nil {
+			failure = new(*r.Failure)
+		}
+		return ReadResult{Chunks: chunks, NextSeq: r.NextSeq, Exited: r.Exited, ExitCode: code, Closed: r.Closed, Failure: failure}
 	case *executorpb.WriteProcessResponse:
-		return jsonwire.Object(WriteResult{Status: r.WriteStatus})
+		return WriteResult{Status: r.WriteStatus}
 	case *executorpb.SignalProcessResponse:
-		return map[string]any{}, nil
+		return struct{}{}
 	case *executorpb.TerminateProcessResponse:
-		return jsonwire.Object(Terminated{Running: r.Running})
+		return Terminated{Running: r.Running}
 	case *executorpb.GetFileMetadataResponse:
-		return jsonwire.Object(Metadata{IsDirectory: r.IsDirectory, IsFile: r.IsFile, IsSymlink: r.IsSymlink, Size: r.Size})
+		return Metadata{IsDirectory: r.IsDirectory, IsFile: r.IsFile, IsSymlink: r.IsSymlink, Size: r.Size}
 	case *executorpb.OpenFileResponse:
-		return jsonwire.Object(OpenedFile{HandleID: r.HandleId})
+		return OpenedFile{HandleID: r.HandleId}
 	case *executorpb.ReadFileResponse:
-		return jsonwire.Object(Block{Chunk: append([]byte{}, r.Data...), EOF: r.Eof})
+		return Block{Chunk: append([]byte{}, r.Data...), EOF: r.Eof}
 	case *executorpb.CloseFileResponse:
-		return map[string]any{}, nil
+		return struct{}{}
 	default:
-		return nil, fmt.Errorf("unsupported typed execution response for %s", method)
+		return nil
 	}
 }
