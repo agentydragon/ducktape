@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 _TEST_VISIBILITY = [
     "//agentplane/app:__pkg__",
@@ -149,6 +149,18 @@ py_library(
     visibility = [
         "//agentplane/env/e2e/testing:__pkg__",
         "//agentplane/native/claude/x/remote_io:__pkg__",
+    ],
+)
+
+py_test(
+    name = "test_connect_proxy",
+    srcs = ["test_connect_proxy.py"],
+    deps = [
+        ":connect_proxy",
+        "//:conftest",
+        "//util:net",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
