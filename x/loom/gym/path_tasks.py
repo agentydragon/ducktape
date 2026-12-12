@@ -27,9 +27,14 @@ _DRAWDOWN_EDGES = {
     "btcusd": (0.15, 0.30, 0.50),
     "eth": (0.15, 0.30, 0.50),
 }
-# First-cross threshold as a multiple of the anchor level: the series' 12-month
-# ceiling multiplier from the binary threshold family.
-_FIRST_CROSS_MULTIPLIERS = {"sp500": 1.10, "spy": 1.10, "btcusd": 1.50, "eth": 1.50}
+# The binary ceiling and time-of-first-crossing questions use the same
+# (horizon in months, multiplier of the anchor level) for each series.
+FIRST_CROSS_THRESHOLDS = {
+    "sp500": (HORIZON_MONTHS, 1.10),
+    "spy": (HORIZON_MONTHS, 1.10),
+    "btcusd": (HORIZON_MONTHS, 1.50),
+    "eth": (HORIZON_MONTHS, 1.50),
+}
 _FIRST_CROSS_CATEGORIES = ("months 1-3", "months 4-6", "months 7-9", "months 10-12", "never")
 
 
@@ -107,7 +112,8 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
             )
         )
 
-    if (multiplier := _FIRST_CROSS_MULTIPLIERS.get(series.series_id)) is not None:
+    if (ceiling := FIRST_CROSS_THRESHOLDS.get(series.series_id)) is not None:
+        _, multiplier = ceiling
         threshold = round(anchor_level * multiplier, 2)
         crossed = first((offset for offset, value in enumerate(window, start=1) if value >= threshold), default=None)
         realized = _FIRST_CROSS_CATEGORIES[-1] if crossed is None else _FIRST_CROSS_CATEGORIES[(crossed - 1) // 3]

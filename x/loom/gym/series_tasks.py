@@ -22,7 +22,7 @@ from x.loom.gym.comparison_tasks import comparison_tasks
 from x.loom.gym.market_seed_tasks import MARKET_SEED_TASKS
 from x.loom.gym.model_cutoffs import KNOWN_MODEL_CUTOFFS
 from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, add_months, month_end
-from x.loom.gym.path_tasks import path_tasks
+from x.loom.gym.path_tasks import FIRST_CROSS_THRESHOLDS, path_tasks
 from x.loom.gym.seed_tasks import SEED_TASKS
 from x.loom.gym.task import (
     BinaryOutcome,
@@ -52,21 +52,25 @@ def default_specs(series: Sequence[MonthlySeries]) -> tuple[SeriesTaskSpec, ...]
     return (
         SeriesTaskSpec(
             series=by_id["sp500"],
-            binary_thresholds=((3, 1.03), (6, 1.05), (12, 1.10), (24, 1.20)),
+            binary_thresholds=((3, 1.03), (6, 1.05), FIRST_CROSS_THRESHOLDS["sp500"], (24, 1.20)),
             binary_floor_thresholds=((12, 0.90),),
             scalar_horizons=(3, 6, 24),
         ),
         SeriesTaskSpec(
-            series=by_id["spy"], binary_thresholds=((6, 1.05), (12, 1.10)), binary_floor_thresholds=((12, 0.90),)
+            series=by_id["spy"],
+            binary_thresholds=((6, 1.05), FIRST_CROSS_THRESHOLDS["spy"]),
+            binary_floor_thresholds=((12, 0.90),),
         ),
         SeriesTaskSpec(
             series=by_id["btcusd"],
-            binary_thresholds=((3, 1.15), (6, 1.25), (12, 1.50), (24, 2.0)),
+            binary_thresholds=((3, 1.15), (6, 1.25), FIRST_CROSS_THRESHOLDS["btcusd"], (24, 2.0)),
             binary_floor_thresholds=((12, 0.70),),
             scalar_horizons=(3, 6, 24),
         ),
         SeriesTaskSpec(
-            series=by_id["eth"], binary_thresholds=((6, 1.25), (12, 1.50)), binary_floor_thresholds=((12, 0.70),)
+            series=by_id["eth"],
+            binary_thresholds=((6, 1.25), FIRST_CROSS_THRESHOLDS["eth"]),
+            binary_floor_thresholds=((12, 0.70),),
         ),
         SeriesTaskSpec(
             series=by_id["cpi"],
