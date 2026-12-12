@@ -148,7 +148,7 @@ in
 
   # Add Plasma as a parallel Wayland session for tablet/OSK testing while
   # keeping the existing GNOME session and GDM display manager intact.
-  # See nix/debug/rugged/osk_window_avoidance/report.md for the OSK investigation
+  # See nix/debug/rugged/osk/README.md for the OSK investigation
   # that motivates this temporary KDE probe.
   services.desktopManager.plasma6.enable = true;
   services.displayManager.defaultSession = "gnome";
