@@ -9,7 +9,7 @@ import json
 import shutil
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import pytest_bazel
@@ -22,10 +22,10 @@ from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -56,18 +56,6 @@ def retain_attempt_records(config: RunnerTestConfig) -> Iterator[None]:
             destination.mkdir(parents=True, exist_ok=True)
             for record in records:
                 shutil.copy2(record, destination / record.name)
-
-
-async def _create_session(
-    dispatcher: SessionDispatcherClient, spec: session_pb2.SessionSpec, identity: identity_pb2.Identity
-) -> str:
-    session_id = str(uuid4())
-    await dispatcher.unary(
-        dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, spec=spec, identity=identity),
-    )
-    await accepted_session(dispatcher, UUID(session_id))
-    return session_id
 
 
 async def _read_attempts(directory: Path, count: int) -> list[dict[str, object]]:
@@ -119,7 +107,7 @@ async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
     spec: session_pb2.SessionSpec,
 ) -> None:
     await start_runtime()
-    session_id = await _create_session(dispatcher, spec, sandbox.execution_identity)
+    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
     command_id = str(uuid4())
     fault_directory = config.state_dir / _FAULT_DIRECTORY
     await asyncio.to_thread(fault_directory.joinpath("command").write_text, command_id)

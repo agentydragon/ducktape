@@ -7,7 +7,7 @@ import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import pytest_bazel
@@ -27,8 +27,7 @@ from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.native_gateway_fixtures import runtime_control
 from agentplane.testing.scripted_model import ScriptedModel, Text
@@ -226,14 +225,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     spec: session_pb2.SessionSpec,
 ) -> None:
     process, original_boot_id = await start_runtime(sandbox)
-    session_id = str(uuid4())
-    await dispatcher.unary(
-        dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, identity=sandbox.execution_identity
-        ),
-    )
-    await accepted_session(dispatcher, UUID(session_id))
+    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
 
     seed_id = str(uuid4())
     seed = await dispatcher.submit_input(session_id, seed_id, sandbox.uid, "Reply SEAL-SEED")

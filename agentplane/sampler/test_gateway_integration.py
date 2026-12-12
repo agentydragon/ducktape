@@ -71,8 +71,7 @@ from agentplane.sampler.testing import (
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.settings import CentralSamplerTarget
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
@@ -372,16 +371,13 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
             await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
-        await dispatcher.unary(
-            dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=session_id,
-                spec=request.spec,
-                identity=sandbox.execution_identity,
-                setup_script=request.setup_script,
-            ),
+        await create_and_wait(
+            dispatcher,
+            request.spec,
+            sandbox.execution_identity,
+            session_id=session_id,
+            setup_script=request.setup_script,
         )
-        await accepted_session(dispatcher, UUID(session_id))
         shell = await dispatcher.submit_input(
             session_id, "shell-and-patch", sandbox.uid, "Write, patch and read the file."
         )
@@ -653,25 +649,22 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
 
         async def open_native(session_id: str, *, instructions: str = "") -> None:
-            await stack.dispatcher.unary(
-                stack.dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=session_id,
-                    identity=sandbox.execution_identity,
-                    spec=session_pb2.SessionSpec(
-                        placement=session_pb2.SessionPlacement(
-                            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                                harness=session_pb2.HARNESS_CODEX,
-                            )
-                        ),
-                        cwd=str(tmp_path),
-                        model="test-model",
-                        instructions=instructions,
+            await create_and_wait(
+                stack.dispatcher,
+                session_pb2.SessionSpec(
+                    placement=session_pb2.SessionPlacement(
+                        environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                            environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
+                            harness=session_pb2.HARNESS_CODEX,
+                        )
                     ),
+                    cwd=str(tmp_path),
+                    model="test-model",
+                    instructions=instructions,
                 ),
+                sandbox.execution_identity,
+                session_id=session_id,
             )
-            await accepted_session(stack.dispatcher, UUID(session_id))
 
         parent, native, central = (str(uuid4()) for _ in range(3))
         await open_native(parent)

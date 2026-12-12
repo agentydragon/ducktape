@@ -28,7 +28,7 @@ from agentplane.proto.identity_pb2 import Identity, SandboxDestination
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -178,13 +178,7 @@ async def create_session(
     spec: session_pb2.SessionSpec,
     setup_script: str | None = None,
 ) -> harness_host_pb2.Session:
-    await dispatcher.unary(
-        dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id), identity=identity, spec=spec, setup_script=setup_script
-        ),
-    )
-    await accepted_session(dispatcher, session_id)
+    await create_and_wait(dispatcher, spec, identity, session_id=str(session_id), setup_script=setup_script)
     return await inspect(runner, str(session_id))
 
 

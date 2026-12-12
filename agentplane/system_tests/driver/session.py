@@ -14,7 +14,7 @@ from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.session_events import SessionEventPages
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
+from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, create_and_wait
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.turn import TURN_SECONDS, Turn, TurnCollector
@@ -62,11 +62,7 @@ class Session:
         if spec.placement.WhichOneof("kind") != "environment_hosted":
             raise ValueError("platform Session requires environment-hosted placement")
         environment = spec.placement.environment_hosted.environment
-        if not environment.name or not environment.uid:
-            raise ValueError("Session requires an exact Environment name and UID")
-        request = session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec, identity=identity)
-        if setup_script is not None:
-            request.setup_script = setup_script
+        session = cls(dispatcher, history, session_id=session_id, environment=environment)
         with tracer.start_as_current_span(
             "system_test.session.create",
             attributes={
@@ -76,16 +72,8 @@ class Session:
                 "harness": session_pb2.Harness.Name(spec.placement.environment_hosted.harness),
             },
         ):
-            # An uncertain create is not permission to replay a mutation. The caller retains the
-            # Session ID for diagnostics and reconciliation if submission itself fails.
-            await dispatcher.unary(dispatcher.stub.CreateSession, request)
-            await accepted_session(dispatcher, session_id)
-        return cls(
-            dispatcher,
-            history,
-            session_id=session_id,
-            environment=request.spec.placement.environment_hosted.environment,
-        )
+            await create_and_wait(dispatcher, spec, identity, session_id=str(session_id), setup_script=setup_script)
+        return session
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
         return await self._dispatcher.submit_input(str(self.session_id), command_id, self._sandbox_uid, text)
