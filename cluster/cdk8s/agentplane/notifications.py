@@ -133,6 +133,9 @@ class Notifications(Construct):
             ),
             github=GitHubSettings(
                 app_id=github.app_id,
+                pr_repair_interval_seconds=600,
+                pr_api_requests_per_hour=3600,
+                pr_api_request_burst=32,
                 webhook_concurrency=8,
                 webhook_queue_size=16,
                 webhook_queue_wait_ms=250,

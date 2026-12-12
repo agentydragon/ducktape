@@ -60,6 +60,10 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
 	}
 	assertApplied(t, db, 36)
+	assertApplied(t, db, 38)
+	if err := migratetest.Through(t, schema, 36).Up(t.Context(), db); err != nil {
+		t.Fatal("startup of older binary:", err)
+	}
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal("second startup:", err)
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -83,6 +84,9 @@ github:
   request_timeout_s: 5
   api_version: "2022-11-28"
   freshness_seconds: 600
+  pr_repair_interval_seconds: 1200
+  pr_api_requests_per_hour: 2400
+  pr_api_request_burst: 24
   max_body_bytes: 1048576
   webhook_concurrency: 8
   webhook_queue_size: 16
@@ -119,6 +123,10 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.SessionDispatcher.Target != "test-dispatcher.invalid:8080" || c.SessionDispatcher.TokenFile != "/test/tokens/dispatcher" ||
 		c.RequestTimeoutSeconds != 15 || c.GitHub.APIVersion != "2022-11-28" {
 		t.Errorf("settings were not read: %+v", c)
+	}
+	if c.GitHub.PRRepairInterval() != 1200*time.Second || c.GitHub.PRAPIRequestsPerHour != 2400 || c.GitHub.PRAPIRequestBurst != 24 {
+		t.Errorf("settings for periodic PR repair = %v, %d/hour, burst %d", c.GitHub.PRRepairInterval(),
+			c.GitHub.PRAPIRequestsPerHour, c.GitHub.PRAPIRequestBurst)
 	}
 	if !c.githubEnabled() || c.GitHub.AppID != 1234 || c.GitHub.PrivateKey == "" || c.GitHub.WebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %+v", c.GitHub)

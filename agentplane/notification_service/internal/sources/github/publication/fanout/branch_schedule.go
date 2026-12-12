@@ -29,3 +29,26 @@ func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time
 		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 	})
 }
+
+// ScheduleIdlePullRequests seeds a bounded page of active subscriptions left idle by older
+// replicas. Persisting the spread before notifying lets every replica use the worker's existing
+// deadline and prevents a restart from making the whole page due at once.
+func (c *Coordinator) ScheduleIdlePullRequests(ctx context.Context, appID int64, interval time.Duration) error {
+	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+		result, err := tx.ExecContext(ctx, `WITH idle AS (
+			SELECT id FROM subscription WHERE github_app_id = $1 AND github_subject_kind = 'pull_request'
+				AND NOT cancelled AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
+				AND (claim_until IS NULL OR claim_until <= now())
+			ORDER BY last_success_at NULLS FIRST, id LIMIT 100 FOR UPDATE SKIP LOCKED
+		) UPDATE subscription SET next_attempt = now() + make_interval(secs => random() * $2)
+		FROM idle WHERE subscription.id = idle.id`, appID, interval.Seconds())
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil || count == 0 {
+			return err
+		}
+		return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
+	})
+}

@@ -27,6 +27,10 @@ type Settings struct {
 	WebhookSecret string `mapstructure:"-"`
 	// FreshnessSeconds bounds the age of shared GitHub access validation and subject repair.
 	FreshnessSeconds int `mapstructure:"freshness_seconds"`
+	// An omitted interval inherits FreshnessSeconds for deployed settings files from before PR repair.
+	PRRepairIntervalSeconds *int `mapstructure:"pr_repair_interval_seconds"`
+	PRAPIRequestsPerHour    int  `mapstructure:"pr_api_requests_per_hour"`
+	PRAPIRequestBurst       int  `mapstructure:"pr_api_request_burst"`
 	// MaxBodyBytes bounds a raw webhook request body.
 	MaxBodyBytes int `mapstructure:"max_body_bytes"`
 	// WebhookConcurrency bounds buffered requests through durable commit. Queued requests wait before body reads.
@@ -44,6 +48,8 @@ func DefaultSettings() Settings {
 		RequestTimeoutSeconds: 5,
 		APIVersion:            "2022-11-28",
 		FreshnessSeconds:      600,
+		PRAPIRequestsPerHour:  3600,
+		PRAPIRequestBurst:     32,
 		MaxBodyBytes:          1024 * 1024,
 		WebhookConcurrency:    8,
 		WebhookQueueWaitMS:    250,
@@ -76,6 +82,9 @@ func (s Settings) Validate() error {
 		value, low, max int
 	}{
 		{"freshness_seconds", s.FreshnessSeconds, 60, 3600},
+		{"pr_repair_interval_seconds", s.prRepairSeconds(), s.FreshnessSeconds, 86400},
+		{"pr_api_requests_per_hour", s.PRAPIRequestsPerHour, 1, 5000},
+		{"pr_api_request_burst", s.PRAPIRequestBurst, 1, 100},
 		{"max_body_bytes", s.MaxBodyBytes, 1024, 25 * 1024 * 1024},
 		{"webhook_concurrency", s.WebhookConcurrency, 1, 64},
 		{"webhook_queue_size", s.WebhookQueueSize, 0, 1024},
@@ -90,6 +99,17 @@ func (s Settings) Validate() error {
 		return errors.New("github.webhook_queue_wait_ms must leave time for ingestion")
 	}
 	return nil
+}
+
+func (s Settings) PRRepairInterval() time.Duration {
+	return time.Duration(s.prRepairSeconds()) * time.Second
+}
+
+func (s Settings) prRepairSeconds() int {
+	if s.PRRepairIntervalSeconds != nil {
+		return *s.PRRepairIntervalSeconds
+	}
+	return s.FreshnessSeconds
 }
 
 func validateAPIURL(raw string) error {

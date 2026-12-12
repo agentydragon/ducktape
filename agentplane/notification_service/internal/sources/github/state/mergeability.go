@@ -13,7 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 )
 
-// UNKNOWN results get bounded settling reads. An exhausted result stays visible until an event invalidates it.
+// UNKNOWN results get bounded settling reads. An exhausted result stays visible until periodic repair
+// or an invalidating event obtains a new observation.
 var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
 
 // observePullRequest runs under the subject lease and access fences checked by CompleteSubject. Its event and
