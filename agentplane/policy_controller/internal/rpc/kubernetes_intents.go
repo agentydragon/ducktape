@@ -155,6 +155,13 @@ func validateKubernetesIntent(name string, spec any) error {
 	return nil
 }
 
+func removalRequestedAt(deletion *metav1.Time) *timestamppb.Timestamp {
+	if deletion == nil {
+		return nil
+	}
+	return timestamppb.New(deletion.Time)
+}
+
 func accountRecordMessage(record identitystore.PolicyRecord) (*policypb.ManagedServiceAccount, error) {
 	var object policyapi.ManagedServiceAccount
 	if err := record.Decode(&object); err != nil {
@@ -164,20 +171,14 @@ func accountRecordMessage(record identitystore.PolicyRecord) (*policypb.ManagedS
 	if err != nil {
 		return nil, err
 	}
-	out := &policypb.ManagedServiceAccount{
-		Identity: identity(object.ObjectMeta), Spec: spec,
-	}
-	if object.DeletionTimestamp != nil {
-		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
-	}
 	wire, err := resourceproto.Encode(object.Status, &resourcepb.ManagedServiceAccountStatus{})
 	if err != nil {
 		return nil, err
 	}
-	out.Conditions = wire.Conditions
-	out.Generation = object.Generation
-	out.ServiceAccount = wire.ServiceAccount
-	return out, nil
+	return &policypb.ManagedServiceAccount{
+		Identity: identity(object.ObjectMeta), Spec: spec, RemovalRequestedAt: removalRequestedAt(object.DeletionTimestamp),
+		Generation: object.Generation, Conditions: wire.Conditions, ServiceAccount: wire.ServiceAccount,
+	}, nil
 }
 
 func (s *Service) GetManagedServiceAccount(ctx context.Context, request *policypb.GetManagedServiceAccountRequest) (*policypb.GetManagedServiceAccountResponse, error) {
@@ -234,20 +235,14 @@ func grantRecordMessage(record identitystore.PolicyRecord) (*policypb.ServiceAcc
 	if err != nil {
 		return nil, err
 	}
-	out := &policypb.ServiceAccountGrant{
-		Identity: identity(object.ObjectMeta), Spec: spec,
-	}
-	if object.DeletionTimestamp != nil {
-		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
-	}
 	wire, err := resourceproto.Encode(object.Status, &resourcepb.ServiceAccountGrantStatus{})
 	if err != nil {
 		return nil, err
 	}
-	out.Conditions = wire.Conditions
-	out.Generation = object.Generation
-	out.MissingRoles = wire.MissingRoles
-	return out, nil
+	return &policypb.ServiceAccountGrant{
+		Identity: identity(object.ObjectMeta), Spec: spec, RemovalRequestedAt: removalRequestedAt(object.DeletionTimestamp),
+		Generation: object.Generation, Conditions: wire.Conditions, MissingRoles: wire.MissingRoles,
+	}, nil
 }
 
 func (s *Service) GetServiceAccountGrant(ctx context.Context, request *policypb.GetServiceAccountGrantRequest) (*policypb.GetServiceAccountGrantResponse, error) {
@@ -300,13 +295,9 @@ func roleSetRecordMessage(record identitystore.PolicyRecord) (*policypb.Kubernet
 	if err != nil {
 		return nil, err
 	}
-	out := &policypb.KubernetesRoleSet{
-		Identity: identity(object.ObjectMeta), Spec: spec,
-	}
-	if object.DeletionTimestamp != nil {
-		out.RemovalRequestedAt = timestamppb.New(object.DeletionTimestamp.Time)
-	}
-	return out, nil
+	return &policypb.KubernetesRoleSet{
+		Identity: identity(object.ObjectMeta), Spec: spec, RemovalRequestedAt: removalRequestedAt(object.DeletionTimestamp),
+	}, nil
 }
 
 func (s *Service) GetKubernetesRoleSet(ctx context.Context, request *policypb.GetKubernetesRoleSetRequest) (*policypb.GetKubernetesRoleSetResponse, error) {
