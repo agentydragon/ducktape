@@ -22,7 +22,6 @@ typed_lint_sources(
     extra_srcs = [
         "//haku/console/frontend/tool_rendering:typed_lint_srcs",
         "//haku/console/frontend/tool_rendering/haku_routine:typed_lint_srcs",
-        "//haku/console/frontend/tool_rendering/screenshot:typed_lint_srcs",
     ],
 )
 
@@ -42,13 +41,12 @@ filegroup(
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@tailwindcss/cli",
         "//:node_modules/@uiw/react-codemirror",
-        "//:node_modules/ajv",
         "//:node_modules/date-fns",
         "//:node_modules/esbuild",
         "//:node_modules/happy-dom",
         "//:node_modules/openapi-fetch",
         "//:node_modules/tailwindcss",
-        "//haku/console/mcp:launch_routine_arguments",
+        "//:node_modules/zod",
     ],
 )
 

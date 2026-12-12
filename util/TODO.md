@@ -23,7 +23,3 @@ examples, and unknown extension keywords, and can mistake a property named
 Cover literal payloads, nested definitions, unresolved references, bare and
 annotated recursion, and conflicting siblings with independent consumer tests.
 Keep any lossy projection explicit.
-
-Haku's [routine exporter](../haku/console/mcp/export_tool_schemas.py) now writes
-one Pydantic request schema for Ajv validation. Its old result catalog and
-reference transformations were retired. [#18051](https://github.com/agentydragon/ducktape/pull/18051)
