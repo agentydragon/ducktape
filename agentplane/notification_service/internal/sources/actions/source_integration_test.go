@@ -141,24 +141,24 @@ func wireActionEvent(sequence int32) *actionpb.ActionEvent {
 // fakeMailbox records what the source appends to a Session's mailbox, and refuses when told to.
 type fakeMailbox struct {
 	mu       sync.Mutex
-	appended []*dispatcherpb.AppendMailboxEventRequest
+	appended []*dispatcherpb.AppendMailboxEntryRequest
 	err      error
 }
 
-func (m *fakeMailbox) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {
+func (m *fakeMailbox) AppendMailboxEntry(_ context.Context, in *dispatcherpb.AppendMailboxEntryRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEntryResponse, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.appended = append(m.appended, in)
-	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+	return &dispatcherpb.AppendMailboxEntryResponse{}, nil
 }
 
-func (m *fakeMailbox) requests() []*dispatcherpb.AppendMailboxEventRequest {
+func (m *fakeMailbox) requests() []*dispatcherpb.AppendMailboxEntryRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), m.appended...)
+	return append([]*dispatcherpb.AppendMailboxEntryRequest(nil), m.appended...)
 }
 
 func (m *fakeMailbox) fail(err error) {

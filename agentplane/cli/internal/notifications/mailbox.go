@@ -202,7 +202,7 @@ func (a *commands) sendCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "send SESSION_ID {--body TEXT | --body-file FILE} [--from-session ID] [--key KEY]",
 		Short: "Message another Session",
-		Long: `SessionDispatcher.AppendMailboxMessage: puts the text in the inbox of that Session, which notices it like
+		Long: `SessionDispatcher.AppendMailboxEntry: puts the text in the inbox of that Session, which notices it like
 any entry. Your own Identity's Sessions take messages without a grant; for any other Session a
 session_inbox_access rule bound to your Identity must allow send_message to its Sandbox, else exit 1
 (PERMISSION_DENIED). The text is sent as given, from --body or --body-file (- reads stdin). --from-session is
@@ -238,7 +238,7 @@ await acknowledgement: wait, do not send more).`,
 				message.IdempotencyKey = uuid.NewString()
 				a.AnnounceKey(message.IdempotencyKey)
 			}
-			response, err := svc.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: args[0], Message: message})
+			response, err := svc.AppendMailboxEntry(ctx, &dispatcherpb.AppendMailboxEntryRequest{SessionId: args[0], Content: &dispatcherpb.AppendMailboxEntryRequest_Message{Message: message}})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
