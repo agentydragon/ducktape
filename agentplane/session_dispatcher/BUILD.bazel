@@ -74,17 +74,10 @@ py_test(
     name = "test_client",
     size = "medium",
     srcs = ["test_client.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: runner config selects the pinned native harness
-        "@claude_code_cli_linux_x64//:claude",  # keep: runner config selects the pinned native harness
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":client",
         "//:conftest",
@@ -103,18 +96,10 @@ py_test(
     name = "test_grpc_native",
     size = "large",
     srcs = ["test_grpc_native.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
-        "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
-    target_compatible_with = [
-        # keep: pinned native harness platforms
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":client",
         "//:conftest",
@@ -157,16 +142,9 @@ py_test(
     name = "test_gateway_continuity",
     size = "large",
     srcs = ["test_gateway_continuity.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",
-    ],
     env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":client",
         "//:conftest",

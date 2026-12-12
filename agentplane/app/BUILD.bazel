@@ -224,10 +224,7 @@ py_test(
         "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
         "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
     ],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     env = NATIVE_RUNNER_DOCKER_ENV |
           {
               "OTEL_SDK_DISABLED": "true",
@@ -237,11 +234,6 @@ py_test(
     # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
     # slowest action about a third against two, for about a quarter more test CPU.
     shard_count = 4,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -545,17 +537,10 @@ py_test(
     name = "test_history_gateway",
     size = "medium",
     srcs = ["test_history_gateway.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: native harness acceptance
-        "@claude_code_cli_linux_x64//:claude",  # keep: native harness acceptance
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     env = NATIVE_RUNNER_DOCKER_ENV,
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
     requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",  # keep: native harness platform
-        "@platforms//os:linux",  # keep: native harness platform
-    ],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -635,18 +620,10 @@ py_test(
     name = "test_thread_routes",
     size = "medium",
     srcs = ["test_thread_routes.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     env = NATIVE_RUNNER_DOCKER_ENV | {"OTEL_SDK_DISABLED": "true"},
     exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
