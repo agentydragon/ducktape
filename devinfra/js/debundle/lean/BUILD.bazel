@@ -1556,6 +1556,36 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_private_frame",
+    srcs = ["EsmSplit/CoreJS/PrivateFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_evaluator_frame",
+        ":corejs_scope",
+    ],
+)
+
+executable_test(
+    name = "corejs_private_frame_test",
+    src = "PrivateFrameTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_link_world",
+        ":corejs_private_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_private_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.PrivateFrame"],
+    required_theorems = [
+        "CoreJS.PrivateFrame.publicCell",
+        "CoreJS.PrivateFrame.suffix",
+    ],
+    deps = [":corejs_private_frame"],
+)
+
+lean_library(
     name = "corejs_evaluator_frame",
     srcs = ["EsmSplit/CoreJS/EvaluatorFrame.lean"],
     module_system = True,
