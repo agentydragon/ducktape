@@ -114,3 +114,61 @@ func TestArchiveMigrationRefusesOpenAndUnexpectedArchivedSessions(t *testing.T) 
 		t.Fatalf("unexpected archive allowed import: %v %v", fake.calls, err)
 	}
 }
+
+type legacyCloser struct {
+	sessions map[string]*dispatcherpb.Session
+	calls    []string
+	fail     string
+}
+
+func (f *legacyCloser) CloseSession(_ context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
+	id := request.GetSessionId()
+	f.calls = append(f.calls, id)
+	if id == f.fail {
+		return nil, errors.New("injected failure")
+	}
+	session := f.sessions[id]
+	if session == nil {
+		return nil, status.Error(codes.NotFound, "Session not found")
+	}
+	session.Status.Admission = dispatcherpb.SessionStatus_ADMISSION_CLOSED
+	return &dispatcherpb.CloseSessionResponse{Session: session}, nil
+}
+
+func TestCloseLegacyArchivedSessionsRetriesWithoutChangingMetadata(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, archiveDatabase.Clone(t))
+	const first = "10000000-0000-4000-8000-000000000001"
+	const second = "10000000-0000-4000-8000-000000000002"
+	const missing = "10000000-0000-4000-8000-000000000003"
+	const visible = "10000000-0000-4000-8000-000000000004"
+	if _, err := db.ExecContext(ctx, "INSERT INTO thread (id, created_at, archived) VALUES ($1,now(),true),($2,now(),true),($3,now(),true),($4,now(),false)", first, second, missing, visible); err != nil {
+		t.Fatal(err)
+	}
+	open := func(id string) *dispatcherpb.Session {
+		return &dispatcherpb.Session{SessionId: id, Status: &dispatcherpb.SessionStatus{Admission: dispatcherpb.SessionStatus_ADMISSION_OPEN}}
+	}
+	fake := &legacyCloser{sessions: map[string]*dispatcherpb.Session{first: open(first), second: open(second), visible: open(visible)}, fail: second}
+	var output bytes.Buffer
+	if err := closeLegacyArchivedSessions(ctx, db, fake, &output); err == nil {
+		t.Fatal("expected failure after first close")
+	}
+	if fake.sessions[first].GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED || fake.sessions[second].GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_OPEN {
+		t.Fatalf("partial result: %+v", fake.sessions)
+	}
+	fake.fail = ""
+	output.Reset()
+	if err := closeLegacyArchivedSessions(ctx, db, fake, &output); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if fake.sessions[second].GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED || fake.sessions[visible].GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_OPEN {
+		t.Fatalf("unexpected admissions: %+v", fake.sessions)
+	}
+	if !bytes.Contains(output.Bytes(), []byte(`"result":"not_found"`)) {
+		t.Fatalf("missing Session omitted from output: %s", &output)
+	}
+	var archived int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM thread WHERE archived").Scan(&archived); err != nil || archived != 3 {
+		t.Fatalf("App archive metadata changed: %d %v", archived, err)
+	}
+}

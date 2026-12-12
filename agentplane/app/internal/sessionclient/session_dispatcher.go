@@ -78,6 +78,17 @@ func (c *SessionDispatcherClient) ListSessions(ctx context.Context, request *dis
 	return response, err
 }
 
+// CloseSession closes admission and requests interruption of any observed active turn.
+func (c *SessionDispatcherClient) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
+	var response *dispatcherpb.CloseSessionResponse
+	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
+		var err error
+		response, err = client.CloseSession(ctx, request)
+		return err
+	})
+	return response, err
+}
+
 // ArchiveSession atomically closes and archives the Session in Dispatcher.
 func (c *SessionDispatcherClient) ArchiveSession(ctx context.Context, request *dispatcherpb.ArchiveSessionRequest) (*dispatcherpb.ArchiveSessionResponse, error) {
 	var response *dispatcherpb.ArchiveSessionResponse
