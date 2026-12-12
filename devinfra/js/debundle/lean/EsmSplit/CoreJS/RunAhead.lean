@@ -6,7 +6,6 @@ public import EsmSplit.CoreJS.PrefixProjection
 
 @[expose] public section
 
-
 /-! Which units the linked move check can use as a pivot. A window can also be
 exchanged by checking each crossed unit as a pivot in the reverse direction. -/
 

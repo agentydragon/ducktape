@@ -7,7 +7,6 @@ public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
-
 /-! A checked pivot preserves uncaught exceptions as well as normal outcomes,
 given that it completes from every state its frame allows between units: the
 rows of its region as linked, and its read bindings initialized. -/

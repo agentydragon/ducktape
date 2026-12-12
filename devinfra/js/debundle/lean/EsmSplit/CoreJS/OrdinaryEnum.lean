@@ -7,7 +7,6 @@ public import EsmSplit.CoreJS.ReadyCompletion
 
 @[expose] public section
 
-
 namespace CoreJS.OrdinaryEnum
 
 /-- The leaves and comma nodes of the lowered return expression. ESTree

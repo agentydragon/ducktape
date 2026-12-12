@@ -4,30 +4,29 @@ public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.LinkedPivotInit
 public import EsmSplit.CoreJS.ThrowPivot
 
-@[expose] public section
-
+public section
 
 /-! Carry the outer class binding's value and the closed heap that excludes
 its cell from module instantiation up to and across the retained field call. -/
 
 namespace CoreJS.LinkedBehavior
 
-def Holds (r : Nat) (src : Addr) (s : State W) : Prop :=
+private def Holds (r : Nat) (src : Addr) (s : State W) : Prop :=
   Access [] (ArgumentEnvelope r src) s ∧ CellHolds (SafeVal (ArgumentEnvelope r src)) s src
 
-theorem Holds.withRegion {r src} {s : State W} (h : Holds r src s) (g : Nat) :
+private theorem Holds.withRegion {r src} {s : State W} (h : Holds r src s) (g : Nat) :
     Holds r src { s with region := g } := ⟨Access.withRegion h.1 _, h.2⟩
 
-def Cross (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
+private def Cross (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
   ∀ (w : World) n (s : State w), Holds r src s →
     let step := execStmt n u.env u.stmt
     let start := { s with region := u.id + 1 }
     FramesAt r (· = src) step start ∧ (step start).Accessible [] (ArgumentEnvelope r src) (FlowSafe (ArgumentEnvelope r src))
 
-def Keep (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
+private def Keep (r : Nat) (src : Addr) (u : LinkedUnit) : Prop :=
   ∀ (w : World) n (s t : State w) f, Holds r src s → unitStep n u s = .ok f t → Holds r src t
 
-theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
+private theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
   intro w n s t f hs run
   obtain ⟨mid, hr, rfl⟩ := runUnit_ok run
   obtain ⟨frame, acc⟩ := h w n s hs
@@ -36,7 +35,7 @@ theorem Cross.keep {r src u} (h : Cross r src u) : Keep r src u := by
   obtain ⟨b, v, hc, hv, hk⟩ := hs.2
   exact ⟨Access.withRegion acc.2 _, b, v, (keep.reads _ rfl).trans hc, hv, hk⟩
 
-theorem ordinary {r src} (nz : r ≠ 0) (u : PreparedUnit)
+private theorem ordinary {r src} (nz : r ≠ 0) (u : PreparedUnit)
     (runs : Runs (· ≠ src.region) r (u.unit.id + 1))
     (safe : u.nodes.get.all (readArgumentAllowed r src) = true) : Cross r src u.unit := by
   intro w n s hs
@@ -131,7 +130,7 @@ private theorem owner {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (x : Name)
         by change (vstate.assign src v).cellAt src = _; rw [State.cellAt_assign_self, hw]; rfl,
         rfl, vsafe⟩
 
-def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
+private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Cross r src u.unit)) := do
   if runs : u.unit.id + 1 ≠ r ∧ u.unit.id + 1 ≠ src.region then
     if safe : u.nodes.get.all (readArgumentAllowed r src) = true then
@@ -151,7 +150,7 @@ def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u
       | _ => none
   else none
 
-def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
+private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Keep r src u.unit)) := do
   if let some ⟨cx⟩ := cross? r src nz foreign u then return ⟨cx.keep⟩
   match shape : u.unit with
@@ -172,7 +171,7 @@ private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
     exact ih (fun v hv => h v (List.mem_cons_of_mem _ hv)) ((h u List.mem_cons_self) _ n s mid f hs step) rest
 
 /-- A reading move carries its state invariant for each world and display. -/
-def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
+@[expose] def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
     (reads : List Addr := foreignReads pivot) : Prop :=
   ∀ (w : World) display, ∃ B P,
     ReadWindow (linkState w display ready) pre crossed pivot reads B P ∧

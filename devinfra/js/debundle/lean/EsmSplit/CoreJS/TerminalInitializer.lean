@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
-
 /-! Compose a terminal same-site initializer extraction with an already
 checked graph layout. Successful states agree after clearing the private
 row. The host cannot reach that row on a throw or stop. -/

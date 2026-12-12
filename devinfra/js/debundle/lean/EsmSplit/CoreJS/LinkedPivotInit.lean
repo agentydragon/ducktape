@@ -6,7 +6,6 @@ public import EsmSplit.CoreJS.ReadyCompletion
 
 @[expose] public section
 
-
 /-! A reading pivot cannot throw at its new position. Each binding it reads
 exists in the linked state, and its declaring unit runs earlier. The other
 earlier units are isolated from that binding's region, so they keep it as it

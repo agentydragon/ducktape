@@ -5,8 +5,7 @@ public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.SyntaxMatch
 
-@[expose] public section
-
+public section
 
 /-! A reached-state rule for invoking an initializer through an already linked
 zero-parameter arrow. The returned expression still evaluates in the
@@ -125,7 +124,7 @@ def checkUnitAt? {w : World} (s : State w) : (source candidate : LinkedUnit) →
 
 /-- Check the call against fixed private rows, independently of the state
 at the call. The two addresses must belong to the row being protected. -/
-def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding)
+private def checkExprInRows? (q : Nat) (heap : Array Obj) (cells : Array Binding)
     (env : Env) (body : Expr) (caller : Env) :
     (candidate : Expr) → Option (PLift (∀ (w : World) (s : State w),
       q < s.heap.size → q < s.cells.size → ∀ n,

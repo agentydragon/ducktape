@@ -1,10 +1,9 @@
 module
-public import EsmSplit.CoreJS.OrderPreservingSplit
-public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.StateMatch
 
-@[expose] public section
+import EsmSplit.CoreJS.OrderPreservingSplit
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.OrderPreservingSplit
 
@@ -227,7 +226,7 @@ def test : IO Unit := do
 
 end SparseConstruct
 
-def main : IO Unit := do
+public def main : IO Unit := do
   SparseConstruct.test
   let built ← IO.ofExcept (checkedSplit source spec .allOutcomes)
   let output := built.program

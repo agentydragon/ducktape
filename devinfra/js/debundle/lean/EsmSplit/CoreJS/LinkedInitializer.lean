@@ -6,8 +6,7 @@ public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.Split
 
-@[expose] public section
-
+public section
 
 /-! Compose a private initializer call with the real linked startup schedule.
 The helper's declaration runs before the original initializer site. The
@@ -141,14 +140,14 @@ theorem sameSiteSchedule {w : World} {q : Nat} (hq : q ≠ 0)
     | throw | unknown | fuel | violated => simp [Res.put, State.put_put]
   | throw | unknown | fuel | violated => simp [Res.put, State.put_put]
 
-def pendingCell : Binding := ⟨none, false⟩
+private def pendingCell : Binding := ⟨none, false⟩
 
-def installedCell (q : Nat) : Binding := ⟨some (.obj ⟨q, 0⟩), false⟩
+private def installedCell (q : Nat) : Binding := ⟨some (.obj ⟨q, 0⟩), false⟩
 
-def arrow (name : DisplayName) (body : Expr) : Func :=
+private def arrow (name : DisplayName) (body : Expr) : Func :=
   .mk name .arrow false [] [.ret body]
 
-def arrowObject (env : Env) (f : Func) : Obj :=
+private def arrowObject (env : Env) (f : Func) : Obj :=
   { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
     props := [("length", .data (.num (Float.ofNat f.length)) false false true),
       ("name", f.display.property)] }
@@ -232,14 +231,14 @@ private theorem sameStoppedResult {w : World} {q : Nat} {s : State w}
     · exact False.elim (finite (atLarger.symm.trans (by rw [noFuel]; rfl)))
     · rwa [← equal]
 
-structure Cut (id : Nat) (units : List LinkedUnit) where
+private structure Cut (id : Nat) (units : List LinkedUnit) where
   pre : List LinkedUnit
   focus : LinkedUnit
   tail : List LinkedUnit
   identified : focus.id = id
   order : units = pre ++ focus :: tail
 
-def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
+private def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
   | [] => none
   | unit :: units =>
     if eq : unit.id = id then
@@ -249,7 +248,7 @@ def cut (id : Nat) : (units : List LinkedUnit) → Option (Cut id units)
       return ⟨unit :: next.pre, next.focus, next.tail, next.identified,
         congrArg (unit :: ·) next.order⟩
 
-def providerRows (unit : LinkedUnit) :
+private def providerRows (unit : LinkedUnit) :
     Option (Σ row : Array Obj, PLift (∀ (w : World) (s : State w),
       unit.id + 1 < s.heap.size → unit.id + 1 < s.cells.size → s.region = 0 → ∀ fuel,
       runUnit (fuel + 5) unit.env unit.id unit.stmt (s.put (unit.id + 1) #[] #[pendingCell]) =
@@ -273,13 +272,13 @@ def providerRows (unit : LinkedUnit) :
 
 /-- The observable result discards the generated row, including on a throw
 or model stop. Fuel exhaustion does not establish an outcome. -/
-def EndsWithoutRow (w : World) (display : Display) (p : Program) (q : Nat) (r : Res w Unit) : Prop :=
+@[expose] def EndsWithoutRow (w : World) (display : Display) (p : Program) (q : Nat) (r : Res w Unit) : Prop :=
   ∃ n, (runProgram w display n p).put q #[] #[] = r ∧ r ≠ .fuel
 
 /-- Selected original modules must retain their public names and linked
 live binding cells. The caller supplies the captured module paths, since
 generated owners can themselves acquire new private exports. -/
-def PreservesOriginalExports (source candidate : Program) (originalModules : List String) : Prop :=
+@[expose] def PreservesOriginalExports (source candidate : Program) (originalModules : List String) : Prop :=
   ∀ {w : World} {display : Display} (before : CheckedLink source w display)
     (after : CheckedLink candidate w display) (name : String), name ∈ originalModules →
       ∃ a b, EntryExports.resolve name before.linked = .ok a ∧
@@ -298,12 +297,12 @@ structure CheckedInitializer (source candidate : Program) (originalModules : Lis
     (runProgram w display fuel source).Accessible [] (Outside q) (fun _ => True)
   ends : ∀ w display r, Ends w display source r ↔ EndsWithoutRow w display candidate q r
 
-def moduleExportsMatch (before after : List (Module × Env)) (name : String) : Bool :=
+private def moduleExportsMatch (before after : List (Module × Env)) (name : String) : Bool :=
   match EntryExports.resolve name before, EntryExports.resolve name after with
   | .ok x, .ok y => decide (x.Perm y)
   | _, _ => false
 
-theorem checkedOriginalExports {source candidate : Program}
+private theorem checkedOriginalExports {source candidate : Program}
     (pair : CheckedProbePair source candidate) {originalModules : List String}
     (checked : originalModules.all (moduleExportsMatch pair.before.linked pair.after.linked) = true) :
     PreservesOriginalExports source candidate originalModules := by

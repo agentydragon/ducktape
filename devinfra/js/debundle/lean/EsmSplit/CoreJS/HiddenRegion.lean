@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.LinkedPivotCheck
 
 @[expose] public section
 
-
 /-! Temporarily omit one inaccessible region when checking a move. The same
 row is restored before the suffix, where the observer may be called. -/
 

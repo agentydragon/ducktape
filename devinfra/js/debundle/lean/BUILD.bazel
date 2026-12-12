@@ -84,6 +84,13 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "module_path_test",
+    src = "ModulePathTest.lean",
+    module_system = True,
+    deps = [":module_path"],
+)
+
 lean_library(
     name = "semantics",
     srcs = ["EsmSplit/Semantics.lean"],
@@ -1432,6 +1439,7 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot",
+        ":corejs_reachability",
         ":corejs_request_allocation",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
@@ -1791,6 +1799,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ThrowPivot.lean"],
     module_system = True,
     deps = [
+        ":corejs_hidden_region",
         ":corejs_linked_pivot_init",
         ":corejs_ready_completion",
         ":corejs_throw_equivalent",

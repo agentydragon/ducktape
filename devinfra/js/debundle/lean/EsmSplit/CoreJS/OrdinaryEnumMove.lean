@@ -6,7 +6,6 @@ public import EsmSplit.CoreJS.ThrowPivot
 
 @[expose] public section
 
-
 namespace CoreJS.OrdinaryEnum
 
 open LinkedBehavior

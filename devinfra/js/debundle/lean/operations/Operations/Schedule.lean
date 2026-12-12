@@ -1,4 +1,5 @@
 module
+
 public import Operations.ScheduleEvidence
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
@@ -10,7 +11,7 @@ public import EsmSplit.CoreJS.OrdinaryEnumMove
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
 
-@[expose] public section
+public section
 
 /-! Compare linked schedules modulo inert declaration rows and an optional
 sequence of checked initializer exchanges. The linker does not call the host.
@@ -24,7 +25,7 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w) :
+private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w) :
     runUnits 0 units s = if units.isEmpty then .ok () s else .fuel := by
   cases units with
   | nil => rfl
@@ -77,7 +78,7 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
-def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
+private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (allowInitializerSwap : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
@@ -142,7 +143,7 @@ def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 source and that the linked pivot check has no arm for (`runsAhead`). The pivot
 proof can also move all crossed units in the reverse direction. This filter
 only nominates pivots. The linked checker verifies their frames and completions. -/
-def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
+private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
     Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let units := source.toArray
@@ -166,7 +167,7 @@ def throwingAdvance? (promises : List HostPromise) (source candidate : List Link
 
 /-- A declaration that captures the writable method via the stable-read rule.
 Match linked syntax, where a shadowed Object is a lexical read, not a globalRef. -/
-def capturesDefiner : CoreJS.Stmt → Bool
+private def capturesDefiner : CoreJS.Stmt → Bool
   | .decl _ _ (.get (.prim (.globalRef name) []) (.str key)) =>
     let method := StableIntrinsic.objectDefineProperty
     name == method.binding.name && key == (method.property.key : JSString)
@@ -175,7 +176,7 @@ def capturesDefiner : CoreJS.Stmt → Bool
 /-- An inert unit, literal initializer or closure creation cannot replace a
 realm method or invoke a setter. Do not extend this to arbitrary computed
 keys or property reads: their coercions and getters can run supplied code. -/
-def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
+private def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
   stmt.inert || match stmt with
     | .decl _ _ e => e.isLiteral || (e matches .func _)
     | _ => false
@@ -183,7 +184,7 @@ def transparentToCapture (stmt : CoreJS.Stmt) : Bool :=
 /-- Record the preceding capture for each potentially effectful unit, including
 captures themselves. An exchange inside one interval is left to the normal
 checker. Crossing a capture in either direction changes at least one pair. -/
-def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
+private def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.run do
   let mut previous := none
   let mut result := []
   for u in units do
@@ -192,7 +193,7 @@ def captureIntervals (units : List LinkedUnit) : List (Nat × Option Nat) := Id.
       if capturesDefiner u.stmt then previous := some u.id
   return result
 
-def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
+private def captureConflict? (source candidate : List LinkedUnit) : Option Nat := Id.run do
   unless source.any (fun u => capturesDefiner u.stmt) do return none
   let intervals := Std.HashMap.ofList (captureIntervals source)
   for (id, previous) in captureIntervals candidate do
@@ -215,7 +216,7 @@ their stable intrinsics, to show that an initializer reading one completes
 normally wherever it runs. Exact exchanges give equal runs (`.runs`); the
 pivot rule gives equal endings and equal effects up to a stop (`.stops`),
 or equal endings only (`.endings`) when the schedule rotates a local group. -/
-def checkUnder (promises : List HostPromise) {source candidate : Program}
+private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :

@@ -6,8 +6,7 @@ public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.ReadyCompletion
 
-@[expose] public section
-
+public section
 
 /-! Exact adjacent exchanges of primitive and function initializers. Prefix
 projection can prove that a linked read has the same bounded behavior as a
@@ -17,13 +16,13 @@ namespace CoreJS.ExactProjectedSwap
 
 open LinkedBehavior
 
-structure Closed (expr : Expr) where
+private structure Closed (expr : Expr) where
   value : Val
   result : ∀ (w : World) fuel env,
     (evalExpr (W := w) fuel env expr = outOfFuel) ∨
       evalExpr (W := w) fuel env expr = pure value
 
-def checkClosed : (expr : Expr) → Option (Closed expr)
+private def checkClosed : (expr : Expr) → Option (Closed expr)
   | .undef => some ⟨.undef, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
   | .null => some ⟨.null, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
   | .bool b => some ⟨.bool b, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩
@@ -64,7 +63,7 @@ def checkClosed : (expr : Expr) → Option (Closed expr)
         exact b.result w fuel env⟩
   | _ => none
 
-theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
+private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
     {env : Env} {kind : DeclKind} {name : Name} {cell : Addr}
     (linked : env.vars.lookup name = some cell) (fuel id : Nat) :
     ((runUnit (W := w) fuel env id (.decl kind name expr)) = outOfFuel) ∨
@@ -97,7 +96,7 @@ theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
 initializer either exhausts its bound or writes its own distinct cell. If
 either exhausts, CoreJS returns the same state-free `Res.fuel`. Otherwise
 the suffix receives the same complete state in both schedules. -/
-theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
+private theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
     {kindX kindY : DeclKind} {cx cy : Addr} (first : Closed e) (second : Closed f)
     (hx : envX.vars.lookup x = some cx) (hy : envY.vars.lookup y = some cy) (distinct : cx ≠ cy)
     (i j fuel : Nat) (pre tail : List LinkedUnit) {s : State w}
@@ -134,14 +133,14 @@ theorem commute {w : World} {e f : Expr} {envX envY : Env} {x y : Name}
 
 /-- Lexical declarations initialize their own cell. A `var` initializer is
 an assignment, so it also needs an initialized, mutable target from linking. -/
-def declWritable? (kind : DeclKind) (ready : State World.probe) (cell : Addr) :
+private def declWritable? (kind : DeclKind) (ready : State World.probe) (cell : Addr) :
     Option (PLift (kind = .var → Writable ready cell)) :=
   if isVar : kind = .var then
     if writable : writableAt ready cell then some ⟨fun _ => writable_of_writableAt writable⟩
     else none
   else some ⟨fun h => (isVar h).elim⟩
 
-def checkSwap (ready : State World.probe) (before after : List LinkedUnit) :
+private def checkSwap (ready : State World.probe) (before after : List LinkedUnit) :
     Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
       runUnits n after (linkState w display ready))) := do
   let index ← (before.zip after).findIdx? fun (u, v) => u.id != v.id
@@ -181,7 +180,7 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
 
 /-- Insertion into the requested order. Each inversion contributes exactly
 one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
-def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
+private def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
   | [] => if remaining.isEmpty then some [] else none
   | id :: ids => do
     let width ← remaining.findIdx? (· == id)
@@ -201,14 +200,14 @@ abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
 every successful linked prefix. The prefix may already have run the other unit. -/
-def Uniform (ready : State World.probe) (u : LinkedUnit) :=
+private def Uniform (ready : State World.probe) (u : LinkedUnit) :=
   ∀ w n,
     (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
       unitStep n u s = .fuel) ∨
     (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
       ∃ f t, unitStep n u s = .ok f t)
 
-theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
+private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
     (heap : r + 1 < ready.heap.size) (cells : r + 1 < ready.cells.size) {s : State w}
     (run : runUnits n pre (linkState w display ready) = .ok () s) :
     Sized { s with region := r + 1 } := by
@@ -217,20 +216,20 @@ theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
     by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
 
 /-- A record field holds a primitive literal or a minified boolean. -/
-inductive LiteralFieldValue : Expr → Prop where
+private inductive LiteralFieldValue : Expr → Prop where
   | primitive {e} : e.isLiteral = true → LiteralFieldValue e
   | notNumber (n : Float) : LiteralFieldValue (.unary .not (.num n))
 
-def literalFieldValue? : (e : Expr) → Option (PLift (LiteralFieldValue e))
+private def literalFieldValue? : (e : Expr) → Option (PLift (LiteralFieldValue e))
   | .unary .not (.num n) => some ⟨.notNumber n⟩
   | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
 
-theorem LiteralFieldValue.allocOnly {e} (checked : LiteralFieldValue e) : e.allocOnly = true := by
+private theorem LiteralFieldValue.allocOnly {e} (checked : LiteralFieldValue e) : e.allocOnly = true := by
   cases checked with
   | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
   | notNumber => rfl
 
-theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
+private theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
     (w : World) (fuel : Nat) (env : Env) :
     ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
   cases checked with
@@ -244,13 +243,13 @@ theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
     | succ remaining => cases remaining <;> rfl
 
 /-- The fields of a record with static string keys and local values. -/
-inductive LiteralFields : List PropDef → List String → Prop where
+private inductive LiteralFields : List PropDef → List String → Prop where
   | nil : LiteralFields [] []
   | cons {key value name props names} : key.toString? = some name →
       LiteralFieldValue value → LiteralFields props names →
       LiteralFields (.init (.str key) value :: props) (name :: names)
 
-def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
+private def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
   | [] => some ⟨[], .nil⟩
   | .init (.str key) value :: props => do
     match decoded : key.toString? with
@@ -261,7 +260,7 @@ def literalFields? : (props : List PropDef) → Option ((names : List String) ×
       return ⟨name :: names, .cons decoded field checked⟩
   | _ => none
 
-theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
+private theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
     (Expr.obj props).allocOnly = true := by
   induction checked with
   | nil => rfl
@@ -269,7 +268,7 @@ theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props nam
     simpa [Expr.allocOnly, allocOnlyProps, Expr.propertyKey, field.allocOnly] using ih
 
 /-- The exact bound accounts for both the value of each field and its position. -/
-theorem LiteralFields.evaluate {w : World} {props names}
+private theorem LiteralFields.evaluate {w : World} {props names}
     (checked : LiteralFields props names) (distinct : names.Nodup)
     (env : Env) (a : Addr) (fuel : Nat) (s : State w) (sized : Sized s)
     (fresh : Fresh s a names) :
@@ -315,7 +314,7 @@ theorem LiteralFields.evaluate {w : World} {props names}
         simpa only [compare, exhausted, false_or, step] using
           ih (List.nodup_cons.mp distinct).2 (n + 1) t sizedT freshT
 
-theorem LiteralFields.evalRecord {w : World} {props names}
+private theorem LiteralFields.evalRecord {w : World} {props names}
     (checked : LiteralFields props names) (distinct : names.Nodup)
     (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
     if fuel ≤ needProps props then evalExpr fuel env (.obj props) s = .fuel
@@ -339,38 +338,38 @@ theorem LiteralFields.evalRecord {w : World} {props names}
       exact ⟨.obj a, u, rfl, sizedU⟩
 
 /-- Dense arrays of primitive literals, including the unary minus retained by lowering. -/
-inductive LiteralElement : Expr → Prop where
+private inductive LiteralElement : Expr → Prop where
   | primitive {e} : e.isLiteral = true → LiteralElement e
   | neg (n : Float) : LiteralElement (.unary .neg (.num n))
 
-inductive LiteralElements : List Expr → Prop where
+private inductive LiteralElements : List Expr → Prop where
   | nil : LiteralElements []
   | cons {e es} : LiteralElement e → LiteralElements es → LiteralElements (e :: es)
 
-def literalElement? : (e : Expr) → Option (PLift (LiteralElement e))
+private def literalElement? : (e : Expr) → Option (PLift (LiteralElement e))
   | .unary .neg (.num n) => some ⟨.neg n⟩
   | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
 
-def literalElements? : (es : List Expr) → Option (PLift (LiteralElements es))
+private def literalElements? : (es : List Expr) → Option (PLift (LiteralElements es))
   | [] => some ⟨.nil⟩
   | e :: es => do
     let ⟨element⟩ ← literalElement? e
     let ⟨rest⟩ ← literalElements? es
     return ⟨.cons element rest⟩
 
-theorem LiteralElement.allocOnly {e} (checked : LiteralElement e) : e.allocOnly = true := by
+private theorem LiteralElement.allocOnly {e} (checked : LiteralElement e) : e.allocOnly = true := by
   cases checked with
   | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
   | neg => rfl
 
-theorem LiteralElements.allocOnly {es} (checked : LiteralElements es) :
+private theorem LiteralElements.allocOnly {es} (checked : LiteralElements es) :
     (Expr.arr es).allocOnly = true := by
   induction checked with
   | nil => rfl
   | cons element _ rest => simpa [Expr.allocOnly, allocOnlyAll, element.allocOnly] using rest
 
 /-- The bound is exact on primitive literals and their numeric negations. -/
-theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
+private theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
     (w : World) (fuel : Nat) (env : Env) :
     ∃ v, evalExpr (W := w) fuel env e = if fuel < e.need then outOfFuel else pure v := by
   cases checked with
@@ -385,7 +384,7 @@ theorem LiteralElement.evaluate {e} (checked : LiteralElement e)
 
 /-- The argument evaluator does not invoke an iterator on any admitted element.
 It consumes one level of fuel for each cons and the empty tail. -/
-theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
+private theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
     (w : World) (fuel : Nat) (env : Env) :
     ∃ vs, evalArgs (W := w) fuel env es = if fuel < needAll es then outOfFuel else pure vs := by
   induction checked generalizing fuel with
@@ -403,7 +402,7 @@ theorem LiteralElements.evaluate {es} (checked : LiteralElements es)
       by_cases headFuel : fuel < e.need <;> by_cases tailFuel : fuel < needAll es <;>
         simp [headFuel, tailFuel] <;> rfl
 
-theorem LiteralElements.evalArray {w : World} {es}
+private theorem LiteralElements.evalArray {w : World} {es}
     (checked : LiteralElements es) (env : Env) (fuel : Nat) (s : State w) (sized : Sized s) :
     if fuel ≤ needAll es then evalExpr fuel env (.arr es) s = .fuel
     else ∃ v t, evalExpr fuel env (.arr es) s = .ok v t ∧ Sized t := by
@@ -423,7 +422,7 @@ theorem LiteralElements.evalArray {w : World} {es}
       rw [pure_bind, M.bind_apply, allocated]
       rfl
 
-theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
+private theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {name : Name} {env : Env} {cell : Addr} {e : Expr}
     (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
     (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
@@ -461,7 +460,7 @@ theorem uniformAlloc {ready : State World.probe} {id : Nat} {kind : DeclKind}
 
 /-- An allocating initializer with a one-step bound and no immediate reads
 either exhausts its bound before evaluating, or completes in its local region. -/
-theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : DeclKind}
+private theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {name : Name} {env : Env} {cell : Addr} {e : Expr}
     (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell)
     (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size)
@@ -482,7 +481,7 @@ theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : DeclKind}
       (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
     exact ⟨f, _, runUnit_of h⟩
 
-def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
+private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
   | (id, .decl kind name e, env) => do
     match linked : env.vars.lookup name with
     | none => none
@@ -525,14 +524,14 @@ def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (U
             exact ⟨_, _, done s fun hk => runUnits_preservesWritable run (initial hk)⟩⟩
   | _ => none
 
-def closureUnit (u : LinkedUnit) : Bool :=
+private def closureUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.func _) => true
   | _ => false
 
 /-- A bounded local exchange agrees on exhaustion as well as on successful
 runs. Read and write independence is proved separately by the caller. -/
-theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
+private theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
     (pre : List LinkedUnit) (first : Uniform ready a) (second : Uniform ready b)
     (commutes : ∀ w n, Commute (unitStep (W := w) n a) (unitStep n b)) :
     EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
@@ -567,14 +566,14 @@ theorem swapUniform {ready : State World.probe} {a b : LinkedUnit}
       obtain ⟨t', stepB', stepA'⟩ := commutes w n s t final f g stepA stepB
       simp only [runUnits_cons_apply, stepA, stepB, stepB', stepA']
 
-def literalAllocationUnit (u : LinkedUnit) : Bool :=
+private def literalAllocationUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.regexp _) => true
   | _ => false
 
 /-- Closures and independently verified literal allocations only touch their
 own regions during initialization. Capturing a live cell does not read it. -/
-def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   guard (closureUnit a || closureUnit b || (literalAllocationUnit a && literalAllocationUnit b))
   if valid : a.id ≠ b.id ∧ localPivotOk a = true ∧ localPivotOk b = true then
@@ -585,12 +584,12 @@ def checkLocalSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
         (localPivotOk_sound valid.2.2 n) nofun nofun⟩
   else none
 
-structure Alias (ready : State World.probe) (u : LinkedUnit) where
+private structure Alias (ready : State World.probe) (u : LinkedUnit) where
   source : Addr
   uniform : Uniform ready u
   frames : ∀ w n, Local (u.id + 1) (fun c => c = source) (execStmt n u.env u.stmt : M w Flow)
 
-theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
+private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {env : Env} {name input : Name} {target source : Addr}
     (targetLinked : env.vars.lookup name = some target)
     (sourceLinked : env.vars.lookup input = some source)
@@ -622,7 +621,7 @@ theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
 
 /-- Read a binding already known to contain a value at link time. Its value
 may change in the prefix, so the proof retains the cell as a read dependency. -/
-def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias ready u)
+private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias ready u)
   | (id, .decl kind name (.var input), env) =>
     match targetLinked : env.vars.lookup name, sourceLinked : env.vars.lookup input with
     | some target, some source => do
@@ -644,14 +643,14 @@ def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias read
     | _, _ => none
   | _ => none
 
-def literalOrRecordUnit (u : LinkedUnit) : Bool :=
+private def literalOrRecordUnit (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) => true
   | .decl _ _ e => e.isLiteral
   | _ => false
 
 /-- An initialized alias can cross a local initializer whose region cannot write the alias source. -/
-def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
   guard (literalOrRecordUnit b || closureUnit b)
   let alias ← alias? ready a
@@ -664,14 +663,14 @@ def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
 
 /-- The exact projection pass preserves the outer form of these initializers.
 Skip the scalar fallback when it cannot produce a closed primitive. -/
-def mayProjectClosed (u : LinkedUnit) : Bool :=
+private def mayProjectClosed (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) | .decl _ _ (.arr _) | .decl _ _ (.func _) | .decl _ _ (.regexp _)
   | .decl _ _ (.new ..) | .decl _ _ (.call ..) | .decl _ _ (.var _) => false
   | .decl .. => true
   | _ => false
 
-def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
+private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) (index : Nat) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
@@ -699,7 +698,7 @@ def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUni
 
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
-def replay (ready : State World.probe) (units : List LinkedUnit) :
+private def replay (ready : State World.probe) (units : List LinkedUnit) :
     List Nat → Except ExchangeRefusal (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
   | [] => return ⟨units, ⟨fun _ _ _ => rfl⟩⟩
   | index :: rest => do
