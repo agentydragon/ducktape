@@ -2896,6 +2896,35 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "corejs_callback_handle",
+    srcs = ["EsmSplit/CoreJS/CallbackHandle.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_host"],
+)
+
+lean_proof_test(
+    name = "corejs_callback_handle_axioms_test",
+    modules = ["EsmSplit.CoreJS.CallbackHandle"],
+    required_theorems = [
+        "CoreJS.CallbackHandle.handoff",
+        "CoreJS.CallbackHandle.Holds.lookup",
+        "CoreJS.CallbackHandle.Holds.resolve",
+        "CoreJS.CallbackHandle.Holds.resend",
+        "CoreJS.CallbackHandle.Holds.after_handoff",
+        "CoreJS.CallbackHandle.Holds.after_talk",
+        "CoreJS.CallbackHandle.Holds.distinct",
+    ],
+    deps = [":corejs_callback_handle"],
+)
+
+executable_test(
+    name = "corejs_callback_handle_test",
+    src = "CallbackHandleTest.lean",
+    module_system = True,
+    deps = [":corejs_eval"],
+)
+
 executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
