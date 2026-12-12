@@ -1725,11 +1725,14 @@ def generate_manifests(root: Path) -> None:
         keda_kustomization,
         external_secrets_operator_kustomization,
     )
+    haku_gitlab_ci_app = App()
+    haku_gitlab_ci_chart = haku_gitlab_ci_runner.chart(haku_gitlab_ci_app)
     haku_gitlab_ci_artifact = artifact(haku_gitlab_ci_runner.NAME, haku_gitlab_ci_runner.OUTPUT_DIR)
     haku_gitlab_ci_kustomization = haku_gitlab_ci_runner.haku_gitlab_ci(
         flux_chart,
-        write_directory(root, haku_gitlab_ci_artifact, haku_gitlab_ci_runner.chart),
-        external_secrets_operator_kustomization,
+        write_directory(root, haku_gitlab_ci_artifact, app=haku_gitlab_ci_app),
+        runner_chart=haku_gitlab_ci_chart,
+        external_secrets_operator=external_secrets_operator_kustomization,
     )
     flux_annotations_app = App()
     flux_annotations_chart = flux_annotations.chart(flux_annotations_app)

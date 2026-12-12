@@ -9,7 +9,13 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ServiceAccount
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.flux import (
+    Kustomization,
+    RenderedDirectory,
+    flux_kustomization,
+    flux_kustomization_depends_on_many,
+    health_checks,
+)
 from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.gitlab.app import WEB
 from cluster.cdk8s.haku_ci import egress_gateway, runner as haku_ci
@@ -226,14 +232,14 @@ def chart(app: App) -> Chart:
 
 
 def haku_gitlab_ci(
-    chart: Chart, directory: RenderedDirectory, external_secrets_operator: Kustomization
+    chart: Chart, directory: RenderedDirectory, *, runner_chart: Chart, external_secrets_operator: Kustomization
 ) -> Kustomization:
     return flux_kustomization(
         chart,
         NAME,
         directory,
         timeout="10m",
-        # The manager waits for the runner token tf/gitops/gitlab writes; don't block on health.
-        wait=False,
+        wait=None,
+        health_checks=health_checks(runner_chart, ["HelmRelease"]),
         depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
     )

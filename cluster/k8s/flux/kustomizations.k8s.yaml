@@ -3413,6 +3413,11 @@ spec:
   dependsOn:
     - name: external-secrets-operator
       namespace: ducktape-flux
+  healthChecks:
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: haku-gitlab-runner
+      namespace: haku-gitlab-ci
   interval: 10m
   path: ./cluster/generated/haku-gitlab-ci
   prune: true
@@ -3422,7 +3427,6 @@ spec:
     name: haku-gitlab-ci
     namespace: ducktape-flux
   timeout: 10m
-  wait: false
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
