@@ -14,6 +14,7 @@ namespace CoreJS.AuthenticatedSource
 
 /-- Executable units and standalone export rows account for separate source
 ordinals. An empty export row still contributes its ordinal. -/
+@[expose]
 def sourceUnitIds (program : Program) (localExports : List EsmSplit.LocalExportUnit) : List Nat :=
   program.modules.flatMap (fun m => m.body.map Prod.fst) ++ localExports.map (·.ordinal)
 
