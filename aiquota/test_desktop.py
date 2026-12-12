@@ -1,6 +1,5 @@
 import asyncio
 import json
-import socket
 import time
 import traceback
 from collections.abc import AsyncIterator, Callable
@@ -21,6 +20,7 @@ from aiquota.cache import QuotaCache
 from aiquota.config import Config, RemoteAPISettings
 from aiquota.desktop import BASE_RETRY_SECONDS, INTERFACE_NAME, QuotaDaemon, SSEProtocolError, _bounded_error
 from aiquota.models import AllQuotas
+from util.net import listen_tcp
 
 NOW = datetime(2026, 10, 18, 12, tzinfo=UTC)
 
@@ -379,13 +379,10 @@ async def test_network_recovery_wakes_backoff_and_cancels_stuck_stream_without_o
 
 
 async def test_invalid_event_stream_authorization_header_is_redacted(tmp_path: Path) -> None:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
+    with listen_tcp() as listener:
         config = Config(
             remote_api=RemoteAPISettings(
-                url=f"http://127.0.0.1:{listener.getsockname()[1]}",
-                bearer_token=SecretStr("synthetic-token\\segment\n"),
+                url=f"http://{listener.host}:{listener.port}", bearer_token=SecretStr("synthetic-token\\segment\n")
             )
         )
         async with httpx.AsyncClient(trust_env=False) as http:
