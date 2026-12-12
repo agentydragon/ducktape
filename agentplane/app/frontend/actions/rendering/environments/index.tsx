@@ -1,4 +1,5 @@
 import { Badge, Stack, Text } from "@mantine/core";
+import type { ReactNode } from "react";
 import { z } from "zod";
 
 import { name, target, presentation } from "../session_action_presentation";
