@@ -142,14 +142,9 @@ js_test(
 
 js_test(
     name = "icon_same_site_initializer_test",
-    data = [
-        "//devinfra/js/debundle/excalidraw:bundle",
-        "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean/frontend:parser",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
+    data = _STATEMENT_DATA + ["//devinfra/js/debundle/lean:observe_module"],
     entry_point = "icon_same_site_initializer_test.mjs",
-    env = {"EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)"},
+    env = _STATEMENT_ENV,
 )
 
 js_test(

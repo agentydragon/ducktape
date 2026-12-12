@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const editor = "chunk-PN7KOLDJ.js";
-const source = readFileSync(path.join(bundle, editor), "utf8");
-const units = topLevelStatements(parseModule(source, acorn.parse).ast).map(({ node }) => node);
+const program = parseModule(path.join(bundle, editor));
+const source = program.sourceText;
+const units = topLevelStatements(program).map(({ node }) => node);
 const text = ({ start, end }) => source.slice(start, end);
 const decl = (ordinal) => units[ordinal].declarations[0];
 const printDecl = (ordinal) => `${units[ordinal].kind} ${text(decl(ordinal))};`;
@@ -34,7 +35,7 @@ mkdirSync(path.join(tmp, path.dirname(icons)), { recursive: true });
 const clsx = units[2];
 const clsxPath = path.posix.relative(path.dirname(icons), clsx.source.value);
 const iconImports = [
-  text(clsx).replace(text(clsx.source), JSON.stringify(clsxPath)),
+  text(clsx).replace(clsx.source.raw, JSON.stringify(clsxPath)),
   `import { ${jsx} } from "../../../../jsx-runtime.mjs";`,
 ];
 const iconFactory = [679, 680].map(printDecl);
@@ -77,7 +78,10 @@ writeFileSync(
 );
 
 function observe(mode, ...preloads) {
-  const makeBody = text(initializer);
+  const declaration = text(decl(682));
+  const equals = declaration.indexOf("=");
+  assert.equal(declaration.slice(0, equals).trim(), plusPromoIcon);
+  const makeBody = declaration.slice(equals + 1);
   const helper = "initializePlusPromoIcon";
   const iconSources = [...iconImports, ...iconFactory, `export { ${createIcon}, ${tablerIconProps} };`];
   if (mode === "same-site") iconSources.push(`export const ${helper} = () => (${makeBody});`);
