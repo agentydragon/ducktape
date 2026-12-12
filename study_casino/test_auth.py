@@ -75,7 +75,8 @@ def test_session_admission_for_state_and_websockets(settings: Settings, case: st
                 username="fixture-user",
                 expires_at=1 if case == "expired" else None,
             )
-            client.cookies.set("__Host-casino_session", cookie)
+            # A rejected /state request can clear the jar. Send the original case to /ws as well.
+            client.headers["Cookie"] = f"__Host-casino_session={cookie}"
         if case == "valid":
             assert client.get("/state").status_code == 200
             with client.websocket_connect("wss://casino.test/ws") as websocket:
