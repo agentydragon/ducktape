@@ -104,7 +104,7 @@ func TestInboxReadPrintsEntriesWithTheirStoredContent(t *testing.T) {
 					Provider: "github", SourceEventKey: "test-delivery", SubscriptionIds: []string{"test-sub-a", "test-sub-b"}, Payload: []byte(`{"a":"b"}`),
 				}}},
 				{Cursor: 3, CreatedAt: timestamppb.New(mailboxTime), Content: &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
-					MessageId: sentMessageID, Sender: &identitypb.Identity{Name: "test-sender"}, SenderSandbox: "test-sandbox",
+					MessageId: sentMessageID, Sender: &identitypb.Identity{Name: "test-sender"}, SenderSandbox: "test-sandbox", SenderSandboxUid: "original-uid",
 					Body: "line one\nline two", FromSession: proto.String("test-label"),
 				}}},
 			},
@@ -118,7 +118,7 @@ func TestInboxReadPrintsEntriesWithTheirStoredContent(t *testing.T) {
 	}
 	for _, want := range []string{
 		`entry 2  2026-01-08T00:00:00Z  event github "test-delivery"  subscriptions test-sub-a,test-sub-b  payload "{\"a\":\"b\"}"`,
-		`entry 3  2026-01-08T00:00:00Z  message ` + sentMessageID + `  from test-sender in sandbox test-sandbox  session "test-label"  body "line one\nline two"`,
+		`entry 3  2026-01-08T00:00:00Z  message ` + sentMessageID + `  from test-sender in sandbox test-sandbox (original-uid)  session "test-label"  body "line one\nline two"`,
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout %q does not contain %q", stdout, want)
