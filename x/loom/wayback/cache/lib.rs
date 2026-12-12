@@ -211,6 +211,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn archived_503_keeps_the_capture_but_does_not_forward_its_retry_header() {
+        let store = Arc::new(MemoryArchiveStore::new());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "memento-datetime",
+            header_value("Wed, 15 Jan 2020 10:30:00 GMT"),
+        );
+        headers.insert("retry-after", header_value("3600"));
+        let client = Arc::new(CountingClient::new(vec![upstream_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            headers,
+            b"historical outage",
+        )]));
+        let service = ArchiveService::new(store.clone(), client);
+        let key = parse_replay_path(input_for_endpoint(Endpoint::Replay).0).unwrap();
+
+        let result = service
+            .process_fill_request(FillRequest::Replay(key.clone()))
+            .await;
+        let Some(StoredReplay::Capture(record)) = store.get_replay(&key).await.unwrap() else {
+            panic!("expected the archived error page");
+        };
+        assert_eq!(record.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(record.body, Bytes::from_static(b"historical outage"));
+        assert!(!record.headers.contains_key("retry-after"));
+        assert_eq!(
+            result,
+            FillAttemptResult::RetryAfter {
+                status: Some(503),
+                retry_after: None
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn queue_backoff_uses_upstream_seconds_or_the_endpoint_default() {
+        let (path, query) = input_for_endpoint(Endpoint::Availability);
+        let request = FillRequest::Metadata(parse_metadata_request(path, query).unwrap());
+        for (header, seconds) in [("7", 7), ("invalid", 5)] {
+            let mut headers = HeaderMap::new();
+            headers.insert("retry-after", header_value(header));
+            let client = Arc::new(CountingClient::new(vec![upstream_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                headers,
+                b"busy",
+            )]));
+            let store = Arc::new(MemoryArchiveStore::new());
+            let service = ArchiveService::new(store.clone(), client);
+
+            assert_eq!(
+                service.process_fill_request(request.clone()).await,
+                FillAttemptResult::RetryAfter {
+                    status: Some(503),
+                    retry_after: Some(Duration::from_secs(seconds)),
+                }
+            );
+            assert_not_cached(&store, Endpoint::Availability, path, query).await;
+        }
+    }
+
+    #[tokio::test]
     async fn oversized_metadata_is_a_stable_policy_result() {
         let store = Arc::new(MemoryArchiveStore::new());
         let client = Arc::new(CountingClient::new(vec![upstream_response(
