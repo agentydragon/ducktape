@@ -368,3 +368,30 @@ func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
 		wantEnd(t, "invalid selector", stream, codes.InvalidArgument)
 	}
 }
+
+func TestMCPPageGroupFilterThroughHTTPFacade(t *testing.T) {
+	s := serveWith(t, newCatalog(t, testCatalog))
+	call, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		s.facadeURL(callerCertificate)+"/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var line struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&line); err != nil {
+		t.Fatal(err)
+	}
+	frame := &action_servicepb.WatchActionGroupsResponse{}
+	if err := protojson.Unmarshal(line.Result, frame); err != nil {
+		t.Fatalf("HTTP %d: %v", response.StatusCode, err)
+	}
+	if !equalGroups(frame.GetSnapshot().GetActionGroups(), testCatalogViews(t, nil)[:2]) {
+		t.Fatalf("MCP page received %v", frame)
+	}
+}
