@@ -105,13 +105,8 @@ func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 		<-ctx.Done()
 		return nil
 	}})
-	t.Cleanup(func() {
-		select {
-		case <-store.release:
-		default:
-			close(store.release)
-		}
-	})
+	resumeRecovery := sync.OnceFunc(func() { close(store.release) })
+	t.Cleanup(resumeRecovery)
 	ctx := ingressTestContext(t)
 	select {
 	case <-store.entered:
@@ -123,7 +118,7 @@ func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 		t.Fatal("History delivery started before Session recovery")
 	default:
 	}
-	close(store.release)
+	resumeRecovery()
 	if err := r.waitForInitialSessions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -159,20 +154,15 @@ func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 			return nil
 		},
 	})
-	t.Cleanup(func() {
-		select {
-		case <-store.release:
-		default:
-			close(store.release)
-		}
-	})
+	resumeRecovery := sync.OnceFunc(func() { close(store.release) })
+	t.Cleanup(resumeRecovery)
 	ctx := ingressTestContext(t)
 	select {
 	case <-store.entered:
 	case <-ctx.Done():
 		t.Fatal("Session recovery did not start")
 	}
-	close(store.release)
+	resumeRecovery()
 	if err := r.waitForInitialSessions(ctx); !errors.Is(err, recoveryErr) {
 		t.Fatalf("initial Host wait = %v, want recovery failure", err)
 	}
@@ -216,13 +206,8 @@ func TestRuntimeHistoryFailureFencesAdmissionAndCloses(t *testing.T) {
 		<-release
 		return ingressErr
 	}})
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
+	resumeDelivery := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resumeDelivery)
 	ctx := ingressTestContext(t)
 	if err := r.waitForInitialSessions(ctx); err != nil {
 		t.Fatal(err)
@@ -232,7 +217,7 @@ func TestRuntimeHistoryFailureFencesAdmissionAndCloses(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("History worker did not start")
 	}
-	close(release)
+	resumeDelivery()
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -260,13 +245,8 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 		<-release
 		return nil
 	}})
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
+	resumeDelivery := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resumeDelivery)
 	ctx := ingressTestContext(t)
 	if err := r.waitForInitialSessions(ctx); err != nil {
 		t.Fatal(err)
@@ -289,7 +269,7 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 		t.Fatalf("Runtime Close completed before History worker joined: %v", err)
 	default:
 	}
-	close(release)
+	resumeDelivery()
 	select {
 	case err := <-closed:
 		if err != nil {
