@@ -105,9 +105,9 @@ def is_admin_or_evaluator(identity: RequestIdentity) -> bool:
     return isinstance(identity, AuthenticatedIdentity) and isinstance(identity.role, (AdminRole, EvaluatorRole))
 
 
-def is_critic_dev_agent(identity: RequestIdentity) -> bool:
-    """Critic_dev agent (optimize or improve) — can push/pull registry and run critics."""
-    return (
+def has_critic_dev_access(identity: RequestIdentity) -> bool:
+    """Can run critics, pull images and push by digest. Tag pushes require admin or evaluator."""
+    return is_admin_or_evaluator(identity) or (
         isinstance(identity, AuthenticatedIdentity)
         and isinstance(identity.role, AgentRole)
         and identity.role.agent_type in _CRITIC_DEV_TYPES
@@ -255,16 +255,14 @@ Auth = Annotated[RequestIdentity, Depends(get_request_identity)]
 
 def require_critic_run_access(auth: Auth) -> RequestIdentity:
     """FastAPI dependency requiring critic run access. Raises HTTPException 403 if not allowed."""
-    if not (is_admin_or_evaluator(auth) or is_critic_dev_agent(auth)):
+    if not has_critic_dev_access(auth):
         raise HTTPException(status_code=403, detail="Not allowed to run critics")
     return auth
 
 
 def require_evaluator_or_admin_access(auth: Auth) -> None:
     """FastAPI dependency allowing admin or evaluator access."""
-    if isinstance(auth, SessionIdentity):
-        return  # SSO grants admin
-    if not (isinstance(auth, AuthenticatedIdentity) and isinstance(auth.role, (AdminRole, EvaluatorRole))):
+    if not is_admin_or_evaluator(auth):
         raise HTTPException(status_code=403, detail="Admin or evaluator access required")
 
 

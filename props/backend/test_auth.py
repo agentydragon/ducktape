@@ -1,4 +1,4 @@
-"""Unit tests for auth module - get_caller_db credential passthrough."""
+"""Access checks and caller-scoped database credentials."""
 
 from __future__ import annotations
 
@@ -15,9 +15,10 @@ from props.backend.auth import (
     AgentRole,
     AnonymousIdentity,
     AuthenticatedIdentity,
+    EvaluatorRole,
+    RequestIdentity,
     SessionIdentity,
     get_caller_db,
-    is_admin_or_evaluator,
     require_critic_run_access,
     require_evaluator_or_admin_access,
 )
@@ -25,14 +26,13 @@ from props.db.config import DatabaseConfig
 from props.db.database import Database
 from props.db.models import AgentType
 
+_ADMIN_IDENTITIES = [
+    pytest.param(AuthenticatedIdentity(username="postgres", password="secret", role=AdminRole()), id="admin"),
+    pytest.param(SessionIdentity(email="admin@test.invalid"), id="sso_session"),
+]
 
-@pytest.mark.parametrize(
-    "auth",
-    [
-        pytest.param(AuthenticatedIdentity(username="postgres", password="secret", role=AdminRole()), id="admin"),
-        pytest.param(SessionIdentity(email="admin@test.invalid"), id="sso_session"),
-    ],
-)
+
+@pytest.mark.parametrize("auth", _ADMIN_IDENTITIES)
 def test_get_caller_db_admin_identities_return_admin_db(auth, exhaust_generator):
     """Admins and SSO browser sessions (admin-only) get the shared admin database connection."""
     admin_db = MagicMock(spec=Database)
@@ -42,12 +42,29 @@ def test_get_caller_db_admin_identities_return_admin_db(auth, exhaust_generator)
     assert db is admin_db
 
 
-def test_sso_session_passes_evaluator_or_admin_acl():
-    """A SessionIdentity passes the evaluator-or-admin route ACL."""
-    auth = SessionIdentity(email="admin@test.invalid")
-    assert is_admin_or_evaluator(auth)
-    # The route dependency raises HTTPException on denial.
+@pytest.mark.parametrize(
+    "auth",
+    [
+        *_ADMIN_IDENTITIES,
+        pytest.param(
+            AuthenticatedIdentity(username="evaluator", password="secret", role=EvaluatorRole()), id="evaluator"
+        ),
+    ],
+)
+def test_privileged_callers_can_launch_critics_and_other_agents(auth: RequestIdentity) -> None:
+    assert require_critic_run_access(auth) is auth
     require_evaluator_or_admin_access(auth)
+
+
+@pytest.mark.parametrize("agent_type", [AgentType.CRITIC_DEV_OPTIMIZE, AgentType.CRITIC_DEV_IMPROVE])
+def test_critic_developers_can_only_launch_critics(agent_type: AgentType) -> None:
+    auth = AuthenticatedIdentity(
+        username="agent", password="secret", role=AgentRole(agent_type=agent_type, agent_run_id=uuid4())
+    )
+    assert require_critic_run_access(auth) is auth
+    with pytest.raises(HTTPException) as denied:
+        require_evaluator_or_admin_access(auth)
+    assert denied.value.status_code == 403
 
 
 def test_critic_denial_keeps_credentials_private() -> None:
