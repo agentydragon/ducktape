@@ -273,8 +273,7 @@ func TestExecutionParentCloseJoinsRegisteredWorkerBeforeStoreRelease(t *testing.
 		t.Fatal(err)
 	}
 	waitSignal(t, p.returned, "timed out waiting for registered launch worker completion")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitSignal(t, r.lifecycleDone, "timed out waiting for Close to join the engine")
 	select {
 	case err := <-closeDone:

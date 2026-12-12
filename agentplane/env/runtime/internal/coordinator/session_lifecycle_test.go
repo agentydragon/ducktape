@@ -457,8 +457,7 @@ func TestClosingIntentPreservesSealAndWaitsForSetup(t *testing.T) {
 		t.Fatalf("GetStatus while setup blocks halt = %+v", blocked)
 	}
 
-	closed := make(chan error, 1)
-	go func() { closed <- r.Close(context.Background()) }()
+	closed := closeAsync(context.Background(), r)
 	waitLifecycle(t, r, func() bool { return environmentDesired(r).Mode == lifecycle.Closing }, "accepted Close")
 	if seal := s.EventJournal().SealState(); seal != nil {
 		t.Fatalf("sealed before setup: %+v", seal)
@@ -664,8 +663,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	if !admissionBlocked || facts.IdleSince != nil {
 		t.Fatalf("facts during admission = %v, want Admission blocker without idle token", facts)
 	}
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	if err := lifecycle.WatchStatus(ctx, r.lifecycleState, func(runtime lifecycle.Status) (bool, error) {
 		return runtime.Stage == lifecycle.Draining, nil
 	}); err != nil {
@@ -885,8 +883,7 @@ func TestAdmissionCompletionStateFailureIsReported(t *testing.T) {
 
 func TestCloseProgressesForEmptyRuntime(t *testing.T) {
 	r := newBareRuntime(t)
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatalf("Close empty Runtime: %v", err)
 	}
@@ -926,8 +923,7 @@ func TestNewIncarnationWaitsForTeardown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)
 	defer cancel()
 	adoptionCtx, cancelAdoption := context.WithCancel(ctx)
-	adopted := make(chan error, 1)
-	go func() { adopted <- r.adoptIncarnation(adoptionCtx, "replacement-incarnation") }()
+	adopted := adoptAsync(adoptionCtx, r, "replacement-incarnation")
 	if environmentDesired(r).Mode != lifecycle.Quiescing || sessionAdmissionOpen(r) {
 		t.Fatal("replacement reopened admission before setup settled")
 	}

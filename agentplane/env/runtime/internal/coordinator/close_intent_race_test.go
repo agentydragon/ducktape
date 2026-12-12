@@ -138,11 +138,9 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.armed.Store(true)
-	adoptionDone := make(chan error, 1)
-	go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+	adoptionDone := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, store.entered, "successor Running revision did not reach Session demand reset")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, func() bool { return r.isClosing() }, "Close to revoke admission while Running preparation settles")
 	r.mu.Lock()
 	preparing, accepted := r.desired, r.admissionOpen
@@ -183,8 +181,8 @@ func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 type blockedSuccessorClose struct {
 	*Runtime
 	*heldSuccessorDemand
-	adoptionDone chan error
-	closeDone    chan error
+	adoptionDone <-chan error
+	closeDone    <-chan error
 	release      func()
 }
 
@@ -210,11 +208,9 @@ func startBlockedSuccessorClose(t *testing.T, failWatch <-chan struct{}) *blocke
 	release := sync.OnceFunc(func() { close(store.release) })
 	t.Cleanup(release)
 	store.armed.Store(true)
-	adoptionDone := make(chan error, 1)
-	go func() { adoptionDone <- r.adoptIncarnation(context.Background(), "successor") }()
+	adoptionDone := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, store.entered, "successor Running preparation did not block")
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Close to revoke admission")
 	return &blockedSuccessorClose{Runtime: r, heldSuccessorDemand: store, adoptionDone: adoptionDone, closeDone: closeDone, release: release}
 }

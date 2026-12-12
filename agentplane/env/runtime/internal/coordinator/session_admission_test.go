@@ -576,8 +576,7 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
 	t.Helper()
 	// Bound the test independently of Close: the Runtime must settle without caller cancellation.
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	select {
 	case err := <-closeDone:
 		return err

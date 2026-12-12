@@ -94,8 +94,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 	r.mu.Lock()
 	priorGeneration := r.desired.Generation
 	r.mu.Unlock()
-	done := make(chan error, 1)
-	go func() { done <- r.adoptIncarnation(context.Background(), "successor") }()
+	done := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, entered, "prior Execution fence was not requested")
 	mu.Lock()
 	before := append([]string(nil), events...)
@@ -155,8 +154,7 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	}
 	r := newLifecycleRuntime(t, config)
 	epoch, cancelEpoch := context.WithCancel(context.Background())
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(epoch, "successor") }()
+	firstDone := adoptAsync(epoch, r, "successor")
 	waitSignal(t, entered, "old generation did not start its fence")
 	r.mu.Lock()
 	previousGeneration := r.desired.Generation
@@ -245,13 +243,11 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(ctx, "initial") }()
+	firstDone := adoptAsync(ctx, r, "initial")
 	waitSignal(t, entered, "initial startup did not begin")
 	cancel()
 	<-canceled
-	retryDone := make(chan error, 1)
-	go func() { retryDone <- r.adoptIncarnation(t.Context(), "initial") }()
+	retryDone := adoptAsync(t.Context(), r, "initial")
 	select {
 	case err := <-firstDone:
 		t.Fatalf("adoption settled before fence: %v", err)

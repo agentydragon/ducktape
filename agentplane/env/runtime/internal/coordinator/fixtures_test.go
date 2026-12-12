@@ -189,6 +189,20 @@ func waitForFile(t *testing.T, path string) {
 	eventually.PathExists(t, path, time.Millisecond, lifecycleTestTimeout)
 }
 
+// Buffer the result so a test can hold a lifecycle barrier and inspect the
+// runtime without also blocking the caller when its operation returns.
+func closeAsync(ctx context.Context, r *Runtime) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- r.Close(ctx) }()
+	return done
+}
+
+func adoptAsync(ctx context.Context, r *Runtime, uid string) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- r.adoptIncarnation(ctx, uid) }()
+	return done
+}
+
 func waitSignal[T any](t *testing.T, ch <-chan T, failure string) {
 	t.Helper()
 	select {
