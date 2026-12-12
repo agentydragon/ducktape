@@ -206,7 +206,7 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 		r.idleSince = timestamppb.Now()
 	}
 	if r.idleSince != nil {
-		facts.IdleSince = proto.Clone(r.idleSince).(*timestamppb.Timestamp)
+		facts.IdleSince = proto.CloneOf(r.idleSince)
 	}
 	r.mu.Unlock()
 	sort.Slice(blockers, func(i, j int) bool {

@@ -195,7 +195,7 @@ func nativeSession(sessionID, name, uid string) *dispatcherpb.Session {
 func sessionWithIdentity(sessionID, name, uid string, identity *identitypb.Identity) *dispatcherpb.Session {
 	session := nativeSession(sessionID, name, uid)
 	if identity != nil {
-		session.Identity = proto.Clone(identity).(*identitypb.Identity)
+		session.Identity = proto.CloneOf(identity)
 	}
 	return session
 }

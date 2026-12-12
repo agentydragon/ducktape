@@ -119,11 +119,11 @@ func (s *actionsService) SubmitActionRequest(ctx context.Context, request *actio
 	}
 	s.mu.Lock()
 	s.submissions++
-	s.submitted = proto.Clone(request).(*action_servicepb.SubmitActionRequestRequest)
+	s.submitted = proto.CloneOf(request)
 	s.mu.Unlock()
 	return &action_servicepb.SubmitActionRequestResponse{ActionRequest: &action_servicepb.ActionRequest{
 		Id: "018f4e32-6632-7e7f-83dd-7f90ccf84f69", IdempotencyKey: request.GetIdempotencyKey(),
-		Arguments: proto.Clone(request.GetArguments()).(*structpb.Struct), State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING,
+		Arguments: proto.CloneOf(request.GetArguments()), State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING,
 	}}, nil
 }
 
@@ -186,12 +186,12 @@ func (s *actionsService) WatchActionRequest(request *action_servicepb.WatchActio
 		}
 	}
 	// An older Sampler can receive a state added by a newer Action Service.
-	future := proto.Clone(pending).(*action_servicepb.ActionRequest)
+	future := proto.CloneOf(pending)
 	future.State = action_servicepb.ActionState(99)
 	if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: future}); err != nil {
 		return err
 	}
-	terminal := proto.Clone(pending).(*action_servicepb.ActionRequest)
+	terminal := proto.CloneOf(pending)
 	terminal.State = action_servicepb.ActionState_ACTION_STATE_SUCCEEDED
 	if err := stream.Send(&action_servicepb.WatchActionRequestResponse{ActionRequest: terminal}); err != nil {
 		return err

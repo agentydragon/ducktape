@@ -462,7 +462,7 @@ func TestFeedSnapshotNeedsCoveredBoundHistoryAndCannotRegress(t *testing.T) {
 		}
 	}
 	record(feed)
-	conflicting := proto.Clone(feed).(*historypb.SessionFeedState)
+	conflicting := proto.CloneOf(feed)
 	conflicting.Attached.Spec = &sessionpb.SessionSpec{Cwd: "/another-workspace"}
 	assertError(t, store.RecordFeedState(t.Context(), sessionID, conflicting), ErrConflict)
 

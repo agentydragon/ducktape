@@ -635,7 +635,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			candidate := proto.Clone(scope).(*executorpb.ExecutionScope)
+			candidate := proto.CloneOf(scope)
 			test.change(candidate)
 			accepted := false
 			err := config.admit(t.Context(), candidate, true, func(context.Context) error { accepted = true; return nil })

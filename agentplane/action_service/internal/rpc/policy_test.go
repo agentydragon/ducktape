@@ -319,7 +319,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 		}},
 		AutoApprovalCandidates: []*action_servicepb.AutoApprovalCandidate{{Group: testGroup, Name: testAction}},
 	}
-	operatorView := proto.Clone(workloadView).(*action_servicepb.CallerActionPolicy)
+	operatorView := proto.CloneOf(workloadView)
 	operatorView.Bindings[0] = &action_servicepb.CallerBinding{
 		Name: "test-binding",
 		PolicySets: []*action_servicepb.ActionPolicySet{

@@ -21,7 +21,7 @@ func newSummaryFields(requested *fieldmaskpb.FieldMask) (summaryFields, error) {
 	if len(requested.GetPaths()) == 0 {
 		return summaryFields{}, status.Error(codes.InvalidArgument, "selected summaries need a field_mask naming the SessionSummary fields to watch")
 	}
-	mask := proto.Clone(requested).(*fieldmaskpb.FieldMask)
+	mask := proto.CloneOf(requested)
 	if !mask.IsValid(&historypb.SessionSummary{}) {
 		return summaryFields{}, status.Errorf(codes.InvalidArgument, "field_mask %q is not a set of SessionSummary field paths", mask.GetPaths())
 	}
@@ -50,8 +50,8 @@ func (f summaryFields) delta(before, after *historypb.SessionSummary) *historypb
 			continue
 		}
 		mask := fmutils.NestedMaskFromPaths([]string{name})
-		left := proto.Clone(before).(*historypb.SessionSummary)
-		right := proto.Clone(after).(*historypb.SessionSummary)
+		left := proto.CloneOf(before)
+		right := proto.CloneOf(after)
 		mask.Filter(left)
 		mask.Filter(right)
 		if !proto.Equal(left, right) {
@@ -59,7 +59,7 @@ func (f summaryFields) delta(before, after *historypb.SessionSummary) *historypb
 		}
 	}
 	paths := append([]string{"session_id"}, changed...)
-	row := proto.Clone(after).(*historypb.SessionSummary)
+	row := proto.CloneOf(after)
 	fmutils.NestedMaskFromPaths(paths).Filter(row)
 	return &historypb.SessionSummaryUpdate{Summary: row, ChangedFields: changed}
 }

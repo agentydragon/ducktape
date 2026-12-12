@@ -115,7 +115,7 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 			ws.SetReadLimit(maxNativeBytes)
 			wsCtx, wsCancel := context.WithCancel(sessionCtx)
 			current := &connection{
-				scope: proto.Clone(r.Scope).(*executorpb.ExecutionScope), id: "", ws: ws,
+				scope: proto.CloneOf(r.Scope), id: "", ws: ws,
 				slotID: slotID,
 				ctx:    wsCtx, cancel: wsCancel,
 				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, 64),
