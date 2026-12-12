@@ -1010,20 +1010,32 @@ it("keeps held rows when a second must-refetch arrives before the first reload f
   }
 });
 
+function restoredEntityShape(onMessages: Parameters<ShapeFactory>[1] = () => {}): Shape {
+  return new Shape(
+    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
+    onMessages,
+    () => {},
+    () => {},
+    { handle: "entities-1", offset: "100_0" }
+  );
+}
+
+function waitForAbort(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise((_, reject) => {
+    const abort = () => reject(new DOMException("aborted", "AbortError"));
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
 it("invalidates a restored position when its first subset encounters a retired handle", async () => {
   const sync = stubSync();
   thread(sync, 1);
   sync.retire("entities-1", "entities-2");
   const controls: string[] = [];
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    (messages) => {
-      for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
-    },
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape((messages) => {
+    for (const message of messages) if (message.headers.control === "must-refetch") controls.push("must-refetch");
+  });
   try {
     await Promise.all([shape.subset(VIEW_STATE), shape.subset(VIEW_STATE), shape.subset(VIEW_STATE)]);
     await vi.waitFor(() => expect(controls).toContain("must-refetch"));
@@ -1048,20 +1060,11 @@ it("cancels a subset waiting for its retired stream when the shape closes", asyn
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET") {
       if (sync.posted("entities").length > 0) reconnecting = true;
-      return new Promise<Response>((_, reject) => {
-        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      });
+      return waitForAbort(init?.signal);
     }
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(reconnecting).toBe(true));
   shape.close();
@@ -1073,18 +1076,9 @@ it("cancels an in-flight snapshot when the shape closes", async () => {
   let started = false;
   vi.stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") started = true;
-    return new Promise<Response>((_, reject) => {
-      if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-      else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-    });
+    return waitForAbort(init?.signal);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const pending = shape.subset(VIEW_STATE);
   await vi.waitFor(() => expect(started).toBe(true));
   shape.close();
@@ -1099,13 +1093,7 @@ it("does not start retirement recovery after a shape closes during a 409", async
     if (init?.method === "POST" && response.status === 409) shape.close();
     return response;
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   await expect(shape.subset(VIEW_STATE)).rejects.toMatchObject({ name: "AbortError" });
 });
 
@@ -1130,13 +1118,7 @@ it("waits for an in-flight subset before recovering a retired shape", async () =
     }
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   let failure: unknown = null;
   const first = shape.subset(VIEW_STATE).catch((error: unknown) => {
     failure = error;
@@ -1164,13 +1146,7 @@ it("waits for a hidden tab to resume before recovering a retired shape", async (
   sync.retire("entities-1", "entities-2");
   let hidden = true;
   const visibility = vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
     await vi.waitFor(() => expect(sync.posted("entities")).toHaveLength(1));
@@ -1197,24 +1173,13 @@ it("resumes retirement recovery when a tab is hidden during the refresh", async 
     const url = new URL(input instanceof Request ? input.url : String(input));
     if ((init?.method ?? "GET") === "GET" && sync.posted("entities").length > 0 && !held) {
       held = true;
-      return new Promise<Response>((_, reject) => {
-        if (init?.signal?.aborted) reject(new DOMException("aborted", "AbortError"));
-        else init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-      });
+      return waitForAbort(init?.signal);
     }
     if (url.searchParams.get("handle") === "entities-1" && init?.method !== "POST" && !held)
-      return new Promise<Response>((_, reject) =>
-        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
-      );
+      return waitForAbort(init?.signal);
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   const read = shape.subset(VIEW_STATE);
   try {
     await vi.waitFor(() => expect(held).toBe(true));
@@ -1250,13 +1215,7 @@ it("keeps recovering if an old aborted read tears down the refresh waiter", asyn
     if ((init?.method ?? "GET") === "GET" && reads === 2) await newHeld;
     return sync.fetch(input, init);
   });
-  const shape = new Shape(
-    `${window.location.origin}/threads/thread/sync/entities?projection_epoch=epoch-1`,
-    () => {},
-    () => {},
-    () => {},
-    { handle: "entities-1", offset: "100_0" }
-  );
+  const shape = restoredEntityShape();
   try {
     await vi.waitFor(() => expect(reads).toBe(1));
     const pending = shape.subset(VIEW_STATE);
