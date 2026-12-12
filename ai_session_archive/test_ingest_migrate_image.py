@@ -4,7 +4,7 @@
 import pytest_bazel
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-from testcontainers.postgres import PostgresContainer
+from testcontainers.community.postgres import PostgresContainer
 
 from ai_session_archive import ingest_test_image
 from devinfra.oci.oci import load_oci_image

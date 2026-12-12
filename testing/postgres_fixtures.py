@@ -26,7 +26,7 @@ from _pytest.fixtures import FixtureFunctionDefinition
 from opentelemetry import trace
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
-from testcontainers.postgres import PostgresContainer
+from testcontainers.community.postgres import PostgresContainer
 
 from devinfra.oci.oci import load_oci_image
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -101,7 +101,15 @@ def start_postgres_container(image: str = postgres_18.LAYOUT_RLOCATION) -> Postg
 def dump_schema_for_migration_check(container: PostgresContainer, database: str) -> str:
     """Dump schema for repeat-upgrade comparisons, ignoring the Alembic stamp."""
     result = container.get_wrapped_container().exec_run(
-        ["pg_dump", "-U", "postgres", "--schema-only", "--no-owner", "--exclude-table=public.alembic_version", database]
+        [
+            "pg_dump",
+            "-U",
+            container.username,
+            "--schema-only",
+            "--no-owner",
+            "--exclude-table=public.alembic_version",
+            database,
+        ]
     )
     output = result.output.decode()
     assert result.exit_code == 0, output
@@ -130,11 +138,11 @@ def postgres_admin_url(postgres_container: PostgresContainer) -> str:
     """Build the sync psycopg admin URL for the shared Postgres container."""
     return URL.create(
         "postgresql+psycopg",
-        username="postgres",
-        password="postgres",
+        username=postgres_container.username,
+        password=postgres_container.password,
         host=postgres_container.get_container_host_ip(),
-        port=int(postgres_container.get_exposed_port(5432)),
-        database="postgres",
+        port=int(postgres_container.get_exposed_port(postgres_container.port)),
+        database=postgres_container.dbname,
     ).render_as_string(hide_password=False)
 
 

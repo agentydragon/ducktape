@@ -26,8 +26,8 @@ from docker.models.containers import Container
 from playwright.async_api import Route, async_playwright, expect
 from psycopg import sql
 from python.runfiles import Runfiles
+from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.network import Network
-from testcontainers.postgres import PostgresContainer
 
 from cluster.cdk8s.cdviz import feedback_fixture
 from devinfra.oci.oci import load_oci_image
