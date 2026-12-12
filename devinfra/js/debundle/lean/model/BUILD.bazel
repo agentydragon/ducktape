@@ -338,6 +338,23 @@ js_test(
 )
 
 test_runner(
+    name = "primitive_math_test_runner",
+    src = "PrimitiveMathTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+js_test(
+    name = "primitive_math_differential_test",
+    data = [":primitive_math_test_runner"],
+    entry_point = "primitive_math_differential_test.mjs",
+    env = {"PRIMITIVE_MATH": "$(rootpath :primitive_math_test_runner)"},
+)
+
+test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
     module_system = True,

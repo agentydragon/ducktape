@@ -888,7 +888,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_primitive_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/PrimitiveCalls.lean"],
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_string_code_units"],
+    deps = [
+        ":corejs_runtime_ecmascript_string_code_units",
+        ":corejs_runtime_operators",
+    ],
 )
 
 lean_library(
