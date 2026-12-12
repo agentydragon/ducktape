@@ -8,9 +8,15 @@ follows it; code that differs converges on it.
 - One `<name>.proto` per API, in the directory of the service that serves it
   (`agentplane/history_service/api/history/history_service.proto`). A messages-only proto that two or more
   services import stays in `agentplane/proto/`.
-- `package` is the file's directory with dots for slashes (`agentplane/history_service/x.proto` is
-  `agentplane.history_service`, `agentplane/proto/x.proto` is `agentplane.proto`). Files in one directory
-  share a package, so their top-level names, enum values included, are unique within it.
+- For new APIs, follow the directory-based package convention (`agentplane/environments/v1` →
+  `agentplane.environments.v1`). Top-level names, including enum values, must be unique across
+  the entire proto package. Check the declaration even across directories. For example,
+  [History reads](../history_service/api/history/history_service.proto) and
+  [journal ingress](../history_service/api/ingress/session_ingress.proto) share
+  `agentplane.history_service`.
+- Preserve existing packages when moving sources. Renaming one changes gRPC method paths and
+  `Any` type URLs. [Package alignment](../plans/task_dag.md#proto_package_alignment--align-protobuf-packages-with-their-directories)
+  tracks the separate compatibility decision.
 - Messages build with `py_proto_library_with_mypy_stubs`; the service with `py_grpc_service_library`
   (`<name>_pb2_grpc`, typed by its generated `.pyi`).
 - RPC `X` takes `XRequest` and returns `XResponse`, each its own message even when it wraps a single
@@ -54,9 +60,10 @@ follows it; code that differs converges on it.
   authenticated operator through an appropriately authorized path. An unexpected failure that
   cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
-- **Client:** `agentplane.grpc.calls` logs each failed call and translates `grpc.aio.AioRpcError` in one place into a
-  `ServiceError` carrying the status code (`DEADLINE_EXCEEDED` becomes `TimeoutError`; `call_unary`
-  reads `FAILED_PRECONDITION` as `RefusedError`).
+- [Go client interceptors](../grpc/rpcerrors/client.go) label deadline failures with the RPC
+  method, including stream setup, send, receive and close. Other errors pass through.
+- [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.
+  Deadline expiry raises `TimeoutError`. For unary calls, `FAILED_PRECONDITION` raises `RefusedError`.
 
 ## Deadlines
 
@@ -112,41 +119,37 @@ follows it; code that differs converges on it.
 
 ## HTTP/JSON facades
 
-HTTP/JSON translates at the client boundary, following the
-[service boundary policy](service_boundaries.md#http-and-grpc-boundaries). The integration app serves
-browser HTTP and calls backend gRPC directly. A service may also expose a generated facade for its
-published direct HTTP-client contract; the app does not proxy requests through it. Serving gRPC alone
-does not require an HTTP facade.
+[Service boundaries](service_boundaries.md#http-and-grpc-boundaries) define which APIs need a
+direct HTTP endpoint. The [app's gateway registrations](../app/internal/server/facades.go)
+connect browser routes to native gRPC backends. An HTTP annotation alone exposes no listener.
 
-- **Schema:** the RPC carries a `google.api.http` rule: `GET /v1/<plural>`, `/v1/<plural>/{id}` or a
-  `:watch` custom verb for a stream, with the request's fields as path and query parameters
-  (`filter.sessionId=...`, a repeated field repeated). The proto's `go_proto_library` adds
-  `//devinfra/go:grpc_gateway` to `compilers`, which emits `Register<Service>HandlerFromEndpoint`.
-- **Serving:** [`facade.NewHandler`](../grpc/facade/facade.go) registers the generated handlers at the
-  HTTP boundary and targets the backend's native gRPC listener. A direct service facade targets its
-  own loopback listener; a browser gateway targets the configured backend. The servicer's
-  authentication runs on every call: the gateway sends `Authorization` as `authorization` metadata,
-  and a gRPC status becomes its HTTP status with a `{"code", "message"}` body. The app supplies the
-  approved request-bound credential or its configured service SVID. Browser credentials authenticate
-  to the app.
-  Each gateway passes an explicit unary timeout; zero delegates bounds to the servicer. A unary
-  timeout never limits a server stream, which ends with its request/session lifetime. Gateway clients
-  disable retries so mutations cannot be replayed by the transport.
-  **App-owned composition:** the integration app may register generated `HandlerServer` handlers
-  against its own in-process unary servicer without a local listener. The app HTTP middleware must
-  authenticate callers and enforce cookie CSRF before invocation, because gRPC interceptors do not
-  run on this path. Request context and cancellation flow into the servicer. grpc-gateway's in-process
-  registration does not support streaming; app-owned watches can forward the same typed responses
-  through its standard stream encoder. Calls to other services remain native gRPC, and remotely
-  callable gRPC service APIs use a native listener.
-- **Exposure:** only an RPC with a rule is on HTTP, so the full-duplex
-  `SessionJournalIngress.Push` and the private `EnvironmentRuntime` service stay native gRPC. Operator and workload
-  callers get separate proto services (`OperatorActionService` beside `ActionService`), each authenticating its own audience. HTTP exposure is a separate choice from the service's implementation language.
-- **Wire form:** stock gRPC-Gateway. Fields are camelCase, enums their names, unpopulated fields
-  present. A server stream is newline-delimited JSON, one `{"result": <message>}` per line.
-- **Browser:** the app serves `/upstream/<service>/v1/` through generated gateway handlers or typed
-  adapters over generated stubs, calling backend gRPC directly. Go HTTP boundaries use generated gateway handlers. Neither
-  makes an HTTP call to a backend RPC facade.
+- **Schema.** Put the `google.api.http` rule on the RPC. Use `GET /v1/<plural>/{id}` for reads
+  and `:watch` for streams. Bind resource IDs in the path, filters
+  in the query (`filter.sessionId=...`, repeated fields use repeated keys), and mutation
+  payloads in the body. See [Dispatcher commands](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+  and [App Session creation](../app/app_service.proto) for `body: "*"` and `response_body`.
+  Add `//devinfra/go:grpc_gateway` to the proto's `go_proto_library` compilers.
+- **Remote calls.** Pass the generated `Register<Service>HandlerFromEndpoint` to
+  [the facade](../grpc/facade/facade.go). Direct facades target their own loopback listener.
+  The app supplies its service SVID or the approved request-bound credential.
+  The gateway passes `Authorization`
+  as `authorization` metadata and the backend authenticates every RPC. Transport retries
+  are disabled because calls include mutations. Set a unary timeout or leave it at zero for the service's own
+  bound. Streams follow the HTTP request lifetime.
+- **App-owned calls.** In-process `Register<Service>HandlerServer` bypasses gRPC interceptors.
+  Authenticate and enforce cookie CSRF in HTTP middleware. Preserve request cancellation.
+  Use the [Thread routes](../app/internal/httpapi/threads/routes.go) as a reference for
+  generated unary handlers and a typed streaming adapter. In-process registration only
+  supports unary calls.
+- **Wire form.** gRPC-Gateway returns camelCase ProtoJSON with named enum values and
+  unpopulated fields. A stream emits one `{"result": <message>}` per line. A gRPC failure
+  maps to an HTTP status with a code and message. To reject unknown request fields during a
+  cutover, see the Notifications registration's `RejectUnknownJSONFields` option.
+- **Exposure.** Full-duplex `SessionJournalIngress.Push` and private `EnvironmentRuntime` use
+  native gRPC. Separate operator and workload audiences into distinct services, as in
+  `OperatorActionService` and `ActionService`.
+- **Browser.** For `/upstream/<service>/v1/` routes, use generated gateway handlers or typed
+  adapters over generated stubs.
   The browser decodes ProtoJSON into protobuf-es messages from `ts_proto_library`, which for an
   annotated proto needs the root [`//google/api`](../../google/api/BUILD.bazel) package, and follows a
   stream with [`followWatch`](../app/frontend/transport/watch_stream.ts).
