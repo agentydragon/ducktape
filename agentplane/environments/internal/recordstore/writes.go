@@ -53,11 +53,14 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 			return err
 		}
 		var templateUID sql.NullString
-		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version, template_uid)
+		identityName, identityUID := identityColumns(created)
+		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record
+			(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
 			VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'),
-				(SELECT uid FROM environment_template WHERE name = $5 FOR KEY SHARE))
+				(SELECT uid FROM environment_template WHERE name = $5 FOR KEY SHARE), NULLIF($6, ''), NULLIF($7, '')::uuid)
 			ON CONFLICT DO NOTHING RETURNING resource_version::text, template_uid::text`,
-			created.UID, created.Namespace, created.Name, object, created.Spec.Template).Scan(&created.ResourceVersion, &templateUID)
+			created.UID, created.Namespace, created.Name, object, created.Spec.Template, identityName, identityUID).
+			Scan(&created.ResourceVersion, &templateUID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
@@ -138,9 +141,11 @@ func (s *Store) write(
 		if err != nil {
 			return err
 		}
+		identityName, identityUID := identityColumns(next)
 		if err := tx.QueryRowContext(ctx, `UPDATE sandbox_record SET object = $2,
+				acting_identity_name = NULLIF($3, ''), acting_identity_uid = NULLIF($4, '')::uuid,
 				resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
-			WHERE uid = $1 RETURNING resource_version::text`, next.UID, object).Scan(&next.ResourceVersion); err != nil {
+			WHERE uid = $1 RETURNING resource_version::text`, next.UID, object, identityName, identityUID).Scan(&next.ResourceVersion); err != nil {
 			return err
 		}
 		*sandbox = *next
@@ -153,18 +158,20 @@ func (s *Store) write(
 func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
 	var object []byte
-	var version string
+	var version, identityName, identityUID string
 	var templateUID sql.NullString
 	var now time.Time
-	err := tx.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text, now() FROM sandbox_record
-		WHERE namespace = $1 AND name = $2 FOR UPDATE`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &now)
+	err := tx.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text, now(),
+		COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
+		WHERE namespace = $1 AND name = $2 FOR UPDATE`, name.Namespace, name.Name).
+		Scan(&object, &version, &templateUID, &now, &identityName, &identityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, now, err
 	}
-	current, err := decode(object, version, templateUID.String)
+	current, err := decode(object, version, templateUID.String, identityName, identityUID)
 	if err != nil {
 		return nil, now, err
 	}
@@ -176,10 +183,22 @@ func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sa
 }
 
 func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
+	_, aUID := identityColumns(a)
+	_, bUID := identityColumns(b)
+	if aUID != bUID {
+		return false, nil
+	}
 	first, err := record(a)
 	if err != nil {
 		return false, err
 	}
 	second, err := record(b)
 	return bytes.Equal(first, second), err
+}
+
+func identityColumns(sandbox *sandboxapi.Sandbox) (name, uid string) {
+	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+		return ref.Name, ref.UID
+	}
+	return "", ""
 }

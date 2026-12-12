@@ -89,7 +89,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())},
 		Spec: sandboxapi.SandboxSpec{
-			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name},
+			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 		},
 		Status: sandboxapi.SandboxStatus{
 			RunnerCredential: &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: string(pod.UID)},
@@ -197,7 +197,7 @@ func RunAs(t *testing.T, workload Workload, identity auth.Identity) IdentityWork
 	workload.Reregister(t)
 	workload.Identity = identity
 	workload.Sandbox = workload.Sandbox.DeepCopy()
-	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
+	workload.Sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
 	workload.Subject = identitySubject(workload, identity)
 	return IdentityWorkload{Workload: workload}

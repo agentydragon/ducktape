@@ -249,7 +249,16 @@ func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID
 func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservicetesting.Fixture, auth.Identity) {
 	t.Helper()
 	policy := newPolicy(t, objects)
-	return policy, policy.CreateIdentityAndWait(t, executionIdentityName)
+	identity := policy.CreateIdentityAndWait(t, executionIdentityName)
+	sandbox, err := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref := sandbox.Spec.Identity; ref != nil && ref.Name == executionIdentityName {
+		ref.UID = identity.UID
+		recordstoretesting.Record(t, objects.db, sandbox)
+	}
+	return policy, identity
 }
 
 // selfResumeRules lets the execution Identity resume the Sandboxes bound to itself until expiresAt, or
@@ -452,6 +461,8 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		objects := testObjects(t, sandbox, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
+		sandbox.Spec.Identity.UID = target.UID
+		recordstoretesting.Record(t, objects.db, sandbox)
 		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
@@ -471,7 +482,9 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 		objects := testObjects(t, sandbox, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
-		policy.CreateIdentityAndWait(t, "target-agent")
+		target := policy.CreateIdentityAndWait(t, "target-agent")
+		sandbox.Spec.Identity.UID = target.UID
+		recordstoretesting.Record(t, objects.db, sandbox)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
 		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
@@ -482,7 +495,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 			if err != nil {
 				return err
 			}
-			current.Spec.Identity = &sandboxapi.IdentityRef{Name: replacement.Name}
+			current.Spec.Identity = &sandboxapi.IdentityRef{Name: replacement.Name, UID: replacement.UID}
 			return objects.rows.WriteSpec(ctx, current)
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
@@ -860,6 +873,10 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			objects := recordedObjects(t, sandbox)
 			policy := newPolicy(t, objects)
 			agent := policy.CreateIdentityAndWait(t, "agent")
+			if sandbox.Spec.Identity != nil {
+				sandbox.Spec.Identity.UID = agent.UID
+				recordstoretesting.Record(t, objects.db, sandbox)
+			}
 			h := newPolicyHarness(t, policy, objects, nil)
 			caller := tc.caller(agent)
 			assessment, err := h.service.AssessAutomaticWake(t.Context(), target, caller)

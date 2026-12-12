@@ -115,17 +115,18 @@ func (s *Store) Close() error {
 // Get returns the recorded Sandbox with this name, with its resource version, or a Kubernetes NotFound error.
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
 	var object []byte
-	var version string
+	var version, identityName, identityUID string
 	var templateUID sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text FROM sandbox_record
-		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID)
+	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text,
+		COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
+		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &identityName, &identityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return decode(object, version, templateUID.String)
+	return decode(object, version, templateUID.String, identityName, identityUID)
 }
 
 // List returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
@@ -134,7 +135,8 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
-	query := `SELECT object, resource_version::text, template_uid::text FROM sandbox_record WHERE namespace = $1 AND name > $2 ORDER BY name`
+	query := `SELECT object, resource_version::text, template_uid::text, COALESCE(acting_identity_name, ''),
+		COALESCE(acting_identity_uid::text, '') FROM sandbox_record WHERE namespace = $1 AND name > $2 ORDER BY name`
 	args := []any{namespace, after}
 	if limit > 0 {
 		// One more than asked tells whether more follow.
@@ -148,12 +150,12 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	defer rows.Close()
 	for rows.Next() {
 		var object []byte
-		var version string
+		var version, identityName, identityUID string
 		var templateUID sql.NullString
-		if err := rows.Scan(&object, &version, &templateUID); err != nil {
+		if err := rows.Scan(&object, &version, &templateUID, &identityName, &identityUID); err != nil {
 			return nil, "", err
 		}
-		sandbox, err := decode(object, version, templateUID.String)
+		sandbox, err := decode(object, version, templateUID.String, identityName, identityUID)
 		if err != nil {
 			return nil, "", err
 		}
@@ -181,12 +183,15 @@ func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	return json.Marshal(stored)
 }
 
-func decode(object []byte, version, templateUID string) (*sandboxapi.Sandbox, error) {
+func decode(object []byte, version, templateUID, identityName, identityUID string) (*sandboxapi.Sandbox, error) {
 	var sandbox sandboxapi.Sandbox
 	if err := json.Unmarshal(object, &sandbox); err != nil {
 		return nil, fmt.Errorf("decode a recorded Sandbox: %w", err)
 	}
 	sandbox.ResourceVersion = version
 	sandbox.Spec.TemplateUID = templateUID
+	if sandbox.Spec.Identity != nil && sandbox.Spec.Identity.Name == identityName {
+		sandbox.Spec.Identity.UID = identityUID
+	}
 	return &sandbox, nil
 }

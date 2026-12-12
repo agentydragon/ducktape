@@ -109,10 +109,9 @@ func (r *Reader) ExecutionAccount(ctx context.Context, sandbox *Identity) (*Serv
 }
 
 // ExecutionIdentity reads the Identity an exact live Sandbox incarnation names in `spec.identity`,
-// with the UID of the Identity's current incarnation. It returns nil and found=true when the Sandbox
-// names none; found=false when the Sandbox incarnation is gone or deleting or the Identity it names
-// is absent or deleting, as the Identity reader reports. Like ExecutionAccount, Reader must read
-// Sandboxes from the API server directly.
+// when the live UID matches its stored binding. It returns nil and found=true when the Sandbox
+// names none, and found=false when the Sandbox or bound Identity is unavailable or the binding is
+// unverified. Like ExecutionAccount, this requires uncached Sandbox reads.
 func (r *Reader) ExecutionIdentity(ctx context.Context, sandbox *Identity) (*identitypb.Identity, bool, error) {
 	if sandbox == nil || sandbox.Namespace != r.namespace || sandbox.Name == "" || sandbox.Uid == "" {
 		return nil, false, fmt.Errorf("exact Sandbox identity in namespace %q is required", r.namespace)
@@ -129,6 +128,9 @@ func (r *Reader) ExecutionIdentity(ctx context.Context, sandbox *Identity) (*ide
 	if current.Spec.Identity == nil {
 		return nil, true, nil
 	}
+	if current.Spec.Identity.UID == "" {
+		return nil, false, nil
+	}
 	// spec.identity names an Identity in the Sandbox's namespace, while r.identities serves whichever
 	// policy namespace its caller configured, the one SVID verifiers read. Assumption: the two are the
 	// same namespace, as staging renders them (cluster/cdk8s/agentplane: both are the environment
@@ -143,6 +145,9 @@ func (r *Reader) ExecutionIdentity(ctx context.Context, sandbox *Identity) (*ide
 	}
 	if uid == "" {
 		return nil, false, fmt.Errorf("Identity %q has no UID", name)
+	}
+	if uid != current.Spec.Identity.UID {
+		return nil, false, nil
 	}
 	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
 }

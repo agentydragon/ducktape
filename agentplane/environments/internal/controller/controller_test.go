@@ -106,15 +106,6 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	rows, db := recordstoretesting.Listening(t)
 	recordDatabases[rows] = db
 	t.Cleanup(func() { delete(recordDatabases, rows) })
-	// A Sandbox acts as an Identity; the fixture's names a live one, created through PolicyService below.
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
-	}
-	if template != nil {
-		sandbox.Spec.TemplateUID = template.UID.String()
-	}
-	recordstoretesting.Record(t, db, sandbox)
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
@@ -142,6 +133,15 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 		}}).Build()
 	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	// The fixture Sandbox stores the exact Identity created through PolicyService.
+	sandbox := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
+		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+	}
+	if template != nil {
+		sandbox.Spec.TemplateUID = template.UID.String()
+	}
+	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
