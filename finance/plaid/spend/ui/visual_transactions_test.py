@@ -134,7 +134,6 @@ async def _capture_details(
         )
 
 
-@pytest.mark.asyncio
 async def test_retained_classification_with_incomplete_coverage(
     page: Page, view: VisualPage, dashboard_url: str
 ) -> None:
@@ -161,7 +160,6 @@ async def test_retained_classification_with_incomplete_coverage(
     await view.capture("transactions-incomplete-coverage", label="Retained transactions with incomplete coverage")
 
 
-@pytest.mark.asyncio
 async def test_copy_transaction_summary(page: Page, dashboard_url: str) -> None:
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
@@ -190,7 +188,6 @@ async def test_copy_transaction_summary(page: Page, dashboard_url: str) -> None:
     await expect(rows.get_by_role("status")).to_have_text("Could not copy transaction")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "height"), _TRANSACTION_VIEWPORTS)
 async def test_transaction_explanations_render(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
@@ -285,7 +282,6 @@ async def test_transaction_explanations_render(
     await _capture_details(page, view, rows, width, theme="light")
 
 
-@pytest.mark.asyncio
 async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.set_viewport_size({"width": 390, "height": 844})
 
@@ -306,7 +302,6 @@ async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, 
     )
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("width", "height", "theme"), [(1280, 960, "light"), (390, 844, "light"), (390, 844, "dark")])
 async def test_full_reversal_transaction_explanation(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int, theme: Literal["light", "dark"]
@@ -361,7 +356,6 @@ async def test_full_reversal_transaction_explanation(
     )
 
 
-@pytest.mark.asyncio
 async def test_transaction_explanations_dark_theme(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.emulate_media(color_scheme="dark")
     await page.set_viewport_size({"width": 390, "height": 844})

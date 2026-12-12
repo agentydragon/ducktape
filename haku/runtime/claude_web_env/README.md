@@ -64,7 +64,7 @@ What it cannot do without a checkout:
   `haku-gitlab` secrets, writes glab's config and `~/.config/haku/gitlab.env`
   (sourced by `env_exports`) from `haku-gitlab`, writes `~/.config/tea/config.yml`
   from `haku-forgejo-tea` when the rotator has published it, and clones
-  `haku-state` into `~/haku-state`.
+  `haku-state` from GitLab into `~/haku-state`, repointing an older Forgejo checkout.
 - `tea` is present in the installed closure and logs in from the
   forgejo-token-rotation output (`haku-sandbox/haku-forgejo-tea`). Smoke test:
   `tea whoami`.

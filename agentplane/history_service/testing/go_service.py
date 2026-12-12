@@ -12,7 +12,7 @@ import asyncio
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AbstractAsyncContextManager, aclosing, asynccontextmanager, contextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -44,19 +44,11 @@ from agentplane.policy_controller.testing.policy_controller_process import Polic
 from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.testing.go_process import (
-    GoProcess,
-    GrpcHealth,
-    RestartGoProcess,
-    WhileStopped,
-    go_process,
-    restartable_go_process,
-)
+from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, workload_uri, write_ca
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import PostgresDatabaseTemplate
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -64,7 +56,6 @@ from util.net import listen_tcp
 _SERVICE = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/history_service/cmd/history-service_/history-service"
 _DATABASE_URL_ENV = "AGENTPLANE_HISTORY_SERVICE_DATABASE_URL"
 _CONFIG_FILE_ENV = "AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE"
-_GRACE_SECONDS = 10
 # Bounds only a push or fold that stopped making progress.
 _PROGRESS_BOUND_SECONDS = 30
 # The ingress stores an announced snapshot only once history covers it, so a push meant to leave the feed state alone
@@ -72,11 +63,6 @@ _PROGRESS_BOUND_SECONDS = 30
 _UNCOVERED_CURSOR = 2**62
 
 WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
-
-
-def _go_database_url(database_url: str) -> str:
-    """`database_url` as the Go services' PostgreSQL driver reads it."""
-    return render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
 
 
 def migrate_history_database(database_url: str) -> None:
@@ -110,7 +96,7 @@ def migrate_history_database(database_url: str) -> None:
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
         result = subprocess.run(
             [_SERVICE, "--migrate-only"],
-            env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
+            env={_DATABASE_URL_ENV: go_postgres_url(database_url), _CONFIG_FILE_ENV: str(config)},
             capture_output=True,
             text=True,
             timeout=60,
@@ -476,19 +462,14 @@ async def go_history_service(
             watch_lease_s=watch_lease_s,
         )
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
-        log_id = uuid4().hex
 
-        def process_context(generation: int) -> AbstractAsyncContextManager[GoProcess]:
-            return go_process(
-                _SERVICE,
-                env={_DATABASE_URL_ENV: _go_database_url(database_url), _CONFIG_FILE_ENV: str(config)},
-                stderr=undeclared_outputs_dir() / f"history-service-{log_id}-{generation}.log",
-                readiness=GrpcHealth(port=reader_listener.port, credentials=reader_channel_credentials),
-                grace_s=_GRACE_SECONDS,
-                pass_fds=(reader_fd,),
-            )
-
-        async with restartable_go_process(process_context) as (process, restart):
+        async with restartable_grpc_service(
+            _SERVICE,
+            env={_DATABASE_URL_ENV: go_postgres_url(database_url), _CONFIG_FILE_ENV: str(config)},
+            listener=reader_listener,
+            credentials=reader_channel_credentials,
+            log_name="history-service",
+        ) as (process, restart):
             read_target = f"localhost:{reader_listener.port}"
             service = GoHistoryService(
                 database_url=database_url,

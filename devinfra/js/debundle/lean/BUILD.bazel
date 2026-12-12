@@ -723,6 +723,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_host_dispatch_client",
+    srcs = ["EsmSplit/CoreJS/HostDispatchClient.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_callback_handle",
+        ":corejs_host_dispatch",
+        ":corejs_throwing_registration",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_host_dispatch_client_axioms_test",
+    modules = ["EsmSplit.CoreJS.HostDispatchClient"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OpenCall.invoke_isArray",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.registerReader",
+    ],
+    deps = [":corejs_host_dispatch_client"],
+)
+
+executable_test(
+    name = "corejs_host_dispatch_client_test",
+    src = "HostDispatchClientTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_host_dispatch_client",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
@@ -2200,6 +2231,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.apply",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.apply_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.extractPhases",
         "EsmSplit.Approaches.Operations.GraphState.preservesBaseline",
@@ -2211,6 +2243,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.applyChecked_openCall",
+        "EsmSplit.Approaches.Operations.applyKeepGoing_append",
+        "EsmSplit.Approaches.Operations.applyKeepGoing_replay",
         "EsmSplit.Approaches.Operations.checkLinkedMove",
         "EsmSplit.Approaches.Operations.checkMoveNaming",
         "EsmSplit.Approaches.Operations.checkMoveSchedule_ordered",
