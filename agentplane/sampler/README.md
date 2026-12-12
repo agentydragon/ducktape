@@ -65,10 +65,8 @@ reason and linked evidence without replaying an uncertain operation.
 Build `//agentplane/sampler/cmd:main_bin`. Supply a JSON file matching the Go
 [`Settings`](internal/settings/) package, then run the binary with `--config PATH` to serve. Use a PostgreSQL URL
 (`postgresql://`). Startup applies Goose migrations before opening the service database connection
-or starting workers. Baseline 15 creates the current schema on an empty database and adopts fully upgraded
-version-14 databases after checking their history and schema. Adoption preserves Session records,
-conversation state, evidence, and export checkpoints. Older or partial histories must first finish
-migrating with the previous image.
+or starting workers. Check the [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines)
+before starting against an existing database.
 For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and pass
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
@@ -76,31 +74,16 @@ it serves.
 For the effect payload backfill and JSONB column retirement, see the
 [rollout guide](docs/effect_json_rollout.md).
 
-Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
-of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
-attempt-keyed projection for sampling recovery: dispatch
-turn/sequence, source sequences attached to started items, and deduplicated started item IDs. It
-stores no provider payloads or conversation content. Complete projected attempts recover without
-scanning journal blocks; legacy attempts and projections invalidated by an older writer fall back to
-the journal, which remains authoritative. Settlement removes the projection in the same transaction
-that no longer needs it. During a mixed-version roll, an older binary's journal append clears the
-projection's completeness marker so a new owner cannot mistake partial metadata for a complete
-report. Image rollback leaves the journal intact for the older recovery path. See
-[journal packing and verification](#apb-v1-journal-repacking-and-verification) for writer settings,
-rollback and manual maintenance.
+For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
+[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).
+An image that appends journal entries without maintaining the recovery projection can leave
+the next owner with incomplete evidence of started items.
 
 `context_source_writes` enables sourced context entries. Deploy the reader to every sampler
 replica before enabling writes. With the setting omitted, the sampler reads both formats and
 writes bare native records. After enabling writes, keep a reader that understands sourced context
 entries as the rollback floor. Disabling writes and rolling that reader preserves existing
 entries and stops adding sources to new records.
-
-Migration 16 adds required durable provider-attempt metadata to every sampling and compaction intent.
-It preserves existing Sessions, conversations, raw evidence, and History export checkpoints, but the
-new constraint prevents an older sampler image from inserting provider intents. Staging uses its
-inherited rolling profile. To roll back to a pre-migration image, stop new writers and restore a
-pre-migration database backup before starting it; an image-only rollback cannot write provider
-intents under the new required-metadata constraint.
 
 `//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
