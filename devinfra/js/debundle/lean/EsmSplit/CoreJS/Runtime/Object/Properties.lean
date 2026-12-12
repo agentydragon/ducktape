@@ -709,12 +709,55 @@ def copySpreadKeys (call : Call W) (target source : Addr) : List PropertyKey →
       createData target key (← getFrom call source (.obj source) key)
     copySpreadKeys call target source rest
 
-/-- Proxy [[OwnPropertyKeys]] obtains the method before enumerating. Lookup
-can mutate the target or throw. Only the default method forwards. -/
+/-- Bound the work requested by an arbitrary array-like result. Never truncate
+the list or skip an observable object-to-primitive conversion. -/
+def proxyKeyCount (length : Val) : Except Abort Nat := do
+  let some primitive := length.primitive?
+    | throw (.unknown "unsupported Proxy ownKeys length conversion")
+  let count ← toLength primitive
+  if count > 1024 then throw (.unknown "Proxy ownKeys result exceeds the modeled key limit")
+  return count
+
+/-- CreateListFromArrayLike checks each element before reading the next one.
+In particular it never coerces a non-key to a string. -/
+def readProxyKeys (call : Call W) (source : Addr) : Nat → Nat → M W (List PropertyKey)
+  | 0, _ => pure []
+  | remaining + 1, index => do
+    let value ← getFrom call source (.obj source) (.str (toString index))
+    unless value matches .str _ | .symbol _ | .wellKnownSymbol _ | .registeredSymbol _ do
+      throwErr .type "Proxy ownKeys must return only strings and symbols"
+    let key ← toKey value
+    return key :: (← readProxyKeys call source remaining (index + 1))
+
+/-- The modeled non-extensible objects are frozen. For ordinary objects
+and arrays, props includes even non-enumerable keys such as array length. -/
+def checkProxyKeys (target : Obj) (keys : List PropertyKey) : Except Abort (List PropertyKey) := do
+  if target.integerView.isSome || target.code.isSome then
+    throw (.unknown "unsupported Proxy ownKeys target")
+  for (key, desc) in target.props do
+    if (target.frozen || !desc.configurable) && !keys.contains key then
+      throw (.error .type "Proxy ownKeys omitted a required target key")
+  if target.frozen && keys.length != target.props.length then
+    throw (.error .type "Proxy ownKeys added a key to a non-extensible target")
+  return keys
+
+/-- Proxy [[OwnPropertyKeys]]. Even a duplicate must wait for all array-like
+reads. Inspect the target only afterwards: those reads can reenter and freeze it. -/
+def activeProxyKeys (call : Call W) (target : Addr) (result : Val) : M W (List PropertyKey) := do
+  let source ← requireObj "Proxy ownKeys result" result
+  let length ← getFrom call source result (.str "length")
+  let count ← lift (proxyKeyCount length)
+  let keys ← readProxyKeys call source count 0
+  if keys.eraseDups.length != keys.length then
+    throwErr .type "Proxy ownKeys returned duplicate keys"
+  lift (checkProxyKeys (← getNonProxyObj target) keys)
+
 def proxyOwnKeys (call : Call W) (proxy : ProxySlots) : M W (List PropertyKey) := do
   match ← getFrom call proxy.handler (.obj proxy.handler) (.str "ownKeys") with
   | .undef | .null => ownKeys (.obj proxy.target)
-  | _ => unknown "unsupported Proxy ownKeys trap"
+  | trap =>
+    let result ← call trap (.obj proxy.handler) [.obj proxy.target]
+    activeProxyKeys call proxy.target result
 
 /-- CopyDataProperties for spread and static-key object rest. Filter the key snapshot before
 reading any descriptors or getters. Symbols never equal an excluded string. -/

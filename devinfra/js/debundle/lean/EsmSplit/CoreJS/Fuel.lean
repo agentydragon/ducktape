@@ -741,6 +741,23 @@ theorem Mono.fields_succ (env : Env) (a : Addr) (fs : List (PropertyKey × Expr)
   cases fs <;> unfold evalFields <;> mono ih
 
 omit ih in
+private theorem readProxyKeys_le {call call' : Call W} (h : Call.le call call')
+    (source : Addr) (count index : Nat) :
+    readProxyKeys call source count index ⊑ readProxyKeys call' source count index := by
+  induction count generalizing index with
+  | zero => exact M.le_refl _
+  | succ count next =>
+    simp only [readProxyKeys]
+    repeat' first | exact getFrom_le h _ _ _ | exact next _ | mono_step
+
+omit ih in
+private theorem activeProxyKeys_le {call call' : Call W} (h : Call.le call call')
+    (target : Addr) (result : Val) :
+    activeProxyKeys call target result ⊑ activeProxyKeys call' target result := by
+  unfold activeProxyKeys
+  repeat' first | exact getFrom_le h _ _ _ | exact readProxyKeys_le h _ _ _ | mono_step
+
+omit ih in
 private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call call')
     (callee target : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
     withKeyReflection call callee target fallback ⊑ withKeyReflection call' callee target fallback' := by
@@ -753,7 +770,11 @@ private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call cal
     | some proxy =>
       refine M.le_bind ?_ (fun _ => M.le_refl _)
       unfold proxyOwnKeys
-      exact M.le_bind (getFrom_le h _ _ _) (fun _ => M.le_refl _)
+      refine M.le_bind (getFrom_le h _ _ _) ?_
+      intro trap
+      split <;> first
+        | exact M.le_refl _
+        | exact M.le_bind (h _ _ _) (activeProxyKeys_le h _)
   · exact regular
 
 theorem Mono.call_succ (callee this : Val) (args : List Val) :

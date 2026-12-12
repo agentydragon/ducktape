@@ -100,8 +100,13 @@ with property keys that convert without running JavaScript. Object keys that
 need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
 `Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
 forward through one Proxy when `ownKeys` lookup returns null or undefined.
-The evaluator runs lookup before the key snapshot and propagates a thrown
-exception. A custom trap still stops as unknown.
+An active trap runs with the handler as receiver and the target as its argument.
+CoreJS reads its array-like result in order, checking each key's type immediately
+and checking duplicates after the last read. It then checks required keys against
+the current target, including exact membership for frozen targets. Exceptions
+propagate from lookup, invocation and result reads. Object length coercions,
+lists over 1024 entries and invariants on nested Proxy, function or integer-view
+targets stop as unknown. See the [Node differential](proxy_own_keys_differential_test.mjs).
 
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node

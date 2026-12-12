@@ -191,6 +191,16 @@ test_runner(
 )
 
 js_test(
+    name = "proxy_own_keys_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "proxy_own_keys_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
+js_test(
     name = "reflect_get_differential_test",
     data = [
         "//devinfra/js/debundle/lean:corejs",

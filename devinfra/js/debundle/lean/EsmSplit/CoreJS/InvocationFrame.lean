@@ -261,6 +261,42 @@ private theorem reachFrame_proxyCallTarget {r R cells A} (away : Away r R A)
       | exact reachFrame_pure r R cells A (Val.obj proxy.target) (safeVal_obj.2 target)
       | exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_readProxyKeys {r R cells A} (away : Away r R A)
+    {call : Call W} (framed : CallFramed G r R cells A call) {source : Addr}
+    (root : A (.obj source)) (count index : Nat) :
+    ReachFrame G r R cells A (fun _ => True) (readProxyKeys call source count index) := by
+  induction count generalizing index with
+  | zero => exact reachFrame_pure r R cells A _ trivial
+  | succ count next =>
+    simp only [readProxyKeys]
+    apply (reachFrame_getFrom away call framed root _ (safeVal_obj.2 root) _).bind
+    intro value _
+    split
+    all_goals first
+      | exact reachFrame_typeError _
+      | apply (reachFrame_toKey r R cells A _).bind
+        intro key _
+        apply (next (index + 1)).bind
+        intro keys _
+        exact reachFrame_pure r R cells A (key :: keys) trivial
+
+private theorem reachFrame_activeProxyKeys {r R cells A} (away : Away r R A)
+    {call : Call W} (framed : CallFramed G r R cells A call) {target : Addr}
+    (root : A (.obj target)) (result : Val) (safe : SafeVal A result) :
+    ReachFrame G r R cells A (fun _ => True) (activeProxyKeys call target result) := by
+  unfold activeProxyKeys
+  apply (reachFrame_requireObj _ result safe).bind
+  intro source hs
+  apply (reachFrame_getFrom away call framed hs result safe (.str "length")).bind
+  intro length _
+  apply (reachFrame_lift (P := fun _ => True) (proxyKeyCount length) (fun _ _ => trivial)).bind
+  intro count _
+  apply (reachFrame_readProxyKeys away framed hs count 0).bind
+  intro keys _
+  split
+  · exact reachFrame_typeError _
+  exact (reachFrame_getNonProxyObj away root).bind fun _ _ => reachFrame_lift _ (fun _ _ => trivial)
+
 private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
     (arrayRoot : A (.obj arrayProto)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (call : Call W) (framed : CallFramed G r R cells A call) (callee target : Val)
@@ -280,10 +316,12 @@ private theorem reachFrame_withKeyReflection {r R cells A} (away : Away r R A)
         unfold proxyOwnKeys
         apply (reachFrame_getFrom away call framed handler (.obj proxy.handler)
           (safeVal_obj.2 handler) (.str "ownKeys")).bind
-        intro trap _
+        intro trap ht
+        have active := (framed trap (.obj proxy.handler) [.obj proxy.target] ht (safeVal_obj.2 handler)
+          (by simp [safeVal_obj, underlying])).bind (reachFrame_activeProxyKeys away framed underlying)
         cases trap <;> first
           | exact reachFrame_ownKeys away (.obj proxy.target) (safeVal_obj.2 underlying)
-          | exact reachFrame_unknown r R cells A _ _
+          | exact active
       apply keys.bind
       intro snapshot _
       apply reachFrame_constructArray arrayRoot (fun o ho => reachFrame_alloc o ho outside)
