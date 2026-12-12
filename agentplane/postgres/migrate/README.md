@@ -47,15 +47,12 @@ templates without starting a service. It is not an extra deployment step or sepa
   binary or an explicitly reviewed forward repair/restore procedure; do not claim a comment-only
   `Down` block reverses retained state.
 
-### Sampler and History audit rewrite
+### Sampler and History baselines
 
-On existing databases, [Sampler baseline 15](../../sampler/migrations/schema/0015_baseline.sql)
-requires completed audit rewrite 14, and
-[History baseline 18](../../history_service/internal/migrations/history/00018_baseline.sql)
-requires completed audit rewrite 17. For an older predecessor, run the previous image's
-rewrite with writers stopped before adopting the baseline. The baselines validate and adopt the
-rewritten schema without scanning legacy audit JSON. They also support empty databases and preserve
-the deployed Goose history tables and advisory-lock identities.
+The [Sampler](../../sampler/migrations/schema/) and [History](../../history_service/internal/migrations/history/)
+baselines preserve the deployed Goose history tables and advisory locks. A baseline at the
+deployed version runs only on empty databases. Goose skips it when the version is already
+recorded, leaving the audit data and earlier history rows untouched.
 
 ### Writer cutovers under Flux
 
