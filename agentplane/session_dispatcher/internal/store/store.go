@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -90,11 +91,11 @@ type Attribution interface{ isAttribution() }
 // Caller is an admitted Dispatcher caller: a ServiceCaller or an IdentityCaller.
 type Caller interface{ isCaller() }
 
-// IdentityCaller is a call authorized as an Identity. It is never privileged: it owns the Sessions
-// whose execution identity is its Identity incarnation, name and UID, however the Identity was
-// proven.
+// IdentityCaller retains the authenticated actor even for operations on another Identity's Sessions.
+// AdditionalOwners is resolved for one operation, never persisted or taken from a request.
 type IdentityCaller struct {
-	Identity *identitypb.Identity
+	AdditionalOwners []*identitypb.Identity
+	Identity         *identitypb.Identity
 	// Proof is an IdentitySVID or an IdentityServiceDelegation.
 	Proof IdentityProof
 }
@@ -174,8 +175,17 @@ func OwnerScope(caller Caller, prefix string, next int) (string, []any) {
 	case ServiceCaller:
 		return "TRUE", nil
 	case IdentityCaller:
-		return fmt.Sprintf("(%[3]sexecution_identity_name=$%[1]d AND %[3]sexecution_identity_uid::text=$%[2]d)", next, next+1, prefix),
-			[]any{c.Identity.GetName(), c.Identity.GetUid()}
+		var terms []string
+		var args []any
+		for _, owner := range append([]*identitypb.Identity{c.Identity}, c.AdditionalOwners...) {
+			terms = append(terms, fmt.Sprintf("(%[3]sexecution_identity_name=$%[1]d AND %[3]sexecution_identity_uid::text=$%[2]d)", next, next+1, prefix))
+			args = append(args, owner.GetName(), owner.GetUid())
+			next += 2
+		}
+		if len(terms) == 1 {
+			return terms[0], args
+		}
+		return "(" + strings.Join(terms, " OR ") + ")", args
 	default:
 		panic(fmt.Sprintf("unknown Dispatcher caller %T", caller))
 	}

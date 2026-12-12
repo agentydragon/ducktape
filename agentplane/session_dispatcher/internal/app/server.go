@@ -9,6 +9,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
@@ -145,8 +147,30 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 
 	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: c.CentralSampler}
 
+	// Dispatcher admission owns this policy view independently of the Environments process.
+	sessionRules := sessionaccess.NewIndex()
+	dispatchEnvironmentRules := access.NewIndex()
+	dispatchPolicyHealth := watchhealth.New()
+	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
+	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, c.PolicyNamespace, identities)
+	if err != nil {
+		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
+	}
+	reader.WatchRules(policyWatches, sessionRules)
+	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
+	dispatchSendRules := inboxaccess.NewRules()
+	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
+	go dispatchPolicyWatches.Run(ctx)
+	defer dispatchPolicyHealth.MarkDraining()
+	dispatchPolicyReady := func() error {
+		if !dispatchPolicyHealth.Available() {
+			return errors.New("Dispatcher environment policy state is unavailable")
+		}
+		return nil
+	}
 	ready := make(chan struct{})
 	worker := &dispatcher.DeliveryWorker{
+		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady,
 		Store: queueStore, Catalog: catalog, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
@@ -166,29 +190,10 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// Dispatcher admission owns this policy view independently of the Environments process.
-	dispatchEnvironmentRules := access.NewIndex()
-	dispatchPolicyHealth := watchhealth.New()
-	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
-	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, c.PolicyNamespace, identities)
-	if err != nil {
-		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
-	}
-	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
-	dispatchSendRules := inboxaccess.NewRules()
-	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
-	go dispatchPolicyWatches.Run(ctx)
-	defer dispatchPolicyHealth.MarkDraining()
-	dispatchPolicyReady := func() error {
-		if !dispatchPolicyHealth.Available() {
-			return errors.New("Dispatcher environment policy state is unavailable")
-		}
-		return nil
-	}
 	service := &dispatcher.Service{
 		Store: queueStore, DispatcherServices: sets.New(c.DispatcherServiceCallers...),
-		Sandboxes:        catalog,
-		EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
+		Sandboxes:    catalog,
+		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
 		MailboxNoticeDebounce: noticeDebounce,
@@ -199,7 +204,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	// Only the app may close or reopen a Session's admission.
+	// Only the app may reopen or archive a Session.
 	admissionRule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
@@ -208,6 +213,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	methods := auth.HealthMethods()
 	maps.Copy(methods, dispatcherMethods)
 	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
+	closeRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
+	if err != nil {
+		return err
+	}
+	methods[dispatcherpb.SessionDispatcher_CloseSession_FullMethodName] = closeRule
 
 	if c.DispatcherServiceDelegation != nil {
 		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)

@@ -23,6 +23,7 @@ go_library(
         "//agentplane/policy/identityclaims",
         "//agentplane/policy/inboxaccess",
         "//agentplane/policy/reader",
+        "//agentplane/policy/sessionaccess",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",

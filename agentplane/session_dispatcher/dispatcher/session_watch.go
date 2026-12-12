@@ -17,7 +17,7 @@ import (
 
 // Session notifications carry only a routing key, never Session data or instructions.
 func sessionWatchKey(caller store.Caller) string {
-	if identity, ok := caller.(store.IdentityCaller); ok {
+	if identity, ok := caller.(store.IdentityCaller); ok && len(identity.AdditionalOwners) == 0 {
 		return "identity:" + identity.Identity.GetName() + ":" + identity.Identity.GetUid()
 	}
 	return "all"
@@ -38,12 +38,31 @@ func sessionWatchDigest(caller store.Caller) [32]byte {
 	return resumetoken.Digest(data)
 }
 
-func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSessionsResponse]) error {
-	ctx := stream.Context()
-	caller, err := s.caller(ctx)
+// Recheck before sending even when a grant changes during a query.
+type accessStream[T any] struct {
+	grpc.ServerStreamingServer[T]
+	service *Service
+	caller  store.Caller
+}
+
+func (s accessStream[T]) Send(frame *T) error {
+	current, err := s.service.readCaller(s.Context())
 	if err != nil {
 		return err
 	}
+	if sessionWatchDigest(current) != sessionWatchDigest(s.caller) {
+		return status.Error(codes.PermissionDenied, "Session access changed; restart the watch")
+	}
+	return s.ServerStreamingServer.Send(frame)
+}
+
+func (s *Service) WatchSessions(request *dispatcherpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSessionsResponse]) error {
+	ctx := stream.Context()
+	caller, err := s.readCaller(ctx)
+	if err != nil {
+		return err
+	}
+	stream = accessStream[dispatcherpb.WatchSessionsResponse]{stream, s, caller}
 	watch := currentRecordWatch[*store.Session, dispatcherpb.WatchSessionsResponse]{
 		key:          sessionWatchKey(caller),
 		digest:       sessionWatchDigest(caller),
