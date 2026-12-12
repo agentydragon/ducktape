@@ -154,9 +154,12 @@ export function SandboxPage({
   const identityName = sandbox?.identityName ?? "";
   const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
-  const identity = identityName
-    ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
-    : null;
+  const identity =
+    identityName && identityUid
+      ? (identities.identities?.find(
+          (item) => item.identity?.name === identityName && item.identity.uid === identityUid
+        ) ?? null)
+      : null;
   // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
   // as the delete preflight does, and fence the watch by both resource incarnations. Older
   // ServiceAccount-backed Sandboxes keep their existing selector.
@@ -528,7 +531,7 @@ export function SandboxPage({
         </Tabs.Panel>
         <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {identityName && (
+            {identity && (
               <Text size="sm">
                 Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
                 it.{" "}
@@ -567,7 +570,14 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {!identityName && <ActionPolicyWatch subject={account} fence={target?.uid} />}
+            {tab === "identity" && target && (
+              <ActionPolicyWatch
+                subject={
+                  identityName ? (identity && identityUid ? { name: identityName, uid: identityUid } : null) : account
+                }
+                fence={target.uid}
+              />
+            )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">

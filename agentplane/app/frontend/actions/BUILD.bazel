@@ -352,6 +352,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/app/frontend/transport:watch_value",
         "//util/frontend:code_block",

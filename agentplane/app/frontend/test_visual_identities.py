@@ -20,6 +20,15 @@ async def _open_identity(view: VisualPage, app: AgentplaneFixture, name: str) ->
 
 
 @DESKTOP_AND_MOBILE
+async def test_identity_action_policy(view: VisualPage, app: AgentplaneFixture) -> None:
+    await _open_identity(view, app, "sandbox-policy-identity")
+    await view.page.get_by_role("tab", name="Action policy").click()
+    panel = view.page.get_by_role("tabpanel", name="Action policy")
+    await expect(panel.get_by_text("github: create_issue", exact=True)).to_be_visible()
+    await view.capture(target=panel)
+
+
+@DESKTOP_AND_MOBILE
 async def test_sandbox_heading_identity_labels(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("ready-sandbox", "docs")
     await app.bind_sandbox_identity("pending-sandbox", "documentation-and-release-automation-service-account")

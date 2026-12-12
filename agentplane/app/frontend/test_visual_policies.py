@@ -1200,6 +1200,7 @@ async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFi
 async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
     await expect(view.page.get_by_role("link", name="Manage Identity bindings")).to_be_visible()
+    await expect(view.page.get_by_text("github: create_issue", exact=True)).to_be_visible()
     await view.capture("sandbox_identity", target=view.page.locator("#app"))
     await view.page.get_by_role("link", name="Manage Identity bindings").click()
     await expect(view.page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
