@@ -27,18 +27,6 @@ func (s *SamplerAdmin) Compact(ctx context.Context, r *sampleradminpb.CompactReq
 	return &sampleradminpb.CompactResponse{Admission: entry}, err
 }
 
-func adminSessionDescription(session *sessionstore.Session) (*sampleradminpb.GetSessionResponse, error) {
-	description, err := sessionstore.Describe(session)
-	if err != nil {
-		return nil, err
-	}
-	return &sampleradminpb.GetSessionResponse{
-		Attached: description.GetAttached(), Executor: description.GetExecutor(),
-		ExpectedIncarnationUid: description.GetExpectedIncarnationUid(), Blocked: description.GetBlocked(),
-		BlockedReason: description.GetBlockedReason(),
-	}, nil
-}
-
 func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.RecoverSessionRequest) (*sampleradminpb.GetSessionResponse, error) {
 	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
@@ -49,7 +37,7 @@ func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.Rec
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
-	description, err := adminSessionDescription(session)
+	description, err := sessionstore.Describe(session)
 	return description, samplerError(ctx, err)
 }
 
@@ -63,7 +51,7 @@ func (s *SamplerAdmin) GetSession(ctx context.Context, r *sampleradminpb.GetSess
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
-	description, err := adminSessionDescription(session)
+	description, err := sessionstore.Describe(session)
 	return description, samplerError(ctx, err)
 }
 
@@ -77,12 +65,7 @@ func (s *SamplerAdmin) GetCommand(ctx context.Context, r *sampleradminpb.GetComm
 		return nil, samplerError(ctx, err)
 	}
 	result, err := s.Store.GetCommand(ctx, r.GetSessionId(), r.GetCommandId())
-	if err != nil {
-		return nil, samplerError(ctx, err)
-	}
-	return &sampleradminpb.GetCommandResponse{
-		Admission: result.GetAdmission(), Outcome: result.GetOutcome(), FailureReason: result.GetFailureReason(),
-	}, nil
+	return result, samplerError(ctx, err)
 }
 
 func (s *SamplerAdmin) ReadProviderRequest(r *sampleradminpb.ReadProviderRequestRequest, stream grpc.ServerStreamingServer[sampleradminpb.ReadProviderRequestResponse]) error {

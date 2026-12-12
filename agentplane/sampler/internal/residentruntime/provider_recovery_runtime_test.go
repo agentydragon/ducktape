@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -83,9 +84,9 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	return id
 }
 
-func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *samplerpb.GetCommandResponse {
+func waitProviderCommandOutcome(t *testing.T, store *sessionstore.Store, sessionID, commandID string, want samplerpb.CommandOutcome) *sampleradminpb.GetCommandResponse {
 	t.Helper()
-	var command *samplerpb.GetCommandResponse
+	var command *sampleradminpb.GetCommandResponse
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var err error
 		if command, err = store.GetCommand(t.Context(), sessionID, commandID); err != nil {

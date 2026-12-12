@@ -8,11 +8,6 @@ package(default_visibility = ["//visibility:public"])
 proto_library(
     name = "sampler_proto",
     srcs = ["sampler.proto"],
-    deps = [
-        "//agentplane/proto:event_log_proto",
-        "//agentplane/proto:identity_proto",
-        "//agentplane/proto:session_proto",
-    ],
 )
 
 proto_library(
@@ -47,11 +42,6 @@ go_proto_library(
     compilers = ["@io_bazel_rules_go//proto:go_proto"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb",
     proto = ":sampler_proto",
-    deps = [
-        "//agentplane/proto:event_log_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "//agentplane/proto:session_go_proto",
-    ],
 )
 
 go_proto_library(

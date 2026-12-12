@@ -1,26 +1,12 @@
 syntax = "proto3";
 package agentplane.sampler;
 
-import "agentplane/proto/event_log.proto";
-import "agentplane/proto/session.proto";
-import "agentplane/proto/identity.proto";
-
-// Internal status shape used by persistence/export code; public diagnostics are on SamplerAdmin.
-message GetSessionResponse {
-  agentplane.proto.Attached attached = 1;
-  agentplane.proto.SandboxDestination executor = 2;
-  string expected_incarnation_uid = 3;
-  // Uncertain effects or lost live JavaScript prohibit continuation.
-  bool blocked = 4;
-  // Actionable explanation when automatic continuation is blocked.
-  string blocked_reason = 5;
+// Stored in sampler_command.outcome and returned by SamplerAdmin.GetCommand.
+// Keep the stored numeric values stable across versions.
+enum CommandOutcome {
+  COMMAND_OUTCOME_UNSPECIFIED = 0;
+  COMMAND_OUTCOME_ACCEPTED = 1;
+  COMMAND_OUTCOME_APPLIED = 2;
+  COMMAND_OUTCOME_FAILED = 3;
+  COMMAND_OUTCOME_UNKNOWN = 4;
 }
-
-// Internal command outcome shape shared by the store and SamplerAdmin.
-message GetCommandResponse {
-  agentplane.proto.EventEntry admission = 1;
-  // Empty until applied, failed, or interrupted; these outcomes are also in the event log.
-  CommandOutcome outcome = 2;
-  string failure_reason = 3;
-}
-enum CommandOutcome { COMMAND_OUTCOME_UNSPECIFIED = 0; COMMAND_OUTCOME_ACCEPTED = 1; COMMAND_OUTCOME_APPLIED = 2; COMMAND_OUTCOME_FAILED = 3; COMMAND_OUTCOME_UNKNOWN = 4; }

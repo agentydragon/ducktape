@@ -48,8 +48,9 @@ The [HarnessHost API](../harness_host/harness_host.proto) and
 `service_callers` grants the lifecycle and command API;
 `admin_service_callers` separately grants diagnostics, provider-request reads and recovery. Both
 use the same mTLS listener and retain the exact caller SPIFFE ID for Session ownership.
-[sampler.proto](api/sampler.proto) retains internal command and status types and the legacy creation
-request shape needed to decode stored configuration; it declares no gRPC service.
+The store and History exporter use the same Session description as `SamplerAdmin.GetSession`.
+[CommandOutcome](api/sampler.proto) fixes the numeric values shared by the command table and
+`SamplerAdmin.GetCommand`.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
 
 Agentplane owns the sampler's provider loop and stores provider and tool-effect evidence in its
