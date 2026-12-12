@@ -211,23 +211,14 @@ func restart(t *testing.T, tune func(*config)) running {
 	if tune != nil {
 		tune(&c)
 	}
-	var identityCredentials, otherIdentityCredentials grpc.DialOption
+	var ca *environmentruntimetransporttesting.CA
+	var workloads *acceptanceWorkloadSet
 	if c.RPC.TLS == nil {
-		workloads := acceptanceIdentityWorkloads(t)
-		ca := environmentruntimetransporttesting.NewCA(t)
+		workloads = acceptanceIdentityWorkloads(t)
+		ca = environmentruntimetransporttesting.NewCA(t)
 		serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: serving.CAFile}}
-		mainCredentials, err := ca.Issue(t, workloads.sandbox.URI).ClientCredentials(peertls.NotificationsURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		otherCredentials, err := ca.Issue(t, workloads.other.URI).ClientCredentials(peertls.NotificationsURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		identityCredentials = grpc.WithTransportCredentials(mainCredentials)
-		otherIdentityCredentials = grpc.WithTransportCredentials(otherCredentials)
 	}
 	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -257,44 +248,29 @@ func restart(t *testing.T, tune func(*config)) running {
 		return wait()
 	}
 	t.Cleanup(func() { _ = stop() })
-	security, err := (*peertls.ClientTLS)(nil).Credentials()
-	if c.RPC.TLS != nil {
-		security, err = (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.NotificationsURI}).Credentials()
-	}
+	address := grpcListener.Addr().String()
+	security, err := (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.NotificationsURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var connection *grpc.ClientConn
-	var unauthenticatedConnection *grpc.ClientConn
-	var otherConnection *grpc.ClientConn
-	var notificationsClient notificationspb.NotificationsClient
-	if identityCredentials != nil {
-		connection, err = grpc.NewClient(grpcListener.Addr().String(), identityCredentials)
-		if err != nil {
-			t.Fatal(err)
+	anonymous, err := grpc.NewClient(address, grpc.WithTransportCredentials(security))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = anonymous.Close() })
+	healthConnection := anonymous
+	var calls grpc.ClientConnInterface = anonymous
+	if ca != nil {
+		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.NotificationsURI)
+		calls = routedNotificationsConn{
+			sandbox:         healthConnection,
+			other:           ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI),
+			unauthenticated: anonymous,
 		}
-		otherConnection, err = grpc.NewClient(grpcListener.Addr().String(), otherIdentityCredentials)
-		if err != nil {
-			t.Fatal(err)
-		}
-		unauthenticatedConnection, err = grpc.NewClient(grpcListener.Addr().String(), grpc.WithTransportCredentials(security))
-		if err != nil {
-			t.Fatal(err)
-		}
-		router := routedNotificationsConn{sandbox: connection, other: otherConnection, unauthenticated: unauthenticatedConnection}
-		notificationsClient = notificationspb.NewNotificationsClient(router)
-		t.Cleanup(func() { _ = connection.Close(); _ = otherConnection.Close(); _ = unauthenticatedConnection.Close() })
-	} else {
-		connection, err = grpc.NewClient(grpcListener.Addr().String(), grpc.WithTransportCredentials(security))
-		if err != nil {
-			t.Fatal(err)
-		}
-		notificationsClient = notificationspb.NewNotificationsClient(connection)
-		t.Cleanup(func() { _ = connection.Close() })
 	}
 	return running{
-		notifications: notificationsClient, health: healthpb.NewHealthClient(connection),
-		url: "http://" + httpListener.Addr().String(), rpcAddress: grpcListener.Addr().String(), db: db, actionsToken: c.Actions.TokenFile, wait: wait, stop: stop,
+		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
+		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.Actions.TokenFile, wait: wait, stop: stop,
 	}
 }
 

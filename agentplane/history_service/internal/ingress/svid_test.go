@@ -48,16 +48,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
 	connect := func(workload workloadauthtesting.Workload) testIngress {
-		config := ca.Issue(t, workload.URI)
-		security, err := config.ClientCredentials(transport.HistoryIngressURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := ca.Connect(t, serverAddr, workload.URI, transport.HistoryIngressURI, grpc.WithNoProxy())
 		return testIngress{history: service.History, client: session_ingresspb.NewSessionJournalIngressClient(connection)}
 	}
 	session := uuid.New()
@@ -152,15 +143,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	address := grpcserver.Serve(t, server)
 	return func(uri string) testIngress {
-		security, err := ca.Issue(t, uri).ClientCredentials(transport.HistoryIngressURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := ca.Connect(t, address, uri, transport.HistoryIngressURI, grpc.WithNoProxy())
 		return testIngress{history: service.History, client: session_ingresspb.NewSessionJournalIngressClient(connection)}
 	}
 }

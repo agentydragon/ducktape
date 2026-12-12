@@ -31,7 +31,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -148,16 +147,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 		}
 	})
 
-	caller := ca.Issue(t, workloadURI)
-	callerCredentials, err := caller.ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(callerCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := ca.Connect(t, bound.Addr().String(), workloadURI, peertls.ActionsURI)
 
 	deadline := time.Now().Add(noKubeCallDeadline)
 	for {
@@ -243,16 +233,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign := ca.Issue(t, foreignURI)
-	foreignCredentials, err := foreign.ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foreignConnection, err := grpc.NewClient(bound.Addr().String(), grpc.WithTransportCredentials(foreignCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer foreignConnection.Close()
+	foreignConnection := ca.Connect(t, bound.Addr().String(), foreignURI, peertls.ActionsURI)
 	if _, err := action_servicepb.NewActionServiceClient(foreignConnection).GetActionPolicy(
 		callCtx, &action_servicepb.GetActionPolicyRequest{},
 	); status.Code(err) != codes.Unauthenticated {

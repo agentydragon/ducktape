@@ -292,15 +292,7 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- serving("admin", server.Serve(listener)) }()
 
-	clientCredentials, err := ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(clientCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer connection.Close()
+	connection := ca.Connect(t, listener.Addr().String(), peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(connection).Check(context.Background(), &healthpb.HealthCheckRequest{})
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("health probe: %v, %v", probe, err)
@@ -388,15 +380,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		_ = server.Shutdown(ctx)
 	})
 
-	backendCredentials, err := ca.Issue(t, peertls.AppURI).ClientCredentials(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend, err := grpc.NewClient(adminListener.Addr().String(), grpc.WithTransportCredentials(backendCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := ca.Connect(t, adminListener.Addr().String(), peertls.AppURI, peertls.EgressProxyURI)
 	probe, err := healthpb.NewHealthClient(backend).Check(context.Background(), &healthpb.HealthCheckRequest{})
 	if err != nil || probe.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("TLS health probe: %v, %v", probe, err)
@@ -414,16 +398,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runnerSVID := ca.Issue(t, runnerURI)
-	runnerCredentials, err := runnerSVID.ClientCredentials(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secured, err := grpc.NewClient(adminListener.Addr().String(), grpc.WithTransportCredentials(runnerCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer secured.Close()
+	secured := ca.Connect(t, adminListener.Addr().String(), runnerURI, peertls.EgressProxyURI)
 	response, err := egressrulespb.NewEgressRulesClient(secured).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
 	if err != nil || response.GetIdentity().GetName() != testAgent.Name || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
@@ -434,15 +409,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentCredentials, err := ca.Issue(t, agentURI).ClientCredentials(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent, err := grpc.NewClient(adminListener.Addr().String(), grpc.WithTransportCredentials(agentCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer agent.Close()
+	agent := ca.Connect(t, adminListener.Addr().String(), agentURI, peertls.EgressProxyURI)
 	response, err = egressrulespb.NewEgressRulesClient(agent).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
 	if err != nil || response.GetIdentity().GetName() != "test-agent" || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {

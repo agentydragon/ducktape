@@ -196,11 +196,7 @@ func dialService(t *testing.T, address string, creds credentials.TransportCreden
 // dialServiceAs connects to the service at address with a certificate ca issues for the SPIFFE ID actor.
 func dialServiceAs(t *testing.T, address string, ca *transporttesting.CA, actor string) *grpc.ClientConn {
 	t.Helper()
-	creds, err := ca.Issue(t, actor).ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dialService(t, address, creds)
+	return ca.Connect(t, address, actor, peertls.ActionsURI, grpc.WithNoProxy())
 }
 
 func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (healthpb.HealthCheckResponse_ServingStatus, error) {

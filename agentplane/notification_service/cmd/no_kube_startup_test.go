@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -70,11 +69,6 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	}
 	policy.RegisterWorkload(t, record)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-	caller := ca.Issue(t, workloadURI)
-	callerCredentials, err := caller.ClientCredentials(peertls.NotificationsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
 	tokens := t.TempDir()
@@ -124,11 +118,7 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 		}
 	})
 
-	connection, err := grpc.NewClient(grpcListener.Addr().String(), grpc.WithTransportCredentials(callerCredentials))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := ca.Connect(t, grpcListener.Addr().String(), workloadURI, peertls.NotificationsURI)
 
 	deadline := time.Now().Add(noKubeCallDeadline)
 	for {
