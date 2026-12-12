@@ -2971,6 +2971,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_modules",
     srcs = ["EsmSplit/CoreJSMain.lean"],
+    module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":corejs_fragment",
@@ -4060,6 +4061,7 @@ lean_proof_test(
 test_runner(
     name = "retrier_pending_runner",
     src = "RetrierPendingTest.lean",
+    module_system = True,
     visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
     deps = [
         ":corejs_authenticated_source",

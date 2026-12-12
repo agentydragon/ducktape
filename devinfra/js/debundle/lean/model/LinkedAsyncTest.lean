@@ -1,8 +1,12 @@
-import EsmSplit.ESTree.Decode
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.Scope
-import Lean.Data.Json
+module
+
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Scope
+public import Lean.Data.Json
+
+public section
 
 open CoreJS Lean
 

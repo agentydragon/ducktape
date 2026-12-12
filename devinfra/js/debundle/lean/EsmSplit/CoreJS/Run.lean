@@ -1,11 +1,13 @@
 module
 
-import EsmSplit.CoreJS.Decode
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.ESTreeUnits
+public import EsmSplit.CoreJS.Decode
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-!
 # CoreJS: the `corejs` executable
