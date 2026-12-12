@@ -139,7 +139,7 @@ function sourceAge(source: SustainabilitySource, generatedAt: string): string {
   return `Updated ${time(source.as_of)} · ${ageDays === 0 ? "under a day old" : `${ageDays} days old`}`;
 }
 
-function PortfolioDetails({
+export function PortfolioDetails({
   portfolio,
   generatedAt,
   currency,
@@ -251,7 +251,7 @@ function PortfolioDetails({
   );
 }
 
-function SpendingComposition({ view }: { view: SustainabilityView }) {
+export function SpendingComposition({ view }: { view: SustainabilityView }) {
   return (
     <Paper component="section" aria-labelledby="spend-composition-title" withBorder radius="lg" p="xl">
       <Stack gap="md">
@@ -406,7 +406,7 @@ function AccountHistoryCoverage({ accounts }: { accounts: AccountCoverage[] }) {
   );
 }
 
-function DrawGauge({ view }: { view: SustainabilityView }) {
+export function DrawGauge({ view }: { view: SustainabilityView }) {
   const headlineRate = view.tax_adjusted_draw_rate;
   const rateLabel = "Tax-adjusted implied draw rate";
   const maximumRate = Decimal.max(
