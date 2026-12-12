@@ -181,66 +181,19 @@ function RunView({
   );
 }
 
-/** Consecutive mundane lifecycle observations (turn started, harness started, an ordinary turn
- * completion, ...), collapsed to their comma-joined labels. Expanding reveals each one exactly as
- * it reads standing alone, evidence toggle included. */
-function LifecycleGroupView({
-  threadId,
-  entities,
-  live,
-}: {
-  threadId: string;
-  entities: ThreadEntity[];
-  live: (entity: ThreadEntity) => boolean;
-}): JSX.Element {
-  const first = entities[0];
-  return (
-    <CollapsibleRows
-      id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:lifecycle`}
-      summary={
-        // Unlike RunView's inline-flex Flex, a plain Text defaults to a block <p> -- inside the
-        // Accordion control's flex label, that wraps below the disclosure chevron.
-        <Text span size="xs" c="dimmed">
-          {summarizeLifecycleGroup(entities)}
-        </Text>
-      }
-      steps={false}
-    >
-      <EntityCards threadId={threadId} entities={entities} live={live} />
-    </CollapsibleRows>
-  );
-}
-
-function SetupView({
-  threadId,
-  entities,
-  live,
-}: {
-  threadId: string;
-  entities: ThreadEntity[];
-  live: (entity: ThreadEntity) => boolean;
-}): JSX.Element {
-  const first = entities[0];
+function SetupSummary({ entities }: { entities: ThreadEntity[] }): JSX.Element {
   const { summary, lines } = setupPreview(entities);
   return (
-    <CollapsibleRows
-      id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:setup`}
-      summary={
-        <Box component="span" style={{ display: "grid", gap: 2 }}>
-          <Text span size="xs" c="dimmed">
-            {summary}
-          </Text>
-          {lines.map((line, index) => (
-            <Text span size="xs" lineClamp={1} key={index} style={{ overflowWrap: "anywhere" }}>
-              {line}
-            </Text>
-          ))}
-        </Box>
-      }
-      steps={false}
-    >
-      <EntityCards threadId={threadId} entities={entities} live={live} />
-    </CollapsibleRows>
+    <Box component="span" style={{ display: "grid", gap: 2 }}>
+      <Text span size="xs" c="dimmed">
+        {summary}
+      </Text>
+      {lines.map((line, index) => (
+        <Text span size="xs" lineClamp={1} key={index} style={{ overflowWrap: "anywhere" }}>
+          {line}
+        </Text>
+      ))}
+    </Box>
   );
 }
 
@@ -262,35 +215,51 @@ export function HistoryRowView({
   deliveryProgress,
 }: HistoryRowViewProps): JSX.Element {
   const [first] = row.entities;
-  if (row.kind === "setup") return <SetupView threadId={threadId} entities={row.entities} live={live} />;
-  const lone = row.kind === "entity" || row.entities.length === 1;
-  if (lone) {
-    const echoCommandId = pendingSentMessage(first)
-      ? first.entityId
-      : first.entity.case === "confirmedInput"
-        ? first.entity.value.originCommandIds.find((id) => inputEchoes?.has(id))
-        : undefined;
-    const fallbackText = echoCommandId === undefined ? undefined : inputEchoes?.get(echoCommandId);
-    return first.entity.case === "command" && !pendingSentMessage(first) ? (
-      <ProjectedControlCommand threadId={threadId} row={first} deliveryProgress={deliveryProgress} />
-    ) : (
-      <EntityCard
-        threadId={threadId}
-        entity={first}
-        live={live(first)}
-        fallbackText={fallbackText}
-        deliveryProgress={deliveryProgress}
-        onFallbackLoaded={
-          fallbackText === undefined || echoCommandId === undefined || !onInputEchoLoaded
-            ? undefined
-            : () => onInputEchoLoaded(echoCommandId)
+  if (row.kind === "setup" || (row.kind === "lifecycle_group" && row.entities.length > 1)) {
+    const setup = row.kind === "setup";
+    return (
+      <CollapsibleRows
+        id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:${setup ? "setup" : "lifecycle"}`}
+        summary={
+          setup ? (
+            <SetupSummary entities={row.entities} />
+          ) : (
+            // A block label wraps below the disclosure chevron.
+            <Text span size="xs" c="dimmed">
+              {summarizeLifecycleGroup(row.entities)}
+            </Text>
+          )
         }
-      />
+        steps={false}
+      >
+        <EntityCards threadId={threadId} entities={row.entities} live={live} />
+      </CollapsibleRows>
     );
   }
-  return row.kind === "run" ? (
-    <RunView threadId={threadId} entities={row.entities} contents={row.contents} live={live} />
+  if (row.kind === "run" && row.entities.length > 1) {
+    return <RunView threadId={threadId} entities={row.entities} contents={row.contents} live={live} />;
+  }
+
+  const echoCommandId = pendingSentMessage(first)
+    ? first.entityId
+    : first.entity.case === "confirmedInput"
+      ? first.entity.value.originCommandIds.find((id) => inputEchoes?.has(id))
+      : undefined;
+  const fallbackText = echoCommandId === undefined ? undefined : inputEchoes?.get(echoCommandId);
+  return first.entity.case === "command" && !pendingSentMessage(first) ? (
+    <ProjectedControlCommand threadId={threadId} row={first} deliveryProgress={deliveryProgress} />
   ) : (
-    <LifecycleGroupView threadId={threadId} entities={row.entities} live={live} />
+    <EntityCard
+      threadId={threadId}
+      entity={first}
+      live={live(first)}
+      fallbackText={fallbackText}
+      deliveryProgress={deliveryProgress}
+      onFallbackLoaded={
+        fallbackText === undefined || echoCommandId === undefined || !onInputEchoLoaded
+          ? undefined
+          : () => onInputEchoLoaded(echoCommandId)
+      }
+    />
   );
 }
