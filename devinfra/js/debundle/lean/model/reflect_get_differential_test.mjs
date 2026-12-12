@@ -37,6 +37,10 @@ const source = `"use strict";
 function evaluate(source) {
   const node = [];
   vm.runInNewContext(source, { console: { log: (...args) => node.push(args.map(String).join(" ")) } });
+  return { node, model: evaluateModel(source) };
+}
+
+function evaluateModel(source) {
   const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_get_"));
   try {
     const astFile = path.join(work, "source.jsonl");
@@ -48,8 +52,7 @@ function evaluate(source) {
         hostMembers: [["Reflect", "get"]],
       }) + "\n"
     );
-    const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
-    return { node, model };
+    return JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -67,6 +70,34 @@ function checkReads(source, expected) {
 }
 
 checkReads(source, ["true true true true true true true true"]);
+
+// Lock the property inside the trap: the invariant must use the new descriptor.
+function lockedRead(fixed, returned) {
+  return `"use strict";
+     const target = { answer: ${fixed} };
+     const wrapper = new Proxy(target, {
+       get(object) {
+         Object.defineProperty(object, "answer", { configurable: false, writable: false });
+         return ${returned};
+       }
+     });
+     console.log(wrapper.answer);`;
+}
+
+checkReads(lockedRead("0 / 0", "0 / 0"), ["NaN"]);
+for (const [fixed, returned] of [
+  ["-0", "0"],
+  ["0", "-0"],
+  ["Reflect", "0"],
+  ["0", "Reflect"],
+]) {
+  const program = lockedRead(fixed, returned);
+  assert.throws(() => vm.runInNewContext(program), { name: "TypeError" });
+  const model = evaluateModel(program);
+  assert.equal(model.end, "throw", JSON.stringify(model));
+  assert.equal(model.detail, "TypeError");
+  assert.equal(model.world, "");
+}
 
 // A missing or null trap forwards the original receiver. GetMethod instead
 // reads "get" with the handler as receiver, then invokes the trap on it.
