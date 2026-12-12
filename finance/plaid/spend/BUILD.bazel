@@ -373,10 +373,8 @@ py_library(
         "//finance/plaid/db:testing",
         "//testing:postgres_fixtures",
         "//util:db_url",
-        "@pypi//asyncpg",
         "@pypi//psycopg",
         "@pypi//pytest",
-        "@pypi//pytest_asyncio",
         "@pypi//sqlalchemy",
     ],
 )
