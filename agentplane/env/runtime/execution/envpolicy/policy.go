@@ -3,9 +3,10 @@ package envpolicy
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -42,75 +43,86 @@ func FromProto(policy *executorpb.ExecutionEnvironmentPolicy) *Policy {
 	return &Policy{Inherit: policy.Inherit, IgnoreDefaultExcludes: policy.IgnoreDefaultExcludes, Exclude: exclude, Set: set, IncludeOnly: includeOnly}
 }
 
-// Build applies the Codex shell policy, including credential scrubbing.
-func (policy *Policy) Build(explicit map[string]string) ([]string, error) {
-	env := map[string]string{}
-	matches := func(key string, patterns []string) bool {
-		for _, p := range patterns {
-			var expr strings.Builder
-			expr.WriteString("(?i)^")
-			for _, r := range p {
-				switch r {
-				case '*':
-					expr.WriteString(".*")
-				case '?':
-					expr.WriteString(".")
-				default:
-					expr.WriteString(regexp.QuoteMeta(string(r)))
-				}
-			}
-			expr.WriteString("$")
-			if regexp.MustCompile(expr.String()).MatchString(key) {
-				return true
-			}
-		}
-		return false
+var (
+	core            = regexp.MustCompile(`(?i)^(PATH|SHELL|TMPDIR|TEMP|TMP|HOME|LANG|LC_ALL|LC_CTYPE|LOGNAME|USER)$`)
+	defaultExcludes = regexp.MustCompile(`(?i)^.*(KEY|SECRET|TOKEN).*$`)
+	restricted      = []string{
+		"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY",
+		"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
 	}
-	if policy != nil {
-		if policy.Inherit != "all" && policy.Inherit != "none" && policy.Inherit != "core" {
+)
+
+// Build applies the Codex shell policy. A nil policy inherits nothing.
+func (p *Policy) Build(explicit map[string]string) ([]string, error) {
+	env := map[string]string{}
+	if p != nil {
+		switch p.Inherit {
+		case "none":
+		case "core", "all":
+			for _, entry := range os.Environ() {
+				k, v, ok := strings.Cut(entry, "=")
+				if !ok || (p.Inherit == "core" && !core.MatchString(k)) || (!p.IgnoreDefaultExcludes && defaultExcludes.MatchString(k)) {
+					continue
+				}
+				env[k] = v
+			}
+		default:
 			return nil, errors.New("unsupported inherit policy")
 		}
-		core := []string{"PATH", "SHELL", "TMPDIR", "TEMP", "TMP", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "USER"}
-		for _, entry := range os.Environ() {
-			k, v, ok := strings.Cut(entry, "=")
-			if !ok || policy.Inherit == "none" || (policy.Inherit == "core" && !matches(k, core)) {
-				continue
-			}
-			env[k] = v
+		if _, err := takeMatches(env, p.Exclude); err != nil {
+			return nil, err
 		}
-		for k := range env {
-			if (!policy.IgnoreDefaultExcludes && matches(k, []string{"*KEY*", "*SECRET*", "*TOKEN*"})) || matches(k, policy.Exclude) {
+		maps.Copy(env, p.Set)
+		if len(p.IncludeOnly) > 0 {
+			selected, err := takeMatches(env, p.IncludeOnly)
+			if err != nil {
+				return nil, err
+			}
+			env = selected
+		}
+	}
+	// Explicit values override the optional filters. No source can grant a restricted key.
+	maps.Copy(env, explicit)
+	result := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		if !slices.ContainsFunc(restricted, func(name string) bool { return strings.EqualFold(name, k) }) {
+			result = append(result, k+"="+env[k])
+		}
+	}
+	return result, nil
+}
+
+// takeMatches moves matching entries out of env. Only * and ? are wildcards.
+// Compile one expression at a time, once per pattern rather than once per key.
+func takeMatches(env map[string]string, patterns []string) (map[string]string, error) {
+	selected := map[string]string{}
+	for _, pattern := range patterns {
+		if len(env) == 0 {
+			break
+		}
+		var expr strings.Builder
+		expr.WriteString("(?i)^")
+		for _, r := range pattern {
+			switch r {
+			case '*':
+				expr.WriteString(".*")
+			case '?':
+				expr.WriteString(".")
+			default:
+				expr.WriteString(regexp.QuoteMeta(string(r)))
+			}
+		}
+		expr.WriteString("$")
+		re, err := regexp.Compile(expr.String())
+		if err != nil {
+			return nil, errors.New("invalid environment pattern")
+		}
+		for k, v := range env {
+			if re.MatchString(k) {
+				selected[k] = v
 				delete(env, k)
 			}
 		}
-		for k, v := range policy.Set {
-			env[k] = v
-		}
-		if len(policy.IncludeOnly) > 0 {
-			for k := range env {
-				if !matches(k, policy.IncludeOnly) {
-					delete(env, k)
-				}
-			}
-		}
 	}
-	for k, v := range explicit {
-		env[k] = v
-	}
-	restricted := []string{"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY", "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT"}
-	for k := range env {
-		if matches(k, restricted) {
-			delete(env, k)
-		}
-	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	result := make([]string, 0, len(keys))
-	for _, k := range keys {
-		result = append(result, k+"="+env[k])
-	}
-	return result, nil
+	return selected, nil
 }
