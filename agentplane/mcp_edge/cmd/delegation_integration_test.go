@@ -53,8 +53,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
 	sessionReader := dispatcherpb.NewSessionDispatcherClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
 
-	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), actionAddress, "",
+	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), "",
 		func(settings map[string]any, leaf peertls.Config) {
 			group := func(kind, title string, tools ...string) map[string]any {
 				return map[string]any{
@@ -78,13 +77,13 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			// The History executor requires a History address; none of these tools calls it.
 			settings["session_delegation_history"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
 		})
-	reader := actionpb.NewActionServiceClient(dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	reader := actionpb.NewActionServiceClient(dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
 	waitActionGroupAvailable(t, actions, reader, "sessions", "create")
 	edgeDB := integrationDatabase.Clone(t)
 	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
 	session, _, _ := connectExternal(t, ca, edgeURL, rpcAddress, upstream, caller)
 	t.Cleanup(func() {
 		if t.Failed() {
