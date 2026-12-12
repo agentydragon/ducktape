@@ -77,6 +77,11 @@ _TEST262_CATCH_CASES = [
     "@test262//:test/language/statements/try/optional-catch-binding-throws.js",
 ]
 
+_TEST262_ERROR_BASICS_CASES = [
+    "@test262//:test/built-ins/Error/name.js",
+    "@test262//:test/built-ins/Error/the-initial-value-of-errorprototypemessage-is-the-empty-string.js",
+]
+
 _TEST262_COMMON_DATA = [
     ":test262_conformance",
     "//devinfra/js/debundle/lean:corejs",
@@ -118,6 +123,15 @@ js_test(
     copy_data_to_bin = False,
     data = _TEST262_CATCH_CASES + _TEST262_COMMON_DATA,
     entry_point = "test262_catch_throw_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_error_basics_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_ERROR_BASICS_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_ERROR_BASICS_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_error_basics_test.mjs",
     env = _TEST262_COMMON_ENV,
 )
 

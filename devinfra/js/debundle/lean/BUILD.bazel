@@ -3038,6 +3038,7 @@ lean_library(
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
+        ":corejs_runtime_object_properties",
         ":corejs_runtime_web_realm",
     ],
 )

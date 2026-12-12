@@ -11,6 +11,16 @@ namespace CoreJS
 
 variable {W : World}
 
+/-- Outer none means unmodeled. An allocated Error can lack its own
+message, in which case ordinary reads continue on the prototype. -/
+def errorOwnString (owner : String) (key : PropertyKey) : M W (Option (Option JSString)) := fun s =>
+  let answer := (W.errorInstance owner s.world.state).bind fun err =>
+    match key with
+    | .str "message" => some err.message
+    | .str "hasOwnProperty" => some none
+    | _ => none
+  .ok answer s
+
 /-- The object a value is, for a standard function that takes one. -/
 def requireObj (what : String) : Val → M W Addr
   | .obj a => pure a

@@ -117,6 +117,10 @@ structure HostObjectIdentity where
   identity : String
   htmlDda : Bool := false
 
+/-- An allocated ordinary Error. Only an explicit string creates an own message. -/
+structure ErrorInstance where
+  message : Option JSString
+
 /-- A supported initial snapshot for the host Error and DOMException constructors. -/
 inductive ErrorRealmSnapshot where
   | chromium
@@ -137,6 +141,9 @@ structure World where
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : String → Option HostObjectIdentity := fun _ => none
+  /-- Inspect an allocated Error without invoking JavaScript. Unknown handles
+  do not supply evidence about own properties. -/
+  errorInstance : String → σ → Option ErrorInstance := fun _ _ => none
   /-- Snapshot a previously allocated view's in-bounds integer element.
   This reads private bytes, without invoking JavaScript. -/
   integerElement : String → Nat → σ → Float := fun _ _ _ => 0
