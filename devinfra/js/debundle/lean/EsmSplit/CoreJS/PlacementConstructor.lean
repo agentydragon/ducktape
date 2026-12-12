@@ -1,8 +1,10 @@
 module
 
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.IndexedCheckedSplit
-import EsmSplit.CoreJS.IndexedInlinePlan
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.IndexedCheckedSplit
+public import EsmSplit.CoreJS.IndexedInlinePlan
+
+public section
 
 /-! A proof-carrying indexed constructor for the actual decoded inline source
 and a plan checked against the authored request. Its output is the same indexed program used by local export
