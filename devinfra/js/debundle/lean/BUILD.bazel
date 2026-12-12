@@ -3000,6 +3000,7 @@ lean_library(
     testonly = True,
     # The existing proofs reduce private String.toNat? definitions.
     srcs = ["ReachabilityExamples.lean"],
+    meta_deps = [":corejs_request_property"],
     module_system = True,
     deps = [":corejs_request_frame"],
 )

@@ -1,14 +1,16 @@
-import Operations.SelectorSpec
-import Selector.Align
-import Selector.Alpha
-import Selector.Globals
-import Selector.Match
-import Selector.Project
-import Selector.Resolution
-import Selector.Source
-import Selector.Deferred
-import NativeJs.Parser
-import EsmSplit.Lower
+module
+
+public import Operations.SelectorSpec
+public import Selector.Align
+public import Selector.Alpha
+public import Selector.Globals
+public import Selector.Match
+public import Selector.Project
+public import Selector.Resolution
+public import Selector.Source
+public import Selector.Deferred
+public import NativeJs.Parser
+public import EsmSplit.Lower
 
 /-!
 # Selector candidate projection

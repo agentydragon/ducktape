@@ -2,6 +2,8 @@ module
 
 public import Operations.SelectorSpec
 
+@[expose] public section
+
 /-! Load authored module files by their configured chunk roots. The returned
 order is deterministic and matches the Rust spec tree's chunk/module ordering. -/
 namespace EsmSplit.Approaches.Operations.AuthoredSpec
@@ -66,3 +68,5 @@ def loadTree (configPath modulesRoot : System.FilePath) : IO Tree := do
   return { config, modules := sorted.toArray }
 
 end EsmSplit.Approaches.Operations.AuthoredSpec
+
+end

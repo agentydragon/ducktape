@@ -1,6 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.Request.Frame
+meta import EsmSplit.CoreJS.Request.Property
+meta import Init
 
 namespace CoreJS
 
