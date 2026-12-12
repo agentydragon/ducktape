@@ -330,7 +330,7 @@ def _publish(
         bucket=config.bucket,
         key=review_key,
         client=client,
-        candidates=tests,
+        image_materialization=image_materialization,
         run=run,
     )
     review_tests = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests

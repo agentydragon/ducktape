@@ -192,7 +192,7 @@ def test_published_cas_image_skips_candidate_download_and_keeps_fresh_provenance
     client = CountingBucket()
     image_key = f"assets/{hashlib.sha256(body).hexdigest()}.png"
     client.objects[image_key] = body
-    _upload(bundle, client, candidates=tests, run=lambda *_a, **_k: pytest.fail("downloaded"))
+    _upload(bundle, client, image_materialization=deferred, run=lambda *_a, **_k: pytest.fail("downloaded"))
 
     assert client.heads == [image_key]
     assert client.puts == []
@@ -215,7 +215,7 @@ def test_existing_historical_image_is_reused_without_revalidating_png(tmp_path: 
     client = PublishedObjects()
     client.objects[f"assets/{hashlib.sha256(body).hexdigest()}.png"] = body
 
-    _upload(bundle, client, candidates=[test], run=lambda *_a, **_k: pytest.fail("downloaded"))
+    _upload(bundle, client, image_materialization=deferred, run=lambda *_a, **_k: pytest.fail("downloaded"))
     assert client.puts == []
     assert client.events[-1] == "reviews/a/index.html"
 
@@ -249,7 +249,7 @@ def test_candidate_image_must_be_verified_before_page_publication(
     client = PublishedObjects()
 
     with pytest.raises(ValueError, match=message):
-        _upload(bundle, client, candidates=[test], run=run)
+        _upload(bundle, client, image_materialization=materialization, run=run)
     assert client.events == []
 
 
@@ -261,7 +261,7 @@ def test_missing_cas_image_is_downloaded_once_for_duplicate_targets(tmp_path: Pa
     run = FakeArtifactRunner({Blob(body).uri: body})
 
     client = PublishedObjects()
-    _upload(bundle, client, candidates=tests, run=run)
+    _upload(bundle, client, image_materialization=deferred, run=run)
     assert len(run.manifests) == 1
     assert len(run.manifests[0]) == 1
     assert len(client.puts) == 1
@@ -284,7 +284,7 @@ def test_wrong_size_existing_image_cannot_publish_a_review(tmp_path: Path) -> No
     client = WrongSizeBucket()
     client.objects[image_key] = b"wrong size"
     with pytest.raises(ValueError, match="wrong size"):
-        _upload(bundle, client, candidates=[test], run=FakeArtifactRunner({Blob(body).uri: body}))
+        _upload(bundle, client, image_materialization=deferred, run=FakeArtifactRunner({Blob(body).uri: body}))
     assert client.events == []
 
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 import pytest_bazel
@@ -17,11 +17,8 @@ from devinfra.pr_visuals.github_comment import success_comment_body
 from devinfra.pr_visuals.metadata import ReviewBundleMetadata, ReviewIssue, ReviewIssueSource, ReviewResult
 from devinfra.pr_visuals.targets import list_ci_failures
 from devinfra.pr_visuals.testing.outputs import Blob, FakeArtifactRunner, output_observation, result_artifact
-from devinfra.testing.output_writer import BoundTestOutputs
-
-if TYPE_CHECKING:
-    pass
 from devinfra.pr_visuals.testing.publisher import FakeBaselineSource, png, single_asset_test
+from devinfra.testing.output_writer import BoundTestOutputs
 
 
 def test_collection_preserves_case_and_checkpoint_identity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -52,6 +49,40 @@ def test_collection_preserves_case_and_checkpoint_identity(monkeypatch: pytest.M
         tests, required_pixel_digests={hashlib.sha256(body).hexdigest()}, run=FakeArtifactRunner({Blob(body).uri: body})
     )
     assert all(asset.variants[0].local_path.read_bytes() == body for asset in tests[0].assets)
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_identical_screenshots_across_targets_share_one_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conflict: bool
+) -> None:
+    body = png(tmp_path / "source.png").read_bytes()
+    blob = Blob(body)
+    observations = [
+        output_observation(
+            body,
+            key=OutputKey("owner/repo", target, "case", None, "screenshot"),
+            result=ResultKey(invocation, target, "cfg", 1, 1, 1),
+        )
+        for target, invocation in (("//ui:desktop", "first"), ("//ui:mobile", "second"))
+    ]
+    if conflict:
+        observations[1] = replace(observations[1], size=len(body) + 1)
+    results = tuple(ResultCoverage(o.result, "PASSED", "PASSED", 1, True, ()) for o in observations)
+    collected = CollectedOutputs(tuple(observations), tuple(observations), results, (), True)
+    monkeypatch.setattr("devinfra.pr_visuals.bundle.collect_outputs", lambda *_a, **_k: collected)
+    if conflict:
+        with pytest.raises(ValueError, match="inconsistent BuildBuddy CAS sizes"):
+            collect_visual_tests(["first", "second"], tmp_path / "tests", repository="owner/repo")
+        return
+
+    tests = collect_visual_tests(["first", "second"], tmp_path / "tests", repository="owner/repo")
+    run = FakeArtifactRunner({blob.uri: body})
+    materialize_visual_tests(tests, required_pixel_digests={blob.digest}, run=run)
+    assert [len(manifest) for manifest in run.manifests] == [1]
+    variants = [test.assets[0].variants[0] for test in tests]
+    assert [v.results[0].invocation for v in variants] == ["first", "second"]
+    assert variants[0].local_path == variants[1].local_path
+    assert variants[0].local_path.read_bytes() == body
 
 
 def test_collection_marks_variant_and_target_status_issues(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

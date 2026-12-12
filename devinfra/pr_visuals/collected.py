@@ -2,19 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from devinfra.pr_visuals.image_storage import ImageSource
 from devinfra.pr_visuals.metadata import ReviewIssue, ReviewResult
 from devinfra.testing.output_records import output_key
-
-if TYPE_CHECKING:
-    pass
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -25,18 +18,19 @@ class CollectedVariant:
     size: int | None = None
 
     @property
-    def cas_source(self) -> ImageSource:
+    def cas_source(self) -> ImageSource | None:
         source = self.results[0]
         if source.uri is None:
-            raise ValueError(f"screenshot {self.sha256} has no BuildBuddy CAS URI")
+            return None
         return ImageSource(source.uri, source.invocation, self.size)
 
 
 @dataclass(frozen=True)
 class ImageMaterialization:
-    """Candidate digests intentionally left in CAS until the image upload barrier."""
+    """One CAS source per remote digest and the subset deferred until upload."""
 
     cas_only_digests: frozenset[str]
+    sources: dict[str, ImageSource]
 
 
 @dataclass(frozen=True)
