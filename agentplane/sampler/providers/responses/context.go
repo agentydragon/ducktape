@@ -144,27 +144,28 @@ func (state *Context) AddEnvironment(parts []protocol.ContentPart, afterCompacti
 }
 
 func (state *Context) appendMessage(role string, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	item, err := messageFromParts(role, parts)
+	if err != nil {
+		return err
+	}
+	// Locally authored messages own their encoded content and cannot change tool-call links.
+	item.origin = origin
+	state.items = append(state.items, item)
+	return nil
+}
+
+func messageFromParts(role string, parts []protocol.ContentPart) (Item, error) {
 	if len(parts) == 1 && parts[0].Type == "input_text" && len(parts[0].Raw) == 0 {
-		item, err := Message(role, parts[0].Text)
-		if err != nil {
-			return err
-		}
-		encoded, err := json.Marshal(item)
-		if err != nil {
-			return err
-		}
-		return state.AppendContextRecords([]protocol.ContextRecord{{Native: encoded, Origin: origin}})
+		return Message(role, parts[0].Text)
 	}
-	content, err := json.Marshal(append([]protocol.ContentPart{}, parts...))
+	if parts == nil {
+		parts = []protocol.ContentPart{}
+	}
+	content, err := json.Marshal(parts)
 	if err != nil {
-		return err
+		return Item{}, err
 	}
-	item := Item{Type: ItemMessage, Role: role, Content: content}
-	encoded, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
-	return state.AppendContextRecords([]protocol.ContextRecord{{Native: encoded, Origin: origin}})
+	return Item{Type: ItemMessage, Role: role, Content: content}, nil
 }
 
 func (*Context) ChangeEffort(string) error { return nil }

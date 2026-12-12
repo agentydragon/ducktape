@@ -860,6 +860,29 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	}
 }
 
+func TestAuthoredMessagesKeepContentAndOrigins(t *testing.T) {
+	state := &Context{}
+	origin := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "cmd-1"}
+	raw := json.RawMessage(`{"type":"input_text","text":"hi","annotation":9007199254740993}`)
+	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "hi", Raw: raw}}, origin); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if err := state.AppendNotice(nil, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.OriginAt(0); got != origin {
+		t.Fatalf("origin=%+v, want %+v", got, origin)
+	}
+	var restored Context
+	if err := json.Unmarshal(wiretest.MustMarshalJSON(t, state), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored.RecordCount() != 2 || string(restored.items[0].Content) != `[{"type":"input_text","text":"hi","annotation":9007199254740993}]` || string(restored.items[1].Content) != "[]" {
+		t.Fatalf("reloaded messages = %s", wiretest.MustMarshalJSON(t, &restored))
+	}
+}
+
 func TestContextTerminalAndAdapterOnlyState(t *testing.T) {
 	state := &Context{}
 	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "question"}}, protocol.RecordOrigin{}); err != nil {
