@@ -73,7 +73,7 @@ class DraftPresence extends Listeners {
 const Context = createContext<DraftPresence | null>(null);
 export function DraftPresenceProvider({ children }: { children: ReactNode }): JSX.Element {
   const presence = useMemo(() => new DraftPresence(), []);
-  useEffect(presence.follow, [presence]);
+  useEffect(() => presence.follow(), [presence]);
   return <Context.Provider value={presence}>{children}</Context.Provider>;
 }
 export const useDraftPresence = (): DraftPresence | null => useContext(Context);
