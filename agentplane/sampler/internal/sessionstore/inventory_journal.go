@@ -233,17 +233,33 @@ func classifyJournalBlock(payload []byte, first, last uint64) (JournalClassifica
 	return class, ""
 }
 
-// JournalInventoryError rejects proof when any unsupported or invalid storage remains.
-func JournalInventoryError(result JournalInventoryResult) error {
-	var unsupported, invalid, invalidRanges int64
-	for _, owner := range result.Owners {
-		unsupported += owner.UnsupportedBlocks + owner.UnsupportedRows
-		invalid += owner.InvalidBlocks + owner.InvalidRows
-		invalidRanges += owner.InvalidRanges
+type JournalInventoryTotals struct {
+	Sessions, OrdinaryRows, CurrentBlocks         int64
+	UnsupportedRecords, InvalidRecords            int64
+	CoverageGaps, MissingSequences, InvalidRanges int64
+}
+
+// Totals supplies both the operator summary and the verification result.
+func (r JournalInventoryResult) Totals() JournalInventoryTotals {
+	var t JournalInventoryTotals
+	for _, owner := range r.Owners {
+		t.Sessions += owner.Sessions
+		t.OrdinaryRows += owner.OrdinaryRows
+		t.CurrentBlocks += owner.CurrentBlocks
+		t.UnsupportedRecords += owner.UnsupportedBlocks + owner.UnsupportedRows
+		t.InvalidRecords += owner.InvalidBlocks + owner.InvalidRows
+		t.CoverageGaps += owner.CoverageGaps
+		t.MissingSequences += owner.MissingSequences
+		t.InvalidRanges += owner.InvalidRanges
 	}
-	if unsupported == 0 && invalid == 0 && invalidRanges == 0 {
+	return t
+}
+
+// VerificationError reports invalid storage. Coverage gaps alone are informational.
+func (t JournalInventoryTotals) VerificationError() error {
+	if t.UnsupportedRecords == 0 && t.InvalidRecords == 0 && t.InvalidRanges == 0 {
 		return nil
 	}
 	return fmt.Errorf("journal verification failed: unsupported_records=%d invalid_records=%d invalid_ranges=%d",
-		unsupported, invalid, invalidRanges)
+		t.UnsupportedRecords, t.InvalidRecords, t.InvalidRanges)
 }
