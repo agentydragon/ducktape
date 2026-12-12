@@ -142,7 +142,8 @@ debundle_graph_e2e_test(
     name = "captured_value_input_test",
     saved_analysis_tools = True,
     deps = [
-        "@crates//:serde_json",
+        "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
+        "//devinfra/js/debundle/rust_pipeline/graph",
         "@crates//:serde_yaml",
     ],
 )

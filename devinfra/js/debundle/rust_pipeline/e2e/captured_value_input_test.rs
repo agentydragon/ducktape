@@ -1,9 +1,14 @@
 //! Author-conditioned captured ordinary-object values stay bounded to one
 //! stable provider binding and retain provenance through native checks.
 
-use debundle_e2e_graph_support::FixtureGraphExt;
+use analysis_vocabulary::inputs::{NativeIntrinsic, ValueInputRef};
+use analysis_vocabulary::report_schema::{
+    NativeIntegrityGuard, NativeIntegrityUse, NativeMutationOperation, NativeMutationWitness,
+};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
-use serde_json::Value;
+use graph::report::SourceUnitReport;
+use std::collections::BTreeSet;
 
 const PROVIDER: &str = "import { readLater } from './app.js';\nvar captured = globalThis.runtimeSettings.state;\nObject.assign(captured, { get touched() { globalThis.runtimeSettings.events.push('getter'); return true; } });\nexport function factory() { const state = new Map(); return { get size() { return state.size; }, label() { return readLater().name; } }; }\n";
 const OPAQUE: &str = "globalThis.runtimeSettings = { events: [], get state() { this.events.push('capture'); return { value: 'ready', child: new Map() }; } };\n";
@@ -55,12 +60,46 @@ fn fixture_opts(inputs: Vec<ValueInputContract>) -> FixtureOpts<'static> {
     }
 }
 
-fn input_refs(value: &Value) -> bool {
-    value.as_array().is_some_and(|refs| {
-        refs.iter().any(|reference| {
-            reference["defining_chunk"] == "static/peer" && reference["input_index"] == 0
-        })
-    })
+fn peer_input() -> ValueInputRef {
+    ValueInputRef {
+        defining_chunk: "static/peer".into(),
+        input_index: 0,
+    }
+}
+
+fn captured_call(witness: &NativeMutationWitness) -> bool {
+    witness.chunk_id == "static/peer"
+        && witness.operation == NativeMutationOperation::MutationCall
+        && witness.value_input_refs.contains(&peer_input())
+}
+
+// Each receiver has one Object.assign statement in these providers.
+fn assignment_line(source: &str, receiver: &str) -> usize {
+    let prefix = format!("Object.assign({receiver},");
+    source
+        .lines()
+        .position(|line| line.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("missing assignment to {receiver} in {source}"))
+        + 1
+}
+
+fn global_barrier(witness: &NativeMutationWitness) -> bool {
+    witness.receiver_roots == BTreeSet::from([NativeIntrinsic::UnknownGlobalValue])
+        && witness.affected_roots == BTreeSet::from([NativeIntrinsic::GlobalObject])
+}
+
+fn guard_uses_capture(uses: &[NativeIntegrityUse], guard: NativeIntegrityGuard) -> bool {
+    uses.iter()
+        .any(|usage| usage.guard == guard && usage.value_input_refs.contains(&peer_input()))
+}
+
+fn assert_pure_with_capture(node: &SourceUnitReport) {
+    assert!(
+        node.purity
+            .dependencies()
+            .is_some_and(|deps| deps.value_inputs.contains(&peer_input())),
+        "expected a pure declaration with the captured peer input: {node:#?}"
+    );
 }
 
 fn run_array_descendant_mutation(flow_source: &str) -> Fixture {
@@ -94,121 +133,66 @@ fn unmaterialized_provider_value_input_restores_only_the_captured_receiver() {
     let fixture = run_fixture_with_graphs(fixture_opts(vec![captured_input(PROVIDER)]));
     assert_preserved_entry_output(&fixture, "0 Later 0 2 capture,getter\n");
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    let witness = program_graph["native_integrity_witnesses"]
-        .as_array()
-        .unwrap()
+    let graph = fixture.dependency_graph();
+    let witnesses = fixture.program_graph().native_integrity_witnesses;
+    let witness = witnesses
         .iter()
-        .find(|witness| {
-            witness["chunk_id"] == "static/peer"
-                && witness["operation"] == "mutation_call"
-                && input_refs(&witness["value_input_refs"])
-        })
+        .find(|w| captured_call(w))
         .expect("direct ordinary receiver refinement remains in census evidence");
     assert_eq!(
-        witness["receiver_roots"],
-        serde_json::json!(["unknown_global_value"])
+        witness.receiver_roots,
+        BTreeSet::from([NativeIntrinsic::UnknownGlobalValue])
     );
-    assert!(witness["affected_roots"].as_array().unwrap().is_empty());
-    assert_eq!(
-        witness["value_input_evidence"][0]["selected_binding"],
-        "captured"
-    );
-    assert_eq!(
-        witness["value_input_evidence"][0]["source_path"],
-        "static/peer.js"
-    );
-    let parser_input_file = witness["value_input_evidence"][0]["parser_input_file"]
-        .as_str()
+    assert!(witness.affected_roots.is_empty());
+    let evidence = &witness.value_input_evidence[0];
+    assert_eq!(evidence.reference, peer_input());
+    assert_eq!(evidence.selected_binding, "captured");
+    assert_eq!(evidence.source_path, "static/peer.js");
+    let parser_input_file = evidence
+        .parser_input_file
+        .as_deref()
         .expect("parser input provenance path");
     assert!(std::path::Path::new(parser_input_file).is_absolute());
     assert!(parser_input_file.ends_with("/static/peer.js"));
     assert!(
-        witness["value_input_evidence"][0]["spec_location"]
-            .as_str()
-            .is_some_and(|path| path.ends_with(
-                "/transform_spec.yaml:chunk_analysis_options.static/peer.value_inputs[0]"
-            ))
+        evidence
+            .spec_location
+            .ends_with("/transform_spec.yaml:chunk_analysis_options.static/peer.value_inputs[0]")
     );
 
-    let array_guard_use = graph["nodes"].as_array().unwrap().iter().any(|node| {
-        node["synchronous_execution"]["native_integrity_uses"]
-            .as_array()
-            .is_some_and(|uses| {
-                uses.iter().any(|usage| {
-                    usage["guard"] == "array_intrinsics" && input_refs(&usage["value_input_refs"])
-                })
-            })
-    });
+    let executions = || {
+        graph
+            .nodes
+            .iter()
+            .filter_map(|node| node.synchronous_execution.as_ref())
+    };
+    for guard in [
+        NativeIntegrityGuard::ArrayIntrinsics,
+        NativeIntegrityGuard::NativeCallIdentity,
+    ] {
+        assert!(
+            executions()
+                .any(|execution| guard_uses_capture(&execution.native_integrity_uses, guard)),
+            "{guard:?} must report its author-conditioned input: {graph:#?}"
+        );
+    }
+
+    let heap_uses = &node_declaring(&graph, "store").heap_native_integrity_uses;
+    assert_eq!(heap_uses.len(), 1, "{heap_uses:#?}");
     assert!(
-        array_guard_use,
-        "native guard must report its author-conditioned input: {graph}"
+        guard_uses_capture(heap_uses, NativeIntegrityGuard::LocalClassConstruction),
+        "{heap_uses:#?}"
     );
-
-    let source_units = graph["nodes"]
-        .as_array()
-        .expect("dependency graph source units");
-    let store_construction = source_units
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|bindings| {
-                    bindings.iter().any(|binding| binding["binding"] == "store")
-                })
-        })
-        .expect("the native-backed local class construction source unit");
-    let heap_uses = store_construction["heap_native_integrity_uses"]
-        .as_array()
-        .expect("heap proof dependencies should be reported on the construction source unit");
-    assert_eq!(heap_uses.len(), 1, "{graph}");
-    assert_eq!(heap_uses[0]["guard"], "local_class_construction");
-    assert!(input_refs(&heap_uses[0]["value_input_refs"]), "{graph}");
-
-    let plain_store_construction = source_units
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|bindings| {
-                    bindings
-                        .iter()
-                        .any(|binding| binding["binding"] == "plainStore")
-                })
-        })
-        .expect("the source-only local class construction source unit");
+    let plain_store = node_declaring(&graph, "plainStore");
     assert!(
-        plain_store_construction["heap_native_integrity_uses"].is_null(),
-        "a configured input unused by this source-only proof must not be reported: {graph}"
+        plain_store.heap_native_integrity_uses.is_empty(),
+        "a configured input unused by this source-only proof must not be reported: {plain_store:#?}"
     );
-
-    let native_call_use = graph["nodes"].as_array().unwrap().iter().any(|node| {
-        node["synchronous_execution"]["native_integrity_uses"]
-            .as_array()
-            .is_some_and(|uses| {
-                uses.iter().any(|usage| {
-                    usage["guard"] == "native_call_identity"
-                        && input_refs(&usage["value_input_refs"])
-                })
-            })
-    });
     assert!(
-        native_call_use,
-        "successful native-call identity must report its author-conditioned input: {graph}"
-    );
-
-    let record_use = graph["nodes"].as_array().unwrap().iter().any(|node| {
-        node["synchronous_execution"]["returned_record_uses"]
-            .as_array()
-            .is_some_and(|uses| {
-                uses.iter()
-                    .any(|usage| input_refs(&usage["native_integrity_value_inputs"]))
-            })
-    });
-    assert!(
-        record_use,
-        "imported returned-record use must retain input provenance: {graph}"
+        executions()
+            .flat_map(|execution| &execution.returned_record_uses)
+            .any(|usage| usage.native_integrity_value_inputs.contains(&peer_input())),
+        "imported returned-record use must retain input provenance: {graph:#?}"
     );
 }
 
@@ -227,19 +211,14 @@ fn captured_primitive_predicate_return_preserves_cli_runtime() {
     );
     assert_preserved_entry_output(&fixture, "false capture\n");
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
+    let graph = fixture.dependency_graph();
     assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
+        fixture
+            .program_graph()
+            .native_integrity_witnesses
             .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && input_refs(&witness["value_input_refs"])
-            }),
-        "captured predicate must preserve consumed input provenance: {graph}"
+            .any(captured_call),
+        "captured predicate must preserve consumed input provenance: {graph:#?}"
     );
 }
 
@@ -268,50 +247,31 @@ fn captured_member_return_runs_through_the_real_cli_without_derived_writes() {
     );
     assert_preserved_entry_output(&fixture, "0 capture,key,child\n");
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && input_refs(&witness["value_input_refs"])
-                    && witness["affected_roots"]
-                        .as_array()
-                        .is_some_and(Vec::is_empty)
+    let graph = fixture.dependency_graph();
+    let witnesses = fixture.program_graph().native_integrity_witnesses;
+    for receiver in ["captured", "alias"] {
+        let line = assignment_line(provider, receiver);
+        assert!(
+            witnesses.iter().any(|w| {
+                captured_call(w)
+                    && w.source_location
+                        .as_ref()
+                        .is_some_and(|loc| loc.start_line == line)
+                    && w.affected_roots.is_empty()
             }),
-        "the exact captured receiver remains refined while its returned child is read: {graph}"
-    );
+            "{receiver} must retain ordinary input identity: {graph:#?}"
+        );
+    }
+    let opaque_call = assignment_line(provider, "{}");
     assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && witness["source_location"]["start_line"] == 7
-                    && input_refs(&witness["value_input_refs"])
-                    && witness["affected_roots"]
-                        .as_array()
-                        .is_some_and(Vec::is_empty)
-            }),
-        "a stable direct alias retains ordinary input identity: {graph}"
-    );
-    assert!(
-        !program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && witness["source_location"]["start_line"] == 9
-            }),
-        "an unrelated opaque return must retain the source-only call behavior: {graph}"
+        !witnesses.iter().any(|w| {
+            w.chunk_id == "static/peer"
+                && w.operation == NativeMutationOperation::MutationCall
+                && w.source_location
+                    .as_ref()
+                    .is_some_and(|loc| loc.start_line == opaque_call)
+        }),
+        "an unrelated opaque return must retain the source-only call behavior: {graph:#?}"
     );
 }
 
@@ -339,34 +299,16 @@ fn captured_fluent_and_derived_array_values_share_cli_analysis() {
     );
     assert_preserved_entry_output(&fixture, "2 true false capture\n");
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    let schema = graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|bindings| {
-                    bindings
-                        .iter()
-                        .any(|binding| binding["binding"] == "schema")
-                })
-        })
-        .expect("schema source-unit node");
-    assert_eq!(schema["purity"]["kind"], "pure", "{schema}");
+    let graph = fixture.dependency_graph();
+    let schema = node_declaring(&graph, "schema");
+    assert!(schema.purity.is_pure(), "{schema:#?}");
     assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .is_some_and(|witnesses| {
-                witnesses.iter().any(|witness| {
-                    witness["chunk_id"] == "static/peer"
-                        && witness["operation"] == "mutation_call"
-                        && input_refs(&witness["value_input_refs"])
-                })
-            }),
-        "captured value input must retain provenance in native-call evidence: {graph}"
+        fixture
+            .program_graph()
+            .native_integrity_witnesses
+            .iter()
+            .any(captured_call),
+        "captured value input must retain provenance in native-call evidence: {graph:#?}"
     );
 }
 
@@ -542,20 +484,21 @@ fn unrelated_object_literal_native_fields_do_not_create_no_input_aliases() {
     ).with_import_order(&["residual"]));
     assert_preserved_entry_output(&fixture, "ready\n");
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    let invented_native_alias = program_graph["native_integrity_witnesses"]
-        .as_array()
-        .is_some_and(|witnesses| {
-            witnesses.iter().any(|witness| {
-                witness["operation"] == "property_assignment"
-                    && witness["source_location"]["start_line"] == 2
-                    && witness["receiver_roots"] == serde_json::json!(["unknown_global_value"])
-            })
+    let graph = fixture.dependency_graph();
+    let invented_native_alias = fixture
+        .program_graph()
+        .native_integrity_witnesses
+        .iter()
+        .any(|w| {
+            w.operation == NativeMutationOperation::PropertyAssignment
+                && w.source_location
+                    .as_ref()
+                    .is_some_and(|loc| loc.start_line == 2)
+                && w.receiver_roots == BTreeSet::from([NativeIntrinsic::UnknownGlobalValue])
         });
     assert!(
         !invented_native_alias,
-        "an intrinsic-valued field does not make its fresh container a native alias: {graph}"
+        "an intrinsic-valued field does not make its fresh container a native alias: {graph:#?}"
     );
 }
 
@@ -573,45 +516,30 @@ fn returned_descendant_alias_wrapper_and_container_keep_array_iterator_barriers(
         // A `[Symbol.iterator]` write cannot reach the `%Map%` slot, so
         // `queue` still splits from `later`; the barrier lands on the spread.
         let fixture = run_array_descendant_mutation(flow_source);
-        let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-        let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
+        let graph = fixture.dependency_graph();
+        let witnesses = fixture.program_graph().native_integrity_witnesses;
         assert!(
-            program_graph["native_integrity_witnesses"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|witness| {
-                    witness["chunk_id"] == "static/peer"
-                        && witness["operation"] == "property_assignment"
-                        && witness["receiver_roots"] == serde_json::json!(["unknown_global_value"])
-                        && witness["affected_roots"] == serde_json::json!(["global_object"])
-                        && input_refs(&witness["value_input_refs"])
-                }),
-            "descendant mutation must retain its captured-value provenance and unknown-global barrier for {flow_source}: {graph}"
-        );
-        let copied = graph["nodes"].as_array().unwrap().iter().find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|bindings| {
-                    bindings
-                        .iter()
-                        .any(|binding| binding["binding"] == "copied")
-                })
-        });
-        assert!(
-            copied.is_some_and(|node| {
-                node["synchronous_execution"]["native_integrity_checks"]
-                    .as_array()
-                    .is_some_and(|checks| {
-                        checks.iter().any(|check| {
-                            check["guard"] == "array_intrinsics"
-                                && check["affected_roots"].as_array().is_some_and(|roots| {
-                                    roots.iter().any(|root| root == "global_object")
-                                })
-                        })
-                    })
+            witnesses.iter().any(|w| {
+                w.chunk_id == "static/peer"
+                    && w.operation == NativeMutationOperation::PropertyAssignment
+                    && global_barrier(w)
+                    && w.value_input_refs.contains(&peer_input())
             }),
-            "the Array iterator guard must observe the retained descendant barrier for {flow_source}: {graph}"
+            "missing captured input or global barrier for {flow_source}: {witnesses:#?}"
+        );
+        let copied = node_declaring(&graph, "copied");
+        let execution = copied
+            .synchronous_execution
+            .as_ref()
+            .expect("spread execution");
+        assert!(
+            execution.native_integrity_checks.iter().any(|check| {
+                check.guard == NativeIntegrityGuard::ArrayIntrinsics
+                    && check
+                        .affected_roots
+                        .contains(&NativeIntrinsic::GlobalObject)
+            }),
+            "the Array iterator guard must observe the retained descendant barrier for {flow_source}: {copied:#?}"
         );
     }
 }
@@ -657,24 +585,21 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
         .with_value_inputs("static/peer", vec![input]),
     );
     rejected.assert_atomic_conflict(&["queue", "later"], &[]);
-    let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
-    let retained_barriers = program_graph["native_integrity_witnesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|witness| {
-            witness["chunk_id"] == "static/peer"
-                && witness["operation"] == "mutation_call"
-                && witness["receiver_roots"] == serde_json::json!(["unknown_global_value"])
-                && witness["affected_roots"] == serde_json::json!(["global_object"])
-                && input_refs(&witness["value_input_refs"])
-        })
-        .count();
-    assert!(
-        retained_barriers >= 2,
-        "member and direct-return call descendants must retain unknown-global barriers: {graph}"
-    );
+    let graph = rejected.dependency_graph();
+    let witnesses = rejected.program_graph().native_integrity_witnesses;
+    for receiver in ["captured.child", "getCaptured()"] {
+        let line = assignment_line(descendant, receiver);
+        assert!(
+            witnesses.iter().any(|w| {
+                captured_call(w)
+                    && global_barrier(w)
+                    && w.source_location
+                        .as_ref()
+                        .is_some_and(|loc| loc.start_line == line)
+            }),
+            "{receiver} must retain its unknown-global barrier: {witnesses:#?} in {graph:#?}"
+        );
+    }
 
     let before_init = "import { readLater } from './app.js';\nconst alias = captured;\nconst captured = globalThis.runtimeSettings.state;\nObject.assign(alias, {});\nexport function factory() { const state = new Map(); return { get size() { return state.size; }, label() { return readLater().name; } }; }\n";
     let chunks = [("static/peer", before_init)];
@@ -693,23 +618,16 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
         .with_value_inputs("static/peer", vec![input]),
     );
     rejected.assert_atomic_conflict(&["queue", "later"], &[]);
-    let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
+    let graph = rejected.dependency_graph();
+    let witnesses = rejected.program_graph().native_integrity_witnesses;
     assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && witness["receiver_roots"] == serde_json::json!(["unknown_global_value"])
-                    && witness["affected_roots"] == serde_json::json!(["global_object"])
-                    && witness["value_input_refs"]
-                        .as_array()
-                        .is_none_or(Vec::is_empty)
-            }),
-        "a pre-initialization alias must keep its prior unknown receiver: {graph}"
+        witnesses.iter().any(|w| {
+            w.chunk_id == "static/peer"
+                && w.operation == NativeMutationOperation::MutationCall
+                && global_barrier(w)
+                && w.value_input_refs.is_empty()
+        }),
+        "a pre-initialization alias must keep its prior unknown receiver: {graph:#?}"
     );
 }
 
@@ -725,19 +643,12 @@ fn native_constructor_instance_does_not_inherit_constructor_root() {
     );
     assert_preserved_entry_output(&fixture, "ready\n");
 
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
+    let witnesses = fixture.program_graph().native_integrity_witnesses;
     assert!(
-        !program_graph["native_integrity_witnesses"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["affected_roots"]
-                        .as_array()
-                        .is_some_and(|roots| roots.iter().any(|root| root == "map"))
-            })
+        !witnesses.iter().any(|w| {
+            w.chunk_id == "static/peer" && w.affected_roots.contains(&NativeIntrinsic::Map)
+        }),
+        "{witnesses:#?}"
     );
 }
 
@@ -761,20 +672,14 @@ fn actual_native_mutation_in_another_chunk_still_blocks_map_capability() {
         .with_value_inputs("static/peer", vec![captured_input(PROVIDER)]),
     );
     rejected.assert_atomic_conflict(&["queue", "later"], &[]);
-    let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
+    let graph = rejected.dependency_graph();
+    let witnesses = rejected.program_graph().native_integrity_witnesses;
     assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/native-mutation"
-                    && witness["affected_roots"]
-                        .as_array()
-                        .is_some_and(|roots| roots.iter().any(|root| root == "map"))
-            }),
-        "an actual Map binding write must retain its census barrier: {graph}"
+        witnesses.iter().any(|w| {
+            w.chunk_id == "static/native-mutation"
+                && w.affected_roots.contains(&NativeIntrinsic::Map)
+        }),
+        "an actual Map binding write must retain its census barrier: {graph:#?}"
     );
 }
 
@@ -792,31 +697,25 @@ fn prototype_absence_keeps_captured_census_provenance() {
             .with_value_inputs("static/peer", inputs),
     );
     assert_preserved_entry_output(&fixture, "3 1\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let result = graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|names| names.iter().any(|name| name["binding"] == "result"))
-        })
-        .expect("result node");
+    let graph = fixture.dependency_graph();
+    let result = node_declaring(&graph, "result");
+    let execution = result
+        .synchronous_execution
+        .as_ref()
+        .expect("result execution");
     assert!(
-        result["synchronous_execution"]["native_prototype_property_checks"]
-            .as_array()
-            .is_some_and(|checks| checks.iter().any(|check| check["intact"] == true)),
-        "{result}"
+        execution
+            .native_prototype_property_checks
+            .iter()
+            .any(|check| check.intact),
+        "{result:#?}"
     );
     assert!(
-        result["synchronous_execution"]["native_integrity_uses"]
-            .as_array()
-            .is_some_and(|uses| uses
-                .iter()
-                .any(|usage| usage["guard"] == "ordinary_object_prototype"
-                    && input_refs(&usage["value_input_refs"]))),
-        "{result}"
+        guard_uses_capture(
+            &execution.native_integrity_uses,
+            NativeIntegrityGuard::OrdinaryObjectPrototype
+        ),
+        "{result:#?}"
     );
 }
 
@@ -838,70 +737,40 @@ fn checked_record_factory_purity_keeps_captured_prototype_census_dependencies() 
         base_opts().with_value_inputs("static/peer", vec![captured_input(provider)]),
     );
     assert_preserved_entry_output(&fixture, "barrier\n3 42 1\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let command = graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|names| names.iter().any(|name| name["binding"] == "command"))
-        })
-        .expect("factory result node");
-    assert_eq!(command["purity"]["kind"], "pure", "{command}");
+    let graph = fixture.dependency_graph();
+    let command = node_declaring(&graph, "command");
+    assert_pure_with_capture(command);
+    let execution = command
+        .synchronous_execution
+        .as_ref()
+        .expect("factory execution");
+    assert!(execution.complete, "{command:#?}");
     assert!(
-        input_refs(&command["purity"]["dependencies"]["value_inputs"]),
-        "the exact-call purity proof must retain its captured native premise: {command}"
-    );
-    assert_eq!(
-        command["synchronous_execution"]["complete"], true,
-        "{command}"
+        execution
+            .native_prototype_property_checks
+            .iter()
+            .any(|check| check.property == "value" && check.intact),
+        "the factory must retain an intact prototype check for value: {command:#?}"
     );
     assert!(
-        command["synchronous_execution"]["native_prototype_property_checks"]
-            .as_array()
-            .is_some_and(|checks| checks
-                .iter()
-                .any(|check| { check["property"] == "value" && check["intact"] == true })),
-        "the missing constructor input property must consume prototype absence evidence: {command}"
+        guard_uses_capture(
+            &execution.native_integrity_uses,
+            NativeIntegrityGuard::OrdinaryObjectPrototype
+        ),
+        "the source-only constructor proof consumes the same census refinement: {command:#?}"
     );
     assert!(
-        command["synchronous_execution"]["native_integrity_uses"]
-            .as_array()
-            .is_some_and(|uses| uses.iter().any(|usage| {
-                usage["guard"] == "ordinary_object_prototype"
-                    && input_refs(&usage["value_input_refs"])
-            })),
-        "the source-only constructor proof consumes the same census refinement: {command}"
-    );
-    assert!(
-        command["synchronous_execution"]["local_record_factory_uses"]
-            .as_array()
-            .is_none_or(Vec::is_empty),
-        "this path is proved from source and native census evidence, not an annotation: {command}"
+        execution.local_record_factory_uses.is_empty(),
+        "the source proof must be independent of factory annotations: {command:#?}"
     );
 
     let control = run_fixture_with_graphs(base_opts());
     assert_preserved_entry_output(&control, "barrier\n3 42 1\n");
-    let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
-    let control_command = control_graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|names| names.iter().any(|name| name["binding"] == "command"))
-        })
-        .expect("control factory result node");
-    assert_eq!(
-        control_command["purity"]["kind"], "not_pure",
-        "{control_command}"
-    );
+    let control_graph = control.dependency_graph();
+    let control_command = node_declaring(&control_graph, "command");
     assert!(
-        control_command["purity"]["dependencies"].is_null(),
-        "without the selected capture input, the call stays conservative: {control_command}"
+        !control_command.purity.is_pure(),
+        "without the selected capture input, the call stays conservative: {control_command:#?}"
     );
 }
 
@@ -937,26 +806,8 @@ fn recursive_imported_purity_retains_evidence_with_fresh_and_saved_analysis() {
             "1\n",
             "",
         );
-        let graph: Value = read_gzip_json(
-            &invocation
-                .output_root()
-                .join("reports/tree/static/app/dependency_graph.json.gz"),
-        );
-        let result = graph["nodes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|node| {
-                node["declared_bindings"]
-                    .as_array()
-                    .is_some_and(|names| names.iter().any(|name| name["binding"] == "result"))
-            })
-            .expect("result declaration");
-        assert_eq!(result["purity"]["kind"], "pure", "{result}");
-        assert!(
-            input_refs(&result["purity"]["dependencies"]["value_inputs"]),
-            "the recursive call proof must keep the provider's captured census premise: {result}"
-        );
+        let graph = invocation.dependency_graph();
+        assert_pure_with_capture(node_declaring(&graph, "result"));
     }
     assert_same_invocation_trees(&direct, &saved);
 }
@@ -990,34 +841,20 @@ fn primitive_set_split_keeps_the_same_input_in_purity_and_callback_timing() {
             .with_value_inputs("static/peer", vec![captured_input(provider)]),
     );
     assert_preserved_entry_output(&fixture, "true 2 42\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let unique = graph["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| {
-            node["declared_bindings"]
-                .as_array()
-                .is_some_and(|names| names.iter().any(|name| name["binding"] == "unique"))
-        })
-        .expect("Set construction node");
-    assert_eq!(unique["purity"]["kind"], "pure", "{unique}");
+    let graph = fixture.dependency_graph();
+    let unique = node_declaring(&graph, "unique");
+    assert_pure_with_capture(unique);
+    let execution = unique
+        .synchronous_execution
+        .as_ref()
+        .expect("Set construction");
+    assert!(execution.complete, "{unique:#?}");
     assert!(
-        input_refs(&unique["purity"]["dependencies"]["value_inputs"]),
-        "{unique}"
-    );
-    assert_eq!(
-        unique["synchronous_execution"]["complete"], true,
-        "{unique}"
-    );
-    assert!(
-        unique["synchronous_execution"]["native_integrity_uses"]
-            .as_array()
-            .is_some_and(|uses| uses
-                .iter()
-                .any(|usage| usage["guard"] == "set_iterable"
-                    && input_refs(&usage["value_input_refs"]))),
-        "{unique}"
+        guard_uses_capture(
+            &execution.native_integrity_uses,
+            NativeIntegrityGuard::SetIterable
+        ),
+        "{unique:#?}"
     );
 }
 
@@ -1070,25 +907,14 @@ fn inferred_pure_imports_keep_captured_inputs_through_two_modules() {
         .with_value_inputs("static/peer", vec![captured_input(provider)]),
     );
     assert_preserved_entry_output(&fixture, "1 7\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let nodes = graph["nodes"].as_array().unwrap();
-    let node_for = |binding| {
-        nodes
-            .iter()
-            .find(|node| {
-                node["declared_bindings"]
-                    .as_array()
-                    .is_some_and(|names| names.iter().any(|name| name["binding"] == binding))
-            })
-            .expect("source unit for inferred import call")
-    };
-    let collection = node_for("collection");
-    assert_eq!(collection["purity"]["kind"], "pure", "{collection}");
+    let graph = fixture.dependency_graph();
+    assert_pure_with_capture(node_declaring(&graph, "collection"));
+    let unrelated = node_declaring(&graph, "number");
     assert!(
-        input_refs(&collection["purity"]["dependencies"]["value_inputs"]),
-        "the actual import fixpoint must preserve the provider's required input: {collection}"
+        unrelated
+            .purity
+            .dependencies()
+            .is_some_and(|deps| deps.is_empty()),
+        "expected unconditional purity for the unrelated import: {unrelated:#?}"
     );
-    let unrelated = node_for("number");
-    assert_eq!(unrelated["purity"]["kind"], "pure", "{unrelated}");
-    assert!(unrelated["purity"]["dependencies"].is_null(), "{unrelated}");
 }
