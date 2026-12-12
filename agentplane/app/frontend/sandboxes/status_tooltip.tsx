@@ -11,9 +11,11 @@ import { sandboxPreviewDetail, sandboxSummary } from "./sandbox_status";
 export function SandboxStatusTrigger({
   sandbox,
   className,
+  stale = false,
 }: {
   sandbox: EnvironmentDescriptor;
   className?: string;
+  stale?: boolean;
 }): JSX.Element {
   const [mode, setMode] = useState<"hover" | "activated" | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -21,7 +23,10 @@ export function SandboxStatusTrigger({
   const summary = sandboxSummary(sandbox);
   const detail = sandboxPreviewDetail(sandbox);
   const warnings = useResourceWarnings().get(sandbox.target?.uid ?? "") ?? [];
-  const presentations = warnings.map(({ reason }) => warningPresentation(reason));
+  const presentations = warnings.map(({ warning, stale }) => {
+    const { Icon, text } = warningPresentation(warning.reason);
+    return { Icon, text: stale ? "Last seen: " + text : text, stale };
+  });
   const reasons = [...new Set(presentations.map(({ text }) => text))];
   const icons = new Map(presentations.map(({ Icon, text }) => [Icon, text]));
   const leave = () => {
@@ -46,7 +51,7 @@ export function SandboxStatusTrigger({
           type="button"
           className={className}
           data-status={summary.kind}
-          aria-label={[`Sandbox status: ${summary.label}`, ...reasons].join(" · ")}
+          aria-label={[`Sandbox status: ${stale ? "Last seen: " : ""}${summary.label}`, ...reasons].join(" · ")}
           aria-expanded={mode !== null}
           onPointerEnter={(event) => {
             if (event.pointerType !== "mouse") return;
@@ -72,7 +77,12 @@ export function SandboxStatusTrigger({
           <IconWithBadges
             lowerEnd={
               icons.size > 0 && (
-                <IconBadge style={{ color: "var(--mantine-color-red-6)" }}>
+                <IconBadge
+                  style={{
+                    color: "var(--mantine-color-red-6)",
+                    opacity: presentations.every((p) => p.stale) ? 0.55 : undefined,
+                  }}
+                >
                   {Array.from(icons, ([Icon, label]) => (
                     <Icon key={label} size={11} role="img" aria-label={label} />
                   ))}
@@ -80,7 +90,9 @@ export function SandboxStatusTrigger({
               )
             }
           >
-            <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+            <span style={{ opacity: stale ? 0.5 : undefined, display: "inline-flex" }}>
+              <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+            </span>
           </IconWithBadges>
         </button>
       </Popover.Target>
@@ -99,7 +111,8 @@ export function SandboxStatusTrigger({
       >
         <Stack gap={4}>
           <Text fw={600} size="sm">
-            Sandbox: {summary.label}
+            Sandbox: {stale ? "Last seen: " : ""}
+            {summary.label}
           </Text>
           {detail && (
             <Text size="xs" lineClamp={2}>

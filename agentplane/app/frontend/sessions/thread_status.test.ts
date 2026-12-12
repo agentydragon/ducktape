@@ -9,7 +9,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { TurnStatus } from "../../../proto/event_pb";
 import { HarnessState, SetupState } from "../../../proto/session_pb";
 import { observedHostedSession, threadView, type ObservedHostedSessionInit } from "./testing/state";
-import { archiveBlockReason, observedSession, threadStatusFromSnapshot } from "./thread_status";
+import { threadDisplayStatus, archiveBlockReason, observedSession, threadStatusFromSnapshot } from "./thread_status";
 
 const ID = "10000000-0000-4000-8000-000000000001";
 type Activity = NonNullable<NonNullable<MessageInitShape<typeof SessionSchema>["status"]>["activity"]>;
@@ -51,6 +51,8 @@ describe("Dispatcher activity owns current Thread status", () => {
     const value = hosted({ activeTurnId: "turn" });
     expect(threadStatusFromSnapshot(value, true).kind).toBe("running");
     expect(threadStatusFromSnapshot(value, false)).toMatchObject({ kind: "unknown", tabLabel: "Unknown" });
+    expect(threadDisplayStatus(value, false)).toMatchObject({ kind: "running", stale: true });
+    expect(threadDisplayStatus(undefined, false).kind).toBe("unobserved");
     expect(observedSession(value, false)).toBeUndefined();
     expect(archiveBlockReason(hosted(), false)).toContain("activity to be known");
   });

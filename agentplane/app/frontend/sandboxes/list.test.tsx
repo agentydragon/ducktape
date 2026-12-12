@@ -13,6 +13,7 @@ import {
   type NewSandboxDefaults,
 } from "../../app_service_pb";
 import { Harness } from "../../../proto/session_pb";
+import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
@@ -21,6 +22,8 @@ import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { testSandbox } from "../testing/sandbox";
 import {
+  EnvironmentResourceSummarySchema,
+  ResourceStatus,
   SandboxPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
@@ -419,4 +422,24 @@ it("puts back the stored idle suspension time and reports a refused edit", async
 
   expect(idleInput(container).value).toBe("30");
   expect(container.textContent).toContain("Test edit refused");
+});
+
+it("requires a sample of the pressured resource before declaring recovery", () => {
+  const pressure = nextWarnings(
+    [],
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, warnings: [{ resourceId: "disk" }] })
+  );
+  const offline = nextWarnings(pressure, undefined);
+  expect(offline).toEqual([{ warning: pressure[0].warning, stale: true }]);
+  const partial = nextWarnings(
+    offline,
+    create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["memory"] })
+  );
+  expect(partial).toEqual(offline);
+  expect(
+    nextWarnings(
+      partial,
+      create(EnvironmentResourceSummarySchema, { status: ResourceStatus.AVAILABLE, sampledResourceIds: ["disk"] })
+    )
+  ).toEqual([]);
 });

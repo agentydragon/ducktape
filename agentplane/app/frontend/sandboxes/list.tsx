@@ -31,7 +31,7 @@ import { getSandboxForm, listSandboxPresets } from "../app_config/client";
 import type { NewSandboxDefaults, SandboxPreset } from "../../app_service_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
-import { useRequiredSandboxesLive } from "./live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
 import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
@@ -95,6 +95,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     null
   );
   const live = useRequiredSandboxesLive();
+  const fresh = sandboxInventoryFresh(live);
   const rows = live.snapshot ?? [];
   const resourceWarnings = useResourceWarnings();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -211,14 +212,16 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
           Sandboxes
         </Title>
       </TopbarTitle>
-      {confirmingDelete !== null && (
-        <ConfirmDelete
-          target={confirmingDelete.target}
-          identityName={confirmingDelete.identityName}
-          onCancel={() => setConfirmingDelete(null)}
-          onDeleted={() => setConfirmingDelete(null)}
-        />
-      )}
+      {confirmingDelete !== null &&
+        fresh &&
+        rows.some((row) => row.target?.uid === confirmingDelete.target.uid && deletable(row)) && (
+          <ConfirmDelete
+            target={confirmingDelete.target}
+            identityName={confirmingDelete.identityName}
+            onCancel={() => setConfirmingDelete(null)}
+            onDeleted={() => setConfirmingDelete(null)}
+          />
+        )}
       {error && <Text c="red">{error}</Text>}
       <Select
         clearable
@@ -356,9 +359,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               <Table.Tr key={row.target!.name}>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Stack gap={4} align="flex-start">
-                    <SandboxStatusTrigger sandbox={row} />
-                    {resourceWarnings.get(row.target!.uid)?.map((warning) => (
-                      <ResourceWarningBadge key={warning.resourceId} warning={warning} scoped />
+                    <SandboxStatusTrigger stale={!fresh} sandbox={row} />
+                    {resourceWarnings.get(row.target!.uid)?.map(({ warning, stale }) => (
+                      <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
                     ))}
                   </Stack>
                 </Table.Td>
@@ -373,26 +376,26 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                     </Text>
                     <WakeOnSendCheckbox
                       sandbox={row}
-                      disabled={deleting(row)}
+                      disabled={!fresh || deleting(row)}
                       label="Wake on message"
                       onError={setError}
                     />
                     <Group gap="xs" wrap="nowrap">
                       <Text size="sm">Suspend when idle (min)</Text>
-                      <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                      <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                     </Group>
                   </Stack>
                 </Table.Td>
                 <Table.Td visibleFrom="sm">{node}</Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <WakeOnSendCheckbox sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td visibleFrom="sm">
-                  <IdleSuspendInput sandbox={row} disabled={deleting(row)} onError={setError} />
+                  <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
                 </Table.Td>
                 <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <Group gap="xs" wrap="nowrap" justify="flex-end">
-                    <SuspendResume sandbox={row} onAct={(action) => void act(row.target!, action)} />
+                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row.target!, action)} />
                     <Menu position="bottom-end">
                       <Menu.Target>
                         <ActionIcon variant="subtle" aria-label={`More actions for ${row.target!.name}`}>
@@ -402,7 +405,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                       <Menu.Dropdown>
                         <Menu.Item
                           color="red"
-                          disabled={!deletable(row)}
+                          disabled={!fresh || !deletable(row)}
                           onClick={() =>
                             setConfirmingDelete({
                               target: clone(EnvironmentTargetSchema, row.target!),

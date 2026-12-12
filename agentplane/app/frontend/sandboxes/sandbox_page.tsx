@@ -147,6 +147,7 @@ export function SandboxPage({
     observation.stream.standing === "current" && observation.stream.connection.phase === "live"
       ? observation.environment
       : null;
+  const displayedSandbox = sandbox ?? observation.environment ?? candidate;
   const account = sandbox?.executionAccount?.account;
   const identityName = sandbox?.identityName ?? "";
   const identities = useIdentities();
@@ -348,7 +349,7 @@ export function SandboxPage({
     <Stack>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {sandbox && <SandboxStatusTrigger sandbox={sandbox} />}
+          {displayedSandbox && <SandboxStatusTrigger stale={!sandbox} sandbox={displayedSandbox} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
             Sandboxes ›
           </Anchor>
@@ -434,7 +435,7 @@ export function SandboxPage({
           </Menu>
         </TopbarActions>
       )}
-      {confirmingDelete && (
+      {confirmingDelete && sandbox?.target?.uid === confirmingDelete.target.uid && deletable(sandbox) && (
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
