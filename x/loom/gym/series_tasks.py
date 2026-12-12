@@ -109,53 +109,35 @@ def tasks_for_spec(spec: SeriesTaskSpec, grid: AnchorGrid) -> list[Task]:
                 )
             )
 
-        for horizon, multiplier in spec.binary_thresholds:
-            through = add_months(anchor, horizon)
-            if through > last_month:
-                continue
-            threshold = round(anchor_level * multiplier, 2)
-            if (observed_max := series.max_observed_between(after=anchor, through=through)) is None:
-                continue
-            tasks.append(
-                Task(
-                    task_id=f"{series.series_id}-ge-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
-                    as_of=as_of,
-                    resolution_date=month_end(through),
-                    question=BinaryQuestion(
-                        text=(
-                            f"{header} Will it be at or above {threshold:,.2f} for any month after "
-                            f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
-                        )
-                    ),
-                    outcome=BinaryOutcome(value=observed_max >= threshold),
-                    outcome_source=f"computed from {series.provenance}",
-                    grid=GridCoordinates(shape=GridShape.CEILING, anchor=anchor, horizon_months=horizon),
+        for shape, thresholds in (
+            (GridShape.CEILING, spec.binary_thresholds),
+            (GridShape.FLOOR, spec.binary_floor_thresholds),
+        ):
+            for horizon, multiplier in thresholds:
+                through = add_months(anchor, horizon)
+                if through > last_month or not (window := series.observed_after(anchor, horizon)):
+                    continue
+                threshold = round(anchor_level * multiplier, 2)
+                if shape == GridShape.CEILING:
+                    op, direction, crossed = "ge", "above", max(window) >= threshold
+                else:
+                    op, direction, crossed = "le", "below", min(window) <= threshold
+                tasks.append(
+                    Task(
+                        task_id=f"{series.series_id}-{op}-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
+                        as_of=as_of,
+                        resolution_date=month_end(through),
+                        question=BinaryQuestion(
+                            text=(
+                                f"{header} Will it be at or {direction} {threshold:,.2f} for any month after "
+                                f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
+                            )
+                        ),
+                        outcome=BinaryOutcome(value=crossed),
+                        outcome_source=f"computed from {series.provenance}",
+                        grid=GridCoordinates(shape=shape, anchor=anchor, horizon_months=horizon),
+                    )
                 )
-            )
-
-        for horizon, multiplier in spec.binary_floor_thresholds:
-            through = add_months(anchor, horizon)
-            if through > last_month:
-                continue
-            threshold = round(anchor_level * multiplier, 2)
-            if (observed_min := series.min_observed_between(after=anchor, through=through)) is None:
-                continue
-            tasks.append(
-                Task(
-                    task_id=f"{series.series_id}-le-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
-                    as_of=as_of,
-                    resolution_date=month_end(through),
-                    question=BinaryQuestion(
-                        text=(
-                            f"{header} Will it be at or below {threshold:,.2f} for any month after "
-                            f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
-                        )
-                    ),
-                    outcome=BinaryOutcome(value=observed_min <= threshold),
-                    outcome_source=f"computed from {series.provenance}",
-                    grid=GridCoordinates(shape=GridShape.FLOOR, anchor=anchor, horizon_months=horizon),
-                )
-            )
     return tasks
 
 

@@ -36,14 +36,9 @@ def test_anchor_grid_rejects_non_advancing_steps(step: int) -> None:
         next(AnchorGrid(date(2020, 3, 1), step).through(date(2020, 6, 1)))
 
 
-def test_max_observed_skips_holes() -> None:
-    # Window (2020-03, 2020-06] contains the 2020-05 hole; max is over observed months only.
-    assert HOLEY.max_observed_between(after=date(2020, 3, 1), through=date(2020, 6, 1)) == 110.0
-
-
-def test_min_observed_skips_holes() -> None:
-    # Window (2020-03, 2020-06] contains the 2020-05 hole; min is over observed months only.
-    assert HOLEY.min_observed_between(after=date(2020, 3, 1), through=date(2020, 6, 1)) == 106.0
+def test_observed_months_exclude_anchor_and_keep_horizon_despite_gaps() -> None:
+    assert HOLEY.observed_after(date(2020, 3, 1), 3) == [106.0, 110.0]
+    assert HOLEY.observed_after(date(2020, 4, 1), 1) == []
 
 
 def test_validate_known_history_rejects_bad_data() -> None:

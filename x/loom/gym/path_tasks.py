@@ -84,11 +84,9 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
 
     # Drawdown and first-cross are order-sensitive path statistics: any hole in
     # the window makes them uncomputable, so those tasks are skipped entirely.
-    window: list[float] = []
-    for offset in range(1, HORIZON_MONTHS + 1):
-        if (value := series.values.get(add_months(anchor, offset))) is None:
-            return tasks
-        window.append(value)
+    window = series.observed_after(anchor, HORIZON_MONTHS)
+    if len(window) != HORIZON_MONTHS:
+        return tasks
 
     if (drawdown_fractions := _DRAWDOWN_EDGES.get(series.series_id)) is not None:
         peak = anchor_level

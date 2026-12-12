@@ -70,15 +70,13 @@ class MonthlySeries:
     provenance: str
     values: dict[date, float]
 
-    def max_observed_between(self, after: date, through: date) -> float | None:
-        """Max value over observed months in (after, through]; None if no month is observed."""
-        window = [value for month, value in self.values.items() if after < month <= through]
-        return max(window) if window else None
-
-    def min_observed_between(self, after: date, through: date) -> float | None:
-        """Min value over observed months in (after, through]; None if no month is observed."""
-        window = [value for month, value in self.values.items() if after < month <= through]
-        return min(window) if window else None
+    def observed_after(self, anchor: date, horizon_months: int) -> list[float]:
+        """Observed levels in months 1 through horizon_months, in order, skipping gaps."""
+        return [
+            value
+            for offset in range(1, horizon_months + 1)
+            if (value := self.values.get(add_months(anchor, offset))) is not None
+        ]
 
     def last_month(self) -> date:
         return max(self.values)

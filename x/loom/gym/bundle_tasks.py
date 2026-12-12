@@ -79,13 +79,11 @@ def tasks_for_bundle(spec: BundleSpec, anchor: date) -> list[Task]:
     if anchor_level is None:
         return []
     target = add_months(anchor, HORIZON_MONTHS)
-    target_value = series.values.get(target)
-    band = None
-    if (high := series.max_observed_between(after=anchor, through=target)) is not None:
-        low = min(value for month, value in series.values.items() if anchor < month <= target)
-        band = high - low
     if target > series.last_month():
         return []
+    target_value = series.values.get(target)
+    window = series.observed_after(anchor, HORIZON_MONTHS)
+    band = max(window) - min(window) if window else None
 
     bundle_id = f"{series.series_id}-bundle-{anchor:%Y-%m}"
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
