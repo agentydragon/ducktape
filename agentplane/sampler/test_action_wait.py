@@ -142,12 +142,12 @@ async def action_fixture(
         operator_creds = grpc.ssl_channel_credentials(
             ca.cert_pem, operator_key.read_bytes(), operator_cert.read_bytes()
         )
-        with listen_tcp() as reservation:
-            port = reservation.port
-        target = f"localhost:{port}"
+        bound = stack.enter_context(listen_tcp())
+        fd = bound.socket.fileno()
+        target = f"localhost:{bound.port}"
         settings = actions_settings.Settings(
             rpc=Listener(
-                listen_address=target,
+                listen_address=f"fd:{fd}",
                 tls=listener.TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -177,10 +177,12 @@ async def action_fixture(
                 Runfiles.CreateOrRaise().root() / "ducktape/agentplane/action_service/cmd/actions_/actions",
                 env={settings.config_file_env: str(config), settings.database_url_env: database()},
                 stderr=undeclared_outputs_dir() / "actions.log",
-                readiness=GrpcHealth(port, operator_creds),
+                readiness=GrpcHealth(bound.port, operator_creds),
                 grace_s=10,
+                pass_fds=(fd,),
             )
         )
+        bound.socket.close()
         channel = await stack.enter_async_context(grpc.aio.secure_channel(target, operator_creds))
         reader = actions_rpc.ActionServiceStub(channel)
         async with asyncio.timeout(15):

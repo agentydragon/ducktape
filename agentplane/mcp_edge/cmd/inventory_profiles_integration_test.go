@@ -40,8 +40,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	policy.GrantIdentityPolicy(t, caller, "inventory")
 
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)
-	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), actionAddress, "",
+	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), "",
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
@@ -63,14 +62,14 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				"token_profile": "authentik",
 			}
 		})
-	reader := actionpb.NewActionServiceClient(dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	reader := actionpb.NewActionServiceClient(dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
 	waitActionGroupAvailable(t, actions, reader, "environments", "list")
-	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actionAddress, ca, peertls.AppURI, peertls.ActionsURI))
+	operator := operatorpb.NewOperatorActionServiceClient(dialSVID(t, actions.address, ca, peertls.AppURI, peertls.ActionsURI))
 	edgeDB := integrationDatabase.Clone(t)
 	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
 	session, _, token := connectExternal(t, ca, edgeURL, rpcAddress, upstream, caller)
 	t.Cleanup(func() {
 		if t.Failed() {
