@@ -8,14 +8,7 @@ import {
   type ThreadPayloadReference,
 } from "../../../history_service/api/history/history_service_pb";
 import { threadEntityKind } from "./thread_entity";
-import {
-  summarizeLifecycleGroup,
-  summarizeRun,
-  summarizeSetup,
-  setupProgress,
-  type HistoryRow,
-  type RunContent,
-} from "./history_rows";
+import { summarizeLifecycleGroup, summarizeRun, setupPreview, type HistoryRow, type RunContent } from "./history_rows";
 import { RetainedDisclosure, useRetainedDisclosure } from "../../../../util/frontend/transcript/retained_disclosures";
 import { EntityCard, itemStatus, pendingSentMessage } from "./thread_cards";
 import { StepLine } from "../../../../util/frontend/transcript/step_line";
@@ -228,15 +221,16 @@ function SetupView({
   live: (entity: ThreadEntity) => boolean;
 }): JSX.Element {
   const first = entities[0];
+  const { summary, lines } = setupPreview(entities);
   return (
     <CollapsibleRows
       id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:setup`}
       summary={
         <Box component="span" style={{ display: "grid", gap: 2 }}>
           <Text span size="xs" c="dimmed">
-            {summarizeSetup(entities)}
+            {summary}
           </Text>
-          {setupProgress(entities).map((line, index) => (
+          {lines.map((line, index) => (
             <Text span size="xs" lineClamp={1} key={index} style={{ overflowWrap: "anywhere" }}>
               {line}
             </Text>
