@@ -117,9 +117,11 @@ export function SandboxPage({
     setPendingCreate(attempt);
   }
   const [launching, setLaunching] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState<{ target: EnvironmentTarget; identityName: string } | null>(
-    null
-  );
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    target: EnvironmentTarget;
+    identityName: string;
+    identityUid?: string;
+  } | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [threadLimit, setThreadLimit] = useState(200);
 
@@ -421,6 +423,7 @@ export function SandboxPage({
                   setConfirmingDelete({
                     target: clone(EnvironmentTargetSchema, sandbox.target!),
                     identityName: sandbox.identityName ?? "",
+                    identityUid: sandbox.identityUid,
                   })
                 }
               >
@@ -439,6 +442,7 @@ export function SandboxPage({
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
+          identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => {
             setConfirmingDelete(null);

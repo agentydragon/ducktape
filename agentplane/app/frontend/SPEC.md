@@ -154,9 +154,11 @@ that Identity and its grants unchanged, including when the launch fails.
 ## Sandbox deletion and identity cleanup
 
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
-selected Sandbox names an Identity. The choice starts off and is unavailable for a Flux-owned Identity,
-an incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or any other Sandbox,
-Session, or unowned PolicyBinding still naming that Identity. Deleting the Sandbox alone remains
+selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
+recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
+incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
+still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
+Identity's UID or reports the same name without a UID. Deleting the Sandbox alone remains
 available. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
