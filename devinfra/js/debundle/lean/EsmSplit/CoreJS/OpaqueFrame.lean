@@ -100,12 +100,13 @@ theorem Res.Preserves.mapState {r : Nat} {R : Addr → Prop} {s : State W} {resu
     match result with
     | .ok _ t | .throw _ t | .unknown _ t => P t
     | .fuel | .violated _ => True := by
+  revert preserves
   cases result with
-  | ok _ t => exact property t preserves
-  | throw _ t => exact property t preserves
-  | unknown _ t => exact property t preserves
-  | fuel => trivial
-  | violated _ => trivial
+  | ok _ t => intro preserves; exact property t preserves
+  | throw _ t => intro preserves; exact property t preserves
+  | unknown _ t => intro preserves; exact property t preserves
+  | fuel => intro _; trivial
+  | violated _ => intro _; trivial
 
 /-- A bind preserves `s` if its first result preserves from `s` and each successful continuation
 preserves from its result state. -/
