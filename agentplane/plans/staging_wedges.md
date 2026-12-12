@@ -33,6 +33,60 @@ at 23:17 UTC on December 11. They count retries, not independent outages.
   `environment-runtime` had zero restarts. An executor restart alone cannot establish
   that a Session remains blocked.
 
+### One-off cleanup
+
+The staging inventory at 05:48 showed seven Sandbox records. Four reported a connected
+Runtime. The two docs Sandboxes and `public-coder-ducktape-ssd-1` reported `Suspended` and
+`Stopped`. None had a deletion timestamp. The Dispatcher recorded deletion of
+`public-coder-ducktape-2` (UID `f53c2671-2804-402f-a6cf-f14c8b3fba6e`) at 02:52:53 and
+`public-coder-ducktape-1` (UID `8d409cdc-da10-4e07-b12e-5b9e47b720fb`) at 04:29:58.
+No Sandbox needed forced deletion.
+
+Two Sessions on an older Sandbox, `public-coder-1` (UID `f45f1563-2846-4fcf-a7a7-7a095697f2b7`),
+failed to materialize on November 20. The Dispatcher recorded deletion on December 1 at
+02:36:25. Both Sessions still had null close and archive timestamps on December 12.
+The stored reasons were
+
+```text
+d1c5be37-d469-495e-9386-7bfd0fb3a90b  runner InvalidArgument: invalid sampler request
+b5c02c8a-1a27-4cb2-98e1-c80ce51bff92  runner FailedPrecondition: executor incarnation is not available
+```
+
+[EndSandbox](../session_dispatcher/internal/store/terminal.go) fences delivery to that UID
+and preserves existing failures. It leaves admission and archive timestamps alone. The app
+can therefore list an open Session whose executor can never return. Neither Session had a
+queued or in-flight dispatch. The second had one unknown outcome with
+`runner NotFound: session or command not found`.
+
+At 05:51:45 on December 12, approved Action `482a8de6-1d4d-4d96-bd6a-9a132a8c8c4e`
+closed and archived just those two Sessions in one Dispatcher database transaction. It
+took the Session locks, checked the exact IDs, deleted UID, failed state, open admission
+and empty delivery queues, then notified delivery and mailbox workers. Post-commit reads
+confirmed both timestamps at versions 223492 and 223491 respectively and zero open Sessions
+on deleted Environments. No commands were replayed or History records removed.
+
+### Other retained records
+
+Three Sessions were already closed but unarchived. Deletion settled dispatches as
+`UNKNOWN` with reason `sandbox_deleted`. Those counts describe uncertain outcomes,
+not pending work. We left the records intact.
+
+| Sandbox                   | Session                                | Unknown dispatches |
+| ------------------------- | -------------------------------------- | -----------------: |
+| `public-coder-ducktape-1` | `6c8d5361-2938-4638-938c-71d65e93afe0` |                  1 |
+| `public-coder-ducktape-2` | `b49c3b9d-6b47-4d23-ba91-05ead3578388` |                595 |
+| `public-coder-ducktape-2` | `ac431605-8d22-4bf8-a48b-618864b7056f` |                139 |
+
+All three blocked sampler records were already closed and archived in the Dispatcher.
+None held a live lease, active turn or pending intent. Their stored reasons distinguish
+three different stopping points.
+
+- `03837159-b433-4755-9460-bc38ec3b471e` — `execution environment is STATE_SUSPENDED`.
+  The executor refused initialization before dispatch.
+- `8b965921-f1e9-4ad5-9cc6-7b27ded7960a` — `setup exited with status 128`. Setup runs once.
+- `e6a01e12-f1d4-4154-adcc-872c5802af89` — `execution ended before its external effects could be confirmed`.
+  Archiving does not settle those effects. We left the block in place.
+
 ## Earlier staging incidents
 
 ### October 27, 2026 · VM compute survived its state mount

@@ -13,9 +13,8 @@ intra-Sandbox hardening reminder retained here at Rai's request.
 The operator listed these directions without ranking them.
 
 - [Recover wedged Sessions and Sandboxes](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement).
-  The operator [reported stuck Sessions and Sandboxes](service_and_storage_boundaries.md#stuck-sessions-and-sandboxes)
-  in the app on 2026-12-11. Identify the blocked transitions before attributing them to deletion
-  or the earlier staging incident. Review allowed states and recovery alongside the Environment split.
+  The [staging cleanup](staging_wedges.md#one-off-cleanup) archived two failed Sessions left
+  open after Sandbox deletion. Review allowed states and recovery alongside the Environment split.
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
   design decision.
 
@@ -1723,7 +1722,11 @@ change or removal of existing policy checks is selected by this node.
 
 ### `ACTION_CONTRACT_COVERAGE` — check native Actions across service and UI boundaries
 
-**Unscheduled, operator request 2026-12-11.** No prerequisites. Exercise the reviewed native Action
+**Deferred, low priority (2026-12-11).** The generic rendering works well enough for the
+operator. A custom renderer for every Action is unnecessary. Defer the broader automated
+checks too.
+
+If revisited, exercise the reviewed native Action
 catalog against the [frontend registry](../app/frontend/actions/rendering/index.tsx). Require a renderer
 or an explicit fallback for each Action. For each compact approval, cover supported and unsupported
 execution profiles and reject unknown arguments. Check that cards and desktop notifications agree on

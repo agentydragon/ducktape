@@ -283,7 +283,8 @@ kinds and proposes one rule per kind. The rules remain open. The initial invento
 [Staging evidence and prior incidents](staging_wedges.md)
 
 On 2026-12-11 the operator reported several stuck Sessions and Sandboxes in the app.
-The blocked operations and causes are still unknown. For each example, compare what the app
+The [one-off cleanup](staging_wedges.md#one-off-cleanup) found two failed Sessions still open
+on a deleted Sandbox and no pending Sandbox deletion. For each example, compare what the app
 offers with the state each service reports. Identify the requested transition, what prevents
 progress, who can retry it and what the operator can safely do if that owner never returns.
 
