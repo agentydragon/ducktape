@@ -1244,7 +1244,6 @@ flowchart LR
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
-    CENTRAL_SAMPLER_COMPACTION_TIMELINE[Unscheduled: surface sampler compaction in the timeline]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
     AGENT_JSON_PERSISTENCE[Unscheduled: audit remaining agent-controlled persistence]
@@ -1580,12 +1579,6 @@ public model aliases, including the stock checkpoint. Verify streamed tool use a
 placement of a mid-conversation system message. Repeat through LiteLLM’s Responses and Anthropic
 Messages bridges with their native reasoning items; the old stock route accepted both but
 showed no prompt-token increase. Budget for the larger prompts; any omission at compaction is a separate policy.
-
-### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show when the sampler compacts context
-
-**Unscheduled.** Render sampler compaction as a timeline activity with start and terminal
-outcome. It can use the tool-row presentation, but must not count as a model-issued tool call.
-Verify successful and failed compaction in both the live stream and reloaded History.
 
 ### `CENTRAL_SAMPLER_BACKGROUND_COMPACTION` — summarize while sampling continues
 

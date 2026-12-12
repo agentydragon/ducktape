@@ -586,6 +586,15 @@ background work ([child evidence](../native/docs/child_sessions.md),
 
 ## Frontend
 
+### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show compaction in the agent’s context history
+
+**Deferred at the operator’s request.** Revisit when History separates the
+[user-facing conversation](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
+from the sequence of changes to the agent’s context. Compaction belongs in the latter view.
+Show when it started, how it ended and, when available, the actual readable summary passed to
+the model. Keep it distinct from model-issued tool calls. Check success and failure both live
+and after reloading History.
+
 ### `FRONTEND_QUERY_CACHE` — a query cache for ad-hoc fetches
 
 **Frozen; operator, 2026-10-30: think about it later.** About eight fetch-in-`useEffect` blocks with
