@@ -48,6 +48,7 @@ py_test(
         ":host",
         ":runtime",
         "//:conftest",
+        "//testing:threaded_http",
         "//testing/browser:launcher",
         "@pypi//playwright",
         "@pypi//pytest",
