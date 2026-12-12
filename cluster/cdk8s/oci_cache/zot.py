@@ -177,8 +177,8 @@ def chart(app: App) -> Chart:
                 # Exposed on 80 (→ container 5000) for conventional registry addressing by
                 # unrestricted consumers. NOTE: this does NOT let a port-restricted egress
                 # policy reach the mirror on :80 — Cilium's socket-LB enforces egress on the
-                # backend targetPort (5000), not this Service port. So haku-ci's force-proxy
-                # egress allows 5000 explicitly (see haku_ci/runner.py).
+                # backend targetPort (5000), not this Service port. So haku-gitlab-ci's
+                # force-proxy egress allows 5000 explicitly (see haku_gitlab_ci/runner.py).
                 # Plain HTTP.
                 HTTP.k8s_service_port(),
                 # Authenticated public entrypoint. The HTTPRoute for oci-cache.allegedly.works

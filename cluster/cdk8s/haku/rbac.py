@@ -135,7 +135,7 @@ def chart(app: App) -> Chart:
     )
     # Shared by everything in haku-sandbox: the managed-agent worker, haku-ui, AND the sandbox warm
     # pool (haku/workspaces.py) -- a claimed box runs a LOCAL Bazel build of haku-state (no RBE;
-    # --spawn_strategy=local), so it's sized like the haku-ci runner (req 1 / limit 3 CPU, 2/6Gi)
+    # --spawn_strategy=local), so it's sized for a Bazel build (req 1 / limit 3 CPU, 2/6Gi)
     # rather than a thin exec target. The pool folding in is why this is bigger than a plain agent
     # namespace; bump further only if warm replicas or concurrent claims grow. The LimitRange (max
     # pod 4 CPU / 8Gi) still caps any single pod.

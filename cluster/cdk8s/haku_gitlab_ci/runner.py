@@ -1,6 +1,6 @@
 """haku-gitlab-ci: the GitLab Runner for the `haku/haku-state` project. A Kubernetes-executor manager
-starts one unprivileged Pod per job in this namespace; their external egress goes through haku-ci's
-egress relay. See README.md.
+starts one unprivileged Pod per job in this namespace; their external egress goes through this
+namespace's egress relay (egress_gateway.py). See README.md.
 """
 
 from __future__ import annotations
@@ -18,8 +18,7 @@ from cluster.cdk8s.flux import (
 )
 from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.gitlab.app import WEB
-from cluster.cdk8s.haku_ci import egress_gateway, runner as haku_ci
-from cluster.cdk8s.haku_gitlab_ci import runner_config
+from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner_config
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -37,12 +36,12 @@ _MANAGER = "haku-gitlab-runner"
 _JOB_ACCOUNT = "haku-gitlab-job"
 # Written by tf/gitops/gitlab and reflected here; the chart reads `runner-token`.
 _RUNNER_TOKEN_SECRET = "haku-gitlab-runner"
-# haku's Forgejo login, the credential haku-state's Forgejo workflows push the `haku/*` images with.
+# haku's Forgejo login, which jobs push the `haku/*` images to the Forgejo registry with.
 _FORGEJO_SECRET = "haku-forgejo-git"
-# The job Pods, which haku-ci's egress relay admits.
+# The job Pods, which the egress relay admits.
 JOB_PODS = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _JOB_ACCOUNT),))
 _GITLAB_URL = f"http://{WEB.authority}"
-# Paths kept from haku-ci, which haku-state's CI scripts read.
+# Paths haku-state's CI scripts read.
 _CA_DIR = "/egress-proxy-ca"
 _CA_FILE = f"{_CA_DIR}/ca-certificates.crt"
 _FORGEJO_CREDENTIALS_DIR = "/run/secrets/haku-forgejo"
@@ -51,20 +50,22 @@ _HOME = "/home/ci"
 # Job images run as this UID, which most have no passwd entry for; Bazel needs $USER then.
 _JOB_UID = 1000
 _JOB_TIMEOUT_SECONDS = 3600
-# haku-ci's job image, so Bazel jobs see the same toolchain on both runners.
+# The job image when `.gitlab-ci.yml` names none.
 _DEFAULT_IMAGE = "catthehacker/ubuntu@sha256:c58e2b364da03b0c804c7d660f2ecbedf2f221a382b9baa0b344b0144780ff43"
-# haku-ci's relay, shared: both runners build haku-state as the same haku-ci-egress Identity.
-_EGRESS = egress_gateway.service(haku_ci.NAMESPACE)
+_EGRESS = egress_gateway.service(NAMESPACE)
 _ENVIRONMENT = {
     "HOME": _HOME,
     "USER": "ci",
     "HTTP_PROXY": f"http://{_EGRESS.authority}",
     "HTTPS_PROXY": f"http://{_EGRESS.authority}",
     # In-cluster GitLab, Forgejo (Git, registry) and oci-cache stay direct, as do the public
-    # cluster Gateway names; see haku_ci/runner.py for why those must not hairpin through a proxy.
+    # cluster Gateway names: those land on Cilium Gateway nodes, and through a proxy a DNS
+    # round-robin can send the proxy Pod to its own node's Gateway, which Cilium answers with Envoy
+    # "Access denied" for this policy-constrained identity. Wildcard and suffix forms, because
+    # NO_PROXY matching differs by client.
     "NO_PROXY": "127.0.0.1,localhost,*.allegedly.works,.allegedly.works,.svc.cluster.local,10.0.0.0/8",
     # Kubernetes volumes cannot mount one ConfigMap twice, so the CA is not overlaid onto the
-    # system bundle as on haku-ci; these cover curl, git, Go, Python and Node.
+    # system bundle; these cover curl, git, Go, Python and Node.
     **dict.fromkeys(
         ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "PIP_CERT"),
         _CA_FILE,
@@ -95,7 +96,7 @@ def _config() -> runner_config.Config:
                     automount_service_account_token=False,
                     # A first pull of the job image on a node takes minutes.
                     poll_timeout=600,
-                    # haku-ci's dind sidecar limits, which its Bazel builds fit in.
+                    # haku-state's Bazel builds fit in these.
                     cpu_request="500m",
                     cpu_limit="3",
                     memory_request="1Gi",
@@ -162,10 +163,11 @@ def _config() -> runner_config.Config:
 
 
 def _add_network_policies(chart: Chart) -> None:
-    """All external egress goes through haku-ci's relay to Agentplane egress, whose PolicySet
-    haku-ci-build-fetch admits the dependency hosts. Cluster-internal ports are GitLab's
-    workhorse (8181, clone and artifacts), Forgejo (3000), oci-cache (5000, the backend
-    targetPort; see haku_ci/runner.py) and the public Gateway names (80, 443)."""
+    """All external egress goes through the relay to Agentplane egress, whose PolicySet
+    haku-gitlab-ci-build-fetch admits the dependency hosts. Cluster-internal ports are GitLab's
+    workhorse (8181, clone and artifacts), Forgejo (3000), oci-cache (5000: Cilium matches a
+    `toEntities: cluster` rule against the backend targetPort, not the Service port 80) and the
+    public Gateway names (80, 443)."""
     cilium.force_proxy_egress(
         chart,
         "force-proxy-egress",
@@ -193,7 +195,7 @@ def chart(app: App) -> Chart:
         name=NAMESPACE,
         # Job resources are set in the runner config; no VPA recommendations wanted.
         vpa=Vpa.DISABLED,
-        # Nothing here is privileged; unlike haku-ci, no job can ask to be.
+        # Nothing here is privileged, and no job can ask to be.
         labels={"pod-security.kubernetes.io/enforce": "baseline"},
     )
     _add_network_policies(chart)

@@ -121,7 +121,7 @@ spec:
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
-    watchNamespace: haku-ci,buildbuddy-executor
+    watchNamespace: buildbuddy-executor
     webhooks:
       affinity:
         podAntiAffinity:

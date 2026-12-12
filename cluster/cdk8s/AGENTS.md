@@ -326,8 +326,7 @@ dict fails only at apply, if at all. Tiers, in order:
    that CRD's generic wrappers. `providers/<name>/` holds only what the CRD schema defines
    — never a ducktape namespace, secret name, hostname, topology fact, or one caller's use
    of a field the schema leaves untyped (a freeform `metadata: map[string]string`); those
-   stay in the ducktape module, passed as parameters (`haku_ci/runner.py` owns its KEDA
-   `forgejo-runner` scaler `metadata`, agentydragon/ducktape#7952). Use the generated resource
+   stay in the ducktape module, passed as parameters (agentydragon/ducktape#7952). Use the generated resource
    and spec directly unless a helper adds validation, policy defaults, references, typed
    variants, or coordinated construction; forwarding spec fields alone adds no value.
    Wrapper design: the `cdk8s_builders` skill.

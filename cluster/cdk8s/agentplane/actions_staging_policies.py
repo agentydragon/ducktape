@@ -81,7 +81,7 @@ _GITHUB_DOWNLOADS_POLICY = "github-downloads"
 MIMIR_READS_POLICY = "mimir-reads"
 # AnkiWeb sync for haku-anki, which runs as the haku-ui account (see the binding below).
 ANKIWEB_SYNC_POLICY = "ankiweb-sync"
-HAKU_CI_BUILD_FETCH_POLICY = "haku-ci-build-fetch"
+HAKU_GITLAB_CI_BUILD_FETCH_POLICY = "haku-gitlab-ci-build-fetch"
 # Package and code hosts for haku-jupyter, which runs as the haku-ui account (see the binding below).
 HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 
@@ -427,7 +427,7 @@ _KUBERNETES_INSPECTION_READS_ACTIONS = ["nodes_stats_summary", "nodes_top", "pod
 
 
 def add_staging_action_policies(
-    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_ci: Identity
+    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_gitlab_ci: Identity
 ) -> None:
     """Render Haku's standing workload Identities and caller grants independently of the optional catalog."""
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
@@ -847,14 +847,14 @@ def add_staging_action_policies(
         ),
     )
 
-    # haku-ci's builds, through its egress relay (haku_ci/egress_gateway.py): exactly the hosts haku-ci
-    # reached through its former mitmproxy (haku-egress-proxy) over 2026-11-08/09 (about 60 CI jobs), each with the methods it
-    # used. Add a host when its `no-rule` decision for the haku-ci-egress Identity appears. Docker Hub
-    # stays out: dind pulls it through oci-cache, in-cluster.
+    # haku-gitlab-ci's jobs, through its egress relay (haku_gitlab_ci/egress_gateway.py): the hosts
+    # Haku's CI reached through its former mitmproxy (haku-egress-proxy) over 2026-11-08/09 (about 60
+    # CI jobs), each with the methods it used. Add a host when its `no-rule` decision for the
+    # haku-gitlab-ci-egress Identity appears.
     PolicySet(
         scope,
-        "egresspolicy-haku-ci-build-fetch",
-        metadata=ApiObjectMetadata(name=HAKU_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
+        "egresspolicy-haku-gitlab-ci-build-fetch",
+        metadata=ApiObjectMetadata(name=HAKU_GITLAB_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
                 rules=[
@@ -863,8 +863,6 @@ def add_staging_action_policies(
                             # keep-sorted start
                             # Bazel's registry and its own releases.
                             "bcr.bazel.build",
-                            # Forgejo Actions job images (dind pulls).
-                            "code.forgejo.org",
                             "codeload.github.com",
                             "files.pythonhosted.org",
                             "github.com",
@@ -878,27 +876,22 @@ def add_staging_action_policies(
                             # keep-sorted end
                         ],
                         methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
-                    ),
-                    # `uses:` actions, which forgejo-runner clones over smart HTTP (`git-upload-pack` is a POST).
-                    Rule.egress(
-                        hosts=["data.forgejo.org"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
-                    ),
+                    )
                 ]
             )
         ),
     )
     PolicyBinding(
         scope,
-        "policybinding-haku-ci-egress",
+        "policybinding-haku-gitlab-ci-egress",
         metadata=ApiObjectMetadata(
-            name=haku_ci.name,
+            name=haku_gitlab_ci.name,
             namespace=_NAMESPACE,
-            annotations={
-                "description": "What haku-ci's builds (haku-ci namespace), acting as this Identity, may reach."
-            },
+            annotations={"description": "What haku-gitlab-ci's CI jobs, acting as this Identity, may reach."},
         ),
-        spec=git_owned_policy_binding_spec(subject=haku_ci.binding_subject(), policy_sets=[HAKU_CI_BUILD_FETCH_POLICY]),
+        spec=git_owned_policy_binding_spec(
+            subject=haku_gitlab_ci.binding_subject(), policy_sets=[HAKU_GITLAB_CI_BUILD_FETCH_POLICY]
+        ),
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.

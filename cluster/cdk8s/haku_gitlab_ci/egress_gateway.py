@@ -1,13 +1,11 @@
-"""haku-ci's door to Agentplane egress: a shared relay in the haku-ci namespace that presents one
-standing SVID to the egress proxy for every runner, acting as the `haku-ci-egress` Identity of the
-policy namespace.
+"""haku-gitlab-ci's door to Agentplane egress: a relay in the haku-gitlab-ci namespace that presents
+one standing SVID to the egress proxy for every job Pod, acting as the `haku-gitlab-ci-egress`
+Identity of the policy namespace.
 
-A relay rather than a per-Pod sidecar because the build steps run inside rootless dind, whose
-slirp4netns network cannot reach the runner Pod's loopback; job containers reach a cluster
-Service. It also keeps the SVID's key out of the privileged
-runner Pod: the Secret is mounted here alone. A standing registration proves no Pod, so every replica is
-the same caller (agentplane/docs/workload_authentication.md § Standing workloads), and whatever
-reaches this Service acts as that caller: its ingress admits only the runner Pods.
+A relay rather than a per-Pod sidecar keeps the SVID's key out of the job Pods, which run
+Haku-authored CI code: the Secret is mounted here alone. A standing registration proves no Pod, so
+every replica is the same caller (agentplane/docs/workload_authentication.md § Standing workloads),
+and whatever reaches this Service acts as that caller: its ingress admits only the job Pods.
 
 Rendered by the agentplane-staging chart, whose image-pins Component pins the sidecar image to the
 egress proxy release it talks to.
@@ -19,7 +17,6 @@ from pathlib import Path
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount, k8s
 from constructs import Construct
-from vpa_crds.io.k8s.autoscaling import VerticalPodAutoscaler
 
 from agentplane.egress import sidecar_config
 from cluster.cdk8s import node_scheduling
@@ -36,7 +33,7 @@ from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-NAME = "haku-ci-egress"
+NAME = "haku-gitlab-ci-egress"
 _PLACEHOLDER_TAG = "unset"  # always overridden by agentplane-staging's image-pins/kustomization.yaml
 _SIDECAR_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar"
 _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
@@ -46,15 +43,15 @@ _WORKLOAD_CA_DIR = Path("/etc/agentplane-workload-ca")
 _ZONES = node_scheduling.HOME_AND_OVH_ZONES
 
 
-def add_vpa(scope: Construct, namespace: str) -> VerticalPodAutoscaler:
-    """Size the relay's requests while Goldilocks stays disabled for runner Jobs."""
-    return requests_only_vpa(
+def add_vpa(scope: Construct, namespace: str) -> None:
+    """Size the relay's requests; Goldilocks stays disabled in the runner namespace."""
+    requests_only_vpa(
         scope, NAME, namespace=namespace, container_name=sidecar_config.CONTAINER_NAME, update_mode="Recreate"
     )
 
 
 def service(namespace: str) -> ServiceRef:
-    """The HTTP(S) proxy haku-ci's runners, dind and job containers name."""
+    """The HTTP(S) proxy the job Pods name."""
     return ServiceRef(
         name=NAME,
         port=Port(name="proxy", number=3128),
@@ -63,42 +60,42 @@ def service(namespace: str) -> ServiceRef:
 
 
 def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: Sequence[Pods]) -> Identity:
-    """The relay in `namespace` for `clients` (both runners' build Pods), its admission to the proxy,
-    and the Identity its SVID acts as, which the relay's PolicyBinding names."""
+    """The relay in `namespace` for `clients`, its admission to the proxy, and the Identity its SVID
+    acts as, which the relay's PolicyBinding names."""
     gateway = service(namespace)
     proxy = egress.proxy(env.namespace)
     account = ServiceAccount(
         scope,
-        "haku-ci-egress-account",
+        "haku-gitlab-ci-egress-account",
         metadata=ApiObjectMetadata(
             name=NAME,
             namespace=namespace,
             annotations={
-                "description": "The account the relay runs as; its SVID acts as the haku-ci-egress Identity in agentplane-staging."
+                "description": "The account the relay runs as; its SVID acts as the haku-gitlab-ci-egress Identity in agentplane-staging."
             },
         ),
         automount_token=False,
     )
     identity = Identity(
         scope,
-        "haku-ci-egress-identity",
+        "haku-gitlab-ci-egress-identity",
         metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
-        description="haku-ci's builds, through its egress relay.",
+        description="haku-gitlab-ci's CI jobs, through its egress relay.",
     )
     StandingWorkloadRegistration(
         scope,
-        "haku-ci-egress-standing-registration",
+        "haku-gitlab-ci-egress-standing-registration",
         metadata=ApiObjectMetadata(
             name=NAME,
             namespace=namespace,
-            annotations={"description": "The SVID haku-ci's egress relay presents to the egress proxy."},
+            annotations={"description": "The SVID haku-gitlab-ci's egress relay presents to the egress proxy."},
         ),
         subject=identity,
     )
-    forgejo_images_creds_external_secret(scope, "haku-ci-egress-pull-credentials", namespace=namespace)
+    forgejo_images_creds_external_secret(scope, "haku-gitlab-ci-egress-pull-credentials", namespace=namespace)
     settings = SettingsFile(
         scope,
-        "haku-ci-egress-settings",
+        "haku-gitlab-ci-egress-settings",
         metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
         content=yaml_config(
             sidecar_config.Settings(
@@ -122,10 +119,10 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
     ).pod_wiring(volume_name="settings", env=sidecar_config.Settings.config_file_env)
     k8s.KubeDeployment(
         scope,
-        "haku-ci-egress-deployment",
+        "haku-gitlab-ci-egress-deployment",
         metadata=k8s.ObjectMeta(name=NAME, namespace=namespace, labels=gateway.pods.selector),
         spec=k8s.DeploymentSpec(
-            # One endpoint in OVH and each home zone; the Service prefers the runner's zone.
+            # One endpoint in OVH and each home zone; the Service prefers the job's zone.
             replicas=len(_ZONES),
             strategy=k8s.DeploymentStrategy(
                 type="RollingUpdate",
@@ -196,7 +193,7 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
     )
     k8s.KubeService(
         scope,
-        "haku-ci-egress-service",
+        "haku-gitlab-ci-egress-service",
         metadata=k8s.ObjectMeta(name=gateway.name, namespace=namespace, labels=gateway.labels),
         spec=k8s.ServiceSpec(
             selector=gateway.pods.selector, ports=[gateway.k8s_service_port()], traffic_distribution="PreferClose"
@@ -204,18 +201,18 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
     )
     k8s.KubePodDisruptionBudget(
         scope,
-        "haku-ci-egress-pdb",
+        "haku-gitlab-ci-egress-pdb",
         metadata=k8s.ObjectMeta(name=NAME, namespace=namespace),
         spec=k8s.PodDisruptionBudgetSpec(
             min_available=k8s.IntOrString.from_number(len(_ZONES) - 1),
             selector=k8s.LabelSelector(match_labels=gateway.pods.selector),
         ),
     )
-    # Additive to the force-proxy CCNPs of haku_ci/runner.py and haku_gitlab_ci/runner.py, which
-    # already admit DNS and the clients' hop to this relay.
+    # Additive to haku_gitlab_ci/runner.py's force-proxy CCNP, which already admits DNS and the
+    # clients' hop to this relay.
     NetworkPolicy(
         scope,
-        "haku-ci-egress-network",
+        "haku-gitlab-ci-egress-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
         endpoint_selector=gateway.pods.selector,
         ingress=[client.admit(gateway.pod_port) for client in clients],
@@ -223,7 +220,7 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
     )
     NetworkPolicy(
         scope,
-        "haku-ci-egress-proxy-network",
+        "haku-gitlab-ci-egress-proxy-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
         endpoint_selector=proxy.pods.selector,
         ingress=[gateway.pods.admit(proxy.pod_port)],

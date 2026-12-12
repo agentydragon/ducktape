@@ -2861,7 +2861,6 @@ data:
     credentials_namespace: agentplane-staging-egress-credentials
     allowed_service_account_namespaces:
       - agentplane-staging
-      - haku-ci
       - haku-gitlab-ci
       - haku-sandbox
       - public-coder-agent
@@ -2926,7 +2925,6 @@ data:
     credentials_namespace: agentplane-staging-egress-credentials
     allowed_service_account_namespaces:
       - agentplane-staging
-      - haku-ci
       - haku-gitlab-ci
       - haku-sandbox
       - public-coder-agent
@@ -3668,7 +3666,6 @@ spec:
             - agentplane-staging
             - public-coder-agent
             - haku-sandbox
-            - haku-ci
             - haku-gitlab-ci
 ---
 apiVersion: trust.cert-manager.io/v1alpha1
@@ -14473,37 +14470,37 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   annotations:
-    description: The account the relay runs as; its SVID acts as the haku-ci-egress Identity in agentplane-staging.
-  name: haku-ci-egress
-  namespace: haku-ci
+    description: The account the relay runs as; its SVID acts as the haku-gitlab-ci-egress Identity in agentplane-staging.
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 automountServiceAccountToken: false
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
-  name: haku-ci-egress
+  name: haku-gitlab-ci-egress
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: haku-ci's builds, through its egress relay.
+    description: haku-gitlab-ci's CI jobs, through its egress relay.
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: StandingWorkloadRegistration
 metadata:
   annotations:
-    description: The SVID haku-ci's egress relay presents to the egress proxy.
+    description: The SVID haku-gitlab-ci's egress relay presents to the egress proxy.
     kustomize.toolkit.fluxcd.io/force: enabled
-  name: haku-ci-egress
-  namespace: haku-ci
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 spec:
   forProvider:
-    identityName: haku-ci-egress
+    identityName: haku-gitlab-ci-egress
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   name: forgejo-images-creds
-  namespace: haku-ci
+  namespace: haku-gitlab-ci
 spec:
   dataFrom:
     - extract:
@@ -14521,8 +14518,8 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: haku-ci-egress
-  namespace: haku-ci
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 data:
   settings.yaml: |
     proxy:
@@ -14550,14 +14547,14 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    app.kubernetes.io/name: haku-ci-egress
-  name: haku-ci-egress
-  namespace: haku-ci
+    app.kubernetes.io/name: haku-gitlab-ci-egress
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 spec:
   replicas: 3
   selector:
     matchLabels:
-      app.kubernetes.io/name: haku-ci-egress
+      app.kubernetes.io/name: haku-gitlab-ci-egress
   strategy:
     rollingUpdate:
       maxSurge: 1
@@ -14566,7 +14563,7 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: haku-ci-egress
+        app.kubernetes.io/name: haku-gitlab-ci-egress
     spec:
       affinity:
         nodeAffinity:
@@ -14629,11 +14626,11 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: haku-ci-egress
+      serviceAccountName: haku-gitlab-ci-egress
       topologySpreadConstraints:
         - labelSelector:
             matchLabels:
-              app.kubernetes.io/name: haku-ci-egress
+              app.kubernetes.io/name: haku-gitlab-ci-egress
           matchLabelKeys:
             - pod-template-hash
           maxSkew: 1
@@ -14642,12 +14639,12 @@ spec:
           whenUnsatisfiable: DoNotSchedule
       volumes:
         - configMap:
-            name: haku-ci-egress
+            name: haku-gitlab-ci-egress
           name: settings
         - name: svid
           secret:
             defaultMode: 288
-            secretName: svid-haku-ci-egress
+            secretName: svid-haku-gitlab-ci-egress
         - configMap:
             name: agentplane-workload-ca-bundle
           name: workload-ca
@@ -14656,9 +14653,9 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    app.kubernetes.io/name: haku-ci-egress
-  name: haku-ci-egress
-  namespace: haku-ci
+    app.kubernetes.io/name: haku-gitlab-ci-egress
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 spec:
   ports:
     - name: proxy
@@ -14666,25 +14663,25 @@ spec:
       protocol: TCP
       targetPort: 3128
   selector:
-    app.kubernetes.io/name: haku-ci-egress
+    app.kubernetes.io/name: haku-gitlab-ci-egress
   trafficDistribution: PreferClose
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: haku-ci-egress
-  namespace: haku-ci
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 spec:
   minAvailable: 2
   selector:
     matchLabels:
-      app.kubernetes.io/name: haku-ci-egress
+      app.kubernetes.io/name: haku-gitlab-ci-egress
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: haku-ci-egress
-  namespace: haku-ci
+  name: haku-gitlab-ci-egress
+  namespace: haku-gitlab-ci
 spec:
   egress:
     - toEndpoints:
@@ -14697,16 +14694,8 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: haku-ci-egress
+      app.kubernetes.io/name: haku-gitlab-ci-egress
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: haku-runner
-            k8s:io.kubernetes.pod.namespace: haku-ci
-      toPorts:
-        - ports:
-            - port: "3128"
-              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: haku-gitlab-job
@@ -14719,7 +14708,7 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: haku-ci-egress
+  name: haku-gitlab-ci-egress
   namespace: agentplane-staging
 spec:
   endpointSelector:
@@ -14728,8 +14717,8 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: haku-ci-egress
-            k8s:io.kubernetes.pod.namespace: haku-ci
+            app.kubernetes.io/name: haku-gitlab-ci-egress
+            k8s:io.kubernetes.pod.namespace: haku-gitlab-ci
       toPorts:
         - ports:
             - port: "8888"
@@ -15517,7 +15506,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -15553,7 +15541,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -15628,7 +15615,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -15664,7 +15650,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -15769,7 +15754,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -15805,7 +15789,6 @@ spec:
           - grocy-sf
           - grocy-vallejo
           - ha-mcp
-          - haku-ci
           - haku-gitlab-ci
           - kyverno
           - litellm
@@ -16395,7 +16378,7 @@ data:
         - haku-sandbox
       spiffe://agentplane/egress-proxy:
         - agentplane-staging
-        - haku-ci
+        - haku-gitlab-ci
         - haku-sandbox
       spiffe://agentplane/history-ingress:
         - agentplane-staging
@@ -16413,12 +16396,12 @@ data:
       actions:
         - agentplane-staging
       standing:
-        - haku-ci
+        - haku-gitlab-ci
         - haku-sandbox
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
-      - haku-ci
+      - haku-gitlab-ci
       - haku-sandbox
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
@@ -16910,7 +16893,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: policy-controller-workload-credentials
-  namespace: haku-ci
+  namespace: haku-gitlab-ci
 rules:
   - apiGroups:
       - cert-manager.io
@@ -16935,7 +16918,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: policy-controller-workload-credentials
-  namespace: haku-ci
+  namespace: haku-gitlab-ci
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -18256,14 +18239,13 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: haku-ci-build-fetch
+  name: haku-gitlab-ci-build-fetch
   namespace: agentplane-staging
 spec:
   forProvider:
     rules:
       - hosts:
           - bcr.bazel.build
-          - code.forgejo.org
           - codeload.github.com
           - files.pythonhosted.org
           - github.com
@@ -18277,32 +18259,26 @@ spec:
           - GET
           - HEAD
         type: egress
-      - hosts:
-          - data.forgejo.org
-        methods:
-          - GET
-          - POST
-        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
 metadata:
   annotations:
-    description: What haku-ci's builds (haku-ci namespace), acting as this Identity, may reach.
-  name: haku-ci-egress
+    description: What haku-gitlab-ci's CI jobs, acting as this Identity, may reach.
+  name: haku-gitlab-ci-egress
   namespace: agentplane-staging
 spec:
   forProvider:
     policySets:
-      - haku-ci-build-fetch
+      - haku-gitlab-ci-build-fetch
     subject:
       identity:
-        name: haku-ci-egress
+        name: haku-gitlab-ci-egress
   referencePolicies:
     identity:
       resolve: Always
     policySets:
-      haku-ci-build-fetch:
+      haku-gitlab-ci-build-fetch:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1

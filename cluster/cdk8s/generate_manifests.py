@@ -181,7 +181,6 @@ from cluster.cdk8s.haku import (
     workloads as haku_workloads,
     workspaces as haku_workspaces,
 )
-from cluster.cdk8s.haku_ci import runner as haku_ci_runner
 from cluster.cdk8s.haku_gitlab_ci import runner as haku_gitlab_ci_runner
 from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
@@ -1718,13 +1717,6 @@ def generate_manifests(root: Path) -> None:
         grafana_operator_kustomization,
     )
     copy_source_file(root, cdviz_collector.OUTPUT_DIR, "cluster/cdk8s/cdviz/LICENSE")
-    haku_ci_artifact = artifact("haku-ci", haku_ci_runner.OUTPUT_DIR)
-    haku_ci_kustomization = haku_ci_runner.haku_ci(
-        flux_chart,
-        write_directory(root, haku_ci_artifact, haku_ci_runner.chart),
-        keda_kustomization,
-        external_secrets_operator_kustomization,
-    )
     haku_gitlab_ci_app = App()
     haku_gitlab_ci_chart = haku_gitlab_ci_runner.chart(haku_gitlab_ci_app)
     haku_gitlab_ci_artifact = artifact(haku_gitlab_ci_runner.NAME, haku_gitlab_ci_runner.OUTPUT_DIR)
@@ -2454,7 +2446,6 @@ def generate_manifests(root: Path) -> None:
         "grocy-sf": grocy_sf_kustomization,
         "grocy-vallejo": grocy_vallejo_kustomization,
         "ha-mcp": ha_mcp_kustomization,
-        "haku-ci": haku_ci_kustomization,
         "haku-gitlab-ci": haku_gitlab_ci_kustomization,
         "haku-sandbox": haku_rbac_kustomization,
         "kyverno": kyverno_kustomization,
@@ -2611,7 +2602,6 @@ def generate_manifests(root: Path) -> None:
             haku_workloads_artifact,
             haku_workspaces_app_artifact,
             host_firewall_artifact,
-            haku_ci_artifact,
             haku_gitlab_ci_artifact,
             headlamp_app_artifact,
             infra_drift_artifact,
