@@ -1,4 +1,4 @@
-package sessiondelegation
+package sessiondispatcher
 
 import (
 	"os"

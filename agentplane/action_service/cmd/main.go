@@ -1,6 +1,6 @@
 // Command actions is the Go Action Service, over the Action Service's PostgreSQL database. It serves Action,
 // operator, linkage, Web Push and health APIs over gRPC. It runs the dispatch worker, which
-// runs the Actions of the sandbox, orchestration_v1, session_delegation and MCP groups, refreshes linked OAuth tokens,
+// runs the Actions of the sandbox, orchestration_v1, native service and MCP groups, refreshes linked OAuth tokens,
 // pushes requests awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index
 // equal to the API server's.
 package main
@@ -25,6 +25,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
+	historyactions "github.com/agentydragon/ducktape/agentplane/action_service/history"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
@@ -34,12 +36,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
-	sessiondelegation "github.com/agentydragon/ducktape/agentplane/action_service/session_delegation"
+	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -248,9 +251,9 @@ func offer(key string, group *catalog.Group, executor worker.Executor, actions m
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, callerPeers ...sessiondelegation.Peers,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration, callerPeers ...serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
-	var caller sessiondelegation.Peers
+	var caller serviceexec.Peers
 	if len(callerPeers) > 0 {
 		caller = callerPeers[0]
 	}
@@ -275,18 +278,29 @@ func orchestrationExecutors(
 	return byGroup, nil
 }
 
-// sessionDelegationExecutors builds the existing-environment Actions with their delegated and direct peers.
-func sessionDelegationExecutors(
+// Each service owns both its operations and the direct clients they require.
+var serviceFactories = map[string]struct {
+	newExecutor  func(serviceexec.Peers, serviceexec.Peers, time.Duration) (*serviceexec.Executor, error)
+	requirements func(string) serviceexec.ServicePeerRequirements
+}{
+	catalog.Environments:      {environments.NewExecutor, environments.RequiredServicePeers},
+	catalog.SessionDispatcher: {sessiondispatcher.NewExecutor, sessiondispatcher.RequiredServicePeers},
+	catalog.History:           {historyactions.NewExecutor, historyactions.RequiredServicePeers},
+}
+
+func serviceExecutors(
 	groups *catalog.Catalog,
-	delegated, service sessiondelegation.Peers,
+	delegated, service serviceexec.Peers,
 	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
-		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutorWithProfiles(key, delegated, service, patternBudget)
+		factory := serviceFactories[binding.Kind]
+		executor, err := factory.newExecutor(delegated, service, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -296,6 +310,10 @@ func sessionDelegationExecutors(
 		byGroup[key] = executor
 	}
 	return byGroup, nil
+}
+
+func dialDelegated(p peer) (*grpc.ClientConn, error) {
+	return workloadgrpc.DialDelegated(p.Target, p.TokenFile, time.Duration(p.RequestTimeoutSeconds*float64(time.Second)), p.TLS, workloadgrpc.ClientInterceptors{})
 }
 
 // dial connects to p as this service's workload.
@@ -506,7 +524,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
 		orchestrationHistory = historypb.NewHistoryServiceClient(history)
 	}
-	profilePeers := sessiondelegation.Peers{Identities: policyClient}
+	profilePeers := serviceexec.Peers{Identities: policyClient}
 	if c.serviceProfileRequirements().Environment {
 		conn, err := dial(*c.EnvironmentService)
 		if err != nil {
@@ -531,54 +549,39 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		defer conn.Close()
 		profilePeers.History = historypb.NewHistoryServiceClient(conn)
 	}
-	var callerPeers sessiondelegation.Peers
-	// The delegated Dispatcher peer also serves EnvironmentService unless its dedicated SVID peer is configured.
-	// Delegation remains attached to each EnvironmentService call, and dispatcher methods keep this connection.
+	var callerPeers serviceexec.Peers
 	if c.SessionDelegationDispatcher != nil {
-		dispatcherConn, err := workloadgrpc.DialDelegated(
-			c.SessionDelegationDispatcher.Target, c.SessionDelegationDispatcher.TokenFile,
-			time.Duration(c.SessionDelegationDispatcher.RequestTimeoutSeconds*float64(time.Second)),
-			c.SessionDelegationDispatcher.TLS,
-			workloadgrpc.ClientInterceptors{},
-		)
+		conn, err := dialDelegated(*c.SessionDelegationDispatcher)
 		if err != nil {
-			return fmt.Errorf("dial delegated Environment Service and Session Dispatcher: %w", err)
+			return fmt.Errorf("dial delegated Session Dispatcher: %w", err)
 		}
-		defer dispatcherConn.Close()
-		environmentConn := dispatcherConn
-		if c.EnvironmentService != nil {
-			environmentConn, err = workloadgrpc.DialDelegated(
-				c.EnvironmentService.Target, c.EnvironmentService.TokenFile,
-				time.Duration(c.EnvironmentService.RequestTimeoutSeconds*float64(time.Second)),
-				c.EnvironmentService.TLS,
-				workloadgrpc.ClientInterceptors{},
-			)
-			if err != nil {
-				return fmt.Errorf("dial delegated Environment Service: %w", err)
-			}
-			defer environmentConn.Close()
+		defer conn.Close()
+		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+		if c.EnvironmentService == nil {
+			callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
 		}
-		historyConn, err := workloadgrpc.DialDelegated(
-			c.SessionDelegationHistory.Target, c.SessionDelegationHistory.TokenFile,
-			time.Duration(c.SessionDelegationHistory.RequestTimeoutSeconds*float64(time.Second)),
-			c.SessionDelegationHistory.TLS,
-			workloadgrpc.ClientInterceptors{},
-		)
+	}
+	if c.EnvironmentService != nil && c.delegatedPeerRequirements().Environment {
+		conn, err := dialDelegated(*c.EnvironmentService)
+		if err != nil {
+			return fmt.Errorf("dial delegated Environment Service: %w", err)
+		}
+		defer conn.Close()
+		callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+	}
+	if c.SessionDelegationHistory != nil {
+		conn, err := dialDelegated(*c.SessionDelegationHistory)
 		if err != nil {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
-		defer historyConn.Close()
-		callerPeers = sessiondelegation.Peers{
-			Environment: environmentpb.NewEnvironmentServiceClient(environmentConn),
-			Dispatcher:  dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
-			History:     historypb.NewHistoryServiceClient(historyConn),
-		}
-		delegated, err := sessionDelegationExecutors(c.ActionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
-		if err != nil {
-			return err
-		}
-		maps.Copy(byGroup, delegated)
+		defer conn.Close()
+		callerPeers.History = historypb.NewHistoryServiceClient(conn)
 	}
+	native, err := serviceExecutors(c.ActionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
+	if err != nil {
+		return err
+	}
+	maps.Copy(byGroup, native)
 	if c.SessionDispatcher != nil {
 		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
 			orchestrationEnvironment, orchestrationDispatcher, orchestrationHistory,

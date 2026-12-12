@@ -5,16 +5,19 @@ from __future__ import annotations
 from collections.abc import Set
 from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
+from agentplane.action_service.catalog import (
+    DELEGATED_CALLER_PEER_FIELD_BY_GROUP,
+    EXECUTOR_BINDING_BY_GROUP,
+    SERVICE_PROFILE_PEERS_BY_GROUP,
+    ActionGroup,
+    ExecutionProfile,
+    Key,
+)
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
 from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.session_delegation.binding import (
-    SESSION_DELEGATION_PEERS,
-    SessionDelegationExecutorBinding,
-)
 from agentplane.identity.auth.listener import Listener
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
@@ -30,6 +33,7 @@ from agentplane.net.peertls.config import (
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
 DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
+_SESSION_EXECUTOR_BINDING_TYPES = tuple(EXECUTOR_BINDING_BY_GROUP.values())
 
 
 class ServicePeer(BaseModel):
@@ -142,7 +146,7 @@ class Settings(BaseModel):
     session_delegation_dispatcher: ServicePeer | None = Field(
         default=None,
         description=(
-            "Environment/Session Dispatcher peer carrying forwarded caller Identity for session_delegation groups "
+            "Environment/Session Dispatcher peer carrying forwarded caller Identity for environments or sessions "
             "or orchestration caller_identity profiles."
         ),
     )
@@ -160,17 +164,41 @@ class Settings(BaseModel):
     session_delegation_history: ServicePeer | None = Field(
         default=None,
         description=(
-            "History peer carrying forwarded caller Identity for session_delegation groups or orchestration "
+            "History peer carrying forwarded caller Identity for history groups or orchestration "
             "caller_identity profiles."
         ),
     )
 
     _serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
 
+    @field_validator("action_groups", mode="before")
+    @classmethod
+    def resolve_deployed_executor_kinds(cls, value: object) -> object:
+        """Read the same pinned ConfigMaps as the Go catalog during rollout."""
+        if not isinstance(value, dict):
+            return value
+        groups = value.copy()
+        for key in EXECUTOR_BINDING_BY_GROUP:
+            group = groups.get(key)
+            if not isinstance(group, dict):
+                continue
+            executor = group.get("executor")
+            if isinstance(executor, dict) and executor.get("kind") == "session_delegation":
+                kind = "session_dispatcher" if key == "sessions" else key
+                groups[key] = group | {"executor": executor | {"kind": kind}}
+        return groups
+
     @model_validator(mode="after")
     def action_profiles_are_configured(self) -> Self:
         profiles = self.execution_profiles
         for group_key, group in self.action_groups.items():
+            expected_executor = EXECUTOR_BINDING_BY_GROUP.get(group_key)
+            if isinstance(group.executor, _SESSION_EXECUTOR_BINDING_TYPES) and not isinstance(
+                group.executor, expected_executor or ()
+            ):
+                raise ValueError(
+                    f"action_groups.{group_key}.executor kind {group.executor.kind!r} does not match its group"
+                )
             for action_key, action in group.actions.items():
                 if action.allowed_profiles is None:
                     continue
@@ -180,8 +208,8 @@ class Settings(BaseModel):
                         f"action_groups.{group_key}.actions.{action_key}.allowed_profiles names unconfigured "
                         f"profiles: {sorted(unknown)}"
                     )
-                if isinstance(group.executor, SessionDelegationExecutorBinding):
-                    supported = action_key in SESSION_DELEGATION_PEERS.get(group_key, {})
+                if isinstance(group.executor, _SESSION_EXECUTOR_BINDING_TYPES):
+                    supported = action_key in SERVICE_PROFILE_PEERS_BY_GROUP.get(group_key, {})
                 elif isinstance(group.executor, OrchestrationExecutorBinding):
                     caller_identity_actions = {
                         "create_session",
@@ -215,13 +243,13 @@ class Settings(BaseModel):
         required = {
             peer
             for group_key, group in self.action_groups.items()
-            if isinstance(group.executor, SessionDelegationExecutorBinding)
+            if isinstance(group.executor, _SESSION_EXECUTOR_BINDING_TYPES)
             for action_key, action in group.actions.items()
             if any(
                 self.execution_profiles[profile_id].mode == "action_service"
                 for profile_id in action.allowed_profiles or ()
             )
-            for peer in SESSION_DELEGATION_PEERS[group_key][action_key]
+            for peer in SERVICE_PROFILE_PEERS_BY_GROUP[group_key][action_key]
         }
         if "environment_service" in required and self.environment_service is None:
             raise ValueError("configure environment_service when an Action with an action_service profile calls it")
@@ -271,10 +299,13 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def session_delegation_peers(self) -> Settings:
-        delegated = any(
-            isinstance(group.executor, SessionDelegationExecutorBinding) for group in self.action_groups.values()
-        )
-        delegated = delegated or any(
+        required = {
+            DELEGATED_CALLER_PEER_FIELD_BY_GROUP[group_key]
+            for group_key, group in self.action_groups.items()
+            if isinstance(group.executor, _SESSION_EXECUTOR_BINDING_TYPES)
+            and not (group_key == "environments" and self.environment_service is not None)
+        }
+        if any(
             isinstance(group.executor, OrchestrationExecutorBinding)
             and any(
                 self.execution_profiles[profile_id].mode == "caller_identity"
@@ -282,11 +313,16 @@ class Settings(BaseModel):
                 for profile_id in action.allowed_profiles or ()
             )
             for group in self.action_groups.values()
-        )
-        peers = (self.session_delegation_dispatcher, self.session_delegation_history)
-        if (peers[0] is None, peers[1] is None) != (not delegated, not delegated):
-            raise ValueError(
-                "configure session_delegation_dispatcher and session_delegation_history exactly when a "
-                "session_delegation group or orchestration caller_identity profile is configured"
-            )
+        ):
+            required.update({"session_delegation_dispatcher", "session_delegation_history"})
+        peers = {
+            "session_delegation_dispatcher": self.session_delegation_dispatcher,
+            "session_delegation_history": self.session_delegation_history,
+        }
+        for key, peer in peers.items():
+            if (peer is not None) != (key in required):
+                raise ValueError(
+                    f"configure {key} exactly when its executor group or an orchestration caller_identity profile "
+                    "requires it"
+                )
         return self

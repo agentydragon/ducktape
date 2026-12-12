@@ -71,7 +71,7 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 	case catalog.OrchestrationBinding:
 		view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1
 		view.ExecutorDescription = executor.Description
-	case catalog.SessionDelegationBinding:
+	case catalog.ServiceBinding:
 		view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION
 		view.ExecutorDescription = executor.Description
 	}

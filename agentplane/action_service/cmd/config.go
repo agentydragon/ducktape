@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
-	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -63,7 +63,7 @@ type config struct {
 	SessionDispatcher *peer `mapstructure:"session_dispatcher"`
 	HistoryService    *peer `mapstructure:"history_service"`
 	// SessionDelegationDispatcher and SessionDelegationHistory are service-SVID peers that carry a forwarded caller
-	// Identity for session_delegation groups and orchestration caller_identity profiles.
+	// Identity for service Actions and orchestration caller_identity profiles.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
 	// These peers use the Actions SVID for direct service-profile calls.
@@ -228,16 +228,17 @@ func (c *config) validateEnvironmentService() error {
 	return nil
 }
 
-func (c *config) serviceProfileRequirements() (needs sessiondelegation.ServicePeerRequirements) {
-	for groupKey, group := range c.ActionGroups.Groups() {
-		if _, delegated := group.Executor.(catalog.SessionDelegationBinding); !delegated {
+func (c *config) serviceProfileRequirements() (needs serviceexec.ServicePeerRequirements) {
+	for _, group := range c.ActionGroups.Groups() {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
 			continue
 		}
 		for action, profileIDs := range group.ActionProfileOverrides {
 			for _, id := range profileIDs {
 				profile, found := c.ActionGroups.Profile(id)
 				if found && profile.Mode == executionprofile.ActionService {
-					peers := sessiondelegation.RequiredServicePeers(groupKey, action)
+					peers := serviceFactories[binding.Kind].requirements(action)
 					needs.Environment = needs.Environment || peers.Environment
 					needs.Dispatcher = needs.Dispatcher || peers.Dispatcher
 					needs.History = needs.History || peers.History
@@ -286,13 +287,19 @@ func (c *config) validateExecutionProfilePeers() error {
 	return nil
 }
 
-// validateSessionDelegation requires delegated Dispatcher/Environment and History peers when either executor
-// forwards the authenticated caller Identity to those APIs.
-func (c *config) validateSessionDelegation() error {
-	var delegated bool
+// Caller delegation can reach Environment Service through the Dispatcher endpoint
+// when the deployment has no dedicated Environment endpoint.
+func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequirements) {
 	for _, group := range c.ActionGroups.Groups() {
-		if _, ok := group.Executor.(catalog.SessionDelegationBinding); ok {
-			delegated = true
+		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
+			switch binding.Kind {
+			case catalog.History:
+				needs.History = true
+			case catalog.SessionDispatcher:
+				needs.Dispatcher, needs.Environment = true, true
+			case catalog.Environments:
+				needs.Environment = true
+			}
 			continue
 		}
 		if _, ok := group.Executor.(catalog.OrchestrationBinding); !ok {
@@ -302,19 +309,31 @@ func (c *config) validateSessionDelegation() error {
 			for _, id := range profileIDs {
 				profile, found := c.ActionGroups.Profile(id)
 				if found && profile.Mode == executionprofile.CallerIdentity {
-					delegated = true
+					needs.Dispatcher, needs.History, needs.Environment = true, true, true
 				}
 			}
 		}
 	}
+	if needs.Environment && c.EnvironmentService == nil {
+		needs.Dispatcher = true
+	}
+	return needs
+}
+
+func (c *config) validateSessionDelegation() error {
+	needs := c.delegatedPeerRequirements()
 	for _, called := range []struct {
-		key  string
-		peer *peer
-	}{{"session_delegation_dispatcher", c.SessionDelegationDispatcher}, {"session_delegation_history", c.SessionDelegationHistory}} {
+		key      string
+		peer     *peer
+		required bool
+	}{
+		{"session_delegation_dispatcher", c.SessionDelegationDispatcher, needs.Dispatcher},
+		{"session_delegation_history", c.SessionDelegationHistory, needs.History},
+	} {
 		switch p := called.peer; {
-		case delegated && p == nil:
-			return fmt.Errorf("%s is required by session_delegation groups or orchestration caller_identity profiles", called.key)
-		case !delegated && p != nil:
+		case called.required && p == nil:
+			return fmt.Errorf("%s is required by service Actions or orchestration caller_identity profiles", called.key)
+		case !called.required && p != nil:
 			return fmt.Errorf("%s is set, but no caller_identity execution profile uses it", called.key)
 		case p != nil:
 			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {

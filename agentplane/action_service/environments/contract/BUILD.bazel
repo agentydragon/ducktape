@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_library(
+    name = "contract",
+    srcs = ["inputs.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract",
+    deps = ["//agentplane/action_service/internal/admission/catalog"],
+)
+
+go_test(
+    name = "contract_test",
+    srcs = ["inputs_test.go"],
+    embed = [":contract"],
+    deps = ["//agentplane/action_service/testing/executortest"],
+)

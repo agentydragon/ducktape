@@ -13,8 +13,7 @@ import yaml
 from python.runfiles import Runfiles
 
 from agentplane.action_service import settings as actions
-from agentplane.action_service.catalog import ActionGroup
-from agentplane.action_service.session_delegation.binding import SessionDelegationExecutorBinding
+from agentplane.action_service.catalog import EXECUTOR_BINDING_BY_GROUP, ActionGroup
 from agentplane.egress.platform_routes import (
     PLATFORM_ROUTES_LISTEN_ADDRESS,
     PlatformRoute,
@@ -97,9 +96,9 @@ async def workload_actions(
                 group: ActionGroup(
                     title=group.title(),
                     description=f"Test {group} caller delegation.",
-                    executor=SessionDelegationExecutorBinding(description="Execute as the caller's Identity."),
+                    executor=binding(description="Execute as the caller's Identity."),
                 )
-                for group in ("environments", "sessions", "history")
+                for group, binding in EXECUTOR_BINDING_BY_GROUP.items()
             },
             session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
             session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),
