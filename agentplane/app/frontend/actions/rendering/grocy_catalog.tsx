@@ -4,14 +4,23 @@ import { z } from "zod";
 
 import { Line } from "../../ui/line";
 import { defineCallPreview, definePreview } from "./entry";
-import { batchError, batchOutcome, displayRef, GrocyReview, grocyRequest, objectLink, reference } from "./grocy_shared";
+import {
+  batchError,
+  batchOutcome,
+  createResult,
+  displayRef,
+  GrocyReview,
+  grocyRequest,
+  listArguments,
+  objectLink,
+  reference,
+} from "./grocy_shared";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview } from "./result_entry";
 
 const id = z.number().int();
 const text = z.string().nullish();
 const named = z.strictObject({ name: z.string(), description: text });
-const listArgs = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const entryRow = z.object({
   id,
   name: z.string(),
@@ -31,15 +40,12 @@ const product = named.extend({
 });
 const location = named.extend({ is_freezer: z.boolean().optional() });
 const quantityUnit = named.extend({ name_plural: z.string(), plural_forms: text });
-const createResult = z.array(
-  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() }), batchError])
-);
 
 function lists(label: string, plural: string, path: string): ActionPresentation {
   return {
     ...grocyRequest(
       label,
-      listArgs,
+      listArguments,
       () => null,
       defineResultPreview(z.array(entryRow), ({ result }) => (
         <Stack gap={4}>
@@ -54,7 +60,7 @@ function lists(label: string, plural: string, path: string): ActionPresentation 
         </Stack>
       ))
     ),
-    compactCardExpands: expandsForRejectedArguments(listArgs),
+    compactCardExpands: expandsForRejectedArguments(listArguments),
   };
 }
 
@@ -131,10 +137,7 @@ function createView<S extends z.ZodType<{ name: string; description?: string | n
           receipt(result, result.length === args.items.length ? args.items.map((item) => item.name) : undefined)}
       </Stack>
     )),
-    outcome: (value) => {
-      const parsed = createResult.safeParse(value);
-      return parsed.success ? batchOutcome(parsed.data) : undefined;
-    },
+    outcome: batchOutcome(createResult),
   };
 }
 

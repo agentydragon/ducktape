@@ -15,6 +15,7 @@ import {
   displayRef,
   GrocyReview,
   type GrocyReferenceKind,
+  listArguments,
   objectLink,
   reference,
   useGrocyReferences,
@@ -25,7 +26,6 @@ import { grocyEntityRenderers } from "./grocy_entities";
 import { grocyShoppingRenderers } from "./grocy_shopping";
 import { grocyStockRenderers } from "./grocy_stock";
 
-const listArguments = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const noArguments = z.strictObject({});
 const namedRow = z.object({ id: z.number().int(), name: z.string() });
 
@@ -503,10 +503,7 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       },
       details: { arguments: edits, pendingPreviewOnly: true, result: editProductReceipt },
       liveCardDecision: { component: ProductEditDecision },
-      outcome: (result) => {
-        const parsed = editProductResult.safeParse(result);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(editProductResult),
     },
   ],
   [
