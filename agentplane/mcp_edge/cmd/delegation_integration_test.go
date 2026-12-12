@@ -4,17 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/inventory"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	edgemigrations "github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -30,8 +25,7 @@ import (
 func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	upstream, _ := newOIDCUpstream(t)
-	policy := policyservice.NewAPIOnly(t, integrationDatabase.Clone(t), externalPolicyNamespace,
-		[]string{peertls.ActionsURI, peertls.MCPEdgeURI}, map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+	policy := externalPolicy(t, ca)
 	caller := policy.CreateIdentityAndWait(t, "delegated-caller")
 	foreign := policy.CreateIdentityAndWait(t, "foreign-owner")
 	policy.SeedDatabasePolicySet(t, "delegate-reads-and-create", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
@@ -53,7 +47,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
 	sessionReader := dispatcherpb.NewSessionDispatcherClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
 
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), integrationDatabase.Clone(t), "",
+	actions := startActionsBinary(t, ca, policy, "sessions", "create",
 		func(settings map[string]any, leaf peertls.Config) {
 			group := func(kind, title string, tools ...string) map[string]any {
 				return map[string]any{
@@ -66,47 +60,15 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 				"sessions":     group("session_dispatcher", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
 				"history":      group("history", "History", "read_turns", "wait_for_turn"),
 			}
-			peer := func(address, uri string) map[string]any {
-				return map[string]any{"target": address, "request_timeout_s": 5, "tls": map[string]string{
-					"ca_file": ca.RootFile, "server_uri": uri, "cert_file": leaf.CertFile,
-					"key_file": leaf.KeyFile, "client_uri": peertls.ActionsURI,
-				}}
-			}
-			settings["environment_service"] = peer(environments, peertls.SandboxControllerURI)
-			settings["session_delegation_dispatcher"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 			// The History executor requires a History address; none of these tools calls it.
-			settings["session_delegation_history"] = peer(dispatcherAddress, peertls.SessionDispatcherURI)
+			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 		})
-	reader := actionpb.NewActionServiceClient(dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
-	waitActionGroupAvailable(t, actions, reader, "sessions", "create")
-	edgeDB := integrationDatabase.Clone(t)
-	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
-		t.Fatal(err)
-	}
-	edgeURL, rpcAddress, _ := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
-	session, _, _ := connectExternal(t, ca, edgeURL, rpcAddress, upstream, caller)
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Log(actions.outputText())
-		}
-	})
+	session, _, _ := connectExternal(t, ca, policy, actions.address, upstream, caller)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
-	// Wait for the connection's policy watch before checking which direct tools it exposes.
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		view := callToolJSON(t, session, "get_action_policy", map[string]any{"include_fields": []string{"synced", "auto_approve_if"}})
-		rules, _ := view["auto_approve_if"].([]any)
-		if view["synced"] == true && len(rules) == 1 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("delegation policy was not ready: %v", view)
-		case <-ticker.C:
-		}
-	}
+	waitForAutoApproval(t, ctx, session, "")
 
 	catalog, err := session.ListTools(ctx, nil)
 	if err != nil {
