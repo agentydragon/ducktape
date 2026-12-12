@@ -68,8 +68,6 @@ py_test(
     deps = [
         ":tool_filter",
         "//:conftest",
-        "@pypi//fastmcp_slim",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
@@ -113,10 +111,9 @@ py_test(
     srcs = ["test_proxy.py"],
     deps = [
         ":config",
-        ":proxy",
+        ":server",
         ":tool_filter",
         "//:conftest",
-        "//mcp_infra/authentik_auth:config",
         "//mcp_infra/testing:remote_server",
         "@pypi//fastmcp_slim",
         "@pypi//pydantic",
