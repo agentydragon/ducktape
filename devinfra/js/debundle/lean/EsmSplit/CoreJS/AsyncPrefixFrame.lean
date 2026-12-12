@@ -30,9 +30,6 @@ theorem allocate_reachFrame {r R cells A} (prototype : Addr) (root : A (.obj pro
   subst node
   exact root
 
-private theorem pureResult (value : Val) (s : State W) : (pure value : M W Val) s = .ok value s :=
-  rfl
-
 /-- Settlement only replaces the one internal slot. It keeps all other objects,
 the bindings, the current allocation region, and the world and output of the body. -/
 theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v : Val}
