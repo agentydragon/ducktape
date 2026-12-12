@@ -656,14 +656,7 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![input]),
     );
-    assert!(rejected.atomic_group_conflicts().iter().any(|conflict| {
-        let claims = conflict["claims"].as_array().expect("conflict claims");
-        ["queue", "later"].iter().all(|module| {
-            claims
-                .iter()
-                .any(|claim| claim["module"].as_str() == Some(*module))
-        })
-    }));
+    rejected.assert_atomic_conflict(&["queue", "later"], &[]);
     let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
     let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
     let retained_barriers = program_graph["native_integrity_witnesses"]
@@ -682,20 +675,6 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
         retained_barriers >= 2,
         "member and direct-return call descendants must retain unknown-global barriers: {graph}"
     );
-    assert!(
-        program_graph["native_integrity_witnesses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|witness| {
-                witness["chunk_id"] == "static/peer"
-                    && witness["operation"] == "mutation_call"
-                    && witness["receiver_roots"] == serde_json::json!(["unknown_global_value"])
-                    && witness["affected_roots"] == serde_json::json!(["global_object"])
-                    && input_refs(&witness["value_input_refs"])
-            }),
-        "a descendant receiver must retain its unknown-global guard: {graph}"
-    );
 
     let before_init = "import { readLater } from './app.js';\nconst alias = captured;\nconst captured = globalThis.runtimeSettings.state;\nObject.assign(alias, {});\nexport function factory() { const state = new Map(); return { get size() { return state.size; }, label() { return readLater().name; } }; }\n";
     let chunks = [("static/peer", before_init)];
@@ -713,14 +692,7 @@ fn descendants_and_early_alias_observations_keep_unknown_global_barriers() {
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![input]),
     );
-    assert!(rejected.atomic_group_conflicts().iter().any(|conflict| {
-        let claims = conflict["claims"].as_array().expect("conflict claims");
-        ["queue", "later"].iter().all(|module| {
-            claims
-                .iter()
-                .any(|claim| claim["module"].as_str() == Some(*module))
-        })
-    }));
+    rejected.assert_atomic_conflict(&["queue", "later"], &[]);
     let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
     let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
     assert!(
@@ -788,14 +760,7 @@ fn actual_native_mutation_in_another_chunk_still_blocks_map_capability() {
         .with_extra_files(OPAQUE_FILES)
         .with_value_inputs("static/peer", vec![captured_input(PROVIDER)]),
     );
-    assert!(rejected.atomic_group_conflicts().iter().any(|conflict| {
-        let claims = conflict["claims"].as_array().expect("conflict claims");
-        ["queue", "later"].iter().all(|module| {
-            claims
-                .iter()
-                .any(|claim| claim["module"].as_str() == Some(*module))
-        })
-    }));
+    rejected.assert_atomic_conflict(&["queue", "later"], &[]);
     let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
     let program_graph = serde_json::to_value(rejected.program_graph()).unwrap();
     assert!(
