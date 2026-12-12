@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -324,25 +325,34 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	backend := ca.Connect(t, address, peertls.AppURI, peertls.EgressProxyURI)
 	requireAdminOnly(t, backend)
 
-	secured := ca.Connect(t, address, workloads.runnerURI, peertls.EgressProxyURI)
-	response, err := egressrulespb.NewEgressRulesClient(secured).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
-	if err != nil || response.GetIdentity().GetName() != workloads.agent.Name || response.GetSubject() != nil ||
-		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
-		t.Fatalf("SVID Rules response: %v, %v", response, err)
-	}
-	// An Identity caller is answered with the rules of the bindings naming that Identity.
-	agent := ca.Connect(t, address, workloads.agentURI, peertls.EgressProxyURI)
-	response, err = egressrulespb.NewEgressRulesClient(agent).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
-	if err != nil || response.GetIdentity().GetName() != "test-agent" || response.GetSubject() != nil ||
-		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
-		t.Fatalf("Identity Rules response: %v, %v", response, err)
-	}
+	for _, tc := range []struct{ name, uri string }{
+		{"pod-bound runner", workloads.runnerURI},
+		{"standing credential", workloads.agentURI},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := ca.Connect(t, address, tc.uri, peertls.EgressProxyURI)
+			response, err := egressrulespb.NewEgressRulesClient(conn).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := response.GetIdentity(); got.GetName() != workloads.agent.Name || got.GetUid() != workloads.agent.UID || response.GetSubject() != nil {
+				t.Fatalf("rules caller: %v, want Identity %v", response, workloads.agent)
+			}
+			policies := response.GetPolicies()
+			if len(policies) != 1 || policies[0].GetName() != rulesPolicyName || len(policies[0].GetRules()) != 1 ||
+				!slices.Equal(policies[0].GetRules()[0].GetHosts(), []string{rulesHost}) {
+				t.Fatalf("rules from Identity binding: %v", policies)
+			}
 
-	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("workload SVID admin access: %v, want Unauthenticated", err)
-	}
-	if _, err := egressadminpb.NewEgressAdminClient(secured).GetHealth(metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("SVID plus admin bearer: %v, want Unauthenticated", err)
+			adminClient := egressadminpb.NewEgressAdminClient(conn)
+			if _, err := adminClient.GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("workload SVID admin access: %v, want Unauthenticated", err)
+			}
+			withToken := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken)
+			if _, err := adminClient.GetHealth(withToken, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("SVID plus admin bearer: %v, want Unauthenticated", err)
+			}
+		})
 	}
 	plain, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -361,6 +371,8 @@ const (
 	runnerCredentialID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	agentCredentialID  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	testPolicyNS       = "test-policy"
+	rulesPolicyName    = "test-agent-egress"
+	rulesHost          = "api.test.invalid"
 )
 
 // identityRulesIndex grants testAgent one policy and the runner's ServiceAccount none.
@@ -368,16 +380,16 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
 	index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: "test-agent-egress"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: rulesPolicyName},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: resources.EgressRuleType, Hosts: []string{"api.test.invalid"}},
+			{Type: resources.EgressRuleType, Hosts: []string{rulesHost}},
 		}},
 	})
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: "test-agent"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name}},
-			PolicySets: []string{"test-agent-egress"},
+			PolicySets: []string{rulesPolicyName},
 		},
 	})
 	return index
@@ -411,7 +423,7 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 	}
 	policies.RegisterWorkload(t, record)
 	agentURI := policies.RegisterStandingWorkload(t, testAgent, workloadid.ID{
-		Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID,
+		Namespace: "test-ns", Name: testAgent.Name, CredentialID: agentCredentialID,
 	})
 	return rulesWorkloads{
 		resolver:  policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()),
