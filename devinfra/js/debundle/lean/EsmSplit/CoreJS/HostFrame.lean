@@ -266,19 +266,29 @@ private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
   · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   · exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_arrayBrand {r R cells A} (away : Away r R A)
+    (depth : Nat) {a : Addr} (ha : A (.obj a)) :
+    ReachFrame G r R cells A (SafeVal A) (arrayBrand depth a : M W Val) := by
+  induction depth generalizing a with
+  | zero =>
+    unfold arrayBrand
+    exact (reachFrame_getNonProxyObj away ha).bind fun _ _ =>
+      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  | succ depth ih =>
+    unfold arrayBrand
+    apply (reachFrame_proxyOf away (.obj a) (safeVal_obj.2 ha)).bind
+    intro slot hs
+    cases slot with
+    | some p => exact ih (hs p rfl).1
+    | none =>
+      exact (reachFrame_getNonProxyObj away ha).bind fun _ _ =>
+        reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+
 theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Val)
     (safe : SafeVal A argument) :
     ReachFrame G r R cells A (SafeVal A) (arrayIsArray argument : M W Val) := by
   cases argument <;> simp only [arrayIsArray]
-  case obj a =>
-    apply (reachFrame_proxyOf away (.obj a) safe).bind
-    intro proxy permitted
-    have target : A (.obj ((proxy.map (·.target)).getD a)) := by
-      cases proxy with
-      | none => exact safeVal_obj.1 safe
-      | some p => exact (permitted p rfl).1
-    exact (reachFrame_getNonProxyObj away target).bind fun _ _ =>
-      reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+  case obj a => exact reachFrame_arrayBrand away 2 (safeVal_obj.1 safe)
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 

@@ -38,14 +38,19 @@ def constructArray (args : List Val) : M W Val :=
     else
       throwErr .range "invalid array length"
 
-/-- [IsArray](https://tc39.es/ecma262/#sec-isarray) follows a Proxy's target without
-looking up any handler traps. CoreJS constructs live proxies with non-Proxy targets,
-so one target lookup reaches the array brand. The host owns opaque proxies and
-their revocation state. -/
+/-- Follow live Proxy slots without consulting any handler. At the bound
+require an ordinary target, so a deeper chain never reports a false brand. -/
+def arrayBrand : Nat → Addr → M W Val
+  | 0, a => do return .bool (← getNonProxyObj a).array
+  | depth + 1, a => do
+    match ← inspectProxy (.obj a) with
+    | some proxy => arrayBrand depth proxy.target
+    | none => return .bool (← getNonProxyObj a).array
+
+/-- [IsArray](https://tc39.es/ecma262/#sec-isarray) covers the two Proxy
+layers constructible in CoreJS. Opaque proxies belong to the host. -/
 def arrayIsArray : Val → M W Val
-  | .obj a => do
-    let proxy ← inspectProxy (.obj a)
-    return .bool (← getNonProxyObj (proxy.map (·.target) |>.getD a)).array
+  | .obj a => arrayBrand 2 a
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
