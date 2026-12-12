@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
 
@@ -121,7 +122,7 @@ func TestAFailedClaimIsRetriedWithoutAnotherWakeup(t *testing.T) {
 	query := impatient.Query()
 	query.Set("lock_timeout", "100ms")
 	impatient.RawQuery = query.Encode()
-	db := open(t, impatient.String())
+	db := postgres.Open(t, impatient.String())
 	run(t, store.New(db), &executor{step: succeed}, testTiming(), nil)
 
 	f.awaitCount(t, 1, lockWaiters)

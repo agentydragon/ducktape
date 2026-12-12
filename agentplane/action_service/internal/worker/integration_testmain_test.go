@@ -47,17 +47,11 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	url := integrationDatabase.Clone(t)
-	db := open(t, url)
+	db := postgres.Open(t, url)
 	return fixture{
 		store: store.New(db), db: db, url: url,
 		updates: testwakeups.ListenWakeups(t, url, store.UpdatesChannel)[store.UpdatesChannel],
 	}
-}
-
-func open(t *testing.T, url string) *sql.DB {
-	t.Helper()
-	db := postgres.Open(t, url)
-	return db
 }
 
 // dispatches is how a deployment wakes the worker: the store's dispatch notifications.
@@ -118,11 +112,6 @@ func (f fixture) pending(t *testing.T) []uuid.UUID {
 	return pending
 }
 
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	return postgres.Count(t, f.db, query, args...)
-}
-
 // lock takes the row lock the query names in a transaction of its own, so what wants it next queues behind it, and
 // returns the commit that lets it through.
 func (f fixture) lock(t *testing.T, query string, args ...any) (release func()) {
@@ -158,7 +147,7 @@ const lockWaiters = `SELECT count(*) FROM pg_stat_activity WHERE datname = curre
 func (f fixture) awaitCount(t *testing.T, n int, query string, args ...any) {
 	t.Helper()
 	eventually.Within(t, awaitBound, func() (bool, string) {
-		count := f.count(t, query, args...)
+		count := postgres.Count(t, f.db, query, args...)
 		return count == n, fmt.Sprintf("%q counts %d, want %d", query, count, n)
 	})
 }
