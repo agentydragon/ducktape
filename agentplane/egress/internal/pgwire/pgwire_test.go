@@ -103,13 +103,13 @@ func testServeConn(t *testing.T, directTLS bool) {
 
 	// Send the first post-auth message in the same TLS write as the final SCRAM frame.
 	payload := []byte{0, 0xff, 0x80, 0, 'a'}
-	clientConn, frontend := connectAndStartSCRAMMode(t, proxyAddress, roots, proxySNI, directTLS)
+	clientConn := startTLS(t, dialProxy(t, proxyAddress), roots, directTLS)
+	frontend := sendStartup(t, clientConn, nil)
 	if err := finishSCRAM(t, clientConn, frontend, clientPassword, &pgproto3.Bind{
 		ParameterFormatCodes: []int16{1}, Parameters: [][]byte{payload},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	defer clientConn.Close()
 	backendKey, statuses := readStartupComplete(t, frontend)
 	if backendKey.ProcessID != clientBackendPID || backendKey.SecretKey != clientBackendSecret {
 		t.Fatalf("client received backend key %+v, want mapped key %d/%d", backendKey, clientBackendPID, clientBackendSecret)
@@ -189,8 +189,8 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	}, nil)
 	defer proxy.Close()
 
-	clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
-	defer clientConn.Close()
+	clientConn := startTLS(t, dialProxy(t, proxyAddress), roots, false)
+	frontend := sendStartup(t, clientConn, nil)
 	// Finish SCRAM with the supplied placeholder. The proxy must reject it
 	// before calling AfterAuthentication or opening the upstream socket.
 	err := finishSCRAM(t, clientConn, frontend, clientPassword)
@@ -225,32 +225,7 @@ func TestServeConnRejectsProtocol32WithoutDowngrading(t *testing.T) {
 	}, nil)
 	defer proxy.Close()
 
-	raw, err := net.DialTimeout("tcp", proxyAddress, 2*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	if err := raw.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	sslRequest, err := (&pgproto3.SSLRequest{}).Encode(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeAll(raw, sslRequest); err != nil {
-		t.Fatal(err)
-	}
-	var response [1]byte
-	if _, err := raw.Read(response[:]); err != nil {
-		t.Fatal(err)
-	}
-	if response[0] != 'S' {
-		t.Fatalf("SSLRequest response = %q, want S", response[0])
-	}
-	clientTLS := tls.Client(raw, &tls.Config{ServerName: proxySNI, RootCAs: roots, MinVersion: tls.VersionTLS12})
-	if err := clientTLS.Handshake(); err != nil {
-		t.Fatal(err)
-	}
+	clientTLS := startTLS(t, dialProxy(t, proxyAddress), roots, false)
 	if err := writeAll(clientTLS, []byte{0, 0, 0, 8, 0, 3, 0, 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -285,13 +260,8 @@ func TestServeConnRejectsReplicationBeforeAuthorization(t *testing.T) {
 				called = true
 				return nil, errUnauthorized
 			}, nil)
-			raw, err := net.DialTimeout("tcp", address, 2*time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer raw.Close()
-			_ = raw.SetDeadline(time.Now().Add(3 * time.Second))
-			_, frontend := startSCRAMWithParams(t, raw, roots, proxySNI, false, map[string]string{"replication": mode})
+			conn := startTLS(t, dialProxy(t, address), roots, false)
+			frontend := sendStartup(t, conn, map[string]string{"replication": mode})
 			message, err := frontend.Receive()
 			fatal, ok := message.(*pgproto3.ErrorResponse)
 			if err != nil || !ok || fatal.Code != "0A000" {
@@ -328,8 +298,8 @@ func TestStartupDeadlineIncludesReadyForQueryWrite(t *testing.T) {
 				}, nil
 			}, nil, Options{HandshakeTimeout: time.Second})
 	}()
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
-	secured, frontend := startSCRAMWithParams(t, client, roots, proxySNI, false, nil)
+	secured := startTLS(t, client, roots, false)
+	frontend := sendStartup(t, secured, nil)
 	if err := finishSCRAM(t, secured, frontend, clientPassword); err != nil {
 		t.Fatal(err)
 	}
@@ -506,8 +476,8 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			}, nil, timeout)
 			defer proxy.Close()
 
-			clientConn, frontend := connectAndStartSCRAM(t, proxyAddress, roots, proxySNI)
-			defer clientConn.Close()
+			clientConn := startTLS(t, dialProxy(t, proxyAddress), roots, false)
+			frontend := sendStartup(t, clientConn, nil)
 			if err := finishSCRAM(t, clientConn, frontend, clientPassword); err != nil {
 				t.Fatalf("client SCRAM failed before upstream failure: %v", err)
 			}
@@ -600,24 +570,21 @@ func startProxyWithHandshakeTimeout(t *testing.T, certificate tls.Certificate, c
 	return server, listener.Addr().String()
 }
 
-func connectAndStartSCRAM(t *testing.T, address string, roots *x509.CertPool, serverName string) (*tls.Conn, *pgproto3.Frontend) {
-	return connectAndStartSCRAMMode(t, address, roots, serverName, false)
-}
-
-func connectAndStartSCRAMMode(t *testing.T, address string, roots *x509.CertPool, serverName string, directTLS bool) (*tls.Conn, *pgproto3.Frontend) {
+func dialProxy(t *testing.T, address string) net.Conn {
 	t.Helper()
 	raw, err := net.DialTimeout("tcp", address, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = raw.Close() })
+	return raw
+}
+
+func startTLS(t *testing.T, raw net.Conn, roots *x509.CertPool, directTLS bool) *tls.Conn {
+	t.Helper()
 	if err := raw.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	return startSCRAMWithParams(t, raw, roots, serverName, directTLS, nil)
-}
-
-func startSCRAMWithParams(t *testing.T, raw net.Conn, roots *x509.CertPool, serverName string, directTLS bool, extra map[string]string) (*tls.Conn, *pgproto3.Frontend) {
-	t.Helper()
 	if !directTLS {
 		sslRequest, err := (&pgproto3.SSLRequest{}).Encode(nil)
 		if err != nil {
@@ -634,7 +601,7 @@ func startSCRAMWithParams(t *testing.T, raw net.Conn, roots *x509.CertPool, serv
 			t.Fatalf("SSLRequest response = %q, want S", response[0])
 		}
 	}
-	tlsConfig := &tls.Config{ServerName: serverName, RootCAs: roots, MinVersion: tls.VersionTLS12}
+	tlsConfig := &tls.Config{ServerName: proxySNI, RootCAs: roots, MinVersion: tls.VersionTLS12}
 	if directTLS {
 		tlsConfig.NextProtos = []string{"postgresql"}
 	}
@@ -645,6 +612,11 @@ func startSCRAMWithParams(t *testing.T, raw net.Conn, roots *x509.CertPool, serv
 	if directTLS && conn.ConnectionState().NegotiatedProtocol != "postgresql" {
 		t.Fatalf("direct TLS ALPN = %q, want postgresql", conn.ConnectionState().NegotiatedProtocol)
 	}
+	return conn
+}
+
+func sendStartup(t *testing.T, conn *tls.Conn, extra map[string]string) *pgproto3.Frontend {
+	t.Helper()
 	frontend := pgproto3.NewFrontend(conn, conn)
 	frontend.SetMaxBodyLen(maxAuthenticationMessageBytes)
 	startup := &pgproto3.StartupMessage{
@@ -665,7 +637,7 @@ func startSCRAMWithParams(t *testing.T, raw net.Conn, roots *x509.CertPool, serv
 	if err := writeAll(conn, encoded); err != nil {
 		t.Fatal(err)
 	}
-	return conn, frontend
+	return frontend
 }
 
 func finishSCRAM(t *testing.T, conn *tls.Conn, frontend *pgproto3.Frontend, password string, following ...pgproto3.FrontendMessage) error {
