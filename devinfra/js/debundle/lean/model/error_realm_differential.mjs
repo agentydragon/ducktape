@@ -43,6 +43,27 @@ function aliasWrite() {
     Error.stackTraceLimit = saved;
   }
 }
+function rethrow(value) {
+  try {
+    throw value;
+  } catch (caught) {
+    throw caught;
+  }
+}
+const originalError = Error("same payload");
+let escapedError;
+try {
+  rethrow(originalError);
+} catch (caught) {
+  escapedError = caught;
+}
+const samePayloadError = Error("same payload");
+const rethrowIdentity = [
+  escapedError === originalError,
+  escapedError !== samePayloadError,
+  escapedError.message === "same payload",
+  samePayloadError.message === "same payload",
+];
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,
@@ -70,8 +91,10 @@ const node = [
   aliasWrite(),
   invalidHeritage("Error"),
   invalidHeritage("DOMException"),
+  ...rethrowIdentity,
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
-assert(node.slice(0, -2).every((result) => result === "true"));
-assert.deepEqual(node.slice(-2), ["TypeError", "TypeError"]);
+assert(node.slice(0, -6).every((result) => result === "true"));
+assert.deepEqual(node.slice(-6, -4), ["TypeError", "TypeError"]);
+assert.deepEqual(node.slice(-4), ["true", "true", "true", "true"]);
