@@ -24,7 +24,7 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     await expect(group.locator(".agentplane-thread-list-state-icon[data-status='historical']")).to_have_count(1)
     await expect(group.get_by_role("link")).to_have_count(0)
     await expect(row.get_by_role("button", name="Archive Read-only thread")).to_be_enabled()
-    await view.capture(name="historical_thread_row", target=group)
+    await view.capture(name="historical_thread_row", target=page.locator("#app"))
 
     await row.locator(".agentplane-thread-list-row-name").click()
     await expect(page.get_by_role("textbox", name="Thread name")).to_have_value("Read-only thread")
