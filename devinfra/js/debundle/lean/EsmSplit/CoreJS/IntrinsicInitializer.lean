@@ -1,12 +1,16 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ClassInitializer
-import EsmSplit.CoreJS.FreezeInitializer
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LiteralValue
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.RecordInitializer
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ClassInitializer
+public import EsmSplit.CoreJS.FreezeInitializer
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.RecordInitializer
+
+public section
 
 /-! A checked intrinsic initializer allocates in its running region. Its
 ambient reads are stable and effect-free under the given host promises. -/
@@ -15,7 +19,7 @@ namespace CoreJS
 
 namespace CollectionKind
 
-def newExpr (k : CollectionKind) : Expr :=
+@[expose] def newExpr (k : CollectionKind) : Expr :=
   .new (.prim (.globalRef k.global) []) []
 
 private theorem constructEmpty (k : CollectionKind) (fallback : M w Val) :
@@ -54,7 +58,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
 
 /-- The same linked declaration with the constructor lookup discharged at its
 entry state. Keep the region, lexical binding, and declaration kind. -/
-def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
+@[expose] def allocDecl (k : CollectionKind) (env : Env) (id : Nat) (kind : DeclKind) (name : Name) : M w Flow :=
   inRegion id do
     let value ← (alloc (collectionObject k) >>= fun a => pure (.obj a))
     if kind == .var then writeVar env name value else initVar env name value
@@ -71,7 +75,7 @@ theorem runDeclAt (k : CollectionKind) (s : State w)
 /-- Replay a direct empty collection declaration as a local allocation only if
 the caller can establish the read at this site. Other units run normally.
 A recognized constructor with no witness is an error, not a generic fallback. -/
-def replayStep {w : World} (n : Nat)
+@[expose] def replayStep {w : World} (n : Nat)
     (native? : (k : CollectionKind) → (t : w.σ) → Option
       (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
     (u : LinkedUnit) (s : State w) : Except String

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
 
 /-! A checked pivot preserves uncaught exceptions as well as normal outcomes,
 given that it completes from every state its frame allows between units: the
@@ -398,7 +402,7 @@ theorem trans (ab : AgreeAbove observe promises ready a b) (bc : AgreeAbove obse
 
 end AgreeAbove
 
-private abbrev Effects (w : World) := Array String × Host w × (HeapNode → Option (Obj ⊕ Binding))
+abbrev Effects (w : World) := Array String × Host w × (HeapNode → Option (Obj ⊕ Binding))
 
 /-- Normal results agree at every fuel and uncaught exceptions agree above some bound. -/
 def RunsAgree (promises : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Prop :=

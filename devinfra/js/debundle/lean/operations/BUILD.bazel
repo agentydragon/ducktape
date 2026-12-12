@@ -1071,6 +1071,7 @@ lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
+    module_system = True,
     deps = [
         ":operations_schedule_evidence",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",

@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+public section
 
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in
@@ -20,7 +24,7 @@ theorem Access.linkState {w cells A} {s : State World.probe} (access : Access ce
   | cell hc hn => exact .cell (by simpa [CoreJS.LinkedBehavior.linkState, State.cellAt] using hc) hn
 
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
-def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
+@[expose] def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
   ∀ a : Addr, a.region = g → A (.obj a) ∧ A (.cell a)
 
 /-- The window (`pre`, `crossed`) runs inside a closed envelope `A` that

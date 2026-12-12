@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.CellFootprint
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.PrefixProjection
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.ReadyCompletion
+
+public section
 
 /-! Exact adjacent exchanges of primitive and function initializers. Prefix
 projection can prove that a linked read has the same bounded behavior as a
@@ -191,7 +195,7 @@ structure ExchangeRefusal where
 
 instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 
-private abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
+abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
   ∀ w display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after

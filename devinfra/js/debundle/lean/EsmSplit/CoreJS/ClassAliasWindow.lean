@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ClassBindingAccess
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.ThrowPivot
+module
+
+public import EsmSplit.CoreJS.ClassBindingAccess
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ThrowPivot
+
+public section
 
 /-! Carry the outer class binding's value and the closed heap that excludes
 its cell from module instantiation up to and across the retained field call. -/
@@ -167,7 +171,7 @@ private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
     exact ih (fun v hv => h v (List.mem_cons_of_mem _ hv)) ((h u List.mem_cons_self) _ n s mid f hs step) rest
 
 /-- A reading move carries its state invariant for each world and display. -/
-def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
+@[expose] def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
     (reads : List Addr := foreignReads pivot) : Prop :=
   ∀ (w : World) display, ∃ B P,
     ReadWindow (linkState w display ready) pre crossed pivot reads B P ∧

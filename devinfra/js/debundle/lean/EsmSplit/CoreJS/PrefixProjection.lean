@@ -1,17 +1,21 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.ClassParents
-import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.FactoryFrame
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.PropertyReadFootprint
-import EsmSplit.CoreJS.RecordOrigin
-import EsmSplit.CoreJS.SetConstructorFrame
-import EsmSplit.CoreJS.StringInitializer
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.DenseArraySpread
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.FactoryFrame
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.RecordOrigin
+public import EsmSplit.CoreJS.SetConstructorFrame
+public import EsmSplit.CoreJS.StringInitializer
+
+public section
 
 /-! After a schedule check fails, prove selected own reads against the two
 actual linked prefixes. The replacements exist only in the scheduling proof.
@@ -1257,7 +1261,7 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
 private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
   ∀ c ∈ bases, ClassBinding c s
 
-private def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
+def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
   match factory with
   | none => True
   | some f => f.Holds s
