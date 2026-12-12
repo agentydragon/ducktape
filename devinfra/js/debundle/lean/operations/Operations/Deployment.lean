@@ -290,6 +290,9 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let navigator ← optionalField "deployment" json "navigator" parseNavigator
   let features ← optionalField "deployment" json "features" parseFeatures
   let window := { features.getD {} with origin, devicePixelRatioBits, navigator := navigator.getD {} }
+  for (key, present) in window.windowPresence do
+    unless window.premises.allowsWindowPresence key present do
+      throw s!"features.windowPresence.{key}: conflicts with the deployed Window value"
   let dom ← optionalField "deployment" json "dom" (parseDom window)
   let dom := dom.getD {}
   let startup ← optionalField "deployment" json "startup" (parseStartup window dom)

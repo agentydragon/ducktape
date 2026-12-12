@@ -60,6 +60,31 @@ function split(deployment, flags = [], sourceText = entry) {
   return { status: run.status, verdict: JSON.parse(run.stdout), out };
 }
 
+test("Window presence must agree with paired numeric global and property reads", () => {
+  const check = (present) => {
+    const features = { windowPresence: { devicePixelRatio: present } };
+    return split(
+      { version: 1, profile: "window", devicePixelRatio: 2, features },
+      [],
+      `
+      const marker = 1;
+      if (("devicePixelRatio" in self) !== ${present}) throw 1;
+      if (typeof devicePixelRatio !== "number" || devicePixelRatio !== 2) throw 2;
+      if (window.devicePixelRatio !== devicePixelRatio) throw 3;
+      export { marker };
+    `
+    );
+  };
+  const consistent = check(true);
+  assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+  assert.equal(consistent.verdict.certificateStartup.candidateCertifiedNormal, true);
+  const { status, verdict, out } = check(false);
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, /features\.windowPresence\.devicePixelRatio/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(existsSync(out), false);
+});
+
 test("the same bundle completes in two configured Windows", () => {
   for (const deployment of [first, second]) {
     const { status, verdict, out } = split(deployment);
