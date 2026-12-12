@@ -181,105 +181,77 @@ class SpendService:
         self, *, estimate_period_id: EstimatePeriodId | None = None, history: _TransactionHistory | None = None
     ) -> SpendView:
         generated_at = datetime.now(UTC)
-        today = self.report_day(generated_at)
+        return SpendView(
+            generated_at=generated_at,
+            cards=await self._read_cards(self.report_day(generated_at), history),
+            spending=await self._read_spending(generated_at, estimate_period_id, history),
+            dashboard_url=self._dashboard_url,
+        )
+
+    async def _read_cards(self, today: date, history: _TransactionHistory | None) -> list[CardView]:
         card_configs = {card.account_id: card for card in self._configuration.cards if card.enabled}
         if not card_configs:
-            return SpendView(
-                generated_at=generated_at,
-                cards=[],
-                spending=await self._read_spending(generated_at, estimate_period_id, history),
-                dashboard_url=self._dashboard_url,
-            )
+            return []
 
         card_sources = transaction_sources(card_configs, self._configuration.account_mappings)
         current_card_sources = [source for source in card_sources if source.before is None]
         missing_card_history: dict[str, list[CoverageGap]] = defaultdict(list)
         async with self._require_read_sessions()() as session:
             account_rows = (await session.execute(select_card_accounts(current_card_sources))).mappings().all()
-            if account_rows:
-                account_ids = {row["account_id"] for row in account_rows}
-                prior_sources = [
-                    source for source in card_sources if source.account_id in account_ids and source.before is not None
-                ]
-                if prior_sources:
-                    prior_accounts = await session.execute(
-                        select_policy_accounts(
-                            [source.plaid_account_id for source in prior_sources], scope=AccountScope.RETAINED
-                        )
-                    )
-                    prior_ids = {row["account_id"] for row in prior_accounts.mappings() if row["type"] == "credit"}
-                    for source in prior_sources:
-                        if source.plaid_account_id not in prior_ids:
-                            missing_card_history[source.account_id].append(
-                                CoverageGap(source.start or date.min, source.before)
-                            )
-                    card_sources = [
-                        source
-                        for source in card_sources
-                        if source.before is None or source.plaid_account_id in prior_ids
-                    ]
-                liability_rows = (
-                    (
-                        await session.execute(
-                            select_statement_snapshots(
-                                [source for source in current_card_sources if source.account_id in account_ids]
-                            )
-                        )
-                    )
-                    .mappings()
-                    .all()
-                )
-                cycle_starts: dict[str, date] = {}
-                for row in liability_rows:
-                    if (cycle_start := _cycle_start(row["last_statement_issue_date"])) is not None:
-                        cycle_starts[row["account_id"]] = cycle_start
-                statement_account_ids = set(cycle_starts)
-                missing_statement_ids = [
-                    row["account_id"] for row in account_rows if row["account_id"] not in cycle_starts
-                ]
-                if missing_statement_ids:
-                    first_transactions = (
-                        (
-                            await session.execute(
-                                select_first_card_transactions(
-                                    [source for source in card_sources if source.account_id in missing_statement_ids],
-                                    today,
-                                )
-                            )
-                        )
-                        .mappings()
-                        .all()
-                    )
-                    cycle_starts.update({row["account_id"]: row["first_date"] for row in first_transactions})
-                counted_accounts = [row for row in account_rows if row["account_id"] in cycle_starts]
-                transaction_rows: Sequence[RowMapping] = ()
-                if counted_accounts:
-                    first_cycle_start = min(cycle_starts[row["account_id"]] for row in counted_accounts)
-                    transaction_rows = (
-                        (
-                            await session.execute(
-                                select_card_transactions(
-                                    [source for source in card_sources if source.account_id in cycle_starts],
-                                    start_date=min(first_cycle_start, today - timedelta(days=29))
-                                    if history is not None
-                                    else first_cycle_start,
-                                    through=today,
-                                    include_history=history is not None,
-                                    include_raw_json=history is not None,
-                                )
-                            )
-                        )
-                        .mappings()
-                        .all()
-                    )
+            if not account_rows:
+                return []
 
-        if not account_rows:
-            return SpendView(
-                generated_at=generated_at,
-                cards=[],
-                spending=await self._read_spending(generated_at, estimate_period_id, history),
-                dashboard_url=self._dashboard_url,
+            account_ids = {row["account_id"] for row in account_rows}
+            prior_sources = [
+                source for source in card_sources if source.account_id in account_ids and source.before is not None
+            ]
+            if prior_sources:
+                prior_accounts = await session.execute(
+                    select_policy_accounts(
+                        [source.plaid_account_id for source in prior_sources], scope=AccountScope.RETAINED
+                    )
+                )
+                prior_ids = {row["account_id"] for row in prior_accounts.mappings() if row["type"] == "credit"}
+                for source in prior_sources:
+                    if source.plaid_account_id not in prior_ids:
+                        missing_card_history[source.account_id].append(
+                            CoverageGap(source.start or date.min, source.before)
+                        )
+                card_sources = [
+                    source for source in card_sources if source.before is None or source.plaid_account_id in prior_ids
+                ]
+
+            liabilities = await session.execute(
+                select_statement_snapshots(
+                    [source for source in current_card_sources if source.account_id in account_ids]
+                )
             )
+            periods: dict[str, StatementCycle | ProvisionalCardPeriod] = {}
+            for row in liabilities.mappings():
+                if (start := _cycle_start(row["last_statement_issue_date"])) is not None:
+                    periods[row["account_id"]] = StatementCycle(start=start, through=today)
+
+            missing_statement_ids = account_ids - periods.keys()
+            if missing_statement_ids:
+                first_transactions = await session.execute(
+                    select_first_card_transactions(
+                        [source for source in card_sources if source.account_id in missing_statement_ids], today
+                    )
+                )
+                for row in first_transactions.mappings():
+                    periods[row["account_id"]] = ProvisionalCardPeriod(start=row["first_date"], through=today)
+
+            transaction_rows: Sequence[RowMapping] = ()
+            if periods:
+                result = await session.execute(
+                    select_card_transactions(
+                        [source for source in card_sources if source.account_id in periods],
+                        start_date=min(period.start for period in periods.values()),
+                        through=today,
+                        include_history=history is not None,
+                    )
+                )
+                transaction_rows = result.mappings().all()
 
         transactions = [Transaction.model_validate(dict(row)) for row in transaction_rows]
         if history is not None:
@@ -302,9 +274,9 @@ class SpendService:
         for account in account_rows:
             account_id = account["account_id"]
             card_config = card_configs[account_id]
-            cycle_start = cycle_starts.get(account_id)
-            if cycle_start is None or any(
-                gap.intersects(cycle_start, today) for gap in missing_card_history.get(account_id, ())
+            period = periods.get(account_id)
+            if period is None or any(
+                gap.intersects(period.start, today) for gap in missing_card_history.get(account_id, ())
             ):
                 cards.append(
                     CardView(
@@ -346,7 +318,7 @@ class SpendService:
                 transaction = entry.transaction
                 key = (account_id, transaction.transaction_id)
                 # Statements intentionally use posting dates, not purchase days.
-                if not cycle_start <= transaction.date <= today:
+                if not period.start <= transaction.date <= period.through:
                     if history is not None:
                         history.statement_decisions[key] = (StatementReason.OUTSIDE_CYCLE, 0)
                     continue
@@ -361,7 +333,7 @@ class SpendService:
 
             spend_minor_units = posted_minor_units + pending_minor_units
             limit_minor_units = card_config.limit_minor_units
-            statement_available = account_id in statement_account_ids
+            statement_available = isinstance(period, StatementCycle)
             spend_percent = (
                 Decimal(spend_minor_units) * Decimal(100) / Decimal(limit_minor_units)
                 if limit_minor_units is not None and statement_available
@@ -387,9 +359,7 @@ class SpendService:
                     institution_name=account["institution_name"],
                     mask=account["mask"],
                     currency=account["currency"],
-                    statement_period=StatementCycle(start=cycle_start, through=today)
-                    if statement_available
-                    else ProvisionalCardPeriod(start=cycle_start, through=today),
+                    statement_period=period,
                     spend_minor_units=spend_minor_units,
                     posted_minor_units=posted_minor_units,
                     pending_minor_units=pending_minor_units,
@@ -400,12 +370,7 @@ class SpendService:
                     last_synced_at=_as_utc(account["last_synced_at"]),
                 )
             )
-        return SpendView(
-            generated_at=generated_at,
-            cards=cards,
-            spending=await self._read_spending(generated_at, estimate_period_id, history),
-            dashboard_url=self._dashboard_url,
-        )
+        return cards
 
     async def read_transactions(self, period: TransactionPeriodId = PeriodId.ROLLING_30D) -> SpendTransactionsView:
         history = _TransactionHistory()
