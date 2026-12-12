@@ -17,7 +17,6 @@ go_library(
         "//agentplane/cli/internal/notifications",
         "//agentplane/cli/internal/session_dispatcher",
         "//agentplane/egress/api/rules:egress_rules_go_proto",
-        "//agentplane/egress/docs",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_protobuf//encoding/protojson",
     ],

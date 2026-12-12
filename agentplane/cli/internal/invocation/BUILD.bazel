@@ -8,6 +8,7 @@ go_library(
         "deadline.go",
         "doc.go",
         "errors.go",
+        "guides.go",
         "invocation.go",
         "output.go",
         "paging.go",
@@ -18,6 +19,7 @@ go_library(
     visibility = ["//agentplane/cli:__subpackages__"],
     deps = [
         "//agentplane/grpc/rpcerrors",
+        "//agentplane/guides",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_genproto_googleapis_rpc//code",
         "@org_golang_google_genproto_googleapis_rpc//errdetails",

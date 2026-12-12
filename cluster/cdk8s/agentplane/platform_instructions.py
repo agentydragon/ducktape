@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from agentplane.session_instructions.platform_instructions import SessionRuntime, render_platform_instructions
-from cluster.cdk8s.agentplane import actions, platform_routes, runner_gateway
+from cluster.cdk8s.agentplane import actions, docs, platform_routes, runner_gateway
 from cluster.cdk8s.agentplane.environment import Environment
 
 
@@ -14,6 +14,7 @@ class ServiceUrls:
     platform_routes: str
     actions: str
     sessions: str
+    docs: str
 
 
 def service_urls(env: Environment, *, egress_host: str = "127.0.0.1") -> ServiceUrls:
@@ -23,6 +24,7 @@ def service_urls(env: Environment, *, egress_host: str = "127.0.0.1") -> Service
         platform_routes=platform_routes.listener_url(host=egress_host),
         actions=f"http://{actions_service.authority}",
         sessions=f"http://{sessions_service.authority}",
+        docs=f"http://{docs.tls_service(env.namespace).authority}",
     )
 
 
@@ -34,6 +36,7 @@ def platform_instructions(env: Environment, *, session_runtime: SessionRuntime, 
         actions_service_url=urls.actions,
         sessions_service_url=urls.sessions,
         environments_service_url=urls.platform_routes,
+        docs_service_url=urls.docs,
         session_runtime=session_runtime,
     )
 
@@ -41,6 +44,7 @@ def platform_instructions(env: Environment, *, session_runtime: SessionRuntime, 
 def agent_cli_environment(urls: ServiceUrls) -> dict[str, str]:
     """Return first-party service URLs; callers configure bearer credentials only when needed."""
     return {
+        "AGENTPLANE_DOCS_URL": urls.docs,
         "AGENTPLANE_ACTIONS_URL": urls.actions,
         "AGENTPLANE_SESSIONS_URL": urls.sessions,
         "AGENTPLANE_ENVIRONMENTS_URL": urls.platform_routes,

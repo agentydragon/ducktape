@@ -276,13 +276,14 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     launcher_legacy = config_map_yaml(staging_manifests, launcher_name, "settings.yaml")
     runner_settings = config_map_yaml(staging_manifests, f"{runner_name}-postgres", "settings.yaml")
     launcher_settings = config_map_yaml(staging_manifests, f"{launcher_name}-postgres", "settings.yaml")
-    assert "postgres_listen_address" not in runner_legacy
-    assert "postgres_listen_address" not in launcher_legacy
-    assert {**runner_legacy, "postgres_listen_address": runner_settings["postgres_listen_address"]} == runner_settings
-    assert {
-        **launcher_legacy,
-        "postgres_listen_address": launcher_settings["postgres_listen_address"],
-    } == launcher_settings
+    for current, legacy in ((runner_settings, runner_legacy), (launcher_settings, launcher_legacy)):
+        routes = current["workload_routes"].copy()
+        docs = next(host for host, route in routes.items() if route["server_uri"] == "spiffe://agentplane/docs")
+        assert routes.pop(docs)["server_only"] is True
+        assert legacy == {
+            **{k: v for k, v in current.items() if k != "postgres_listen_address"},
+            "workload_routes": routes,
+        }
     assert runner_settings["listen_address"] == "127.0.0.1:3128"
     assert launcher_settings["listen_address"] == "0.0.0.0:3128"
     assert runner_settings["postgres_listen_address"] == f"127.0.0.1:{POSTGRES_LISTEN_PORT}"

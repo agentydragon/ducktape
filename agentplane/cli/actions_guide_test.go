@@ -1,60 +1,43 @@
 package cli
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestActionsGuideReadsBundledGuidesWithoutServiceCredentials(t *testing.T) {
-	cases := []struct {
-		name string
-		want []string
-	}{
-		{name: "index", want: []string{"# Agentplane Actions", "`action_lifecycle`", "get_guide(name=\"index\")"}},
-		{name: "session_delegation", want: []string{"# Delegate work to a Session", "agentplane actions submit sessions/create", "get_guide({\"name\":\"recovery\"})"}},
-		{name: "action_lifecycle", want: []string{"# Submit an Action and establish its result", "agentplane actions submit", "An allow decision is not execution success"}},
-		{name: "recovery", want: []string{"# Action recovery and cancellation", "never resubmit", "too_late"}},
-		{name: "kubernetes", want: []string{"# Kubernetes access and temporary grants", "kubectl --server <host> --token <placeholder>", "PolicyBinding"}},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			code, stdout, stderr := invoke(nil, "actions", "guide", test.name)
-			if code != 0 || stderr != "" {
-				t.Fatalf("guide exit=%d stderr=%q", code, stderr)
-			}
-			for _, phrase := range test.want {
-				if !strings.Contains(stdout, phrase) {
-					t.Errorf("guide output lacks %q", phrase)
-				}
-			}
-		})
-	}
+func guideEnv(t *testing.T) map[string]string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/actions/llms.txt", "/actions/recovery.md", "/actions/session_delegation.md", "/actions/action_lifecycle.md", "/actions/kubernetes.md", "/egress/llms.txt", "/egress/credentials.md", "/notifications/inbox_handling.md":
+			_, _ = fmt.Fprintf(w, "# page %s", r.URL.Path)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return map[string]string{"AGENTPLANE_DOCS_URL": server.URL}
 }
 
-func TestActionsGuideDefaultsToIndexAndSupportsJSON(t *testing.T) {
-	code, stdout, stderr := invoke(nil, "actions", "guide")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "# Agentplane Actions") {
+func TestActionsGuideUsesServiceAndSupportsJSON(t *testing.T) {
+	env := guideEnv(t)
+	code, stdout, stderr := invoke(env, "actions", "guide")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "/actions/llms.txt") {
 		t.Fatalf("index exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-
-	code, stdout, stderr = invoke(nil, "--json", "actions", "guide", "recovery")
+	code, stdout, stderr = invoke(env, "--json", "actions", "guide", "recovery")
 	if code != 0 || stderr != "" {
-		t.Fatalf("JSON guide exit=%d stderr=%q", code, stderr)
+		t.Fatalf("JSON exit=%d stderr=%q", code, stderr)
 	}
 	guide := decodeObject(t, stdout)
-	if guide["name"] != "recovery" || !strings.Contains(guide["markdown"].(string), "# Action recovery and cancellation") {
-		t.Fatalf("JSON guide = %#v", guide)
+	if guide["name"] != "recovery" || !strings.Contains(guide["markdown"].(string), "/actions/recovery.md") {
+		t.Fatalf("guide = %#v", guide)
 	}
-}
-
-func TestActionsGuideRejectsUnknownNamesAndAppearsInHelp(t *testing.T) {
-	code, _, stderr := invoke(nil, "actions", "guide", "../secrets")
-	if code != 2 || !strings.Contains(stderr, "unknown Action guide") {
-		t.Fatalf("unknown guide exit=%d stderr=%q", code, stderr)
-	}
-
-	code, stdout, stderr := invoke(nil, "actions", "--help")
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "guide [NAME]") {
-		t.Fatalf("actions help exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	code, _, _ = invoke(env, "actions", "guide", "../secrets")
+	if code != 2 {
+		t.Errorf("unsafe guide exit %d", code)
 	}
 }

@@ -26,8 +26,7 @@ func (a *app) execute(args []string) int { return a.Execute(a.root(), args) }
 
 const rootHelp = `agentplane calls the Action Service, Session Dispatcher and History Service APIs. Notifications and egress rules use gRPC through local sidecar routes.
 The environments group reads the EnvironmentService discovery API. It adds no authority and keeps
-no state. The 'agentplane actions guide' command prints Action workflow guides bundled in this
-image without a service call. Each live group reads its AGENTPLANE_*_URL; when a
+no state. The guide commands read the shared docs service (AGENTPLANE_DOCS_URL). Each live group reads its AGENTPLANE_*_URL; when a
 AGENTPLANE_*_CREDENTIAL is configured, the CLI sends it as bearer metadata. A group fails alone with
 exit 2 when its URL is missing.
 

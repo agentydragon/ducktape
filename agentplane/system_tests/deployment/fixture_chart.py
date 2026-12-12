@@ -126,6 +126,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler_workload,
     command_sandbox,
+    docs,
     egress,
     environment_firecracker,
     environment_guest,
@@ -670,6 +671,7 @@ def add_backend_services(
         if include_history_and_notifications
         else [llm_ingress.service(env.namespace)]
     )
+    docs.Docs(chart, "docs", env, image="git.allegedly.works/ducktape-ci/agentplane-docs-base:unset", placement=None)
     egress.Egress(
         chart,
         "egress",
@@ -688,6 +690,7 @@ def add_backend_services(
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(NAMESPACE),
+            docs.tls_service(env.namespace),
         ],
     )
     notifications_caller = (

@@ -21,9 +21,11 @@ import (
 )
 
 // tools serve Action calls and static guide reads. Action calls reach core with the verified caller's context;
-// guide reads use the edge's embedded documentation and create no Action.
+// guide reads use the documentation service and create no Action.
 type tools struct {
 	core              pb.ActionServiceClient
+	docsURL           string
+	docsTimeout       time.Duration
 	maxWaitSeconds    float64
 	directWaitSeconds float64
 }

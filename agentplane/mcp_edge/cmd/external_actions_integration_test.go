@@ -107,6 +107,10 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if !toolListed(listed.Tools, "remote__echo") {
 		t.Fatalf("tools/list omitted permitted remote__echo: %v", toolNames(listed.Tools))
 	}
+	guide := callToolJSON(t, session, "get_guide", map[string]any{"name": "egress/credentials"})
+	if guide["markdown"] != "# Credentials" {
+		t.Fatalf("unexpected guide: %v", guide)
+	}
 	page := callToolJSON(t, session, "list_actions", map[string]any{"group": "remote", "limit": 20})
 	if !actionListed(page, "remote", "echo") {
 		t.Fatalf("list_actions omitted remote/echo: %v", page)
@@ -549,6 +553,12 @@ func startEdge(
 		t.Fatal(err)
 	}
 	edgeURL := "http://" + httpListener.Addr().String()
+	pages := http.NewServeMux()
+	pages.HandleFunc("GET /egress/credentials.md", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("# Credentials"))
+	})
+	docs := httptest.NewServer(pages)
+	t.Cleanup(docs.Close)
 	c := config{
 		ActionsTLS: &peertls.ClientTLS{
 			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
@@ -558,7 +568,7 @@ func startEdge(
 			Listen: grpcListener.Addr().String(), CertFile: serving.CertFile, KeyFile: serving.KeyFile,
 			ClientCAFile: ca.RootFile,
 		},
-		DatabaseURL: databaseURL, ActionsTarget: actionAddress, PolicyService: policyPeer,
+		DatabaseURL: databaseURL, ActionsTarget: actionAddress, DocsURL: docs.URL, DocsTimeoutSeconds: 10, PolicyService: policyPeer,
 		Host: host, HTTPPort: port,
 		OperatorOIDC: operator.Settings{
 			Issuer: upstream.server.URL, Audience: operatorAudience, JWKSURI: upstream.server.URL + "/jwks",

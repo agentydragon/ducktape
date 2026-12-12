@@ -712,6 +712,7 @@ image_manifest(
             "//agentplane/policy_controller:image",
             "//agentplane/session_dispatcher:image",
             "@postgres_18_minimal_linux_amd64",
+            "@nginx_unprivileged_linux_amd64",
         ]
     } | {
         "//agentplane/system_tests/deployment:environment_tools_no_harness_image": ENVIRONMENT_TOOLS_REFERENCE,
@@ -770,6 +771,7 @@ py_test(
         "//agentplane/system_tests/scenarios:cert_manager_reissue",
         "//agentplane/system_tests/scenarios:egress_native",
         "//agentplane/system_tests/scenarios:workload_trust",
+        "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",

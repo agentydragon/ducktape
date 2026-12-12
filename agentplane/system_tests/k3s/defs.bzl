@@ -81,6 +81,7 @@ PKI_INSTALL_ENV = {key: "$(rlocationpath {})".format(label) for key, label in _P
 # Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORY: a stack removes
 # such images that its manifest does not declare.
 BACKEND_SERVICE_IMAGES = {
+    "@nginx_unprivileged_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-docs-base:unset",
     "//agentplane/action_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-action-service:unset",
     "//agentplane/egress/cmd:image": "git.allegedly.works/ducktape-ci/agentplane-egress-proxy:unset",
     "//agentplane/egress:sidecar_image": "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset",

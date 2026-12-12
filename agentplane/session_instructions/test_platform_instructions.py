@@ -10,6 +10,7 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
         egress_api_url="http://test-egress.invalid",
         actions_service_url="http://test-actions.invalid",
         sessions_service_url="http://test-sessions.invalid",
+        docs_service_url="http://docs:8080",
         environments_service_url="http://test-environments.invalid",
         session_runtime=runtime,
     )
@@ -18,10 +19,10 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     assert "http://test-actions.invalid" in guide
     assert "http://test-sessions.invalid" in guide
     assert "agentplane egress rules" in guide
-    assert "agentplane actions guide [NAME]" in guide
+    assert "agentplane actions guide" in guide
     assert "Notifications HTTP" not in guide
     assert "Notification Service HTTP listener is reserved for the signed GitHub webhook." in guide
-    assert "kubectl --server <host> --token <placeholder>" in guide
+    assert "http://docs:8080/platform.md" in guide
     assert "Runner Gateway" not in guide
     match runtime:
         case SessionRuntime.NATIVE_HARNESS:

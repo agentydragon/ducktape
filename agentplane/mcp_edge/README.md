@@ -49,8 +49,7 @@ HTTP client or execution environment and remains available when the Action catal
 It creates no Action request and grants no authority. The guide is returned as `{name, markdown}`
 in structured content with the same JSON text fallback.
 
-The edge embeds the same [guide assets](../action_service/docs/agents/llms.txt) as the Agentplane CLI.
-Each binary carries its documentation snapshot; use `list_actions`, `get_action` and
+The edge and CLI read the shared docs service; use `list_actions`, `get_action` and
 `get_action_policy` for current operations, schemas and permissions. The MCP initialization
 instructions point to the guide reader, while detailed workflows stay out of standing context.
 
@@ -91,7 +90,7 @@ Tool arguments never name the caller Identity.
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
-endpoint. `policy_service` is required: the PolicyService
+endpoint; `docs_url` is the internal static docs service HTTP base URL, and `docs_timeout_seconds` bounds reads. `policy_service` is required: the PolicyService
 endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and can also present the edge's service
 SVID. When that client certificate is configured, `actions_token_file` must be absent; there is no
 bearer fallback if the certificate is unavailable. Otherwise, `actions_token_file` selects a

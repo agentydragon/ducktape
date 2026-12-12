@@ -58,7 +58,7 @@ holds and the Action succeeded; `10` the deadline passed first (the receipt is o
 denied; `12` failed without a result; `13` cancelled; `14` `execution_unknown`. A script's own exit
 code is in `execution.result` of a `succeeded` Action, so read it there. `agentplane actions --help`
 lists the rest. A short synchronous wait is reasonable for an immediately finishing operation. For approval waits,
-longer execution, or parallel work, use the Notifications service's `/llms.txt` and subscription
+longer execution, or parallel work, use the shared Notification guide `agentplane notifications guide` and subscription
 workflow. You may subscribe immediately. An already-finished Action needs a result read, not a new
 subscription. Notifications replay Action history, so completion between submit and subscribe is
 recoverable. A healthy subscription replaces repeated polling; always inspect the Action's own

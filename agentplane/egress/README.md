@@ -6,7 +6,7 @@ caller's workload SVID over mTLS, decides the request from the `egress` rules of
 one decision is in <../docs/egress_composition.md>. Transport choices and rejected alternatives are in
 <docs/design.md>.
 
-The CLI bundles the [egress guide](docs/agents/llms.txt) and its credential and refusal guide.
+The shared guide service hosts the [egress guide](docs/agents/llms.txt) and its credential and refusal guide, available with `agentplane egress guide`.
 Run `agentplane egress guide` or `agentplane egress guide credentials` inside a Sandbox.
 
 ## PostgreSQL

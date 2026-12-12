@@ -18,7 +18,7 @@ import (
 
 const actionsHelp = `Live commands call the generated ActionService client (AGENTPLANE_ACTIONS_URL; optional AGENTPLANE_ACTIONS_CREDENTIAL bearer).
 
-Read bundled Action workflow guidance with guide [NAME]; it makes no service call. Omit NAME for the
+Read Action workflow guidance from the docs service with guide [NAME]. Omit NAME for the
 index, or choose session_delegation, action_lifecycle, recovery, or kubernetes.
 
 Discover with groups, list, show and policy; submit an Action and follow it with submit --wait, wait,

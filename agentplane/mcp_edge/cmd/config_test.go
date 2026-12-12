@@ -28,6 +28,8 @@ const identityClaimsOffSettings = `identity_claims:
 `
 
 const settingsWithoutPolicyService = `actions_target: actions:8080
+docs_url: http://docs:8080
+docs_timeout_seconds: 10
 actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
   listen: 0.0.0.0:8443
@@ -91,6 +93,8 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 
 func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
+docs_url: http://docs:8080
+docs_timeout_seconds: 10
 actions_token_file: /run/agentplane/action-token/token
 operator_oidc:
   issuer: https://operator.example

@@ -4883,6 +4883,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
+      name: docs
+      namespace: agentplane-staging
+    - apiVersion: apps/v1
+      kind: Deployment
       name: environments
       namespace: agentplane-staging
     - apiVersion: apps/v1
@@ -4928,6 +4932,10 @@ spec:
     - apiVersion: cert-manager.io/v1
       kind: Certificate
       name: app-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: docs-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
