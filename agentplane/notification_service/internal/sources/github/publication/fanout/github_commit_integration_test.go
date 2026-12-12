@@ -11,7 +11,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 
@@ -91,7 +90,7 @@ func commitObservationEntries(t *testing.T, entries []githubtesting.Entry) []git
 	t.Helper()
 	var observations []githubtesting.Entry
 	for _, entry := range entries {
-		if identity, ok := entry.Event.(sourceadapter.GitHubObservationEvent); ok && (identity.Event == githubmodel.EventCheckRun || identity.Event == githubmodel.EventStatus) {
+		if identity, ok := entry.Event.(githubmodel.ObservationEvent); ok && (identity.Event == githubmodel.EventCheckRun || identity.Event == githubmodel.EventStatus) {
 			observations = append(observations, entry)
 		}
 	}
@@ -154,7 +153,7 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 			late := g.followIn(t, "late", source, "late")
 			g.reconcileSubscription(t, late)
 			lateEntries := commitObservationEntries(t, g.entries(t, late.SessionID))
-			if len(lateEntries) != 1 || lateEntries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence != entries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence {
+			if len(lateEntries) != 1 || lateEntries[0].Event.(githubmodel.ObservationEvent).Sequence != entries[0].Event.(githubmodel.ObservationEvent).Sequence {
 				t.Errorf("late fact snapshot = %+v, want same current sequence", lateEntries)
 			}
 		})
@@ -270,7 +269,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 			}
 		}
 		for _, entry := range entries {
-			if event, ok := entry.Event.(sourceadapter.GitHubObservationEvent); ok && event.Event == githubmodel.EventCheckRun {
+			if event, ok := entry.Event.(githubmodel.ObservationEvent); ok && event.Event == githubmodel.EventCheckRun {
 				normalized++
 			}
 		}
@@ -290,7 +289,7 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 			t.Fatal(err)
 		}
 		observations := commitObservationEntries(t, g.entries(t, sub.SessionID))
-		if len(observations) != 1 || observations[0].Event.(sourceadapter.GitHubObservationEvent).Event != githubmodel.EventStatus {
+		if len(observations) != 1 || observations[0].Event.(githubmodel.ObservationEvent).Event != githubmodel.EventStatus {
 			t.Fatalf("generated commit observations = %v, want one status", observations)
 		}
 		for _, entry := range g.mailboxEntries(t) {

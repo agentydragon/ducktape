@@ -230,7 +230,7 @@ func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want the initial conflict observation", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || event.AppID != fixture.AppID || event.RepositoryID != baseRepository || event.PullRequestNumber != 7 || event.Sequence <= 0 {
 		t.Fatalf("event = %#v, want the pull request's synthetic mergeability identity", entries[0].Event)
 	}
@@ -268,7 +268,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	if len(initialEntries) != 1 {
 		t.Fatalf("%d entries after the initial conflict, want its transition", len(initialEntries))
 	}
-	initialEvent, ok := initialEntries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	initialEvent, ok := initialEntries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || initialEvent.Sequence <= 0 {
 		t.Fatalf("initial event identity = %#v, want sequenced transition", initialEntries[0].Event)
 	}
@@ -324,7 +324,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	if len(entries) != 2 {
 		t.Fatalf("%d entries after the matching proof, want conflict and resolution transitions", len(entries))
 	}
-	if event, ok := entries[1].Event.(sourceadapter.GitHubMergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
+	if event, ok := entries[1].Event.(githubmodel.MergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
 		t.Fatalf("resolution event identity = %#v, want sequenced transition", entries[1].Event)
 	}
 	var notice struct {

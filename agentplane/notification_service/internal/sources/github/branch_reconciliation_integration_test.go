@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
@@ -33,7 +32,7 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 		if len(entries) != wantCount {
 			t.Fatalf("got %d entries, want %d", len(entries), wantCount)
 		}
-		identity, ok := entries[len(entries)-1].Event.(sourceadapter.GitHubObservationEvent)
+		identity, ok := entries[len(entries)-1].Event.(githubmodel.ObservationEvent)
 		if !ok || identity.Event != "branch_head" {
 			t.Fatalf("event identity = %#v, want branch-head observation", entries[len(entries)-1].Event)
 		}

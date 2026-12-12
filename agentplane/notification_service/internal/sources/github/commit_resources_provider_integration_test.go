@@ -41,7 +41,7 @@ func TestCheckRunsRepairAMissedWebhookAfterRestartAndSharesTheRead(t *testing.T)
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want the recovered check", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubObservationEvent)
+	event, ok := entries[0].Event.(githubmodel.ObservationEvent)
 	if !ok || event.Event != githubmodel.EventCheckRun || event.RepositoryID != baseRepository || event.Sequence <= 0 {
 		t.Fatalf("event = %#v, want a generated check observation", entries[0].Event)
 	}
@@ -172,7 +172,7 @@ func TestCommitResourcePermissionFailuresAreIndependent(t *testing.T) {
 			}
 			found := false
 			for _, entry := range entries {
-				if event, ok := entry.Event.(sourceadapter.GitHubObservationEvent); ok && event.Event == wantEvent {
+				if event, ok := entry.Event.(githubmodel.ObservationEvent); ok && event.Event == wantEvent {
 					found = true
 				}
 			}

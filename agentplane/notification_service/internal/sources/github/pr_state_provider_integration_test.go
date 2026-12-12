@@ -40,7 +40,7 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want one recovered review", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubObservationEvent)
+	event, ok := entries[0].Event.(githubmodel.ObservationEvent)
 	if !ok || event.Event != githubmodel.EventPullRequestReview || event.Sequence <= 0 {
 		t.Fatalf("identity = %#v, want review observation", entries[0].Event)
 	}
@@ -101,7 +101,7 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 		if len(entries) != i+1 {
 			t.Fatalf("after %s: entries = %d, want %d", state, len(entries), i+1)
 		}
-		if event, ok := entries[i].Event.(sourceadapter.GitHubObservationEvent); !ok || event.Event != githubmodel.EventPullRequest {
+		if event, ok := entries[i].Event.(githubmodel.ObservationEvent); !ok || event.Event != githubmodel.EventPullRequest {
 			t.Fatalf("lifecycle identity = %#v", entries[i].Event)
 		}
 	}

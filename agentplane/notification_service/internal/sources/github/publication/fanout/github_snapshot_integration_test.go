@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -75,7 +74,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 						t.Fatalf("page after %d entries = %d, want %d", delivered, len(page), want)
 					}
 					for _, entry := range page {
-						identity, ok := entry.Event.(sourceadapter.GitHubObservationEvent)
+						identity, ok := entry.Event.(githubmodel.ObservationEvent)
 						if !ok || identity.AppID != g.app || identity.RepositoryID != g.repository || identity.Event != event || identity.Sequence <= sequence {
 							t.Fatalf("observation identity = %+v after sequence %d", entry.Event, sequence)
 						}
@@ -152,7 +151,7 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 			if len(entries) != 1 {
 				t.Fatalf("fenced snapshot entries = %d, want only the accessible snapshot", len(entries))
 			}
-			identity, ok := entries[0].Event.(sourceadapter.GitHubObservationEvent)
+			identity, ok := entries[0].Event.(githubmodel.ObservationEvent)
 			if !ok || identity.AppID != g.app || identity.RepositoryID != g.repository || identity.Event != event {
 				t.Fatalf("accessible snapshot identity = %+v", entries[0].Event)
 			}

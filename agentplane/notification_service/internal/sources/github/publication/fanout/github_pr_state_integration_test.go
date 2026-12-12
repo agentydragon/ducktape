@@ -10,7 +10,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 
@@ -21,7 +20,7 @@ func prStateObservationEntries(t *testing.T, entries []githubtesting.Entry) []gi
 	t.Helper()
 	var observations []githubtesting.Entry
 	for _, entry := range entries {
-		if event, ok := entry.Event.(sourceadapter.GitHubObservationEvent); ok &&
+		if event, ok := entry.Event.(githubmodel.ObservationEvent); ok &&
 			(event.Event == githubmodel.EventPullRequest || event.Event == githubmodel.EventPullRequestReview) {
 			observations = append(observations, entry)
 		}
@@ -128,8 +127,8 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			if len(lateEntries) != 1 {
 				t.Fatalf("late current review snapshot = %d, want one", len(lateEntries))
 			}
-			if got, want := lateEntries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence,
-				entries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence; got != want {
+			if got, want := lateEntries[0].Event.(githubmodel.ObservationEvent).Sequence,
+				entries[0].Event.(githubmodel.ObservationEvent).Sequence; got != want {
 				t.Errorf("late snapshot sequence = %d, want current sequence %d", got, want)
 			}
 		})
@@ -329,7 +328,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	if len(before) != 1 {
 		t.Fatalf("pre-retention mailbox observations = %d, want one", len(before))
 	}
-	sequence := before[0].Event.(sourceadapter.GitHubObservationEvent).Sequence
+	sequence := before[0].Event.(githubmodel.ObservationEvent).Sequence
 	if err := g.coordinator.Cleanup(t.Context(), now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +349,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	late := g.followIn(t, "after-review-retention", source, "late-after-retention")
 	g.reconcileSubscription(t, late)
 	lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
-	if len(lateEntries) != 1 || lateEntries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence != sequence {
+	if len(lateEntries) != 1 || lateEntries[0].Event.(githubmodel.ObservationEvent).Sequence != sequence {
 		t.Errorf("late post-retention snapshots = %+v, want current identity sequence %d", lateEntries, sequence)
 	}
 }

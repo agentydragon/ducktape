@@ -7,7 +7,6 @@ go_library(
     srcs = [
         "authorization.go",
         "due.go",
-        "event_identity.go",
         "status.go",
         "storage.go",
         "subscription.go",

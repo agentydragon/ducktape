@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/google/uuid"
 )
@@ -16,7 +16,7 @@ import (
 // Entry is one event appended to a Session's mailbox.
 type Entry struct {
 	Cursor int64
-	Event  sourceadapter.EventIdentity
+	Event  githubmodel.EventIdentity
 	// Payload is the provider's JSON object for the event.
 	Payload json.RawMessage
 	// SubscriptionIDs are the subscriptions the event matched, in ID order.
@@ -47,7 +47,7 @@ func MailboxEntries(fake *mailboxtesting.Fake, sessionID string) []Entry {
 	return entries
 }
 
-func eventIdentity(key string) sourceadapter.EventIdentity {
+func eventIdentity(key string) githubmodel.EventIdentity {
 	parts := strings.Split(key, ":")
 	number := func(i int) int64 {
 		value, err := strconv.ParseInt(parts[i], 10, 64)
@@ -58,17 +58,17 @@ func eventIdentity(key string) sourceadapter.EventIdentity {
 	}
 	switch parts[0] {
 	case "observation":
-		return sourceadapter.WrapGitHubObservationEvent(githubmodel.ObservationEvent{
+		return githubmodel.ObservationEvent{
 			AppID: number(1), RepositoryID: number(2), Event: githubmodel.EventName(parts[3]), Sequence: number(4),
-		})
+		}
 	case "mergeability":
-		return sourceadapter.WrapGitHubMergeabilityEvent(githubmodel.MergeabilityEvent{
+		return githubmodel.MergeabilityEvent{
 			AppID: number(1), RepositoryID: number(2), PullRequestNumber: number(3), Sequence: number(4),
-		})
+		}
 	case "mergeability_snapshot":
-		return sourceadapter.WrapGitHubMergeabilitySnapshotEvent(githubmodel.MergeabilitySnapshotEvent{
+		return githubmodel.MergeabilitySnapshotEvent{
 			AppID: number(1), RepositoryID: number(2), PullRequestNumber: number(3), Version: number(4),
-		})
+		}
 	default:
 		return nil
 	}
