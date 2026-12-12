@@ -112,10 +112,6 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 
 	ca := peertlstesting.NewCA(t)
 	serverTLS := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-	clientTLS, err := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
 	encodedConfig, err := json.Marshal(processConfig{
@@ -134,24 +130,36 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	process := startNotificationProcess(t, driverConfigPath)
-	connection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(clientTLS))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := connection.Close(); err != nil {
-			t.Errorf("close Notification Service client: %v", err)
+	// Use client-only leaves for every caller and retain the original connection across rotation.
+	connect := func(uri string) notificationspb.NotificationsClient {
+		t.Helper()
+		creds, err := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		connection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(creds))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := connection.Close(); err != nil {
+				t.Errorf("close Notification Service client: %v", err)
+			}
+		})
+		return notificationspb.NewNotificationsClient(connection)
+	}
+	list := func(client notificationspb.NotificationsClient, timeout time.Duration) (*notificationspb.ListSubscriptionsResponse, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), timeout)
+		defer cancel()
+		return client.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+	}
 
-	client := notificationspb.NewNotificationsClient(connection)
+	client := connect(workload.URI)
 	var listed *notificationspb.ListSubscriptionsResponse
 	deadline := time.Now().Add(20 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		callCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-		listed, lastErr = client.ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-		cancel()
+		listed, lastErr = list(client, 2*time.Second)
 		if lastErr == nil {
 			break
 		}
@@ -164,50 +172,36 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	if lastErr != nil {
 		t.Fatalf("ListSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
 	}
-	if len(listed.Subscriptions) != 1 {
-		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row: %+v", len(listed.Subscriptions), listed.Subscriptions)
-	}
-	actual := listed.Subscriptions[0]
-	created := process.ready.Subscription
-	if actual.GetId() != created.ID || actual.GetIdempotencyKey() != created.IdempotencyKey || actual.GetSource().GetActions().GetRequestId() != created.RequestID {
-		t.Fatalf("ListSubscriptions returned row %s (%q, %q), want owned row %s (%q, %q)",
-			actual.GetId(), actual.GetIdempotencyKey(), actual.GetSource().GetActions().GetRequestId(),
-			created.ID, created.IdempotencyKey, created.RequestID)
-	}
+	process.ready.Subscription.checkListed(t, listed)
 
-	unknownTLS, err := ca.IssueWithUsage(t, "spiffe://agentplane/notification-process-test/unknown-owner/not-a-record", x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: processWorkloadCredentialID}).URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknownConnection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(unknownTLS))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unknownConnection.Close()
-	callCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	_, err = notificationspb.NewNotificationsClient(unknownConnection).ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.Unauthenticated {
+	if _, err := list(connect(unknown), 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("an unrecorded trusted SVID got %v, want Unauthenticated", err)
 	}
 
 	rotatedURI := workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
-	_, err = client.ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.Unauthenticated {
+	if _, err := list(client, 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("rotated workload credential still accepted its old SVID: %v", err)
 	}
-	rotatedTLS, err := ca.IssueWithUsage(t, rotatedURI, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.NotificationsURI)
+	rotated, err := list(connect(rotatedURI), 5*time.Second)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListSubscriptions with the rotated SVID: %v", err)
 	}
-	rotatedConnection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(rotatedTLS))
-	if err != nil {
-		t.Fatal(err)
+	process.ready.Subscription.checkListed(t, rotated)
+}
+
+func (want seededSubscription) checkListed(t *testing.T, listed *notificationspb.ListSubscriptionsResponse) {
+	t.Helper()
+	if len(listed.GetSubscriptions()) != 1 {
+		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row", len(listed.GetSubscriptions()))
 	}
-	defer rotatedConnection.Close()
-	rotated, err := notificationspb.NewNotificationsClient(rotatedConnection).ListSubscriptions(callCtx, &notificationspb.ListSubscriptionsRequest{})
-	if err != nil || len(rotated.GetSubscriptions()) != 1 || rotated.GetSubscriptions()[0].GetId() != created.ID {
-		t.Fatalf("rotated SVID did not read its owned subscription: %v, %v", rotated, err)
+	row := listed.GetSubscriptions()[0]
+	got := seededSubscription{ID: row.GetId(), IdempotencyKey: row.GetIdempotencyKey(), RequestID: row.GetSource().GetActions().GetRequestId()}
+	if got != want {
+		t.Fatalf("ListSubscriptions returned %+v, want owned row %+v", got, want)
 	}
 }
 
