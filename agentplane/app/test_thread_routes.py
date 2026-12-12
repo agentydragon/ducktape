@@ -80,8 +80,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     assert opened.status_code == 201, opened.text
     assert opened.json()["sessionId"] == str(session_id)
 
-    await accepted_session(session_dispatcher, session_id)
-    accepted = await session_dispatcher.get_session(str(session_id))
+    accepted = await accepted_session(session_dispatcher, session_id)
     assert accepted.session_id == str(session_id)
     assert accepted.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
     assert accepted.placement == spec.placement

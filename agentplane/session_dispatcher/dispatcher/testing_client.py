@@ -8,7 +8,7 @@ from uuid import UUID
 import grpc
 from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.grpc.calls import call_unary, dial
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
@@ -80,19 +80,16 @@ class SessionDispatcherClient:
         return target.uid
 
 
-async def accepted_session(dispatcher: SessionDispatcherClient, session_id: UUID) -> None:
-    """Return once the placement owner has accepted the Session."""
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
-        with attempt:
-            response = await dispatcher.unary(
-                dispatcher.stub.GetSession, session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
-            )
-            assert (
-                response.session.status.materialization
-                == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-            ), response.session
+@retry(stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError))
+async def accepted_session(
+    dispatcher: SessionDispatcherClient, session_id: UUID | str
+) -> session_dispatcher_pb2.Session:
+    """Return the Session observed as accepted by its placement owner."""
+    session = await dispatcher.get_session(str(session_id))
+    assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED, (
+        session
+    )
+    return session
 
 
 async def admitted(
