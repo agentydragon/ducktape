@@ -38,7 +38,7 @@ func Sessions(t *testing.T, namespace string, objects client.WithWatch, policy *
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), []string{peertls.SessionsURI}, nil, nil, nil, []string{peertls.SessionsURI})
+	methods, err := environmentservice.Callers{Readers: []string{peertls.SessionsURI}, WakeExecutors: []string{peertls.SessionsURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

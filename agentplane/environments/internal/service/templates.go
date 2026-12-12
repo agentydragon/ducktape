@@ -22,19 +22,6 @@ import (
 
 const maxTemplateKeyLength = 200
 
-var templateMethods = []string{
-	environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName,
-	environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName,
-}
-
-// WithTemplateWriters admits the services that manage templates, such as the Crossplane provider applying their
-// declarations.
-func WithTemplateWriters(methods auth.Methods, writers []string) (auth.Methods, error) {
-	return methods.WithServiceCallers(templateMethods, writers)
-}
-
 // templateWriter is the store an admitted template writer writes, and the writer's SPIFFE ID.
 func (s *Service) templateWriter(ctx context.Context, name string) (*recordstore.Store, string, error) {
 	admission, err := auth.Admitted(ctx)

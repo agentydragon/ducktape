@@ -225,7 +225,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
+	methods, err := Callers{Readers: []string{peertls.CentralSamplerURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

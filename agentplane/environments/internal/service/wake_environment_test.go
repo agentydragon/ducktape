@@ -34,7 +34,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), nil, nil, nil, nil, []string{peertls.SessionsURI})
+	methods, err := environmentservice.Callers{WakeExecutors: []string{peertls.SessionsURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

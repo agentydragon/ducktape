@@ -9,6 +9,7 @@ go_library(
         "diagnostics.go",
         "guest_resources.go",
         "management.go",
+        "methods.go",
         "resources.go",
         "service.go",
         "templates.go",

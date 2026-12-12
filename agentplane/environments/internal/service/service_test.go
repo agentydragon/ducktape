@@ -176,9 +176,13 @@ func serveDiscoveryWithDelegation(
 	return serveDiscoveryWithOptions(t, newPolicy(t, objects), objects, catalog, delegatedMethods, nil)
 }
 
+func fixtureCallers() Callers {
+	return Callers{Readers: []string{peertls.ActionsURI, peertls.NotificationsURI}, Managers: []string{peertls.ActionsURI}, Launchers: []string{peertls.RuntimeProxyURI}}
+}
+
 func fixtureMethods(t *testing.T) auth.Methods {
 	t.Helper()
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.ActionsURI, peertls.NotificationsURI}, []string{peertls.ActionsURI}, []string{peertls.RuntimeProxyURI}, nil, nil)
+	methods, err := fixtureCallers().Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +506,11 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				t.Fatal(err)
 			}
 			svids := policyFixture.SVIDResolver(t, []string{discoveryNamespace}, identities)
-			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, Methods(svids), func(server *grpc.Server) {
+			methods, err := Callers{}.Methods(svids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection := grpcmethods.ServeTLS(t, peertls.SandboxControllerURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, uri)
 			rpc := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, uri))

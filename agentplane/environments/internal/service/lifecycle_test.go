@@ -180,7 +180,7 @@ func serveEnvironmentService(
 	identityDelegation bool,
 ) grpc.ClientConnInterface {
 	t.Helper()
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), nil, nil, nil, []string{peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI}, nil)
+	methods, err := environmentservice.Callers{Operators: []string{peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
