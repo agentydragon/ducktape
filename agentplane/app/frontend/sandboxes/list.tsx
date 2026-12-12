@@ -80,7 +80,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
   const { identities, error: identityError } = useIdentities();
-  const [identityOverride, setIdentityOverride] = useState<string | null>(null);
+  const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
     wake_on_send: false,
     idle_suspend_after_seconds: null,
@@ -110,10 +110,18 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const suggestedIdentity = identityNames.includes(sandboxName)
     ? placeholderSandboxName(sandboxName, takenNames)
     : sandboxName;
-  const identityInput = identityOverride ?? suggestedIdentity;
+  const identityInput = identityOverride?.name ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
-  const existing = identityNames.includes(identityName);
+  const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
+  const selectedIdentityUid = identityOverride?.uid;
+  const existing = !!currentIdentity || !!selectedIdentityUid;
+  const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
   const nameError = sandboxNameError(sandboxName);
+
+  function pickIdentity(name: string): void {
+    const uid = identities?.find((item) => item.identity?.name === name)?.identity?.uid;
+    setIdentityOverride({ name, uid });
+  }
 
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
   function pickPreset(preset: SandboxPreset | null): void {
@@ -179,9 +187,11 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   }
 
   async function create(): Promise<void> {
+    if (identityChanged) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
       identity: identityName,
+      identityUid: selectedIdentityUid,
       template: form.template,
       inboxTags: form.inbox_tags,
       bootstrap: form.bootstrap,
@@ -304,8 +314,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             data={identityNames}
             value={identityInput}
             placeholder={suggestedIdentity}
-            onChange={setIdentityOverride}
-            error={identityError}
+            onChange={pickIdentity}
+            onOptionSubmit={pickIdentity}
+            error={identityError ?? (identityChanged ? "Choose the current Identity again." : undefined)}
             description={
               identities === null
                 ? "Checking identities…"
@@ -335,6 +346,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             !form.template ||
             identities === null ||
             identityError !== null ||
+            identityChanged ||
             (!form.name && live.snapshot === null)
           }
         >
