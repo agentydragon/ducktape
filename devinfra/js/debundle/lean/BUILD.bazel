@@ -1263,7 +1263,17 @@ lean_library(
     name = "corejs_runtime_web_window_environment",
     srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean"],
     module_system = True,
-    deps = [":corejs_host_premises"],
+    deps = [
+        ":corejs_host_premises",
+        ":corejs_runtime_operators",
+    ],
+)
+
+lean_proof_test(
+    name = "window_presence_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.Web.Window.Environment"],
+    required_theorems = ["CoreJS.HostPremises.numericWindowGlobal"],
+    deps = [":corejs_runtime_web_window_environment"],
 )
 
 lean_library(
