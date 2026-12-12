@@ -336,10 +336,13 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	policy.CreateIdentityAndWait(t, "target-agent")
 	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
+	request := resumeRequest(testSandboxUID, 4)
+	request.Target.Namespace = ""
 	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		delegatedContextFor(t, caller), resumeRequest(testSandboxUID, 4),
+		delegatedContextFor(t, caller), request,
 	)
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
+		response.GetTarget().GetNamespace() != testNamespace ||
 		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
 		t.Fatalf("granted foreign resume = %+v, %v", response, err)
 	}

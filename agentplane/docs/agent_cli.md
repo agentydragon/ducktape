@@ -54,8 +54,8 @@ group, so another service joins as one more group under them.
 | `history get-session-summary SESSION_ID`                                                                                                                                                          | `HistoryService.GetSessionSummary`                                |
 | `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                             | `HistoryService.ReadSessionEvents`                                |
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                   | `EnvironmentService.ListEnvironments`                             |
-| `environments get {NAME \| NAMESPACE NAME UID}`                                                                                                                                                   | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`     |
-| `environments resume NAMESPACE NAME UID --resume-token TOKEN`                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                            |
+| `environments get {NAME \| [NAMESPACE] NAME UID}`                                                                                                                                                 | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`     |
+| `environments resume [NAMESPACE] NAME UID --resume-token TOKEN`                                                                                                                                   | `EnvironmentService.ResumeEnvironment`                            |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                          | `Notifications.CreateSubscription`                                |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                                                           | `Notifications.CreateSubscription` from protobuf JSON             |
 | `notifications inbox get SESSION_ID`                                                                                                                                                              | `SessionDispatcher.GetMailboxStatus`                              |
@@ -73,12 +73,12 @@ Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--
 
 `environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
 `AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
-`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get NAMESPACE NAME UID`
-to refresh that exact Sandbox even if its name is later reused. Both forms report current readiness and
-resume eligibility. Use the fresh descriptor's
-`resume_eligibility`, `wake_generation`, and opaque `resume_token` before calling
-`resume` with the exact namespace/name/UID. The token is a precondition, not authority; the backend
-rechecks current caller policy and state. `REQUESTED` means desired running state was accepted, not
+`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get NAME UID`
+to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
+`resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
+`resume NAME UID`. The exact-target forms also accept the existing leading namespace. The token
+checks the observed generation, and the backend independently checks current caller policy.
+`REQUESTED` means desired running state was accepted, not
 readiness. Follow with another `get` to refresh observed readiness before issuing new work. The CLI
 does not retry a resume mutation; an uncertain reply exits `14` (`execution_unknown`) so the caller
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.

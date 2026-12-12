@@ -459,12 +459,18 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	}
 	objects.forget(t, sandboxName)
 	objects.record(t, sandboxObject(replacementSandboxUID))
-	if _, err := rpc.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: first.GetTarget()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("exact read after replacement = %v, want NotFound", err)
+	exact := &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{Name: sandboxName, Uid: first.GetTarget().GetUid()}}
+	if _, err := rpc.GetEnvironment(ctx, exact); status.Code(err) != codes.NotFound {
+		t.Fatalf("exact read without namespace after replacement = %v, want NotFound", err)
 	}
 	second, err := rpc.GetEnvironmentByName(ctx, request)
 	if err != nil || second.GetTarget().GetUid() != replacementSandboxUID {
 		t.Fatalf("lookup after replacement = %v, %v; want UID %s", second, err, replacementSandboxUID)
+	}
+	exact.Target.Uid = replacementSandboxUID
+	got, err := rpc.GetEnvironment(ctx, exact)
+	if err != nil || !proto.Equal(got.GetTarget(), second.GetTarget()) {
+		t.Fatalf("exact read without namespace = %v, %v; want %v", got, err, second.GetTarget())
 	}
 }
 
@@ -1095,7 +1101,6 @@ func TestDiscoveryValidatesLimitsPageTokensAndExactHandles(t *testing.T) {
 		nil,
 		{Namespace: discoveryNamespace, Name: sandboxName},
 		{Namespace: discoveryNamespace, Uid: sandboxUID},
-		{Name: sandboxName, Uid: sandboxUID},
 	} {
 		if _, err := rpc.GetEnvironment(serviceContext(t, peertls.NotificationsURI), &environmentpb.GetEnvironmentRequest{Target: target}); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("target %+v error = %v, want InvalidArgument", target, err)

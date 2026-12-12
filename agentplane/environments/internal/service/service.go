@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -216,6 +217,10 @@ func WithServiceCallers(
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
+	if target := request.GetTarget(); target != nil && target.GetNamespace() == "" {
+		request = proto.CloneOf(request)
+		request.Target.Namespace = s.namespace
+	}
 	return s.lifecycle.ResumeEnvironment(ctx, request)
 }
 
@@ -424,10 +429,11 @@ func (s *Service) GetEnvironmentByName(ctx context.Context, request *environment
 }
 
 func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
-	if _, err := s.GetEnvironment(ctx, request); err != nil {
+	descriptor, err := s.GetEnvironment(ctx, request)
+	if err != nil {
 		return nil, err
 	}
-	target := request.GetTarget()
+	target := descriptor.GetTarget()
 	if s.workloadInspector == nil {
 		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
@@ -455,10 +461,10 @@ func (s *Service) getEnvironment(
 	identity environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, string, error) {
 	target := request.GetTarget()
-	if target == nil || target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" {
-		return nil, "", status.Error(codes.InvalidArgument, "complete target handle is required")
+	if target.GetName() == "" || target.GetUid() == "" {
+		return nil, "", status.Error(codes.InvalidArgument, "environment name and UID are required")
 	}
-	if target.GetNamespace() != s.namespace {
+	if target.GetNamespace() != "" && target.GetNamespace() != s.namespace {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
 	}
 	return s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
