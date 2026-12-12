@@ -17,6 +17,7 @@ from devinfra.x.branch_inventory.cleanup import (
     preview,
     validate_plan,
 )
+from testing.git_repo import git, init_git_repo, ref_oid
 
 
 def test_preview_selects_only_owner_policy_and_preserves_closed_pr_evidence() -> None:
@@ -257,26 +258,27 @@ def test_plan_rejects_default_duplicate_and_foreign_repository() -> None:
         validate_plan({**plan, "local_cleanup": None}, "owner/repo", "devel")
 
 
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
-
-
-def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+@pytest.fixture
+def source(tmp_path: Path) -> Path:
     source = tmp_path / "source"
     source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
+    init_git_repo(source, branch="devel")
     (source / "file").write_text("one")
     git(source, "add", "file")
     git(source, "commit", "-m", "first")
-    first = git(source, "rev-parse", "HEAD")
+    return source
+
+
+def test_delete_uses_sha_lease_with_real_git_remote(
+    source: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    first = ref_oid(source)
     bare = tmp_path / "remote.git"
     git(source, "init", "--bare", str(bare))
     git(source, "push", str(bare), "HEAD:refs/heads/topic", "HEAD:refs/heads/other")
     (source / "file").write_text("two")
     git(source, "commit", "-am", "second")
-    second = git(source, "rev-parse", "HEAD")
+    second = ref_oid(source)
     git(source, "push", str(bare), "HEAD:refs/heads/topic")
     remote = GitHubRemote("owner/repo", str(bare), source, "refs/branch-inventory/test")
     with pytest.raises(subprocess.CalledProcessError):
@@ -288,16 +290,8 @@ def test_delete_uses_sha_lease_with_real_git_remote(tmp_path: Path, capfd: pytes
     assert remote.live_heads() == {}
 
 
-def test_batch_cleans_only_reviewed_matching_local_branches(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
-    (source / "file").write_text("one")
-    git(source, "add", "file")
-    git(source, "commit", "-m", "first")
-    sha = git(source, "rev-parse", "HEAD")
+def test_batch_cleans_only_reviewed_matching_local_branches(source: Path, tmp_path: Path) -> None:
+    sha = ref_oid(source)
     names = ("matching", "locally-moved", "unselected", "active", "recreated")
     for name in names:
         git(source, "branch", name)
@@ -332,16 +326,8 @@ def test_batch_cleans_only_reviewed_matching_local_branches(tmp_path: Path) -> N
     assert "matching" not in local.snapshot()
 
 
-def test_local_cleanup_matches_sha_and_preserves_checked_out_and_moved_branches(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
-    (source / "file").write_text("one")
-    git(source, "add", "file")
-    git(source, "commit", "-m", "first")
-    sha = git(source, "rev-parse", "HEAD")
+def test_local_cleanup_matches_sha_and_preserves_checked_out_and_moved_branches(source: Path, tmp_path: Path) -> None:
+    sha = ref_oid(source)
     git(source, "branch", "matching")
     git(source, "branch", "moved")
     git(source, "symbolic-ref", "refs/heads/alias", "refs/heads/moved")
@@ -357,20 +343,12 @@ def test_local_cleanup_matches_sha_and_preserves_checked_out_and_moved_branches(
     assert {"held", "moved", "devel"} <= local.snapshot().keys()
 
 
-def test_local_cleanup_uses_a_compare_and_delete_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
-    (source / "file").write_text("one")
-    git(source, "add", "file")
-    git(source, "commit", "-m", "first")
-    sha = git(source, "rev-parse", "HEAD")
+def test_local_cleanup_uses_a_compare_and_delete_guard(source: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = ref_oid(source)
     git(source, "branch", "race")
     (source / "file").write_text("two")
     git(source, "commit", "-am", "second")
-    new_sha = git(source, "rev-parse", "HEAD")
+    new_sha = ref_oid(source)
     local = LocalBranches(source, "devel")
     snapshot = local.snapshot
     calls = 0
@@ -385,19 +363,11 @@ def test_local_cleanup_uses_a_compare_and_delete_guard(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(local, "snapshot", move_after_read)
     assert local.delete_matching("race", sha) == "moved"
-    assert git(source, "rev-parse", "refs/heads/race") == new_sha
+    assert ref_oid(source, "refs/heads/race") == new_sha
 
 
-def test_local_cleanup_runs_only_after_verified_remote_deletion(tmp_path: Path) -> None:
-    source = tmp_path / "source"
-    source.mkdir()
-    git(source, "init", "-b", "devel")
-    git(source, "config", "user.email", "test@example.com")
-    git(source, "config", "user.name", "Test")
-    (source / "file").write_text("one")
-    git(source, "add", "file")
-    git(source, "commit", "-m", "first")
-    sha = git(source, "rev-parse", "HEAD")
+def test_local_cleanup_runs_only_after_verified_remote_deletion(source: Path, tmp_path: Path) -> None:
+    sha = ref_oid(source)
     git(source, "branch", "good")
     git(source, "branch", "active")
     git(source, "branch", "later")
