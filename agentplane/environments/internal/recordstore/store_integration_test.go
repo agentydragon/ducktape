@@ -72,3 +72,55 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 		t.Fatal(err)
 	}
 }
+
+func TestTemplatePinMigrationPreservesLegacyRowsAndFencesReuse(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := testSandbox("test-existing", firstUID, testTemplate, "1")
+	existing.Spec.Bootstrap = "before\x00after"
+	put(t, store, existing)
+	missing := testSandbox("test-missing", secondUID, "test-absent", "2")
+	put(t, store, missing)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, existing); got.Spec.TemplateUID != original.UID.String() || got.Spec.Bootstrap != existing.Spec.Bootstrap || got.ResourceVersion != "1" {
+		t.Fatalf("migrated Sandbox = %+v", got)
+	}
+	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTemplate(ctx, missing.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// An overlapping replica creates without supplying the typed UID and updates the whole document.
+	overlap := testSandbox("test-overlap", thirdUID, successor.Name, "3")
+	put(t, store, overlap)
+	postgres.Exec(t, db, `UPDATE sandbox_record SET object=$2
+		WHERE uid=$1`, existing.UID, `{"spec":{"template":"test-template","running":false}}`)
+	for _, want := range []struct {
+		sandbox *sandboxapi.Sandbox
+		uid     string
+	}{{existing, original.UID.String()}, {missing, ""}, {overlap, successor.UID.String()}} {
+		if got := get(t, store, want.sandbox).Spec.TemplateUID; got != want.uid {
+			t.Errorf("template pin for %s = %q, want %q", want.sandbox.Name, got, want.uid)
+		}
+	}
+}

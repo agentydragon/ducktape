@@ -70,6 +70,11 @@ func (s *Store) Template(ctx context.Context, name string) (Template, error) {
 	return readTemplate(ctx, s.db, name)
 }
 
+// TemplateByUID reads the live template of the referenced incarnation.
+func (s *Store) TemplateByUID(ctx context.Context, uid string) (Template, error) {
+	return scanTemplate(s.db.QueryRowContext(ctx, `SELECT name, uid, spec FROM environment_template WHERE uid = $1`, uid))
+}
+
 // TemplateNames returns the names of all templates, sorted.
 func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT name FROM environment_template ORDER BY name`)

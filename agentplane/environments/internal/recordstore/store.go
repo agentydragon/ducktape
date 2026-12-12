@@ -116,15 +116,16 @@ func (s *Store) Close() error {
 func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
 	var object []byte
 	var version string
-	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text FROM sandbox_record
-		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version)
+	var templateUID sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text FROM sandbox_record
+		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return decode(object, version)
+	return decode(object, version, templateUID.String)
 }
 
 // List returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
@@ -133,7 +134,7 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
-	query := `SELECT object, resource_version::text FROM sandbox_record WHERE namespace = $1 AND name > $2 ORDER BY name`
+	query := `SELECT object, resource_version::text, template_uid::text FROM sandbox_record WHERE namespace = $1 AND name > $2 ORDER BY name`
 	args := []any{namespace, after}
 	if limit > 0 {
 		// One more than asked tells whether more follow.
@@ -148,10 +149,11 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	for rows.Next() {
 		var object []byte
 		var version string
-		if err := rows.Scan(&object, &version); err != nil {
+		var templateUID sql.NullString
+		if err := rows.Scan(&object, &version, &templateUID); err != nil {
 			return nil, "", err
 		}
-		sandbox, err := decode(object, version)
+		sandbox, err := decode(object, version, templateUID.String)
 		if err != nil {
 			return nil, "", err
 		}
@@ -179,11 +181,12 @@ func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	return json.Marshal(stored)
 }
 
-func decode(object []byte, version string) (*sandboxapi.Sandbox, error) {
+func decode(object []byte, version, templateUID string) (*sandboxapi.Sandbox, error) {
 	var sandbox sandboxapi.Sandbox
 	if err := json.Unmarshal(object, &sandbox); err != nil {
 		return nil, fmt.Errorf("decode a recorded Sandbox: %w", err)
 	}
 	sandbox.ResourceVersion = version
+	sandbox.Spec.TemplateUID = templateUID
 	return &sandbox, nil
 }
