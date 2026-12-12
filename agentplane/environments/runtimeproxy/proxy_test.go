@@ -184,13 +184,25 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatalf("caller outside the Runtime proxy allowlist was accepted: %v", err)
 	}
 
-	staleContext := metadata.NewOutgoingContext(context.WithValue(t.Context(), serviceConnectionKey{}, peertls.AppURI), metadata.Pairs(
-		environmentruntimeclient.SandboxMetadataKey, testSandbox,
-		environmentruntimeclient.SandboxNamespaceMetadataKey, f.namespace,
-		environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid",
-		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, f.namespace,
-		environmentruntimeclient.SandboxOwnerNameMetadataKey, testSandbox,
-	))
+	caller := f.callerContext(peertls.AppURI)
+	headers, _ := metadata.FromOutgoingContext(caller)
+	for key, original := range headers {
+		for _, values := range [][]string{nil, {""}, {original[0], original[0]}} {
+			invalid := headers.Copy()
+			delete(invalid, key)
+			invalid.Set(key, values...)
+			ctx := metadata.NewOutgoingContext(caller, invalid)
+			if _, err := client.GetStatus(ctx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("GetStatus with %s = %q: %v, want InvalidArgument", key, values, err)
+			}
+		}
+	}
+	if got := runtime.calls.Load(); got != 2 {
+		t.Fatalf("malformed Sandbox identity reached Runtime, got %d total calls", got)
+	}
+
+	headers.Set(environmentruntimeclient.SandboxUIDMetadataKey, "replaced-sandbox-uid")
+	staleContext := metadata.NewOutgoingContext(caller, headers)
 	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
 		t.Fatalf("proxy accepted a stale Sandbox UID: %v", err)
 	}

@@ -16,13 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-var identityMetadataKeys = []string{
-	environmentruntimeclient.SandboxNamespaceMetadataKey,
-	environmentruntimeclient.SandboxUIDMetadataKey,
-	environmentruntimeclient.SandboxOwnerNamespaceMetadataKey,
-	environmentruntimeclient.SandboxOwnerNameMetadataKey,
-}
-
 type environmentRuntimeProxy struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
 	server *Server
@@ -31,34 +24,30 @@ type environmentRuntimeProxy struct {
 // connection is this replica's authenticated Runtime connection for the Sandbox the call names. Server.Methods
 // admitted the caller.
 func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
-	metadata, _ := metadata.FromIncomingContext(ctx)
-	names := metadata.Get(environmentruntimeclient.SandboxMetadataKey)
-	if len(names) != 1 || names[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "exactly one %s header is required", environmentruntimeclient.SandboxMetadataKey)
+	md, _ := metadata.FromIncomingContext(ctx)
+	target := &identitypb.EnvironmentTarget{}
+	owner := &identitypb.ServiceAccount{}
+	for _, field := range []struct {
+		key   string
+		value *string
+	}{
+		{environmentruntimeclient.SandboxMetadataKey, &target.Name},
+		{environmentruntimeclient.SandboxNamespaceMetadataKey, &target.Namespace},
+		{environmentruntimeclient.SandboxUIDMetadataKey, &target.Uid},
+		{environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, &owner.Namespace},
+		{environmentruntimeclient.SandboxOwnerNameMetadataKey, &owner.Name},
+	} {
+		values := md.Get(field.key)
+		if len(values) != 1 || values[0] == "" {
+			return nil, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", field.key)
+		}
+		*field.value = values[0]
 	}
-	expectedIncarnationUIDs := metadata.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
+	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
-	values := make(map[string][]string, len(identityMetadataKeys))
-	for _, key := range identityMetadataKeys {
-		values[key] = metadata.Get(key)
-	}
-	for _, key := range identityMetadataKeys {
-		if len(values[key]) != 1 || values[key][0] == "" {
-			return nil, status.Error(codes.InvalidArgument, "Sandbox UID and owner headers must each appear exactly once")
-		}
-	}
-	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{
-			Namespace: values[environmentruntimeclient.SandboxNamespaceMetadataKey][0],
-			Name:      names[0], Uid: values[environmentruntimeclient.SandboxUIDMetadataKey][0],
-		},
-		Owner: &identitypb.ServiceAccount{
-			Namespace: values[environmentruntimeclient.SandboxOwnerNamespaceMetadataKey][0],
-			Name:      values[environmentruntimeclient.SandboxOwnerNameMetadataKey][0],
-		},
-	}, writes, allowSuspending)
+	view, err := g.sandboxes.destination(ctx, &identitypb.SandboxDestination{Target: target, Owner: owner}, writes, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)
