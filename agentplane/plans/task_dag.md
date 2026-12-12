@@ -4141,24 +4141,37 @@ attribution and foreign-Identity denial. Keep recipient authorization separate.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
-**Unscheduled decision, raised by the operator 2026-11-26.** Direction: PolicyBindings name only
-Identities. Today three other shapes remain:
+**Direction reaffirmed by the operator, 2026-12-12.** Retire ServiceAccount subjects in
+Agentplane PolicyBindings and policy queries once their remaining uses have migrated.
+Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC grants.
+A Sandbox can own a grant or scope a rule independently of which Identity receives it.
 
-- **Existing Sandbox-owned operator grants** remain revocable. New operator grants target the Identity.
-  Whether an Identity can have a lifetime tied to a Sandbox is a separate [ownership and teardown decision](identity_ownership.md).
-- **Launcher grants** (`orchestration_v1`, `<sandbox>.launcher`): a Sandbox-owned PolicySet whose rules are
-  pinned to that Sandbox's UID, bound to the launcher as a ServiceAccount or an Identity.
-- **ServiceAccount subjects** (`Subject{namespace, name}`): ServiceAccount callers and the
-  `WatchPolicyBindings` `subject` selector.
+**What still has an effect (source audit, 2026-12-12).** The
+[Policy Controller](../policy_controller/internal/controller/controller.go) expands Kubernetes
+rules on a ServiceAccount binding into RoleBindings or ClusterRoleBindings. Expiry or deletion
+revokes those grants. Simply changing the subject to an Identity would lose them. The ordinary
+[egress proxy](../egress/internal/proxy/gate.go) and
+[Action admission gate](../action_service/internal/admission/grpcgate/gate.go) use the authenticated
+Identity. Inspecting rules for a ServiceAccount does not establish that a workload can use them.
+The six PolicyBindings in the checked-in staging chart all target Identities. That inventory
+excludes runtime-created bindings.
 
-What exactly replaces each is TBD. Inventory first: every writer and reader of each shape, its live
-staging objects, and what a caller loses if the shape goes. Then decide per shape: an Identity grant
-with an expiry or owner, a rule scoped by Sandbox or Session instead of a subject, or drop it. Remaining
-ServiceAccount callers need an Identity first (`STANDING_WORKLOAD_IDENTITY`). Coordinate the launcher
-grant with `ORCHESTRATION_V1_BACKEND_GRANTS` and `SESSION_ACCESS_GROUPING_DESIGN`, and the owner/lifetime
-question with `RECORD_COLOCATION_DESIGN`.
-**Exit:** operator decision per shape, recorded with the inventory; implementation and contract nodes
-follow from it.
+1. Inventory live ServiceAccount subjects, writers and consumers, including the legacy
+   [launcher branch](../action_service/orchestration_v1/launch.go), Sandbox-owned operator grants,
+   mixed-mode staging catalogs and experimental proxy code. Distinguish retained receipt data
+   from active authorization. Keep existing grants revocable.
+2. For each required Kubernetes grant, migrate to a ServiceAccountGrant with KubernetesRoleSets
+   and verify the intended Identity can act as that account. Check permissions and revocation
+   before removing the old binding. Migrate any remaining workload callers to Identities.
+3. Stop new ServiceAccount-subject writes. Once readers and writers have rolled and live usage
+   is zero, retire the PolicyBinding subject shape, `WatchPolicyBindings.subject`, the ServiceAccount
+   selectors on `GetActionPolicy` and `WatchActionPolicy`, and their App fallbacks. Remove obsolete
+   catalog branches, joins and fixtures. Reserve removed protobuf fields and preserve historical
+   attribution.
+
+**Exit:** only Identities receive Agentplane policy. Test fresh install, upgrade, expiry,
+revocation and same-name replacement. Coordinate grant lifetimes with
+`ORCHESTRATION_V1_BACKEND_GRANTS`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 
@@ -4280,19 +4293,12 @@ expected Identity.
 
 ### `ACTION_POLICY_IDENTITY_SUBJECT` — read an Identity's effective Action policy
 
-**Unscheduled decision, found 2026-11-26 in the same audit.** `GetActionPolicyRequest.subject` and
-`/upstream/actions/v1/action-policy:watch` accept only a ServiceAccount
-(`action_service/api/contracts/action_service.proto`), so the Policies tab's Action policy section
-(`actions/policy.tsx`, `ActionPolicyWatch`) has no Identity subject to request. The Policies tab
-shows Identity bindings and reserves the effective Action policy section for ServiceAccounts.
-
-**Question for review:** does reading an Identity's policy follow the ServiceAccount form's
-authorization? Recommendation: yes, one rule for both subject kinds, since the policy is derived from the
-same bindings. Alternatives: operator-only reads, or the Identity form for callers' own policy only.
-Coordinate with `POLICY_SUBJECTS_IDENTITY_ONLY`: if ServiceAccount subjects retire, the ServiceAccount
-form leaves after the Identity form lands. **Exit:** decision recorded; the Action Service contract and
-[SPEC](../action_service/SPEC.md) accept an Identity subject, and the Policies tab shows an Identity
-Sandbox's effective Action policy.
+**In progress, 2026-12-12.** Let an admitted caller select an exact Identity by name and UID
+on `GetActionPolicy` and `WatchActionPolicy`. Apply the same read authority and operator-only
+diagnostics as for explicit ServiceAccount reads. Preserve omitted-subject self reads.
+Expose the effective rules in evaluation order on the Identity page and the Sandbox Identity
+tab. A replaced Identity must never inherit a stale watch. Roll Action Service before the App.
+Track removal of the ServiceAccount form under `POLICY_SUBJECTS_IDENTITY_ONLY`.
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
