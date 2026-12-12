@@ -13,7 +13,7 @@ import httpx
 import pytest
 from google.protobuf import json_format
 from more_itertools import one
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
@@ -33,7 +33,7 @@ from agentplane.system_tests.driver.operator_login import (
     OperatorCredentials,
     follow_dex_authorization,
 )
-from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyBindingPresentError, PolicyObjects
+from agentplane.system_tests.driver.policy_objects import PolicyBindingPresentError, PolicyObjects, policy_sync_attempts
 from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
@@ -105,12 +105,7 @@ async def operator_links_oauth_mcp_server(
 async def _wait_unbound(agent: ScriptedAgent, identity_name: str, binding_name: str) -> None:
     """Until the Identity caller's own Action policy no longer includes `binding_name`."""
     with tracer.start_as_current_span("system_test.mcp.policy_unbound"):
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(POLICY_SYNC_SECONDS),
-            wait=wait_fixed(1),
-            retry=retry_if_exception_type(PolicyBindingPresentError),
-            reraise=True,
-        ):
+        async for attempt in policy_sync_attempts(PolicyBindingPresentError):
             with attempt:
                 policy = await agent.read_action_policy()
                 assert policy.identity.name == identity_name
