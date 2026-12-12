@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"maps"
-	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -61,7 +60,7 @@ func TestEveryRPCAdmitsOnlyItsCallers(t *testing.T) {
 					want = codes.Unimplemented
 				case operatorCaller:
 					want = codes.PermissionDenied
-					if slices.Contains(operatorReaderMethods(), method.Name) {
+					if method.Name == notificationspb.Notifications_WatchSubscriptions_FullMethodName {
 						want = codes.Unimplemented
 					}
 				}
