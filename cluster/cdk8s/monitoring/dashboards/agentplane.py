@@ -209,8 +209,8 @@ def build_dashboard() -> dashboard.Dashboard:
             14 + offset,
             f"{label} · mean time per handoff",
             "s",
-            "Five-minute averages over completed handoffs. The four phases add up to the mean gap. "
-            "Outside transactions includes time in application code and waiting.",
+            "Five-minute averages for handoffs across non-overlapping transactions. Panel 13 also includes gaps that cannot be split. "
+            "The four phases add up to the mean gap. Outside transactions includes application work and waiting.",
             (
                 f"sum by (phase) (rate(sampler_handoff_phase_seconds_sum{{{selector}}}[5m])) / scalar({count})",
                 "{{phase}}",
@@ -220,7 +220,7 @@ def build_dashboard() -> dashboard.Dashboard:
             16 + offset,
             f"{label} · intervening transactions",
             "s",
-            "Mean seconds per handoff spent in each operation group over five minutes. "
+            "Mean seconds per measured handoff spent in each operation group over five minutes. "
             "These groups break down the intervening_transactions phase above.",
             (
                 f"sum by (operation_group) (rate(sampler_handoff_intervening_transaction_seconds_sum{{{selector}}}[5m]))"
