@@ -149,6 +149,23 @@ for (const [name, source, rename, reason] of [
   });
 }
 
+test("a second binding can reuse a released intermediate spelling", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-reuse-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, 'import { left, right } from "./lib.mjs"; export { left, right };');
+  writeFileSync(path.join(tmp, "lib.mjs"), "const left = 2; const right = left + 5; export { left, right };");
+  const move = { source: "lib.mjs", target: "values.mjs", units: [0, 1] };
+  const rename = (binding, to) => ({ op: "rename", module: "values.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([move, rename("left", "tmp"), rename("tmp", "first"), rename("right", "tmp")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(out, "values.mjs"), "utf8"), /const tmp = first \+ 5/);
+  const { left, right } = await import(path.join(out, "main.mjs"));
+  assert.deepEqual([left, right], [2, 7]);
+});
+
 test("a graph module's binding renames inside an opaque body and a moved unit", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-graph-"));
   const out = path.join(tmp, "split");

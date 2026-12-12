@@ -82,6 +82,14 @@ theorem Renames.display_set (r : Renames) (x shown y : String) :
   unfold Renames.set Renames.display
   split <;> simp only [List.lookup_cons, rest] <;> grind
 
+/-- A new spelling selects the original identity for the next request.
+Replacing that spelling has the same effect as setting the final name
+directly, even for reverse lookup and restoration, not just display. -/
+theorem Renames.intermediate (r : Renames) (x tmp final : String) (fresh : x ≠ tmp) :
+    (r.set x tmp).identity? tmp = some x ∧
+    (r.set x tmp).set x final = r.set x final := by
+  simp [Renames.set, Renames.identity?, beq_eq_false_iff_ne.mpr fresh, List.filter_filter]
+
 /-- What a rename needs to know about the original module's syntax. -/
 structure RenameFacts where
   /-- Spellings of identifiers that eslint-scope resolved: bindings, their references and globals. -/
