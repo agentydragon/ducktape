@@ -98,6 +98,12 @@ js_library(
 )
 
 ts_library(
+    name = "shell_call_data",
+    srcs = ["shell_call_data.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "visual_entry_lib",
     srcs = [
         "disclosure_visual.tsx",
@@ -115,6 +121,7 @@ ts_library(
         ":runtime_diagnostics",
         ":sandbox",
         ":sandbox_inventory",
+        ":shell_call_data",
         ":thread_fixture",
         ":thread_ids",
         ":thread_rows",
@@ -319,6 +326,7 @@ ts_library(
     srcs = ["thread_rows.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":shell_call_data",
         ":thread_fixture",
         ":thread_ids",
         ":threads",

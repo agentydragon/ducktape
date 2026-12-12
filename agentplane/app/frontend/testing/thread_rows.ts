@@ -20,6 +20,7 @@ import { electricEntityVariant } from "../sessions/testing/electric_entity";
 import { IDLE_THREAD, SUSPENDED_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { shellCallFixtureData } from "./shell_call_data";
 
 export const CONVERSATION_SOURCE = "visual-runner";
 export const payloadBodies: Map<string, string> = new Map<string, string>();
@@ -655,27 +656,11 @@ export function longStandaloneReasoningRows(threadId: string): Record<string, un
   return scopeToThread(threadId, rows);
 }
 
-/** The command Codex records for a script it ran through a shell: the argv, joined, with the script
- * double-quoted. */
-function codexShellCommand(script: string): string {
-  return `/bin/bash -lc "${script.replace(/["\\$`]/g, "\\$&")}"`;
-}
-
-const LONG_QUERY_SCRIPT = [
-  `curl -sS -u 'test-user:test-credential' --data-urlencode "query=WITH latest AS (SELECT DISTINCT ON (account_id, security_id) account_id, security_id, institution_value, captured_at FROM holding_snapshots ORDER BY account_id, security_id, captured_at DESC, id DESC)`,
-  `SELECT l.institution_name, a.name AS account, s.name AS security, round(sum(h.institution_value)::numeric, 2) AS market_value FROM latest h JOIN accounts a ON a.account_id = h.account_id JOIN links l ON l.item_id = a.item_id LEFT JOIN securities s ON s.security_id = h.security_id GROUP BY 1, 2, 3 ORDER BY market_value DESC" http://test-pgweb.example/api/query`,
-].join(" ");
-
-const LONG_SCRIPT = [
-  "set -euo pipefail",
-  ...Array.from({ length: 16 }, (_, index) => `echo "step ${index + 1}: $(date -Is)" >> /tmp/test-progress.log`),
-  "tail -n 3 /tmp/test-progress.log",
-].join("\n");
-
 /** Shell tool calls in the shapes the two harnesses record them: Claude's `Bash` with the model's
  * description, a script past the input's cap, and Codex's joined `bash -lc` command with output past
  * the output's. Neighbouring reasoning keeps them one run. */
 export function shellCallRows(threadId: string): Record<string, unknown>[] {
+  const calls = shellCallFixtureData();
   const rows = [
     viewState(60, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "Check the containers and the holdings.", {
@@ -684,40 +669,20 @@ export function shellCallRows(threadId: string): Record<string, unknown>[] {
     }),
     item(10, "claude-bash", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({
-        command: "docker ps --all --format 'table {{.Names}}\\t{{.Status}}'",
-        description: "List every container and its status",
-      }),
-      output: "NAMES\tSTATUS\ntest-web\tUp 3 hours\ntest-db\tUp 3 hours (healthy)",
+      ...calls.containerList,
     }),
     item(20, "r-1", ItemKind.REASONING, "The containers are up, so the holdings query is next.", { threadId }),
     item(30, "codex-command", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "commandExecution",
-      arguments: JSON.stringify({ command: codexShellCommand(LONG_QUERY_SCRIPT), cwd: "/test-workspace" }),
-      output: JSON.stringify(
-        Array.from({ length: 24 }, (_, index) => ({
-          institution_name: "Test Bank",
-          account: `Test Account ${index + 1}`,
-          market_value: (1000 - index * 17.5).toFixed(2),
-        })),
-        null,
-        2
-      ),
+      ...calls.holdings,
     }),
     item(40, "claude-script", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: LONG_SCRIPT, timeout: 120000 }),
-      output: "step 14\nstep 15\nstep 16",
-      failed: true,
+      ...calls.failedScript,
     }),
     item(50, "claude-streaming", ItemKind.TOOL_CALL, null, {
       threadId,
-      tool: "Bash",
-      arguments: '{"command": "bazel test //agentplane/...", "descri',
-      complete: false,
+      ...calls.streaming,
     }),
     item(60, "m-1", ItemKind.ASSISTANT_TEXT, "The holdings query returned 24 rows.", { threadId }),
   ];
