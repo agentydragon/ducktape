@@ -612,6 +612,8 @@ _ACTION_GROUPS = {
                 "server_id": "kubernetes_admin",
                 "auth": "oauth",
             },
+            presentation_binding_id="staging-kubernetes-admin",
+            presentation_contracts={"pods_exec": "shell.pods_exec"},
         ),
     ),
     "grocy_sf": ActionGroup(
@@ -648,6 +650,8 @@ _ACTION_GROUPS = {
         description="SSH commands on configured targets; every Action remains subject to operator approval.",
         executor_description="SSH MCP backend (ssh-mcp); Agentplane retains approval and execution authority.",
         url=ssh_mcp.MCP_URL,
+        presentation_binding_id="staging-ssh",
+        presentation_contracts={"exec": "shell.ssh_exec"},
     ),
     "home_assistant": _static_bearer_group(
         _HA_MCP_MOUNT,

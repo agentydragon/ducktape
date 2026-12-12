@@ -6,6 +6,7 @@ import type { z } from "zod";
 
 import type { ActionPresentation } from "../presentation";
 import { ShellCommandView, ShellCommandSummary, OutputBlock } from "../../../ui/shell_command_view";
+import { useShellCommandRedraw } from "../shell_command_preview";
 import { definePreview, type ArgumentsPreview, type PreviewProps } from "../entry";
 import { defineResultPreview, type ResultPreview, type ResultPreviewProps } from "../result_entry";
 import { sshExecNotes, zSshExecArguments, zSshExecResult } from "../../schemas/ssh/exec";
@@ -13,10 +14,12 @@ import { sshExecNotes, zSshExecArguments, zSshExecResult } from "../../schemas/s
 type SshExecArguments = z.infer<typeof zSshExecArguments>;
 type SshExecResult = z.infer<typeof zSshExecResult>;
 
-function ExecArguments({ args }: PreviewProps<SshExecArguments>): JSX.Element {
+function ExecArguments({ args, requestId }: PreviewProps<SshExecArguments>): JSX.Element {
+  const redrawn = useShellCommandRedraw(requestId);
   return (
     <ShellCommandView
       command={args.command}
+      redrawn={redrawn}
       notes={sshExecNotes(args)}
       releaseWhenFar
       surface="framed"
@@ -37,8 +40,9 @@ function ExecLabel({ args }: PreviewProps<SshExecArguments>): JSX.Element {
   );
 }
 
-function ExecCollapsed({ args }: PreviewProps<SshExecArguments>): JSX.Element {
-  return <ShellCommandSummary text={args.command} />;
+function ExecCollapsed({ args, requestId }: PreviewProps<SshExecArguments>): JSX.Element {
+  const redrawn = useShellCommandRedraw(requestId);
+  return <ShellCommandSummary text={args.command} redrawn={redrawn} />;
 }
 
 function ExecResult({ result }: ResultPreviewProps<SshExecResult>): JSX.Element {
@@ -81,6 +85,7 @@ export const execCollapsedPreview: ArgumentsPreview = definePreview(zSshExecArgu
 export const execResultPreview: ResultPreview = defineResultPreview(zSshExecResult, ExecResult);
 
 export const execPresentation: ActionPresentation = {
+  presentationContract: "shell.ssh_exec",
   outcome: (value) => {
     const parsed = zSshExecResult.safeParse(value);
     if (!parsed.success || parsed.data.exit_code === 0) return undefined;

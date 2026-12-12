@@ -11217,6 +11217,9 @@ data:
             url: http://kubectl-passthrough-mcp.kubectl-passthrough-mcp.svc:8080/mcp
             server_id: kubernetes_admin
             auth: oauth
+          presentation_binding_id: staging-kubernetes-admin
+          presentation_contracts:
+            pods_exec: shell.pods_exec
         available: true
         actions: {}
       grocy_sf:
@@ -11308,6 +11311,9 @@ data:
             url: http://ssh-mcp.ssh-mcp.svc:8080/mcp
             auth: static_bearer
             bearer_file: /run/secrets/ssh-mcp/bearer-token
+          presentation_binding_id: staging-ssh
+          presentation_contracts:
+            exec: shell.ssh_exec
         available: true
         actions: {}
       home_assistant:

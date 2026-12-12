@@ -16,17 +16,50 @@ export const SHELL_COMMAND_MAX_HEIGHT_REM = 10;
 /** How many lines of a command a compact card's collapsed row shows before cutting it off. */
 export const SHELL_COMMAND_SUMMARY_MAX_LINES = 3;
 
+/** A display-only layout of recorded shell, with its interpreter when unwrapped from argv. */
+export type ShellCommandRedraw = { text: string; program?: string; changed: boolean };
+
 type Expansion = readonly [boolean, (expanded: boolean) => void];
 
 type ShellCommandInput = { command: string; argv?: never } | { command?: never; argv: readonly string[] };
 
-/** A command on a compact card's collapsed row: highlighted shell, its line breaks read as spaces, cut
- * off after `SHELL_COMMAND_SUMMARY_MAX_LINES` lines. The opened preview and the full card hold all of it. */
-export function ShellCommandSummary({ text }: { text: string }): JSX.Element {
+/** The collapsed row keeps formatted line breaks, without mounting an editor. */
+export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?: ShellCommandRedraw }): JSX.Element {
+  if (redrawn === undefined) {
+    return (
+      <Text size="xs" lineClamp={SHELL_COMMAND_SUMMARY_MAX_LINES} style={{ overflowWrap: "anywhere" }}>
+        <InlineCode text={text} language="bash" lineBreaks="mark" />
+      </Text>
+    );
+  }
+  const lines = redrawn.text.replace(/\n$/, "").split("\n");
+  const hidden = lines.length - SHELL_COMMAND_SUMMARY_MAX_LINES;
   return (
-    <Text size="xs" lineClamp={SHELL_COMMAND_SUMMARY_MAX_LINES} style={{ overflowWrap: "anywhere" }}>
-      <InlineCode text={text} language="bash" />
-    </Text>
+    <Stack gap={0}>
+      {(redrawn.changed || redrawn.program !== undefined) && (
+        <Text size="xs" c="dimmed">
+          Formatted preview
+          {redrawn.program === undefined ? null : (
+            <>
+              {" "}
+              · <InlineCode text={redrawn.program} lineBreaks="mark" />
+            </>
+          )}
+        </Text>
+      )}
+      <Text component="div" size="xs" style={{ whiteSpace: "pre", overflowX: "auto" }}>
+        <InlineCode
+          text={lines.slice(0, SHELL_COMMAND_SUMMARY_MAX_LINES).join("\n")}
+          language="bash"
+          lineBreaks="preserve"
+        />
+      </Text>
+      {hidden > 0 && (
+        <Text size="xs" c="dimmed">
+          … {hidden} more {hidden === 1 ? "line" : "lines"}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -43,18 +76,34 @@ export function ShellCommandView(
     surface?: CodeBlockSurface;
     /** Keep the Command heading pinned as the collapse control while scrolling expanded content. */
     stickyCollapse?: boolean;
+    /** The display-only layout, when the service can format this command. */
+    redrawn?: ShellCommandRedraw;
   } & ShellCommandInput
 ): JSX.Element {
-  const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true } = props;
+  const { description, notes, expansion, releaseWhenFar = false, surface, stickyCollapse = true, redrawn } = props;
   const command = "command" in props ? props.command : undefined;
   const argv = "argv" in props ? props.argv : undefined;
-  const commandText = command ?? (argv === undefined ? "" : argvText(argv));
-  const commandLabel = command === undefined ? "Arguments" : "Command";
+  const hasFormatting = redrawn !== undefined && (redrawn.changed || redrawn.program !== undefined);
+  const commandText = redrawn?.text ?? command ?? (argv === undefined ? "" : argvText(argv));
+  const commandLabel = command === undefined && redrawn === undefined ? "Arguments" : "Command";
   const content = (
     <Stack className="agentplane-command-call" gap={0}>
       {description && (
         <DisclosureBody>
           <Text size="sm">{description}</Text>
+        </DisclosureBody>
+      )}
+      {hasFormatting && (
+        <DisclosureBody>
+          <Text size="xs" c="dimmed">
+            Formatted preview
+            {redrawn.program === undefined ? null : (
+              <>
+                {" "}
+                · <InlineCode text={redrawn.program} lineBreaks="mark" />
+              </>
+            )}
+          </Text>
         </DisclosureBody>
       )}
       <ClampedBlock

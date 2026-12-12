@@ -35,6 +35,8 @@ import {
   type GetGoogleCalendarEventPreviewResponse,
   GetGrocyReferenceSummariesResponseSchema,
   type GrocyReferenceSummary,
+  GetShellCommandPreviewResponseSchema,
+  type GetShellCommandPreviewResponse,
   GetTanaNodeSummariesResponseSchema,
 } from "../../../action_service/api/contracts/operator_action_service_pb";
 
@@ -192,6 +194,19 @@ export async function getGitHubPushFilesPreview(
   const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-push-files-preview`;
   return fromJsonString(
     GetGitHubPushFilesPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+/** The backend's redrawn shell for a command Action: the same bytes a reviewer can trust, laid
+ * out so a nested `sh -c` payload reads as a script. Absent for a call the backend will not redraw. */
+export async function getShellCommandPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetShellCommandPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/shell-command-preview`;
+  return fromJsonString(
+    GetShellCommandPreviewResponseSchema,
     await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
   );
 }

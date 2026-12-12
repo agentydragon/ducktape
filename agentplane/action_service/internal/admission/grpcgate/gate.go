@@ -100,6 +100,7 @@ var methodPolicies = map[string]methodPolicy{
 	web_push_servicepb.WebPushService_CreatePushSubscription_FullMethodName:                   methodOperator,
 	web_push_servicepb.WebPushService_DeletePushSubscription_FullMethodName:                   methodOperator,
 	operator_action_servicepb.OperatorActionService_GetGrocyReferenceSummaries_FullMethodName: methodOperator,
+	operator_action_servicepb.OperatorActionService_GetShellCommandPreview_FullMethodName:     methodOperator,
 	// The OAuth callback proves its own single-use state; the metadata document is public.
 	linkage_servicepb.LinkageService_CompleteCallback_FullMethodName:                             methodPublic,
 	linkage_servicepb.LinkageService_GetClientMetadata_FullMethodName:                            methodPublic,

@@ -82,7 +82,11 @@ async def _expect_live_preview(surface: Locator, example: ActionExample) -> None
     if example.live_preview is None:
         return
     _, payload, label = example.live_preview
-    if "workspace" in payload and "nodes" not in payload:
+    if "shellText" in payload:
+        # The service lays the recorded command out; label is one line of that layout, and the
+        # command block is CodeMirror, whose text is not reachable as an element of its own.
+        await expect(surface.locator(".cm-line").filter(has_text=label).first).to_be_visible()
+    elif "workspace" in payload and "nodes" not in payload:
         await expect(surface.get_by_text(label).first).to_be_visible()
     else:
         link = surface.get_by_role("link", name=label, exact=True).first
@@ -124,6 +128,12 @@ class ActionPresentationCases:
         summaries: dict[str, object] | None = (
             {example.live_preview[0]: example.live_preview[1]} if example.live_preview else None
         )
+        shell_contract = {"ssh.exec": "shell.ssh_exec", "kubernetes_admin.pods_exec": "shell.pods_exec"}.get(
+            example.key, ""
+        )
+        if shell_contract and example.live_preview:
+            route, payload, _ = example.live_preview
+            summaries = {route: {"preview": payload}}
         if example.group == "grocy_sf" and summaries is None:
             summaries = {"grocy-reference-summaries": {"references": []}}
         if example.key == "github.push_files":
@@ -157,7 +167,7 @@ class ActionPresentationCases:
                 "isError": False,
             }
         )
-        contract = f"{family}.{example.name}" if family else ""
+        contract = f"{family}.{example.name}" if family else shell_contract
         await app.show_action_receipt(
             example.group, example.name, example.arguments, result, presentation_contract=contract
         )
@@ -254,6 +264,16 @@ class ActionPresentationCases:
         read_limit = TANA_READ_LIMITS.get(example.key)
         if read_limit is not None:
             await expect(sidebar).not_to_contain_text(read_limit)
+        if shell_contract and example.live_preview:
+            await expect(sidebar).to_contain_text("Formatted preview")
+            _, payload, _ = example.live_preview
+            program = payload.get("program")
+            if isinstance(program, str):
+                await expect(sidebar.get_by_text(program, exact=True)).to_be_visible()
+            lines = payload["shellText"]
+            assert isinstance(lines, str)
+            first_lines = "\n".join(lines.splitlines()[:3])
+            await expect(sidebar.locator(".agentplane-actions-sidebar-summary code").last).to_have_text(first_lines)
         await capture("sidebar-collapsed", sidebar)
         disclosure = sidebar.get_by_role("button", name="Expand ", exact=False)
         if example.compact_card_expands:
