@@ -8,7 +8,9 @@ import pytest
 import pytest_bazel
 from playwright.async_api import Locator, Page, Route, expect
 
+from finance.plaid.spend.allowance import PeriodId, TransactionPeriodId
 from finance.plaid.spend.ui.testing.spend_page import expand_accordion, select_spend_page
+from finance.plaid.spend.ui.testing.transactions import project_ledger
 from testing.frontend_visual.capture import VisualPage
 
 # pytest_plugins loads these by name; Gazelle cannot see the dependencies.
@@ -20,7 +22,15 @@ pytest_plugins = ("util.playwright", "finance.plaid.spend.ui.testing.spend_page"
 _TRANSACTION_VIEWPORTS = [(1280, 960), (390, 844), (320, 720)]
 
 
-async def _open_transaction_details(page: Page, rows: Locator, width: int) -> Locator:
+async def _serve_ledger(page: Page, period: TransactionPeriodId, transaction_ids: set[str]) -> None:
+    payload = project_ledger(period, transaction_ids=transaction_ids).model_dump_json()
+    await page.route(
+        f"**/api/v2/transactions?period={period}",
+        lambda route: route.fulfill(body=payload, content_type="application/json"),
+    )
+
+
+async def _open_transaction_details(page: Page, rows: Locator, width: int, *, row_count: int = 13) -> Locator:
     await page.get_by_text("Credit cycle", exact=True).click()
     await page.get_by_text("Allowance bridge", exact=True).wait_for()
     if width >= 992:
@@ -28,7 +38,7 @@ async def _open_transaction_details(page: Page, rows: Locator, width: int) -> Lo
             has_text="UPS · Example Shipping · Example Marketplace"
         )
         await original.locator("tr[data-transaction-row]").click()
-        await expect(rows.locator("tbody tr")).to_have_count(14)
+        await expect(rows.locator("tbody tr")).to_have_count(row_count + 1)
     else:
         original = rows.locator(".mantine-Accordion-item").filter(
             has_text="UPS · Example Shipping · Example Marketplace"
@@ -73,19 +83,37 @@ async def _expect_shipping_plaid_fields(original: Locator) -> None:
     await expect(source).to_contain_text('"detailed": "TRANSPORTATION_SHIPPING"')
 
 
-async def _capture_pending_empty_plaid_fields(page: Page, view: VisualPage, *, theme: str) -> None:
+async def _open_pending_empty_plaid_fields(page: Page) -> Locator:
     control = page.get_by_role("button", name="Example Cafe", exact=False)
     await expand_accordion(control)
     pending = page.locator(".mantine-Accordion-item").filter(has=control)
     await expect(pending.get_by_text("Pending", exact=True)).to_be_visible()
     panel = await _open_plaid_fields(pending)
     await expect(panel.locator(".cm-content")).to_contain_text('"amount": null')
+    return pending
+
+
+async def _capture_details(page: Page, view: VisualPage, rows: Locator, width: int, *, theme: str) -> None:
+    # The full-ledger flow checks the filters and expansion geometry. Render just
+    # the two transactions whose disclosure contents reviewers need to compare.
+    await _serve_ledger(page, PeriodId.CREDIT_CYCLE, {"shipping", "cafe"})
+    original = await _open_transaction_details(page, rows, width, row_count=2)
+    await _expect_shipping_plaid_fields(original)
+    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await view.capture(
-        f"transactions-pending-empty-plaid-fields-{theme}",
-        label=f"390px {theme} pending transaction with empty Plaid source fields",
-        full_page=True,
+        f"transactions-dark-{width}" if theme == "dark" else f"transactions-expanded-{width}",
+        label=f"{width}px {theme} rule explanation",
+        target=original,
         animations="disabled",
     )
+    if width == 390:
+        pending = await _open_pending_empty_plaid_fields(page)
+        await view.capture(
+            f"transactions-pending-empty-plaid-fields-{theme}",
+            label=f"390px {theme} pending transaction with empty Plaid source fields",
+            target=pending,
+            animations="disabled",
+        )
 
 
 @pytest.mark.asyncio
@@ -180,12 +208,8 @@ async def test_transaction_explanations_render(
     await _expect_shipping_plaid_fields(await _open_transaction_details(page, rows, width))
     view.errors.assert_none(context="Spend")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    expanded = f"transactions-expanded-{width}.png"
-    await view.capture(
-        expanded.removesuffix(".png"), label=f"{width}px rule explanation", full_page=True, animations="disabled"
-    )
     if width == 390:
-        await _capture_pending_empty_plaid_fields(page, view, theme="light")
+        await _open_pending_empty_plaid_fields(page)
     await page.get_by_label("Transaction filter").get_by_text("Review", exact=True).click()
     await page.get_by_text("Showing 2 of 13", exact=True).wait_for()
     await expect(rows.get_by_text("UPS", exact=True)).to_have_count(0)
@@ -196,7 +220,7 @@ async def test_transaction_explanations_render(
     view.errors.assert_none(context="Spend")
     review = f"transactions-review-{width}.png"
     await view.capture(
-        review.removesuffix(".png"), label=f"{width}px review filter", full_page=True, animations="disabled"
+        review.removesuffix(".png"), label=f"{width}px review filter", target=rows, animations="disabled"
     )
 
     await page.get_by_label("Transaction filter").get_by_text("All", exact=True).click()
@@ -242,19 +266,14 @@ async def test_transaction_explanations_render(
     await expect(rows.get_by_text("EXAMPLE TAX PAYMENT", exact=True)).to_have_count(1)
     view.errors.assert_none(context="Spend")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    await _capture_details(page, view, rows, width, theme="light")
 
 
 @pytest.mark.asyncio
 async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.set_viewport_size({"width": 390, "height": 844})
 
-    async def remove_excluded_flows(route: Route) -> None:
-        response = await route.fetch()
-        payload = await response.json()
-        payload["summary"]["excluded_flows"] = []
-        await route.fulfill(response=response, json=payload)
-
-    await page.route("**/api/v2/transactions*", remove_excluded_flows)
+    await _serve_ledger(page, PeriodId.ROLLING_30D, {"shipping", "cafe"})
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await page.get_by_text("No policy-excluded flows in this period.", exact=True).wait_for()
@@ -264,7 +283,9 @@ async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, 
     await view.capture(
         "transactions-excluded-flows-empty-mobile",
         label="390px empty policy-excluded flows panel",
-        full_page=True,
+        target=page.locator(".mantine-Paper-root").filter(
+            has=page.get_by_role("heading", name="Policy-excluded flows")
+        ),
         animations="disabled",
     )
 
@@ -277,6 +298,7 @@ async def test_full_reversal_transaction_explanation(
     await page.emulate_media(color_scheme=theme)
     dark_suffix = "-dark" if theme == "dark" else ""
     await page.set_viewport_size({"width": width, "height": height})
+    await _serve_ledger(page, PeriodId.ROLLING_30D, {"reversed-original", "reversal"})
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     rows = page.get_by_role("table") if width >= 992 else page.locator(".mantine-Accordion-root").first
@@ -303,7 +325,7 @@ async def test_full_reversal_transaction_explanation(
     await view.capture(
         f"full-reversal-transaction-explanation-{width}{dark_suffix}",
         label=f"{width}px full reversal explanation",
-        full_page=True,
+        target=original_details,
         animations="disabled",
     )
 
@@ -318,7 +340,7 @@ async def test_full_reversal_transaction_explanation(
     await view.capture(
         f"full-reversal-credit-explanation-{width}{dark_suffix}",
         label=f"{width}px full reversal credit explanation",
-        full_page=True,
+        target=reversal_details,
         animations="disabled",
     )
 
@@ -331,12 +353,7 @@ async def test_transaction_explanations_dark_theme(page: Page, view: VisualPage,
     await select_spend_page(page, "Transactions")
     rows = page.locator(".mantine-Accordion-root").first
     await rows.get_by_text("Example Cafe", exact=True).wait_for()
-    await _expect_shipping_plaid_fields(await _open_transaction_details(page, rows, 390))
-    view.errors.assert_none(context="Spend")
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    image = "transactions-dark-390.png"
-    await view.capture(image.removesuffix(".png"), label="390px dark theme", full_page=True, animations="disabled")
-    await _capture_pending_empty_plaid_fields(page, view, theme="dark")
+    await _capture_details(page, view, rows, 390, theme="dark")
 
 
 if __name__ == "__main__":

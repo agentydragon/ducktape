@@ -363,8 +363,10 @@ py_test(
     tags = ["visual"],
     deps = [
         "//:conftest",
+        "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:conftest",
         "//finance/plaid/spend/ui/testing:spend_page",
+        "//finance/plaid/spend/ui/testing:transactions",
         "//testing/frontend_visual:capture",
         "//util:playwright",
         "@pypi//playwright",
