@@ -24,14 +24,10 @@ from finance.budget.schema import (
     MatchRule,
     MerchantRegexCondition,
     MerchantSubstringCondition,
-    MerchantSubstringRule,
     NameRegexCondition,
     NameSubstringCondition,
-    NameSubstringRule,
     NotCondition,
     PfcCondition,
-    PfcRule,
-    Rule,
     TransferDirection,
 )
 from finance.budget.wire import (
@@ -61,19 +57,6 @@ def _enumerate_months(start: date, end: date) -> tuple[date, ...]:
         months.append(cursor)
         cursor = offset_calendar_month(cursor, 1)
     return tuple(months)
-
-
-def _rule_condition(rule: Rule) -> Condition:
-    """The flat rule kinds are shorthands for single-leaf conditions; MatchRule carries its own."""
-    if isinstance(rule, MerchantSubstringRule):
-        return MerchantSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, NameSubstringRule):
-        return NameSubstringCondition(pattern=rule.pattern)
-    if isinstance(rule, PfcRule):
-        return PfcCondition(primary=rule.primary, detailed=rule.detailed)
-    if isinstance(rule, MatchRule):
-        return rule.condition
-    raise TypeError(f"unknown rule type: {type(rule).__name__}")
 
 
 def _condition_expression(cond: Condition, base_tx: CTE) -> ColumnElement[bool]:
@@ -129,7 +112,7 @@ def _rules_case(config: BudgetConfig, base_tx: CTE) -> ColumnElement[str]:
     arms = [
         (
             and_(
-                _condition_expression(_rule_condition(rule), base_tx),
+                _condition_expression(rule.condition if isinstance(rule, MatchRule) else rule, base_tx),
                 _direction_gate(base_tx, buckets_by_id[rule.bucket_id].direction),
             ),
             rule.bucket_id,
