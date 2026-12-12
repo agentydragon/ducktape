@@ -390,7 +390,6 @@ py_library(
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:settings",
         "//agentplane/egress:platform_routes",
-        "//agentplane/egress:sidecar_config",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/env/e2e/testing:history_ingress",
         "//agentplane/history_service/testing:go_service",

@@ -16,8 +16,7 @@ from agentplane.egress.platform_routes import (
     PlatformRoutes,
     TLSConnectRouteTransport,
 )
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI
@@ -76,7 +75,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
         other = await policy.create_identity("other", "Different reader Identity")
         other_session = await retain(other.identity)
 
-    certificate, key = await history_service.writer_certificate(
+    certificate = await history_service.writer_certificate(
         WRITER, identity_name=current.identity.name, identity_uid=current.identity.uid
     )
     ca_file = history_service.history_tls.ca_file
@@ -86,12 +85,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
     async with history_ingress(history_service.ingress_target, proxy_tls=proxy_tls) as ingress:
         assert ingress.svid is not None
         async with sidecar_process(
-            proxy=Proxy(
-                address=ingress.svid.proxy_address,
-                transport=TLSProxyTransport(ca_file=ca_file, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)),
-                connect_handshake_timeout_seconds=10,
-                max_connect_refusal_body_bytes=64 * 1024,
-            ),
+            proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=certificate),
             platform_routes=PlatformRoutes(
                 listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
                 routes={

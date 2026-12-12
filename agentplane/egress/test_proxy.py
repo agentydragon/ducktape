@@ -46,10 +46,9 @@ from agentplane.egress.platform_routes import (
 )
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.settings import PostgresSettings, Settings
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
 from agentplane.policy.v1 import policy_service_pb2
@@ -774,16 +773,13 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 "/tmp", _container_archive({"interception-ca.crt": (client_ca, 0o644)})
             )
             runner_ip = _container_network_gateway(postgres_container)
-            certificate, key = issue_runner_svid(egress, egress.tmp_path / "postgres-sidecar-client")
+            certificate = issue_runner_svid(egress, egress.tmp_path / "postgres-sidecar-client")
             runtime_ca = write_ca(egress.runtime_ca, egress.tmp_path, "postgres-sidecar-runtime")[0]
             async with sidecar_process(
-                proxy=Proxy(
-                    connect_handshake_timeout_seconds=10,
-                    max_connect_refusal_body_bytes=64 * 1024,
-                    address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-                    transport=TLSProxyTransport(
-                        ca_file=runtime_ca, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)
-                    ),
+                proxy=sidecar_proxy(
+                    f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+                    ca_file=runtime_ca,
+                    certificate=certificate,
                 ),
                 postgres_listener_host="0.0.0.0",
             ) as sidecar:
@@ -857,17 +853,14 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
 
 
 async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credentials(egress: Egress) -> None:
-    certificate, key = issue_runner_svid(egress, egress.tmp_path / "rules-sidecar-client")
+    certificate = issue_runner_svid(egress, egress.tmp_path / "rules-sidecar-client")
     root = write_ca(egress.runtime_ca, egress.tmp_path, "rules-sidecar-root")[0]
     caller_token = await egress.api.workload_token(
         ServiceAccountRef(namespace=SANDBOX_NAMESPACE, name=SANDBOX_B), ["ignored-caller-token"]
     )
     async with sidecar_process(
-        proxy=Proxy(
-            connect_handshake_timeout_seconds=10,
-            max_connect_refusal_body_bytes=64 * 1024,
-            address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-            transport=TLSProxyTransport(ca_file=root, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)),
+        proxy=sidecar_proxy(
+            f"{egress.proxy_listener.host}:{egress.proxy_listener.port}", ca_file=root, certificate=certificate
         ),
         platform_routes=PlatformRoutes(
             listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -1709,14 +1702,10 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
     async with (
         recording_grpc_upstream(keypair, finished=finished) as (port, requests),
         sidecar_process(
-            proxy=Proxy(
-                connect_handshake_timeout_seconds=10,
-                max_connect_refusal_body_bytes=64 * 1024,
-                address=f"localhost:{egress.proxy_listener.port}",
-                transport=TLSProxyTransport(
-                    ca_file=egress.tmp_path / "runtime-cert.pem",
-                    auth=SpiffeProxyAuth(cert_file=egress.client_certificate[0], key_file=egress.client_certificate[1]),
-                ),
+            proxy=sidecar_proxy(
+                f"localhost:{egress.proxy_listener.port}",
+                ca_file=egress.tmp_path / "runtime-cert.pem",
+                certificate=egress.client_certificate,
             )
         ) as sidecar,
     ):
