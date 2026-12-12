@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
@@ -376,8 +376,8 @@ func validateRules(rules []policyapi.Rule) error {
 				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
 		case policyapi.ActionAutoApproveRuleType:
 			valid = rule.Policy != nil && rule.Policy.ValidExecutionProfileID() && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0
-		case sessionaccess.RuleType:
-			_, err := sessionaccess.ParseRule(rule)
+		case sessionrule.RuleType:
+			_, err := sessionrule.ParseRule(rule)
 			valid = err == nil
 		case "session_inbox_access":
 			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
@@ -397,7 +397,7 @@ func validateRules(rules []policyapi.Rule) error {
 				}
 			}
 		}
-		if rule.TargetIdentity != nil && rule.Type != sessionaccess.RuleType ||
+		if rule.TargetIdentity != nil && rule.Type != sessionrule.RuleType ||
 			rule.GitSmartHTTP != nil && rule.Type != resources.GitSmartHTTPRuleType ||
 			rule.GitHubAPI != nil && rule.Type != resources.GitHubAPIRuleType ||
 			rule.Postgres != nil && rule.Type != resources.PostgresRuleType {
