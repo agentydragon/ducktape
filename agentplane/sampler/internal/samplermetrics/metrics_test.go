@@ -30,7 +30,7 @@ func TestStream(t *testing.T) {
 		if n := got["sampler_pending_provider_events"].(metricdata.Gauge[int64]).DataPoints[0].Value; n != pending {
 			t.Fatalf("pending %d, want %d", n, pending)
 		}
-		if age := got["sampler_oldest_unpersisted_event_age"].(metricdata.Gauge[float64]).DataPoints[0].Value; (age > 0) != (pending > 0) {
+		if age := got["sampler_oldest_unpersisted_event_age_seconds"].(metricdata.Gauge[float64]).DataPoints[0].Value; (age > 0) != (pending > 0) {
 			t.Fatalf("age %f for pending %d", age, pending)
 		}
 		return got
@@ -49,15 +49,15 @@ func TestStream(t *testing.T) {
 	s.Parsed([]byte(`{"created_at":100,"completed_at":107}`))
 	s.Persisted(true)
 	got := collect(1)
-	if h := got["sampler_provider_generation"].(metricdata.Histogram[float64]); h.DataPoints[0].Sum != 7 {
+	if h := got["sampler_provider_generation_seconds"].(metricdata.Histogram[float64]); h.DataPoints[0].Sum != 7 {
 		t.Fatal(h)
 	}
-	if h := got["sampler_wire_to_projection"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
+	if h := got["sampler_wire_to_projection_seconds"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
 		t.Fatal(h)
 	}
 	s.Parsed([]byte(`{}`))
 	s.Close()
-	if h := collect(0)["sampler_provider_completion_lag"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
+	if h := collect(0)["sampler_provider_completion_lag_seconds"].(metricdata.Histogram[float64]); h.DataPoints[0].Count != 1 {
 		t.Fatal(h)
 	}
 }

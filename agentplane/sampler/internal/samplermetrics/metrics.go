@@ -34,7 +34,7 @@ type instruments struct {
 
 func newInstruments(m metric.Meter) *instruments {
 	seconds := func(name string) metric.Float64Histogram {
-		return must(m.Float64Histogram("sampler_"+name, metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
+		return must(m.Float64Histogram("sampler_"+name+"_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600)))
 	}
 	i := &instruments{
 		generation: seconds("provider_generation"), lag: seconds("provider_completion_lag"),
@@ -43,11 +43,11 @@ func newInstruments(m metric.Meter) *instruments {
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
 		toSampling: seconds("cell_result_to_sampling_dispatch"),
 		batch:      must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:     must(m.Int64Counter("sampler_provider_events")),
+		events:     must(m.Int64Counter("sampler_provider_events_total")),
 		pending:    make(map[*Stream]int),
 	}
 	count := must(m.Int64ObservableGauge("sampler_pending_provider_events"))
-	age := must(m.Float64ObservableGauge("sampler_oldest_unpersisted_event_age", metric.WithUnit("s")))
+	age := must(m.Float64ObservableGauge("sampler_oldest_unpersisted_event_age_seconds", metric.WithUnit("s")))
 	must(m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		i.mu.Lock()
 		defer i.mu.Unlock()
