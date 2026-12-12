@@ -22,8 +22,9 @@ The jobs are Haku-authored, so they get haku-ci's containment:
   alone, tagged `haku-ci`. The project has instance and group runners disabled, and pipelines
   accept no caller-supplied variables.
 - **No scale-down deletion.** No autoscaler: one manager starts up to four job Pods and owns them.
-  On a rollout it stops gracefully, finishing running jobs within `terminationGracePeriodSeconds`
-  (job timeout plus ten minutes).
+  Its `preStop` sends SIGQUIT, so a rollout, eviction or drain lets running jobs finish
+  (`terminationGracePeriodSeconds`: job timeout plus ten minutes). Job Pods are bare Pods, which
+  `kubectl drain` refuses to delete without `--force`.
 - **Credentials.** Every job mounts `haku-forgejo-git` (haku's Forgejo login, as haku-state's
   Forgejo workflows receive it) at `$HAKU_FORGEJO_CREDENTIALS`, for pushes to `haku/*` in the Forgejo
   registry. GitLab itself holds no job credential besides its own job token.

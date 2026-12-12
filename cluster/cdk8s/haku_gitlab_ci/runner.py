@@ -189,8 +189,24 @@ def chart(app: App) -> Chart:
             "gitlabUrl": _GITLAB_URL,
             "concurrent": 4,
             "checkInterval": 5,
-            # A config or chart change stops the manager gracefully: it finishes running jobs
-            # before exiting, up to this, so a rollout never deletes a running build.
+            # The chart execs the runner under dumb-init without rewriting signals, and the runner
+            # treats SIGTERM as a forceful shutdown that aborts running jobs. So on any stop
+            # (rollout, eviction, drain) preStop sends SIGQUIT, the runner's graceful shutdown: no
+            # new jobs, exit once the running ones finish. The kubelet's SIGTERM follows only then,
+            # or after the grace period, which is above the job timeout. Replacing the chart's
+            # preStop also drops its `unregister --all-runners`, which would deregister this
+            # manager while its jobs still run.
+            "deploymentLifecycle": {
+                "preStop": {
+                    "exec": {
+                        "command": [
+                            "/bin/sh",
+                            "-c",
+                            "kill -QUIT 1; while pgrep 'gitlab.*runner' >/dev/null; do sleep 5; done",
+                        ]
+                    }
+                }
+            },
             "terminationGracePeriodSeconds": _JOB_TIMEOUT_SECONDS + 600,
             # Its own Role in this namespace; job Pods run as `_JOB_ACCOUNT`, without a token.
             "rbac": {"create": True, "clusterWideAccess": False},

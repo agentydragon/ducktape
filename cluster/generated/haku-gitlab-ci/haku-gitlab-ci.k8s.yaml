@@ -182,6 +182,13 @@ spec:
   values:
     checkInterval: 5
     concurrent: 4
+    deploymentLifecycle:
+      preStop:
+        exec:
+          command:
+            - /bin/sh
+            - -c
+            - kill -QUIT 1; while pgrep 'gitlab.*runner' >/dev/null; do sleep 5; done
     gitlabUrl: http://gitlab-webservice-default.gitlab.svc.cluster.local:8181
     nodeSelector:
       topology.kubernetes.io/zone: hil-ovh
