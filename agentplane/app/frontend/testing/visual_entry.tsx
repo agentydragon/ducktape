@@ -38,7 +38,11 @@ import {
   commandProgressRows,
   confirmedInput,
   failedRows,
+  failedTurnEvent,
+  fixtureStderr,
+  interleavedInput,
   interleavedRows,
+  interruptedTurnEvent,
   item,
   lifecycleGroupRows,
   payloadBodies,
@@ -153,7 +157,15 @@ import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
 
-import { clone, create, fromJson, toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
+import {
+  clone,
+  create,
+  fromJson,
+  toJson,
+  type JsonObject,
+  type JsonValue,
+  type MessageInitShape,
+} from "@bufbuild/protobuf";
 
 import App from "../shell/app";
 import {
@@ -213,7 +225,15 @@ import {
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
-import { DisclosureVisual, MessageVisual, ReasoningVisual, ShellCallVisual, ToolRunVisual } from "./disclosure_visual";
+import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
+import {
+  DebugHistoryTrigger,
+  DisclosureVisual,
+  MessageVisual,
+  ReasoningVisual,
+  ShellCallVisual,
+  ToolRunVisual,
+} from "./disclosure_visual";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { LocalCommands } from "../sessions/local_commands";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
@@ -1997,63 +2017,40 @@ function threadRows(threadId: string): Record<string, unknown>[] {
   return threadEntityRows(threadId).map((row, index) => electricEntity({ ...row, entity_index: String(index) }));
 }
 
-function archivedStderr(cursor: number): Record<string, unknown> {
-  return toJson(
-    EventEntrySchema,
-    create(EventEntrySchema, {
-      cursor: BigInt(cursor),
-      origin: { sourceId: CONVERSATION_SOURCE, sequence: BigInt(cursor) },
-      event: create(EventSchema, {
-        observation: { case: "harnessStderr", value: { data: new TextEncoder().encode("warning: fixture stderr") } },
-      }),
-    })
-  ) as Record<string, unknown>;
+// The drawer lists identities first and fetches the raw payload only on expansion.
+// Derive both responses from the same sparse archive, in ascending cursor order.
+function archivedEntry(cursor: bigint, event: MessageInitShape<typeof EventSchema>) {
+  return create(EventEntrySchema, { cursor, origin: { sourceId: CONVERSATION_SOURCE, sequence: cursor }, event });
 }
 
-function archivedCompletion(cursor: number): Record<string, unknown> {
-  return toJson(
-    EventEntrySchema,
-    create(EventEntrySchema, {
-      cursor: BigInt(cursor),
-      origin: { sourceId: CONVERSATION_SOURCE, sequence: BigInt(cursor) },
-      event: create(EventSchema, {
-        observation: { case: "itemCompleted", value: { itemId: "m-2", outcome: { case: "text", value: "complete" } } },
-      }),
-    })
-  ) as Record<string, unknown>;
+function assistantStart(cursor: bigint, itemId: string) {
+  return archivedEntry(cursor, {
+    observation: { case: "itemStarted", value: { itemId, kind: ItemKind.ASSISTANT_TEXT } },
+  });
 }
 
-const OBSERVATION_ENTRIES: Record<string, () => Record<string, unknown>> = {
-  "31": () => archivedStderr(31),
-  "34": () => archivedCompletion(34),
-};
-
-const OBSERVATIONS = [
-  { cursor: "31", kind: "EVENT_KIND_HARNESS_STDERR" },
-  { cursor: "34", kind: "EVENT_KIND_ITEM_COMPLETED" },
-] as const;
-const SETTLED_RANGES = [
-  { first: 1n, last: 30n },
-  { first: 32n, last: 33n },
-] as const;
+const stderrEntry = archivedEntry(31n, fixtureStderr);
+let archive = [stderrEntry, assistantStart(34n, "m-2")];
 
 function historyObservationPage(query: URLSearchParams) {
   const after = BigInt(query.get("after_cursor") ?? "0");
-  const beforeValue = query.get("before_cursor");
-  const before = beforeValue === null ? undefined : BigInt(beforeValue);
+  const lastCursor = archive.at(-1)!.cursor;
+  const before = BigInt(query.get("before_cursor") ?? lastCursor + 1n);
   const limit = Number(query.get("limit") ?? "30");
-  const observations = OBSERVATIONS.filter((observation) => {
-    const cursor = BigInt(observation.cursor);
-    return cursor > after && (before === undefined || cursor < before);
-  })
+  const observations = archive
+    .filter(({ cursor }) => cursor > after && cursor < before)
     .slice(-limit)
-    .map((observation) => ({ cursor: observation.cursor, kind: observation.kind }));
-  const end = before === undefined || before > 34n ? 34n : before - 1n;
-  const settled = SETTLED_RANGES.filter((range) => range.first <= end && range.last > after).map((range) => ({
-    first: range.first.toString(),
-    last: range.last.toString(),
-  }));
-  return { lastCursor: "34", observations, settled };
+    .map(({ cursor, event }) => ({
+      cursor: cursor.toString(),
+      // EventKind is the wire field number of Event.observation.
+      kind: EventSchema.field[event!.observation.case!].number,
+    }));
+  const settled = archive.flatMap(({ cursor }, i) => {
+    const first = i === 0 ? 1n : archive[i - 1].cursor + 1n;
+    const last = cursor - 1n;
+    return first <= last && first < before && last > after ? [{ first: first.toString(), last: last.toString() }] : [];
+  });
+  return { lastCursor: lastCursor.toString(), observations, settled };
 }
 
 const CONNECTIONS_WATCH = "/upstream/connections/v1/operator/connections:watch";
@@ -2353,11 +2350,11 @@ routes.push(
     (_match, query) => {
       const after = BigInt(query.get("after_cursor") ?? "0");
       const limit = Number(query.get("limit") ?? "128");
-      const entries = Object.entries(OBSERVATION_ENTRIES)
-        .filter(([cursor]) => BigInt(cursor) > after)
+      const entries = archive
+        .filter(({ cursor }) => cursor > after)
         .slice(0, limit)
-        .map(([, entry]) => entry());
-      return { lastCursor: "34", entries, settlements: [], removed: [] };
+        .map((entry) => toJson(EventEntrySchema, entry));
+      return { lastCursor: archive.at(-1)!.cursor.toString(), entries, settlements: [], removed: [] };
     },
   ],
   [
@@ -2379,7 +2376,7 @@ routes.push(
       return {
         frames:
           request.observationCursor === "31" && BigInt(request.afterSequence ?? "0") < 31n
-            ? [{ sourceSequence: "31", entry: archivedStderr(31) }]
+            ? [{ sourceSequence: "31", entry: toJson(EventEntrySchema, stderrEntry) }]
             : [],
       };
     },
@@ -3198,6 +3195,13 @@ const visualHarness = {
       </div>
     );
   },
+  mountDebugHistory(): void {
+    mount(
+      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
+        <DebugHistoryTrigger />
+      </ChronologicalDebugProvider>
+    );
+  },
   mountMessage(props: Parameters<typeof MessageVisual>[0]): void {
     mount(<MessageVisual {...props} />);
   },
@@ -3279,6 +3283,10 @@ const visualHarness = {
   failedTurn(afterContent: boolean): void {
     mapThread = withFailedTurn;
     threadEntityRows = (id) => failedRows(id, afterContent);
+    archive = [
+      ...(afterContent ? [assistantStart(6n, "partial")] : []),
+      archivedEntry(afterContent ? 8n : 6n, failedTurnEvent),
+    ];
   },
   dormantSession(): void {
     mapThread = withDormantSession;
@@ -3287,6 +3295,22 @@ const visualHarness = {
   },
   interleavedEvents(): void {
     threadEntityRows = interleavedRows;
+    archive = [
+      assistantStart(8n, "before-input"),
+      archivedEntry(10n, {
+        observation: {
+          case: "harnessUserMessageConfirmed",
+          value: {
+            harnessMessageId: "coalesced-message",
+            originCommandIds: ["input-B", "input-C"],
+            text: interleavedInput,
+            turnId: "interleaved-turn",
+          },
+        },
+      }),
+      assistantStart(15n, "after-input"),
+      archivedEntry(18n, interruptedTurnEvent),
+    ];
   },
   shortThreadSwitchHistory(): void {
     mapThread = (thread) =>
@@ -3352,6 +3376,31 @@ const visualHarness = {
   },
   pendingCommands(): void {
     threadEntityRows = (id) => statesRows(id);
+    archive = [
+      archivedEntry(26n, {
+        observation: {
+          case: "commandAdmitted",
+          value: {
+            command: {
+              commandId: "queued-submit",
+              operation: { case: "submitInput", value: { text: "Continue past the failing test once it lands." } },
+            },
+          },
+        },
+      }),
+      archivedEntry(27n, {
+        observation: {
+          case: "commandFailed",
+          value: { commandId: "failed-submit", reason: "Runner could not start this turn." },
+        },
+      }),
+      archivedEntry(28n, {
+        observation: {
+          case: "commandNoop",
+          value: { commandId: "noop-submit", reason: "The harness was already stopping." },
+        },
+      }),
+    ];
   },
   pendingInputEcho(): void {
     threadEntityRows = pendingInputEchoRows;

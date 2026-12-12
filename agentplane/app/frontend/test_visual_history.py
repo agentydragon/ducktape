@@ -586,42 +586,69 @@ async def test_recovery_quiet_open(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture()
 
 
+async def _debug_drawer(view: VisualPage, app: AgentplaneFixture, *, height: int) -> Locator:
+    # The drawer fills the viewport height. Preserve the desktop and phone disclosure breakpoints.
+    size = view.page.viewport_size
+    assert size is not None
+    await view.page.set_viewport_size({**size, "height": height})
+    await app.mount_debug_history()
+    await view.page.get_by_role("button", name="Debug history").click()
+    await view.page.mouse.move(0, 0)
+    return view.page.get_by_role("dialog", name="Chronological debug")
+
+
+async def _expand_observation(drawer: Locator, cursor: int, kind: str, content: str) -> None:
+    row = drawer.locator(f'[data-debug-observation="{cursor}"]')
+    summary = row.locator(".ui-disclosure-summary")
+    await expect(summary).to_have_text(f"Observation {cursor} · {kind}")
+    await summary.click()
+    await expect(row.locator(".ui-code-block")).to_contain_text(content)
+
+
+async def _capture_debug_drawer(view: VisualPage, drawer: Locator) -> None:
+    await expect(drawer.locator("[data-debug-observation]").last).to_be_in_viewport(ratio=1)
+    await view.capture(target=drawer)
+
+
 async def test_debug_history_latest_session_error_raw(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=520)
+    await expect(drawer.locator("[data-debug-observation]").first).to_contain_text("Observation 6 · item_started")
+    await _expand_observation(drawer, 8, "turn_completed", "HTTP 429")
+    await _capture_debug_drawer(view, drawer)
 
 
 @MOBILE_ONLY
 async def test_debug_history_latest_session_error_raw_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=False)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=560)
+    await _expand_observation(drawer, 6, "turn_completed", "HTTP 429")
+    await _capture_debug_drawer(view, drawer)
 
 
 @DESKTOP_AND_MOBILE
 async def test_debug_history_latest_session_interleaved_raw(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.INTERLEAVED_EVENTS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=800)
+    await expect(drawer.locator(".ui-disclosure-summary")).to_have_text(
+        [
+            "Observation 8 · item_started",
+            "Observation 10 · harness_user_message_confirmed",
+            "Observation 15 · item_started",
+            "Observation 18 · turn_completed",
+        ]
+    )
+    await _expand_observation(drawer, 10, "harness_user_message_confirmed", "Also inspect tests.")
+    await _capture_debug_drawer(view, drawer)
 
 
 @DESKTOP_AND_MOBILE
 async def test_debug_history_latest_session_raw(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    await view.capture(target=view.page.locator("#app"))
+    drawer = await _debug_drawer(view, app, height=340)
+    await expect(drawer.locator(".ui-disclosure-summary")).to_have_text(
+        ["Observation 31 · harness_stderr", "Observation 34 · item_started"]
+    )
+    await _capture_debug_drawer(view, drawer)
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
@@ -1114,22 +1141,24 @@ async def test_debug_history_latest_session_pending_raw(view: VisualPage, app: A
     await app.mount_thread(RUNNING_THREAD)
     await view.check(context="fixture ready")
     page = view.page
-    await _open_debug_history(page)
     await expect(page.locator('[data-thread-anchor="16"]')).to_be_visible()
-    await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_be_visible()
+    pending = page.locator('.transcript-user-bubble[data-message-phase="local"]')
+    await expect(pending).to_contain_text("Continue when ready.")
+    await _open_debug_history(page)
+    drawer = page.get_by_role("dialog", name="Chronological debug")
+    await _expand_observation(drawer, 26, "command_admitted", "Continue past the failing test")
     await view.capture()
+    await page.keyboard.press("Escape")
+    await expect(drawer).to_be_hidden()
+    await expect(pending).to_be_visible()
+    await expect(pending).to_contain_text("Continue when ready.")
 
 
 async def test_debug_history_stderr_disclosure(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.INTERLEAVED_EVENTS)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    await _open_debug_history(page)
-    stderr = page.locator('[data-debug-observation="31"] .ui-disclosure-summary')
-    await stderr.click()
-    await expect(stderr).to_have_attribute("aria-expanded", "true")
-    await view.capture()
+    drawer = await _debug_drawer(view, app, height=540)
+    await _expand_observation(drawer, 31, "harness_stderr", "harnessStderr")
+    await expect(drawer.get_by_text("warning: fixture stderr", exact=True)).to_be_visible()
+    await _capture_debug_drawer(view, drawer)
 
 
 async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
