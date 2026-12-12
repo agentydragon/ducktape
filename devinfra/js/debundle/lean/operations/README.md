@@ -245,11 +245,15 @@ is the message a strict run prints after `operation N:`.
 | 2    | `partial`  | the accepted operations; `refused` is nonempty                                   |
 | 1    | `rejected` | nothing: the input, log or output was refused (`reason`), or every operation was |
 
-**Soundness.** A refused operation never changes the proven state, so the
-result equals the strict run of the log without the refused operations. Each
-step is a pure function from the current state to a new state or a refusal
-(`GraphState.apply`, the import-free `checkedStep`). `applyKeepGoing` keeps the
-input state on a refusal, and nothing outside that value is mutated or cached.
+**Soundness.** For a fixed initial state and step function,
+[`applyKeepGoing_replay`](Operations/Graph.lean) proves that strict replay of
+the reported one-based positions recovers the whole state, including the
+levels recorded by the request-file CLI. A refusal leaves that state unchanged.
+On the graph path, `GraphState.applyKeepGoing_orderedLinks` recovers the
+original and final installed programs' ordered links when the retained layout
+has the ordered tag. Equal runs from an initializer exchange alone do not
+give that tag. The authored-spec converter has its own loop, described below.
+
 Every check compares the current layout with the original program, never with
 an earlier operation. An operation that depends on a skipped one is checked
 against the state without it and refused, never reinterpreted. A move from or
