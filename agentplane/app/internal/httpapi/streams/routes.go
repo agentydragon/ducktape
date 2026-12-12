@@ -59,7 +59,7 @@ type Dependencies struct {
 	NotificationHTTP Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
-	Console  sandboxes.ConsoleSource
+	Console  *sandboxes.ConsoleConnector
 	Logger   *slog.Logger
 }
 
