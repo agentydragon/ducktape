@@ -77,14 +77,7 @@ def finance_agent_chart(app: App) -> Chart:
         app,
         module_name="finance-agent",
         identity_name=FINANCE_AGENT_IDENTITY,
-        secret_accesses=(
-            (
-                "finance-agent-forgejo-secrets",
-                "forgejo",
-                ("forgejo-admin-password",),
-                ("finance-agent-git-creds", "finance-agent-flux-read-credentials", "finance-agent-flux-webhook-token"),
-            ),
-        ),
+        secret_accesses=(("finance-agent-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 
