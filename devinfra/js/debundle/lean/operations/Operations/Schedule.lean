@@ -93,8 +93,13 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
       let ⟨runs⟩ ← ExactProjectedSwap.checkSchedule pair.before.ready first second
       pure (.inr ⟨swap.1, runs⟩)
     else
-      let some ⟨same⟩ := sameUnits? first second |
-        throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
+      let some ⟨same⟩ := sameUnits? first second | do
+        -- With exchanges enabled, the pivot fallback diagnoses its own final
+        -- comparison. A strict check stops here, on the executable units.
+        let difference := if allowInitializerSwap then none else firstLinkedScheduleDifference first second
+        let reason := "move changes executable source order or captures"
+        throw ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+                 scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
       pure (.inl ⟨same⟩)
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
@@ -230,7 +235,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         units := ids.eraseDups
         scheduleFailure := some (scheduleFailure source candidate before after ids obligation exactExchange obligationCode regionWitness scheduleDifference) }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
-      throw (located refusal.units exact exact exact)
+      throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
     if let some id := throwingAdvance? promises before after then
       let missing := ((before.find? (·.id == id)).bind fun u =>
         (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []

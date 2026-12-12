@@ -1282,6 +1282,20 @@ against the original (`Strength`); `guarantees` lists it per accepted move or ba
 | `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
 | `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
+Two moves can both establish `all-outcomes` and give Lean clients different
+evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
+moving an inert `var` declaration past two initializers keeps the executable
+order. The checker returns `OrderedLinks` for the original and split programs,
+even when exchanges are allowed. Reversing the two independent initializers
+requires an exact exchange. It proves equal runs without preserving order.
+
+With exchanges disabled, the same reversal fails at executable position 0.
+The checker's `scheduleDifference` identifies the two unit IDs. Restoring
+the original order and importing the other provider's cell as `a` gives a
+binding mismatch at position 2, even though both cells hold `7`. These
+positions count only executable units, starting at zero. Both checks refuse
+the changed capture.
+
 A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
 `up-to-stop` when every rotated unit passes the completion check and the units
 before the group cannot reach their regions: the group then never stops, so a
