@@ -13,7 +13,8 @@ import EsmSplit.CoreJS.StateMatch
 sequence of checked initializer exchanges. The linker does not call the host.
 An exchange the exact rule cannot prove falls back to the linked pivot rule,
 which runs a local allocating declaration ahead of units isolated from its
-region. That rule relates normal completions only. -/
+region. It preserves normal completions and uncaught throws, and may also
+relate effects at a model stop. -/
 
 namespace EsmSplit.Approaches.Operations
 
@@ -204,12 +205,10 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (some (.initializerMayThrowAhead id missing)))
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
-    | .ok ⟨level, stops, _, ⟨equivalent, exports, throws, stopped⟩⟩ =>
-      match level, equivalent with
-      | .allOutcomes, runs =>
-        return { strength := .runs, exports, holds := runs }
-      | .normalCompletion, normal =>
-        let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := some (Thunk.mk fun _ =>
+    | .ok ⟨strength, exports, holds⟩ =>
+      let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := match strength with
+        | .runs => none
+        | .stops | .endings => some (Thunk.mk fun _ =>
           let locate := locateScheduleUnit source candidate before after
           { reason := exact
             namedUnits := refusal.units.eraseDups.map locate
@@ -219,10 +218,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
                 (before.filter fun u => !u.stmt.inert) (after.filter fun u => !u.stmt.inert)
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
               return { checked, refusals, units := ids.eraseDups.map locate } })
-        if h : stops = true then
-          return { strength := .stops, exports, holds := ⟨⟨normal, throws⟩, stopped h⟩, allOutcomesFailure }
-        else
-          return { strength := .endings, exports, holds := ⟨normal, throws⟩, allOutcomesFailure }
+      return { strength, exports, holds, allOutcomesFailure }
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
