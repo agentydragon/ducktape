@@ -879,7 +879,7 @@ class Egress(Construct):
                 IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
             ],
             egress=[
-                database.egress(namespace),
+                database.egress(self.env),
                 self.admin.egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),
