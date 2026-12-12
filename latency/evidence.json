@@ -37768,5 +37768,404 @@
         "reason": "The decide tactic rejected a goal with free variables. Replaced with True.intro."
       }
     ]
+  },
+  "interventions": {
+    "publication": {
+      "inspected_devel": "d7f1a12902f704c25bcbd60eac8dd36b2f5b5214",
+      "weekly_large_matrices": {
+        "criteria": "At least 50 completed, assigned, positive-duration children in one release or image matrix, first creation 5\u201311 December 2026 UTC. Per push, count only qualifying matrices. Look for Command failed: exit status and CI_BAZEL_COMMAND role=build markers in the Actions Bazel job log. Only the green job had the build marker. XCR detection searches the 16 exit-34 logs for Failed to set KVM vcpu xcrs.",
+        "columns": [
+          "run",
+          "bazel_job",
+          "result",
+          "failed_command_exit_or_null",
+          "xcr_seen",
+          "large_matrices",
+          "children",
+          "assigned_seconds"
+        ],
+        "rows": [
+          [47463082989, 145493107529, "success", null, false, 1, 70, 8028],
+          [47609529329, 145955772363, "failure", 1, false, 2, 127, 12472],
+          [47650939318, 146086601998, "failure", 1, false, 2, 128, 13653],
+          [47690654363, 146212128253, "failure", 34, false, 2, 128, 13679],
+          [47778229451, 146490569394, "failure", null, false, 2, 128, 11887],
+          [47920786365, 146982894008, "failure", 34, true, 2, 128, 16627],
+          [47956727363, 147108451431, "failure", null, false, 2, 128, 11834],
+          [48044636168, 147402499326, "failure", 1, false, 2, 128, 11459],
+          [48563009302, 149210116894, "failure", null, false, 2, 128, 20233],
+          [48570889667, 149238285075, "failure", null, false, 2, 127, 14041],
+          [48637613165, 149478156702, "failure", 34, true, 2, 128, 12431],
+          [48648429969, 149516898025, "failure", 34, false, 2, 128, 16418],
+          [48648858683, 149518435382, "failure", null, false, 2, 128, 13801],
+          [48663517582, 149570462871, "failure", null, false, 2, 128, 16236],
+          [48663747717, 149571259772, "failure", 34, false, 1, 72, 6058],
+          [48666336588, 149580371064, "failure", 34, true, 2, 128, 16300],
+          [48669689053, 149592131739, "failure", 34, true, 2, 128, 13717],
+          [48671844620, 149599651295, "failure", 34, false, 1, 56, 10786],
+          [48672696078, 149602634232, "failure", 34, false, 1, 72, 6141],
+          [48672781651, 149602934794, "failure", 34, false, 1, 72, 6386],
+          [48674008582, 149607156596, "failure", 34, true, 1, 72, 5980],
+          [48674385618, 149608453433, "failure", 34, true, 2, 128, 12394],
+          [48677110442, 149617957695, "failure", 34, true, 1, 72, 5578],
+          [48677714128, 149620042811, "failure", 34, true, 2, 128, 13091],
+          [48677983753, 149620970541, "failure", 34, true, 2, 128, 12726],
+          [48687335914, 149653409631, "failure", null, false, 2, 128, 14886],
+          [48709870307, 149730182807, "failure", 34, true, 2, 127, 14873]
+        ],
+        "other_exit_34": {
+          "execution_update_channel_errors": 5,
+          "server_read_error": 1
+        },
+        "results_method": "Match child names to log archive entries. Use the job endpoint for 149527893412 missing from run 48648858683 archive. Require successful conclusion and a timestamped final message matching unchanged release with existing tag, or already published image with matching sha256. Total assigned seconds from start to completion. Other success can include other skip reasons.",
+        "outcome_columns": [
+          "unchanged",
+          "unchanged_seconds",
+          "other_success",
+          "other_result"
+        ],
+        "outcomes_by_run": {
+          "47463082989": [0, 0, 70, 0],
+          "47609529329": [125, 12338, 0, 2],
+          "47650939318": [127, 13555, 0, 1],
+          "47690654363": [126, 13305, 2, 0],
+          "47778229451": [128, 11887, 0, 0],
+          "47920786365": [117, 14022, 11, 0],
+          "47956727363": [128, 11834, 0, 0],
+          "48044636168": [127, 11372, 0, 1],
+          "48563009302": [115, 18814, 0, 13],
+          "48570889667": [102, 10068, 0, 25],
+          "48637613165": [117, 11471, 1, 10],
+          "48648429969": [112, 15185, 0, 16],
+          "48648858683": [119, 13126, 0, 9],
+          "48663517582": [77, 7903, 1, 50],
+          "48663747717": [63, 5426, 0, 9],
+          "48666336588": [116, 15023, 0, 12],
+          "48669689053": [107, 11147, 5, 16],
+          "48671844620": [28, 5483, 1, 27],
+          "48672696078": [50, 4366, 0, 22],
+          "48672781651": [60, 5298, 1, 11],
+          "48674008582": [63, 5339, 0, 9],
+          "48674385618": [105, 9078, 14, 9],
+          "48677110442": [60, 4670, 0, 12],
+          "48677714128": [116, 11931, 3, 9],
+          "48677983753": [119, 12108, 0, 9],
+          "48687335914": [119, 14113, 0, 9],
+          "48709870307": [118, 14154, 1, 8]
+        }
+      },
+      "dec12": {
+        "run": 48956855062,
+        "bazel_job": 150576761084,
+        "release_planner": 150591220580,
+        "image_planner": 150591220648,
+        "missing_build_id": "2ee07589-28c8-569f-a8fa-69226d7e4acb",
+        "release": 72,
+        "images": 56,
+        "assigned_seconds": 11077,
+        "source": "GitHub jobs API with pagination, checked by child ID against CDviz",
+        "job_sample": "60 completed assigned jobs with one of the four required check names, including pushes, created 10:08:20\u201310:18:20 UTC (end exclusive)",
+        "observed_start_delay_p50_p90_s": [255, 359],
+        "unchanged": {
+          "releases": 71,
+          "release_seconds": 5099,
+          "images": 41,
+          "image_seconds": 4170,
+          "at_101030_utc": 16,
+          "active_children_at_101030_utc": 20,
+          "other_children": "One release published, 14 images pushed, one image failed.",
+          "method": "Match 128 child job names from GitHub's paginated jobs endpoint to the run log archive. Count actual timestamped unchanged release and already published image messages, excluding echoed shell code. Sum assigned start-to-finish seconds. IDs in GitHub order.",
+          "job_ids": [
+            150591444553, 150591444581, 150591444582, 150591444670,
+            150591444851, 150591444906, 150591444936, 150591444945,
+            150591444947, 150591444954, 150591444957, 150591444985,
+            150591444992, 150591445016, 150591445035, 150591445064,
+            150591445089, 150591445090, 150591445093, 150591445131,
+            150591445176, 150591445227, 150591445246, 150591445248,
+            150591445249, 150591445341, 150591445356, 150591445359,
+            150591445480, 150591445487, 150591445495, 150591445498,
+            150591445510, 150591445575, 150591445579, 150591445587,
+            150591445616, 150591445668, 150591445681, 150591445691,
+            150591445933, 150591447111, 150591447125, 150591447128,
+            150591447130, 150591447132, 150591447134, 150591447138,
+            150591447139, 150591447141, 150591447143, 150591447145,
+            150591447147, 150591447152, 150591447157, 150591447163,
+            150591447165, 150591447168, 150591447174, 150591447180,
+            150591447181, 150591447182, 150591447186, 150591447188,
+            150591447194, 150591447195, 150591447205, 150591447206,
+            150591447208, 150591447211, 150591447214, 150591447219,
+            150591447222, 150591447235, 150591447248, 150591447249,
+            150591447253, 150591447257, 150591447258, 150591447260,
+            150591447271, 150591447273, 150591447276, 150591447278,
+            150591447287, 150591447293, 150591447294, 150591447308,
+            150591447315, 150591447324, 150591447325, 150591447326,
+            150591447338, 150591447345, 150591447348, 150591447357,
+            150591447371, 150591447463, 150591447465, 150591447466,
+            150591447505, 150591447514, 150591447537, 150591447573,
+            150591450302, 150591450305, 150591450313, 150591450319,
+            150591450326, 150591450328, 150591450334, 150591450366
+          ]
+        },
+        "model_omitting_unchanged": {
+          "assumption": "Omit all 112 children after observing the outcome. Retain the other 16, assume zero cost or delay for recovery and no changes to other job arrivals. This tests sensitivity to a smaller roster.",
+          "slots_to_start_delay_p50_p90_s": {
+            "38": [191, 294],
+            "40": [134, 219],
+            "42": [94, 175]
+          }
+        }
+      },
+      "replay": {
+        "scope": "CDviz Actions jobs from weekly extract plus 12 Dec through 11:28:58 UTC, deduplicated by job ID, positive duration with a runner and completion. Excludes in-flight work. Score the last required finish among the original winning jobs on each of the 1,670 green heads.",
+        "jobs": 43200,
+        "method": "FIFO, ties by observed start then job ID. Admit at creation plus two seconds or observed start if earlier. For each matrix admit the first k children by observed start then ID. Refill two seconds after a child finishes, subject to the same admission floor. Preserve durations. id orders children by creation and ID. fixed defers jobs outside the four check names and matrices until their real starts. No causal rescheduling of dependencies, cancellations, or superseded pushes. Each cap applies separately to each matrix.",
+        "actual_vs_uncapped_within_10s": 1613,
+        "actual_vs_uncapped_p99_absolute_error_s": 147,
+        "columns": [
+          "slots",
+          "order",
+          "per_matrix_cap_or_null",
+          "green_p50_s",
+          "green_p90_s",
+          "within_141_s",
+          "earlier_over_5s",
+          "later_over_5s",
+          "large_matrix_added_p50_s",
+          "large_matrix_added_p90_s",
+          "dec12_sample_wait_p50_s",
+          "dec12_sample_wait_p90_s"
+        ],
+        "rows": [
+          [40, "fifo", null, 288, 810, 358, 0, 0, 0, 0, 502, 552],
+          [40, "fifo", 4, 282, 805, 362, 54, 1, 1358, 1906, 93, 182],
+          [40, "fifo", 8, 282, 805, 362, 54, 1, 550, 823, 162, 262],
+          [40, "fifo", 12, 283, 808, 361, 52, 2, 297, 447, 220, 313],
+          [40, "fifo", 16, 283, 808, 362, 47, 6, 188, 288, 279, 340]
+        ],
+        "past_next_observed_same_kind_matrix_start": [0, 47, 44, 32, 21],
+        "sensitivity": [
+          [38, "fifo", null, 288, 810, 357, 0, 0, 0, 0, 576, 635],
+          [38, "fifo", 4, 282, 805, 362, 58, 0, 1371, 1895, 143, 228],
+          [42, "fifo", null, 288, 810, 358, 0, 0, 0, 0, 450, 492],
+          [42, "fifo", 4, 282, 805, 362, 43, 0, 1360, 1920, 63, 151],
+          [40, "id", null, 288, 810, 358, 0, 0, 0, 0, 502, 552],
+          [40, "id", 4, 282, 805, 362, 54, 1, 1352, 1885, 96, 186],
+          [40, "fixed", null, 288, 810, 358, 0, 0, 0, 0, 474, 511],
+          [40, "fixed", 4, 282, 805, 362, 52, 1, 1342, 1906, 56, 145]
+        ]
+      },
+      "snapshot_trial": {
+        "source_pr": 23780,
+        "control": "b0e16e53-e389-45b1-ace0-1096ec2200a8",
+        "local_only": "38cae9fc-da4a-4448-9a2a-092fb05f5fcd",
+        "targets": ["test_services", "test_services_central", "test_pod"],
+        "comparison_per_arm": 6,
+        "warm_control": 6,
+        "warm_local_only": 0,
+        "median_execution_s": [242, 330],
+        "followup_cold": "4e91a672-44bd-4510-91ef-9e095e4a0c16"
+      },
+      "self_hosted_check": {
+        "window": "2026-12-12 11:41\u201311:57 UTC inclusive at one-minute resolution",
+        "job": 150617236590,
+        "run": 48969629850,
+        "inv": "65fae167-d1c7-5497-ac43-88156b037fa3",
+        "observed_at": "2026-12-12T11:56:24Z",
+        "total_executions": 1045,
+        "no_stage_or_times": ["test_vm", "test_firecracker"],
+        "source": "Mimir, buildbuddy-executor namespace for assigned CPU, and BuildBuddy execution API. Snapshot only. Resource fit is the shadow scaling estimate.",
+        "queries": [
+          "count(buildbuddy_remote_execution_assigned_milli_cpu{namespace=\"buildbuddy-executor\",service=\"buildbuddy-kvm-worker-metrics\"}>0)",
+          "count(buildbuddy_kvm_worker:fits_vm_suite)",
+          "sum(buildbuddy_kvm_worker:fits_vm_suite)"
+        ],
+        "values": [
+          [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8],
+          [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, null, 8, 8, 8],
+          [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, 0]
+        ],
+        "completed_vm": {
+          "action": "fd5163c8477dc2128eaa12a5aa0afad8c472f446b85991df37f68d8b5865e235",
+          "target": "//agentplane/system_tests/suites:test_vm",
+          "queued": "2026-12-12T11:44:02.619325Z",
+          "workerStart": "2026-12-12T11:57:49.890418Z",
+          "executionStart": "2026-12-12T11:57:51.481830Z",
+          "executionCompleted": "2026-12-12T12:01:31.777570Z",
+          "queue_s": 827.27,
+          "execute_s": 220.3
+        }
+      },
+      "proposal": 23778,
+      "focused_tests": "a97dae41-9b5f-406e-847b-4c18fa4094b5",
+      "xcr": {
+        "ledger_pr": 23759,
+        "ledger_window_utc": "2026-12-05 11:00 to 2026-12-12 11:00",
+        "ledger_exact_job_logs": 59,
+        "ledger_devel": 9,
+        "ledger_distinct_restore_failures": 296,
+        "ledger_reader_roll_restore_failures": 12,
+        "matching_large_runs": 9,
+        "additional_run": 47920786365,
+        "additional_test_invocation": "aa30cfed-82a3-5e71-8a8c-feada3898875",
+        "additional_restore_execution_ids": 5
+      }
+    },
+    "audit": {
+      "target": "//devinfra/js/debundle/lean:corejs_axioms_test_check",
+      "profile": {
+        "inv": "8a2c034c-c8ab-4092-a81f-fe65505f02f9",
+        "checked": 6657,
+        "wall_s": 28.82,
+        "cpu_s": 24.67,
+        "profiler_cumulative_collectAxioms_ms": 428
+      },
+      "method": "Inspect LeanProofCheck executions via bbapi. Compare the two unprofiled Action digests with bb download --type=Action and recursively compare changed Directory entries. Same command and platform. Only RulesLeanProofCheck.lean changed. Compare the downloaded source bytes. CPU from remote execution usageStats. Peak bytes in decimal MB. Wall from execution start to completion. No profiler changes in the compared actions.",
+      "unprofiled": [
+        {
+          "arm": "wide",
+          "inv": "00d4cba6-ad48-4da3-87c6-6b443b34af78",
+          "action_digest": "1c41d45cba00945be24ac9abb303fbc3c8f3608942dfb22a647187fac4206c5b/494",
+          "command": "ca5cdcdc22912fcfe84f47af5aa8d3705344103bfccdfacba1cbb8f8c50da302",
+          "checker_sha256": "7817a2502133f3463ad6e13d3a156e929a1af8257a8354482be0959cf2ca0f6f",
+          "decls": 6657,
+          "elapsed_s": 45.14,
+          "cpu_s": 37.72,
+          "peak_mb": 566
+        },
+        {
+          "arm": "slim",
+          "inv": "e12cd448-2c3c-41d0-b697-30ab2f26c2be",
+          "action_digest": "73e68d6113c8928b399cffdbf3c956f67098a0e9e905f07dd6b117641d29632e/494",
+          "command": "ca5cdcdc22912fcfe84f47af5aa8d3705344103bfccdfacba1cbb8f8c50da302",
+          "checker_sha256": "a54c0b4580f5bf650a409b0cc07ef2a8c79689f86a1db91487ece06c8f0e75d5",
+          "decls": 6659,
+          "elapsed_s": 25.69,
+          "cpu_s": 16.06,
+          "peak_mb": 495
+        }
+      ],
+      "names": {
+        "inv": [
+          "7ce2b700-6bd7-40e5-b587-9e5dfd4694ef",
+          "edca23fc-d1d9-4f30-bf60-6df117d5dc94"
+        ],
+        "base": "fede376939aec67a4706dbce8e3963ae6acb707e",
+        "counts": [6658, 6660],
+        "sorted_name_hashes": [
+          "a481bbc72df645dfa605e74cd3db23931e4429a0d384f1f1a6816653e99a05f5",
+          "469098a4e3dc11f79a88a02e97f5bcc7614053e2b6432b326dfcc4c4badb1117"
+        ],
+        "dropped": [],
+        "added": ["Option.orElse.eq_1", "Option.orElse.eq_2"],
+        "method": "Temporary logInfo on each checked module declaration. Sort printed names, retain multiplicity, hash with an LF after every name. The required list is checked separately.",
+        "logged_actions": [
+          {
+            "action_digest": "19e8fb997d7690fac8824d25a65400e2aa6233ca755db59dbcd5d8a340da73ab/494",
+            "elapsed_s": 58.68,
+            "cpu_s": 36.64
+          },
+          {
+            "action_digest": "eb07814d5a01f64b3e8f8750a5f509c828ff821c8829000ec57ab803ee939eac/494",
+            "elapsed_s": 28.75,
+            "cpu_s": 15.7
+          }
+        ]
+      },
+      "pr": 23799
+    },
+    "rollout": {
+      "pr": 23779,
+      "target": "//agentplane/system_tests/suites:test_workload_reader_roll",
+      "earlier_passed_test_seconds": {
+        "22910": 373.4,
+        "23187": 388.0
+      },
+      "arms": [
+        {
+          "arm": "baseline",
+          "source": "3e5fe0651dfb4fa090c25f946a36bebe63b42736",
+          "inv": "1e1a89c1-7332-496e-91da-32648b8ec61d",
+          "passed": true,
+          "test_s": 399.1,
+          "baseline": "warm",
+          "turn_wait_count": 13,
+          "spans_s": {
+            "stack.setup": 93.43,
+            "environment_tools_import": 64.78,
+            "scenario": 229.02,
+            "sandbox.ready": 17.46,
+            "turn.wait": 19.94,
+            "stack.cleanup": 28.92
+          },
+          "successful_rpc_interval_s": [
+            1.4557, 1.0347, 1.0533, 0.9448, 0.9124, 1.0902, 1.0598, 0.9316,
+            0.9345, 1.0057, 1.0102, 2.2011, 1.0398
+          ]
+        },
+        {
+          "arm": "candidate",
+          "source": "505d183998f42db5ff1486c509129756be20d88c",
+          "inv": "91ead10c-21a8-40e6-b44d-ea9c736cc800",
+          "passed": true,
+          "test_s": 370.9,
+          "baseline": "warm",
+          "turn_wait_count": 13,
+          "spans_s": {
+            "stack.setup": 68.08,
+            "environment_tools_import": 48.08,
+            "scenario": 230.91,
+            "sandbox.ready": 13.95,
+            "turn.wait": 28.58,
+            "stack.cleanup": 28.39
+          },
+          "successful_rpc_interval_s": [
+            0.0568, 0.1073, 0.0649, 0.0867, 0.0435, 0.062, 0.0493, 0.0848,
+            0.1411, 1.3922, 0.0857, 0.1015, 0.064
+          ]
+        }
+      ],
+      "method": "Uncached RBE tests. Test durations from Bazel. Phase times from the system test spans. Setup includes image import, scenario includes sandbox readiness and turn waits. One pass per arm on separate workers.",
+      "rpc_measure": "Before each turn.wait and after the previous one, take the last successful ListEnvironments, GetEnvironment, GetRules (both sidecar spans), GetActionPolicy (Actions), ListSessions (gateway). Measure earliest start to last end. The nearest set omits extra policy and rules calls at checkpoint 7. Excludes the credential GET. Service clocks can differ.",
+      "hosted_ci": {
+        "run": 48969669421,
+        "job": 150617360144,
+        "test_s": 344.2,
+        "result": "passed"
+      },
+      "traced": [
+        {
+          "arm": "baseline",
+          "inv": "28770606-93e8-4d5a-8f9c-162ee9f2fa4a",
+          "passed": true,
+          "warm": true,
+          "test_s": 379,
+          "total_s": 17.91,
+          "median_s": 1.16,
+          "reads_ms": [
+            1430, 2436, 1152, 1099, 1159, 1046, 1043, 1050, 1058, 1328, 2333,
+            1601, 1179
+          ],
+          "setup_s": 106.99,
+          "scenario_s": 224.91,
+          "cleanup_s": 24.5
+        },
+        {
+          "arm": "candidate",
+          "inv": "5b4e658e-ac31-4f12-b23e-7f59b14f7744",
+          "passed": true,
+          "warm": true,
+          "test_s": 346.7,
+          "total_s": 8.59,
+          "median_s": 0.36,
+          "reads_ms": [
+            748, 1691, 299, 344, 358, 307, 370, 257, 293, 1631, 1621, 285, 391
+          ],
+          "setup_s": 92.97,
+          "scenario_s": 205.47,
+          "cleanup_s": 25.17
+        }
+      ],
+      "tracing": "Add the same temporary OpenTelemetry system_test.workload_reader.check_workload span to both trees around the five CLI reads and credential GET, including retries. The serial arm wraps both sequential checks. Same logical interaction and checks. Span instrumentation was not committed."
+    }
   }
 }
