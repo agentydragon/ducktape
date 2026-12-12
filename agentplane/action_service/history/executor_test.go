@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history"
 	historycontract "github.com/agentydragon/ducktape/agentplane/action_service/history/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"

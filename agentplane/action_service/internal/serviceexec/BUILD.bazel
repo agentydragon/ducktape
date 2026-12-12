@@ -11,8 +11,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec",
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/executionprofile",
         "//agentplane/action_service/internal/admission/catalog",
-        "//agentplane/action_service/internal/executionprofile",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
         "//agentplane/environments/v1:environment_service_go_proto",

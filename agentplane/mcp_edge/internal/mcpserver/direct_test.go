@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,6 +121,34 @@ func TestANameNoGroupOffersAsADirectToolIsAnUnknownTool(t *testing.T) {
 	}
 }
 
+func TestDirectCallRejectsProfileChangeAfterRegistration(t *testing.T) {
+	catalog := proto.CloneOf(directCatalog)
+	action := catalog.ActionGroups[0].Actions[0]
+	action.AllowedProfileIds = []string{"caller", "service"}
+	action.DirectToolProfileId = new("caller")
+	changed := proto.CloneOf(catalog)
+	changed.ActionGroups[0].Actions[0].DirectToolProfileId = new("service")
+
+	var reads atomic.Int32
+	core := &fakeCore{unary: func(_ context.Context, rpc string, _ proto.Message) (proto.Message, error) {
+		if rpc != "ListActionGroups" {
+			t.Errorf("unexpected RPC after profile change: %s", rpc)
+			return nil, status.Error(codes.Unimplemented, rpc)
+		}
+		if reads.Add(1) == 1 {
+			return catalog, nil
+		}
+		return changed, nil
+	}}
+	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test-mcp__alpha","arguments":{}}}`
+	response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
+	body, err := io.ReadAll(response.Body)
+	if err != nil || reads.Load() < 2 || !bytes.Contains(body, []byte("unknown tool")) {
+		t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
+	}
+}
+
 func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 	for _, tc := range []struct {
 		name              string
@@ -133,6 +162,9 @@ func TestDirectToolListingMatchesTheSelectedProfile(t *testing.T) {
 		{name: "exact profile rule matches sole implicit profile", allowedProfileIDs: []string{"service"}, policyProfileID: new("service"), wantListed: true},
 		{name: "unprofiled rule does not match sole implicit profile", allowedProfileIDs: []string{"service"}},
 		{name: "multiple profiles have no implicit direct selection", allowedProfileIDs: []string{"caller", "service"}, policyProfileID: new("service")},
+		{name: "disallowed pin cannot fall back to the sole profile", allowedProfileIDs: []string{"caller"}, directProfileID: new("service"), policyProfileID: new("caller")},
+		{name: "empty pin cannot match unprofiled rule", directProfileID: new("")},
+		{name: "empty sole profile cannot match unprofiled rule", allowedProfileIDs: []string{""}},
 		{name: "caller tool with caller rule", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("caller"), wantListed: true},
 		{name: "service rule cannot list caller tool", allowedProfileIDs: []string{"caller", "service"}, directProfileID: new("caller"), policyProfileID: new("service")},
 	} {
