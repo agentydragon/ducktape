@@ -12,12 +12,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner"
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -130,6 +132,24 @@ func (f *Fixture) Issuance(objects client.Client, ca *transporttesting.CA, names
 		Objects: objects, CA: ca, Namespace: namespace,
 		Provision: func(ctx context.Context) error { return f.provision(ctx, objects, namespace) },
 	}
+}
+
+// RegisterStandingWorkload registers an issued credential for an Identity without a Pod binding.
+// It returns the URI to put in the caller's certificate.
+func (f *Fixture) RegisterStandingWorkload(t *testing.T, identity auth.Identity, id workloadid.ID) string {
+	t.Helper()
+	uri, err := id.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.RegisterWorkload(t, &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: id.Namespace, Name: id.Name},
+		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
+			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
+		}},
+		Status: workloadapi.WorkloadCredentialStatus{CredentialID: id.CredentialID, URI: uri},
+	})
+	return uri
 }
 
 // RegisterWorkload stores a new registration with record's metadata and spec, as a requester's request would, then

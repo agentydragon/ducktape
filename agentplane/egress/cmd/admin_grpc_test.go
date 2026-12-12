@@ -136,8 +136,7 @@ func testRulesAuthWithCA(t *testing.T, ca *environmentruntimetransporttesting.CA
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	records, _ := testResolver(t)
-	authentication, err := identity.NewAuthenticator(forward, records)
+	authentication, err := identity.NewAuthenticator(forward, testWorkloads(t).resolver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,8 +350,8 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
 		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
-	records, testAgent := testResolver(t)
-	workloadAuth, err := identity.NewAuthenticator(forward, records)
+	workloads := testWorkloads(t)
+	workloadAuth, err := identity.NewAuthenticator(forward, workloads.resolver)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +359,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		Forward: forward, AdminGRPCServiceCallers: []string{peertls.AppURI},
 	}, admin.ServiceOptions{
 		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, workloadAuth, identityRulesIndex(testAgent))
+	}, workloadAuth, identityRulesIndex(workloads.agent))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,22 +393,14 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 		t.Fatalf("Rules with a service certificate: %v, want PermissionDenied", err)
 	}
 
-	runnerURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-sandbox", CredentialID: runnerCredentialID}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	secured := ca.Connect(t, adminListener.Addr().String(), runnerURI, peertls.EgressProxyURI)
+	secured := ca.Connect(t, adminListener.Addr().String(), workloads.runnerURI, peertls.EgressProxyURI)
 	response, err := egressrulespb.NewEgressRulesClient(secured).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
-	if err != nil || response.GetIdentity().GetName() != testAgent.Name || response.GetSubject() != nil ||
+	if err != nil || response.GetIdentity().GetName() != workloads.agent.Name || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
 		t.Fatalf("SVID Rules response: %v, %v", response, err)
 	}
 	// An Identity caller is answered with the rules of the bindings naming that Identity.
-	agentURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent := ca.Connect(t, adminListener.Addr().String(), agentURI, peertls.EgressProxyURI)
+	agent := ca.Connect(t, adminListener.Addr().String(), workloads.agentURI, peertls.EgressProxyURI)
 	response, err = egressrulespb.NewEgressRulesClient(agent).GetRules(context.Background(), &egressrulespb.GetRulesRequest{})
 	if err != nil || response.GetIdentity().GetName() != "test-agent" || response.GetSubject() != nil ||
 		len(response.GetPolicies()) != 1 || response.GetPolicies()[0].GetName() != "test-agent-egress" {
@@ -469,10 +460,14 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	return index
 }
 
-// testResolver holds the record the Sandbox Controller and the issuer would write for an accepted
-// runner Pod, and its subject, and returns the Identity test-agent that PolicyService created and the standing
-// credential names.
-func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
+type rulesWorkloads struct {
+	resolver            *resolver.Resolver
+	agent               auth.Identity
+	runnerURI, agentURI string
+}
+
+// testWorkloads registers both a Pod-bound runner and a standing credential for the same Identity.
+func testWorkloads(t *testing.T) rulesWorkloads {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
@@ -486,8 +481,7 @@ func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policies := policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI)
-	created := policies.CreateIdentityAndWait(t, "test-agent")
-	testAgent := created
+	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", Labels: map[string]string{
@@ -500,23 +494,19 @@ func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
 	}
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", UID: types.UID("test-account-uid")}}
-	agentURI, err := workloadid.ID{Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	standing := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-agent"},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}},
-		},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
-	}
 	if err := objects.Create(t.Context(), account); err != nil {
 		t.Fatal(err)
 	}
 	policies.RegisterWorkload(t, record)
-	policies.RegisterWorkload(t, standing)
-	return policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()), testAgent
+	agentURI := policies.RegisterStandingWorkload(t, testAgent, workloadid.ID{
+		Namespace: "test-ns", Name: "test-agent", CredentialID: agentCredentialID,
+	})
+	return rulesWorkloads{
+		resolver:  policies.WorkloadResolver(t, []string{"test-ns"}, policies.View()),
+		agent:     testAgent,
+		runnerURI: uri,
+		agentURI:  agentURI,
+	}
 }
 
 // Kubernetes' native grpc probes send no bearer, so health is served whether or not the EgressAdmin

@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -37,9 +36,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gopkg.in/yaml.v3"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -94,19 +91,8 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")
 
-	credentialID := "0123456789abcdef0123456789abcdef"
-	workload := workloadid.ID{Namespace: noKubeWorkloadNamespace, Name: "actions-caller", CredentialID: credentialID}
-	workloadURI, err := workload.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy.RegisterWorkload(t, &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: workload.Namespace, Name: workload.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{
-			Name: identity.Name, UID: types.UID(identity.UID),
-		}}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: workloadURI},
-	})
+	workload := workloadid.ID{Namespace: noKubeWorkloadNamespace, Name: "actions-caller", CredentialID: "0123456789abcdef0123456789abcdef"}
+	workloadURI := policy.RegisterStandingWorkload(t, identity, workload)
 
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	var echoCalls atomic.Int32
@@ -193,7 +179,8 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 		t.Fatalf("echo calls = %d, want one approved execution", count)
 	}
 
-	foreignWorkload := workloadid.ID{Namespace: "unserved-namespace", Name: "actions-caller", CredentialID: credentialID}
+	foreignWorkload := workload
+	foreignWorkload.Namespace = "unserved-namespace"
 	foreignURI, err := foreignWorkload.URI()
 	if err != nil {
 		t.Fatal(err)

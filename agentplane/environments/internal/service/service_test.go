@@ -19,8 +19,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -490,18 +490,14 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 
 func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing.T) {
 	const credentialID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	const uri = "spiffe://agentplane/" + discoveryNamespace + "/standing-agent/" + credentialID
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("attachments=%d", count), func(t *testing.T) {
 			objects := readerWithObjects(t)
 			policyFixture := newPolicy(t, objects)
 			identity := policyFixture.CreateIdentityAndWait(t, "agent")
-			record := &workloadapi.WorkloadCredential{
-				ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "standing-agent"},
-				Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}},
-				Status:     workloadapi.WorkloadCredentialStatus{CredentialID: credentialID, URI: uri},
-			}
-			policyFixture.RegisterWorkload(t, record)
+			uri := policyFixture.RegisterStandingWorkload(t, identity, workloadid.ID{
+				Namespace: discoveryNamespace, Name: "standing-agent", CredentialID: credentialID,
+			})
 			unbound := sandboxObject(sandboxUID)
 			objects.record(t, unbound)
 			for i := range count {
