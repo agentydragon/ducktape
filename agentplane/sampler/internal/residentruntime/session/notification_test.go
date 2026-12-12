@@ -365,7 +365,11 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 					}
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(w, wiretest.SSEEventStream(fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","status":"completed","output":[{"type":"message","id":"msg_%d","role":"assistant","content":[{"type":"output_text","text":"done"}]}]}}`, n, n)))
+				item := fmt.Sprintf(`{"type":"message","id":"msg_%d","status":"completed","role":"assistant","content":[{"type":"output_text","text":"done"}]}`, n)
+				_, _ = io.WriteString(w, wiretest.SSEEventStream(
+					fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":%s}`, item),
+					fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","status":"completed","output":[%s]}}`, n, item),
+				))
 			}))
 			defer server.Close()
 			settings := fixtureSettings()
