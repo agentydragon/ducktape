@@ -377,9 +377,16 @@ py_binary(
 )
 
 py_library(
+    name = "bayes_valuation",
+    srcs = ["bayes_valuation.py"],
+    deps = ["@pypi//numpy"],
+)
+
+py_library(
     name = "bayes_dilution",
     srcs = ["bayes_dilution.py"],
     deps = [
+        ":bayes_valuation",
         ":private_equity_fit",
         "//finance/augur:dates",
         "@pypi//jax",
@@ -392,6 +399,7 @@ py_library(
     name = "bayes_mint_streams",
     srcs = ["bayes_mint_streams.py"],
     deps = [
+        ":bayes_valuation",
         ":private_equity_fit",
         "//finance/augur:dates",
         "@pypi//jax",

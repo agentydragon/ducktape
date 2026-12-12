@@ -51,44 +51,19 @@ import numpyro.distributions as dist
 from numpyro.infer import MCMC, NUTS
 
 from finance.augur.dates import months_between
+from finance.augur.x.models.bayes_valuation import ValuationPriors
 from finance.augur.x.models.private_equity_fit import PriceObservation, ValuationObservation
 
 _MONTHS_PER_YEAR = 12.0
 
 
 @dataclass(frozen=True)
-class BayesianMintStreamsPriors:
-    """Hyperparameters of the informative priors for the mint-streams fit.
+class BayesianMintStreamsPriors(ValuationPriors):
+    """Add round size, employee mint, tender discount and hazard to the common valuation priors.
 
-    Same governing philosophy as `BayesianDilutionPriors`: every default is a FORWARD belief
-    about a maturing private company, not an in-sample regression to the boom. The
-    reversion-shape and V-vol defaults are reused
-    verbatim from the dilution prior since the V process is unchanged.
+    Keep the same valuation volatility prior as the dilution fit for comparability, even though
+    modeling primary rounds separately can explain some observed volatility.
     """
-
-    # --- Level at the observation-window origin ----------------------------------------
-    log_v0_usd: float = float(np.log(2.8e10))
-    log_v0_sigma: float = 1.0
-
-    # --- Scale-dependent drift SHAPE (FIXED in default mode, reused from dilution prior) -
-    mu_mature_mu: float = 0.008
-    mu_mature_sigma: float = 0.004
-    mu_young_excess_sigma: float = 0.06
-    log_value_onset_mu: float = float(np.log(2.0e10))
-    log_value_onset_sigma: float = 0.7
-    log_value_scale_mu: float = 2.0
-    log_value_scale_sigma: float = 0.5
-
-    # --- V vol -------------------------------------------------------------------------
-    # Same as dilution prior. The mint-streams structure should let the posterior sharpen
-    # further (no longer absorbing primary-round jumps as random-walk shocks), so a tighter
-    # prior is reasonable but we keep it for cross-fit comparability.
-    sigma_v_mu: float = 0.10
-    sigma_v_log_sigma: float = 0.10
-
-    # --- Share count at window origin --------------------------------------------------
-    log_shares0: float = float(np.log(4.0e8))
-    log_shares0_sigma: float = 0.5
 
     # --- Primary-round size: cash_over_v_pre ~ LogNormal(median, log_sigma) ------------
     # Empirical geometric mean across observed openai rounds: ~0.128 (6 rounds 2019-2026).
