@@ -640,3 +640,84 @@ resource "kubernetes_secret_v1" "haku_state_runner" {
     "runner-registration-token" = ""
   }
 }
+
+# Haku's account-wide identity, the counterpart of the Forgejo `haku` user.
+# Service accounts cannot sign in through the UI. As external users they reach
+# only projects they are members of. Consumers still use the per-project tokens.
+resource "gitlab_instance_service_account" "haku" {
+  name        = "Haku"
+  username    = "haku-agent" # `haku` is the group path; users and groups share one namespace.
+  is_external = true
+}
+
+# Roles match the per-project Haku tokens. Maintainer on haku-state stands in
+# for Forgejo repository ownership: it manages CI/CD variables and pipeline
+# schedules, while Terraform keeps project settings and deletion.
+locals {
+  haku_memberships = {
+    haku-state    = { project = gitlab_project.haku_state.id, role = "maintainer" }
+    finance-agent = { project = gitlab_project.finance_agent.id, role = "developer" }
+    ledger        = { project = gitlab_project.ledger_and_cpap["ledger"].id, role = "reporter" }
+    cpap-data     = { project = gitlab_project.ledger_and_cpap["cpap-data"].id, role = "reporter" }
+    thrive-scrape = { project = gitlab_project.thrive_scrape.id, role = "reporter" }
+  }
+}
+
+resource "gitlab_project_membership" "haku" {
+  for_each = local.haku_memberships
+
+  project      = each.value.project
+  user_id      = tonumber(gitlab_instance_service_account.haku.service_account_id)
+  access_level = each.value.role
+}
+
+# `api` covers pipelines, merge requests, files and registries. `api` does not
+# document Git-over-HTTP, so `write_repository` grants clone and push.
+resource "gitlab_personal_access_token" "haku" {
+  user_id     = tonumber(gitlab_instance_service_account.haku.service_account_id)
+  name        = "haku"
+  description = "Haku's account-wide API and Git token"
+  scopes      = ["api", "write_repository"]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+}
+
+locals {
+  gitlab_host = "gitlab.allegedly.works"
+}
+
+# Mirrors haku-forgejo-tea: `config.yml` is a glab config for
+# ~/.config/glab-cli/config.yml, the other keys serve raw API and Git use.
+resource "kubernetes_secret_v1" "haku" {
+  metadata {
+    name      = "haku-gitlab"
+    namespace = "gitlab"
+    annotations = {
+      "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "haku-sandbox"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+      "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "haku-sandbox"
+    }
+  }
+
+  data = {
+    username = gitlab_instance_service_account.haku.username
+    token    = gitlab_personal_access_token.haku.token
+    url      = "https://${local.gitlab_host}"
+    "config.yml" = yamlencode({
+      host = local.gitlab_host
+      hosts = {
+        (local.gitlab_host) = {
+          api_host     = local.gitlab_host
+          api_protocol = "https"
+          git_protocol = "https"
+          token        = gitlab_personal_access_token.haku.token
+          user         = gitlab_instance_service_account.haku.username
+        }
+      }
+    })
+  }
+}
