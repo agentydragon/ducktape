@@ -1257,6 +1257,7 @@ lean_library(
 executable_test(
     name = "frame_map_import_test",
     src = "Operations/FrameMapImportTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean/native_js:parser",
