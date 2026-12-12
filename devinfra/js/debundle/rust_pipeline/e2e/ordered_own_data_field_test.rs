@@ -1,3 +1,4 @@
+use analysis::facts::cell_overlap::CellOverlapLaw;
 use analysis_model::DepKind;
 use analysis_vocabulary::report_schema::{
     BindingEffectAuthorityReport, EffectCellReport, SynchronousExecutionReport,
@@ -7,7 +8,32 @@ use debundle_e2e_graph_support::{
     source_unit_for_ordinal,
 };
 use debundle_e2e_support::*;
-use graph::report::DependencyGraphReport;
+use graph::report::{DependencyEdgeReport, DependencyGraphReport};
+use graph::{CellConflict, CellOverlapReport, SequencedCause};
+
+fn cell_conflicts(edge: &DependencyEdgeReport) -> impl Iterator<Item = &CellConflict> {
+    match &edge.sequenced_cause {
+        Some(SequencedCause::CellOrder { conflicts, .. }) => Some(conflicts),
+        _ => None,
+    }
+    .into_iter()
+    .flatten()
+}
+
+fn own_property(conflict: &CellConflict) -> Option<&str> {
+    let cell = match conflict {
+        CellConflict::ReadAfterWrite { cell, .. }
+        | CellConflict::WriteAfterWrite { cell, .. }
+        | CellConflict::WriteAfterRead { cell, .. }
+        | CellConflict::UseAfterAllocation { cell, .. }
+        | CellConflict::FrontierAfterCell { cell } => cell,
+        CellConflict::AfterBarrier | CellConflict::BarrierAfterPrior => return None,
+    };
+    match cell {
+        EffectCellReport::OwnProperty { property, .. } => Some(property),
+        _ => None,
+    }
+}
 
 fn assert_property_frontier(
     graph: &DependencyGraphReport,
@@ -22,14 +48,9 @@ fn assert_property_frontier(
             edge.edge_kind == DepKind::Sequenced
                 && edge.source == source
                 && edge.target == target
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts.iter().any(|conflict| {
-                            conflict["cell"]["kind"] == "own_property"
-                                && conflict["cell"]["property"] == property
-                        })
-                    })
+                && cell_conflicts(edge)
+                    .filter_map(own_property)
+                    .any(|key| key == property)
         }),
         "property ordering {later} -> {earlier}: {:#?}",
         graph.edges
@@ -115,23 +136,14 @@ fn assert_push_preserves_root_length_read(
             edge.edge_kind == DepKind::Sequenced
                 && edge.source == source
                 && edge.target == target
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["rule"] == "cell_order"
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        let has_array_content_read = conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "write_after_read"
-                                && conflict["cell"]["kind"] == "array_contents"
-                                && conflict["cell"]["origin"] == read_origin
-                        });
-                        let has_length_frontier = conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "frontier_after_cell"
-                                && conflict["cell"]["kind"] == "own_property"
-                                && conflict["cell"]["property"] == "length"
-                                && conflict["cell"]["origin"] == read_origin
-                        });
-                        has_array_content_read && has_length_frontier
-                    })
+                && cell_conflicts(edge).any(|conflict| matches!(conflict,
+                    CellConflict::WriteAfterRead { cell: EffectCellReport::ArrayContents { origin }, .. }
+                        if *origin == read_origin
+                ))
+                && cell_conflicts(edge).any(|conflict| matches!(conflict,
+                    CellConflict::FrontierAfterCell { cell: EffectCellReport::OwnProperty { origin, property } }
+                        if property == "length" && *origin == read_origin
+                ))
         }),
         "push {later_binding} must preserve root length read {earlier_binding}: {:#?}",
         graph.edges,
@@ -214,15 +226,11 @@ fn compound_owner_keeps_the_value_read_before_its_later_mutation() {
             .edges
             .iter()
             .filter(|edge| edge.source == compound || edge.target == compound)
-            .all(|edge| {
-                !serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts
-                            .iter()
-                            .any(|conflict| conflict["cell"]["kind"] == "own_property")
-                    })
-            })
+            .flat_map(cell_conflicts)
+            .find_map(own_property)
+            .is_none(),
+        "compound initializer acquired an own-property ordering edge: {:#?}",
+        graph.edges
     );
 }
 
@@ -480,26 +488,27 @@ fn push_conflicts_with_a_prior_exact_array_index_read() {
     );
     assert_preserved_entry_output(&fixture, "7 2 42\n");
     let graph = fixture.dependency_graph();
-    read_origin(&graph, "before", "0");
+    let origin = read_origin(&graph, "before", "0");
     let earlier = source_unit_for_binding(&graph, "before");
     let later = source_unit_for_binding(&graph, "length");
+    let array = EffectCellReport::ArrayContents { origin };
+    let expected = CellConflict::WriteAfterRead {
+        cell: array.clone(),
+        overlap: CellOverlapReport {
+            left: EffectCellReport::OwnProperty {
+                origin,
+                property: "0".into(),
+            },
+            right: array,
+            law: CellOverlapLaw::ArrayContentsIndexOrLength,
+        },
+    };
     assert!(
         graph.edges.iter().any(|edge| {
             edge.edge_kind == DepKind::Sequenced
                 && edge.source == later
                 && edge.target == earlier
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "write_after_read"
-                                && conflict["cell"]["kind"] == "array_contents"
-                                && conflict["overlap"]["law"] == "array_contents_index_or_length"
-                                && conflict["overlap"]["left"]["kind"] == "own_property"
-                                && conflict["overlap"]["left"]["property"] == "0"
-                                && conflict["overlap"]["right"]["kind"] == "array_contents"
-                        })
-                    })
+                && cell_conflicts(edge).any(|conflict| conflict == &expected)
         }),
         "push should retain the exact index reader as an overlapping dependency: {:#?}",
         graph.edges

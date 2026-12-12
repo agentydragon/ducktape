@@ -115,10 +115,10 @@ debundle_e2e_test(
 debundle_graph_e2e_test(
     name = "ordered_own_data_field_test",
     deps = [
+        "//devinfra/js/debundle/rust_pipeline:analysis",
         "//devinfra/js/debundle/rust_pipeline/analysis_vocabulary",
         "//devinfra/js/debundle/rust_pipeline/artifacts:analysis_model",
         "//devinfra/js/debundle/rust_pipeline/graph",
-        "@crates//:serde_json",
     ],
 )
 
