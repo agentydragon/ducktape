@@ -23,12 +23,13 @@ import (
 )
 
 const (
-	proxySNI       = "pg.proxy.test"
-	upstreamSNI    = "postgres.upstream.test"
-	requestedUser  = "agent"
-	requestedDB    = "agentdb"
-	clientPassword = "egress-placeholder"
-	actualPassword = "database-secret"
+	testHandshakeTimeout = 3 * time.Second
+	proxySNI             = "pg.proxy.test"
+	upstreamSNI          = "postgres.upstream.test"
+	requestedUser        = "agent"
+	requestedDB          = "agentdb"
+	clientPassword       = "egress-placeholder"
+	actualPassword       = "database-secret"
 )
 
 type testContextKey struct{}
@@ -76,7 +77,7 @@ func testServeConn(t *testing.T, directTLS bool) {
 		return SessionLease{Context: trackedCtx, Close: closeLease}, nil
 	}
 
-	proxy, proxyAddress := startProxy(t, certificate, serveCtx, func(_ context.Context, identity ClientIdentity) (*Upstream, error) {
+	proxyAddress, done := startProxy(t, certificate, serveCtx, testHandshakeTimeout, func(_ context.Context, identity ClientIdentity) (*Upstream, error) {
 		if identity.TLSName != proxySNI || identity.User != requestedUser || identity.Database != requestedDB {
 			return nil, errors.New("client identity did not match the startup packet")
 		}
@@ -84,8 +85,7 @@ func testServeConn(t *testing.T, directTLS bool) {
 			return nil, errors.New("startup runtime parameter was lost")
 		}
 		return target, nil
-	}, nil)
-	defer proxy.Close()
+	})
 
 	// Send the first post-auth message in the same TLS write as the final SCRAM frame.
 	payload := []byte{0, 0xff, 0x80, 0, 'a'}
@@ -134,13 +134,8 @@ func testServeConn(t *testing.T, directTLS bool) {
 	}
 
 	_ = clientConn.Close()
-	select {
-	case err := <-proxy.done:
-		if err != nil {
-			t.Fatalf("ServeConn returned %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("ServeConn did not stop after the client closed")
+	if err := waitForProxy(t, done, 2*time.Second); err != nil {
+		t.Fatalf("ServeConn returned %v", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -161,10 +156,9 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 		return SessionLease{}, errors.New("unexpected admission after bad proof")
 	}
 	target.OnAuthenticationFailure = func() { authFailures++ }
-	proxy, proxyAddress := startProxy(t, certificate, context.Background(), func(context.Context, ClientIdentity) (*Upstream, error) {
+	proxyAddress, done := startProxy(t, certificate, t.Context(), testHandshakeTimeout, func(context.Context, ClientIdentity) (*Upstream, error) {
 		return target, nil
-	}, nil)
-	defer proxy.Close()
+	})
 
 	clientConn := startTLS(t, dialProxy(t, proxyAddress), roots, false)
 	frontend := sendStartup(t, clientConn, nil)
@@ -174,21 +168,16 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 	if err == nil {
 		t.Fatal("wrong placeholder authenticated")
 	}
-	if afterAuth != 0 {
-		t.Fatalf("AfterAuthentication ran %d times after bad client SCRAM", afterAuth)
-	}
 	select {
 	case <-postgres.accepted:
 		t.Fatal("proxy dialed PostgreSQL before validating the client placeholder")
 	case <-time.After(100 * time.Millisecond):
 	}
-	select {
-	case err := <-proxy.done:
-		if !errors.Is(err, errAuthentication) {
-			t.Fatalf("ServeConn error = %v, want authentication failure", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("ServeConn did not reject the wrong placeholder")
+	if err := waitForProxy(t, done, 2*time.Second); !errors.Is(err, errAuthentication) {
+		t.Fatalf("ServeConn error = %v, want authentication failure", err)
+	}
+	if afterAuth != 0 {
+		t.Fatalf("AfterAuthentication ran %d times after bad client SCRAM", afterAuth)
 	}
 	if authFailures != 1 {
 		t.Fatalf("OnAuthenticationFailure ran %d times, want 1", authFailures)
@@ -197,10 +186,9 @@ func TestServeConnRejectsWrongPlaceholderBeforeAdmissionOrDial(t *testing.T) {
 
 func TestServeConnRejectsProtocol32WithoutDowngrading(t *testing.T) {
 	certificate, roots := testCertificate(t, proxySNI)
-	proxy, proxyAddress := startProxy(t, certificate, context.Background(), func(context.Context, ClientIdentity) (*Upstream, error) {
+	proxyAddress, done := startProxy(t, certificate, t.Context(), testHandshakeTimeout, func(context.Context, ClientIdentity) (*Upstream, error) {
 		return nil, errors.New("unsupported startup must not reach authorization")
-	}, nil)
-	defer proxy.Close()
+	})
 
 	clientTLS := startTLS(t, dialProxy(t, proxyAddress), roots, false)
 	if err := writeAll(clientTLS, []byte{0, 0, 0, 8, 0, 3, 0, 2}); err != nil {
@@ -218,13 +206,8 @@ func TestServeConnRejectsProtocol32WithoutDowngrading(t *testing.T) {
 	if fatal.Code != "0A000" || fatal.Message != "PostgreSQL protocol 3.2 is unsupported; use protocol 3.0" {
 		t.Fatalf("protocol 3.2 rejection = %q %q", fatal.Code, fatal.Message)
 	}
-	select {
-	case err := <-proxy.done:
-		if !errors.Is(err, errProtocolVersion) {
-			t.Fatalf("ServeConn returned %v, want unsupported-protocol error", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("ServeConn did not reject protocol 3.2")
+	if err := waitForProxy(t, done, 2*time.Second); !errors.Is(err, errProtocolVersion) {
+		t.Fatalf("ServeConn returned %v, want unsupported-protocol error", err)
 	}
 }
 
@@ -233,10 +216,10 @@ func TestServeConnRejectsReplicationBeforeAuthorization(t *testing.T) {
 	for _, mode := range []string{"true", "database"} {
 		t.Run(mode, func(t *testing.T) {
 			called := false
-			proxy, address := startProxy(t, cert, t.Context(), func(context.Context, ClientIdentity) (*Upstream, error) {
+			address, done := startProxy(t, cert, t.Context(), testHandshakeTimeout, func(context.Context, ClientIdentity) (*Upstream, error) {
 				called = true
 				return nil, errUnauthorized
-			}, nil)
+			})
 			conn := startTLS(t, dialProxy(t, address), roots, false)
 			frontend := sendStartup(t, conn, map[string]string{"replication": mode})
 			message, err := frontend.Receive()
@@ -244,13 +227,9 @@ func TestServeConnRejectsReplicationBeforeAuthorization(t *testing.T) {
 			if err != nil || !ok || fatal.Code != "0A000" {
 				t.Fatalf("replication startup = %#v, %v; want unsupported-feature error", message, err)
 			}
-			select {
-			case <-proxy.done:
-				if called {
-					t.Fatal("replication startup reached authorization")
-				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("replication startup did not close")
+			waitForProxy(t, done, 2*time.Second)
+			if called {
+				t.Fatal("replication startup reached authorization")
 			}
 		})
 	}
@@ -386,19 +365,17 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			upstreamRoots: roots,
 		},
 		{
-			name:             "TLS certificate validation",
-			wantState:        "08001",
-			wantMessage:      "postgres upstream TLS certificate validation failed",
-			upstreamRoots:    x509.NewCertPool(),
-			handshakeTimeout: 3 * time.Second,
+			name:          "TLS certificate validation",
+			wantState:     "08001",
+			wantMessage:   "postgres upstream TLS certificate validation failed",
+			upstreamRoots: x509.NewCertPool(),
 		},
 		{
-			name:             "connection refused",
-			refuseTCP:        true,
-			wantState:        "08001",
-			wantMessage:      "postgres upstream connection was refused",
-			upstreamRoots:    roots,
-			handshakeTimeout: 3 * time.Second,
+			name:          "connection refused",
+			refuseTCP:     true,
+			wantState:     "08001",
+			wantMessage:   "postgres upstream connection was refused",
+			upstreamRoots: roots,
 		},
 		{
 			name:             "connection timeout",
@@ -409,12 +386,11 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			handshakeTimeout: time.Second,
 		},
 		{
-			name:             "other connection failure",
-			script:           pgtest.Script{RefuseTLS: true},
-			wantState:        "08001",
-			wantMessage:      "postgres upstream connection failed",
-			upstreamRoots:    roots,
-			handshakeTimeout: 3 * time.Second,
+			name:          "other connection failure",
+			script:        pgtest.Script{RefuseTLS: true},
+			wantState:     "08001",
+			wantMessage:   "postgres upstream connection failed",
+			upstreamRoots: roots,
 		},
 	}
 
@@ -429,12 +405,11 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 			target := testUpstream(port, test.upstreamRoots, func() {})
 			timeout := test.handshakeTimeout
 			if timeout == 0 {
-				timeout = 3 * time.Second
+				timeout = testHandshakeTimeout
 			}
-			proxy, proxyAddress := startProxyWithHandshakeTimeout(t, certificate, context.Background(), func(context.Context, ClientIdentity) (*Upstream, error) {
+			proxyAddress, done := startProxy(t, certificate, t.Context(), timeout, func(context.Context, ClientIdentity) (*Upstream, error) {
 				return target, nil
-			}, nil, timeout)
-			defer proxy.Close()
+			})
 
 			clientConn := startTLS(t, dialProxy(t, proxyAddress), roots, false)
 			frontend := sendStartup(t, clientConn, nil)
@@ -458,21 +433,17 @@ func TestServeConnReportsSanitizedUpstreamFailureCategories(t *testing.T) {
 				}
 			}
 
-			select {
-			case serveErr := <-proxy.done:
-				if !errors.Is(serveErr, errUpstream) {
-					t.Fatalf("ServeConn error = %v, want errUpstream", serveErr)
+			serveErr := waitForProxy(t, done, 3*time.Second)
+			if !errors.Is(serveErr, errUpstream) {
+				t.Fatalf("ServeConn error = %v, want errUpstream", serveErr)
+			}
+			if got := serveErr.Error(); got != test.wantMessage {
+				t.Fatalf("operator log reason = %q, want %q", got, test.wantMessage)
+			}
+			for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, serverErrorSecret} {
+				if secret != "" && strings.Contains(serveErr.Error(), secret) {
+					t.Fatalf("ServeConn error exposed %q: %q", secret, serveErr)
 				}
-				if got := serveErr.Error(); got != test.wantMessage {
-					t.Fatalf("operator log reason = %q, want %q", got, test.wantMessage)
-				}
-				for _, secret := range []string{actualPassword, clientPassword, upstreamSNI, requestedUser, requestedDB, serverErrorSecret} {
-					if secret != "" && strings.Contains(serveErr.Error(), secret) {
-						t.Fatalf("ServeConn error exposed %q: %q", secret, serveErr)
-					}
-				}
-			case <-time.After(3 * time.Second):
-				t.Fatal("ServeConn did not finish after upstream failure")
 			}
 		})
 	}
@@ -498,36 +469,36 @@ const (
 	clientBackendSecret   = uint32(8383)
 )
 
-type proxyServer struct {
-	listener net.Listener
-	done     chan error
+func waitForProxy(t *testing.T, done <-chan error, timeout time.Duration) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(timeout):
+		t.Fatal("ServeConn did not finish")
+		return nil
+	}
 }
 
-func (s *proxyServer) Close() error { return s.listener.Close() }
-
-func startProxy(t *testing.T, certificate tls.Certificate, ctx context.Context, authorize AuthorizeFunc, cancel CancelFunc) (*proxyServer, string) {
-	return startProxyWithHandshakeTimeout(t, certificate, ctx, authorize, cancel, 3*time.Second)
-}
-
-func startProxyWithHandshakeTimeout(t *testing.T, certificate tls.Certificate, ctx context.Context, authorize AuthorizeFunc, cancel CancelFunc, timeout time.Duration) (*proxyServer, string) {
+func startProxy(t *testing.T, certificate tls.Certificate, ctx context.Context, timeout time.Duration, authorize AuthorizeFunc) (string, <-chan error) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &proxyServer{listener: listener, done: make(chan error, 1)}
+	done := make(chan error, 1)
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		conn, err := listener.Accept()
 		if err != nil {
-			server.done <- err
+			done <- err
 			return
 		}
-		server.done <- ServeConn(ctx, conn, func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		done <- ServeConn(ctx, conn, func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			return &certificate, nil
-		}, authorize, cancel, Options{HandshakeTimeout: timeout})
+		}, authorize, nil, Options{HandshakeTimeout: timeout})
 	}()
-	return server, listener.Addr().String()
+	return listener.Addr().String(), done
 }
 
 func dialProxy(t *testing.T, address string) net.Conn {
