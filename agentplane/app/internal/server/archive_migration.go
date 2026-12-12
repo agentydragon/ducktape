@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -28,10 +29,11 @@ type archiveMigrationClient interface {
 }
 
 type archiveMigrationRow struct {
-	SessionID  string `json:"session_id"`
-	Issue      string `json:"issue,omitempty"`
-	Archived   bool   `json:"already_archived"`
-	Historical bool   `json:"historical"`
+	SessionID             string `json:"session_id"`
+	Issue                 string `json:"issue,omitempty"`
+	Archived              bool   `json:"already_archived"`
+	Historical            bool   `json:"historical"`
+	ReviewedAbsentCentral bool   `json:"reviewed_absent_central,omitempty"`
 }
 
 // RunArchiveMigration reads the App's archived IDs and imports them into Dispatcher. It must run
@@ -39,7 +41,13 @@ type archiveMigrationRow struct {
 // Session. An exclusive operator-controlled cutover must also fence external command senders.
 // The table lock protects the snapshot from App database writes during this invocation; it cannot
 // prevent a stopped old writer from restarting after the lock is released.
-func RunArchiveMigration(ctx context.Context, config settings.Config, apply bool, out io.Writer) error {
+func RunArchiveMigration(ctx context.Context, config settings.Config, apply bool, reviewedAbsentCentral string, out io.Writer) error {
+	if reviewedAbsentCentral != "" {
+		id, err := uuid.Parse(reviewedAbsentCentral)
+		if err != nil || id.String() != reviewedAbsentCentral {
+			return errors.New("reviewed absent central Session ID must be a canonical UUID")
+		}
+	}
 	db, err := postgres.Open(ctx, config.DatabaseURL, 2, 1)
 	if err != nil {
 		return err
@@ -52,7 +60,7 @@ func RunArchiveMigration(ctx context.Context, config settings.Config, apply bool
 	if err != nil {
 		return err
 	}
-	return migrateArchivedSessions(ctx, db, client, apply, out)
+	return migrateArchivedSessions(ctx, db, client, apply, reviewedAbsentCentral, out)
 }
 
 // RunCloseLegacyArchivedSessions closes admission for the App's archived Threads.
@@ -130,7 +138,7 @@ func closeLegacyArchivedSessions(ctx context.Context, db *sql.DB, client legacyS
 	return nil
 }
 
-func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigrationClient, apply bool, out io.Writer) error {
+func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigrationClient, apply bool, reviewedAbsentCentral string, out io.Writer) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -164,6 +172,7 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 	}
 	inventory := make([]archiveMigrationRow, 0, len(ids))
 	blocked := false
+	reviewedFound := false
 	for _, id := range ids {
 		item := archiveMigrationRow{SessionID: id}
 		response, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id})
@@ -178,7 +187,14 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 			item.Issue = "Dispatcher returned a different Session"
 		} else {
 			item.Archived = response.GetSession().GetStatus().GetArchived()
-			if !item.Archived {
+			if id == reviewedAbsentCentral {
+				reviewedFound = true
+				if !reviewableAbsentCentral(response.GetSession()) {
+					item.Issue = "reviewed Session is not a closed failed central Session with a deleted executor and unknown activity"
+				} else {
+					item.ReviewedAbsentCentral = true
+				}
+			} else if !item.Archived {
 				item.Issue = archiveMigrationIssue(response.GetSession())
 			}
 		}
@@ -201,6 +217,9 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 	}
 	if err := json.NewEncoder(out).Encode(inventory); err != nil {
 		return err
+	}
+	if reviewedAbsentCentral != "" && !reviewedFound {
+		return errors.New("reviewed central Session was not found in the App archive snapshot")
 	}
 	if !apply {
 		return nil
@@ -248,6 +267,17 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 		verifiedIDs[id] = true
 	}
 	return nil
+}
+
+// The caller attests that, under the cutover fences, the sampler has no such Session and all
+// in-flight placement requests have settled. Dispatcher metadata narrows the exception further.
+func reviewableAbsentCentral(session *dispatcherpb.Session) bool {
+	status := session.GetStatus()
+	return session.GetPlacement().GetCentralSamplerV1() != nil &&
+		status.GetAdmission() == dispatcherpb.SessionStatus_ADMISSION_CLOSED &&
+		status.GetMaterialization() == dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED &&
+		status.GetRequiredEnvironment() == dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED &&
+		status.GetActivity().GetUnknown() != nil
 }
 
 func dispatcherArchivedSessions(ctx context.Context, client archiveMigrationClient) ([]string, error) {

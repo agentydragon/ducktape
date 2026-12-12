@@ -40,6 +40,14 @@ migrate it. Preserve the App database, Session records, retained History and que
    activity on a real Session, an open Session, or a Dispatcher archive absent from the App set
    blocks apply. Missing Sessions are reported as historical Threads, including those without
    History. Report and investigate held Dispatcher commands separately.
+   For a closed central-sampler Session with failed materialization, a deleted executor and unknown
+   activity, do not infer that the sampler is stopped from the deleted executor. If the sampler's
+   authoritative database shows no Session with that exact ID, and all in-flight placement requests
+   are settled under the fences, the operator may attest to that single reviewed ID with
+   `--reviewed-absent-central-session=<canonical-uuid>` on both the plan and apply commands. The
+   output marks the reviewed row. Repeat the sampler check while fences remain held immediately
+   before apply. The option is not evidence by itself and cannot waive other activity issues,
+   open admission, mismatched materialization, or an absent App archive flag.
 3. With all fences still held, run the same binary with `--apply-archive-migration`. It locks App
    Thread metadata against writers, rechecks its inventory, archives each eligible Session and
    imports each historical Thread, then compares the full union of Dispatcher archives to the
