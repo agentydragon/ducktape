@@ -1,4 +1,3 @@
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
 import { actionArguments } from "../presentation";
 import type { ActionNotificationFormatter } from "./types";
 

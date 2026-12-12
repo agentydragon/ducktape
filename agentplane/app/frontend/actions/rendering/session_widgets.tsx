@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 
-import { name, target } from "./session_action_presentation";
+import { name, type target } from "./session_action_presentation";
 import { TextBlock } from "../../ui/text_block";
 
 export function sentence(value: string): string {
