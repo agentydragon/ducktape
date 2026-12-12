@@ -515,7 +515,7 @@ async def test_pending_shell_preview_in_browser(
                 ["echo first", "echo second"]
             )
 
-            await details.get_by_label("Raw", exact=True).click()
+            await details.get_by_role("switch", name="Raw").press("Space")
             await expect(details.get_by_text("Exact arguments", exact=True)).to_be_visible()
             lines = details.locator(".cm-line")
             await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
