@@ -8,7 +8,7 @@ load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "vitest_config")
-load("//devinfra/python:defs.bzl", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 # Link npm packages for this workspace member.
@@ -141,10 +141,9 @@ js_binary(
         "dev.mjs",
         "index.html",
         "tsconfig.json",
+        ":esbuild_config",
         ":main",
         ":node_modules/esbuild",
-        ":node_modules/esbuild-plugin-tailwindcss",
-        ":node_modules/tailwindcss",
         ":typed_lint_srcs",
         "//props/backend:backend_cli",
         "//props/frontend/src/lib:schema",
@@ -163,19 +162,28 @@ js_binary(
     ],
 )
 
+py_library(
+    name = "dev_server_testing",
+    testonly = True,
+    srcs = ["dev_server_testing.py"],
+    deps = [
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//httpx",
+        "@rules_python//python/runfiles",
+    ],
+)
+
 py_test(
     name = "test_dev_server",
     srcs = ["test_dev_server.py"],
     data = [":dev"],
     env = {"PROPS_DEV_RLOCATION": "$(rlocationpath :dev)"},
     deps = [
+        ":dev_server_testing",
         "//:conftest",
-        "//devinfra/testing:undeclared_outputs",
         "//props:conftest",
         "//testing:threaded_http",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -189,14 +197,13 @@ py_test(
     env = {"PROPS_DEV_RLOCATION": "$(rlocationpath :dev)"},
     requires_docker = True,
     deps = [
+        ":dev_server_testing",
         "//:conftest",
-        "//devinfra/testing:undeclared_outputs",
         "//props:conftest",
         "//props/db:database",
         "//props/testing/fixtures:db",
         "//testing:postgres_fixtures",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
