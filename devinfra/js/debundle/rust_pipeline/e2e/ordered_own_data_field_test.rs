@@ -1,8 +1,39 @@
+use analysis::facts::cell_overlap::CellOverlapLaw;
 use analysis_model::DepKind;
-use analysis_vocabulary::report_schema::{BindingEffectAuthorityReport, EffectCellReport};
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use analysis_vocabulary::report_schema::{
+    BindingEffectAuthorityReport, EffectCellReport, SynchronousExecutionReport,
+};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, node_at_ordinal, node_declaring, source_unit_for_binding,
+    source_unit_for_ordinal,
+};
 use debundle_e2e_support::*;
-use graph::report::DependencyGraphReport;
+use graph::report::{DependencyEdgeReport, DependencyGraphReport};
+use graph::{CellConflict, CellOverlapReport, SequencedCause};
+
+fn cell_conflicts(edge: &DependencyEdgeReport) -> impl Iterator<Item = &CellConflict> {
+    match &edge.sequenced_cause {
+        Some(SequencedCause::CellOrder { conflicts, .. }) => Some(conflicts),
+        _ => None,
+    }
+    .into_iter()
+    .flatten()
+}
+
+fn own_property(conflict: &CellConflict) -> Option<&str> {
+    let cell = match conflict {
+        CellConflict::ReadAfterWrite { cell, .. }
+        | CellConflict::WriteAfterWrite { cell, .. }
+        | CellConflict::WriteAfterRead { cell, .. }
+        | CellConflict::UseAfterAllocation { cell, .. }
+        | CellConflict::FrontierAfterCell { cell } => cell,
+        CellConflict::AfterBarrier | CellConflict::BarrierAfterPrior => return None,
+    };
+    match cell {
+        EffectCellReport::OwnProperty { property, .. } => Some(property),
+        _ => None,
+    }
+}
 
 fn assert_property_frontier(
     graph: &DependencyGraphReport,
@@ -10,142 +41,71 @@ fn assert_property_frontier(
     earlier: usize,
     property: &str,
 ) {
-    let unit = |ordinal| {
-        &graph
-            .nodes
-            .iter()
-            .find(|node| node.statement_ordinal.0 == ordinal)
-            .unwrap()
-            .id
-    };
+    let source = source_unit_for_ordinal(graph, later);
+    let target = source_unit_for_ordinal(graph, earlier);
     assert!(
         graph.edges.iter().any(|edge| {
             edge.edge_kind == DepKind::Sequenced
-                && &edge.source == unit(later)
-                && &edge.target == unit(earlier)
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts.iter().any(|conflict| {
-                            conflict["cell"]["kind"] == "own_property"
-                                && conflict["cell"]["property"] == property
-                        })
-                    })
+                && edge.source == source
+                && edge.target == target
+                && cell_conflicts(edge)
+                    .filter_map(own_property)
+                    .any(|key| key == property)
         }),
         "property ordering {later} -> {earlier}: {:#?}",
         graph.edges
     );
 }
 
-fn assert_non_assumed_length_read(graph: &DependencyGraphReport, binding: &str) -> u32 {
-    let source = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding == binding)
-        })
-        .unwrap_or_else(|| panic!("missing {binding} source unit: {graph:#?}"));
-    let execution = source
-        .synchronous_execution
+fn execution_for<'a>(
+    graph: &'a DependencyGraphReport,
+    binding: &str,
+) -> &'a SynchronousExecutionReport {
+    let node = node_declaring(graph, binding);
+    node.synchronous_execution
         .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} execution evidence: {source:#?}"));
-    let heap = execution
-        .heap_frontier
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} heap evidence: {execution:#?}"));
+        .unwrap_or_else(|| panic!("missing {binding} execution evidence: {node:#?}"))
+}
+
+// These fixtures are small enough to check every read. A truncated sample
+// cannot justify claiming that a particular read is absent.
+fn non_assumed_reads(execution: &SynchronousExecutionReport) -> &[EffectCellReport] {
+    let Some(heap) = &execution.heap_frontier else {
+        return &[];
+    };
     let reads = &heap.non_assumed_heap_accesses.reads;
     assert_eq!(
         reads.count,
         reads.sample.len(),
-        "all non-assumed reads must fit the bounded sample: {reads:#?}"
+        "truncated non-assumed reads: {reads:#?}"
     );
-    reads
-        .sample
-        .iter()
-        .find_map(|cell| match cell {
-            EffectCellReport::OwnProperty { origin, property } if property == "length" => {
-                Some(*origin)
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| {
-            panic!("{binding} did not record an exact non-assumed length read: {reads:#?}")
-        })
+    &reads.sample
 }
 
-fn assert_non_assumed_index_read(graph: &DependencyGraphReport, binding: &str) -> u32 {
-    let source = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding == binding)
-        })
-        .unwrap_or_else(|| panic!("missing {binding} source unit: {graph:#?}"));
-    let execution = source
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} execution evidence: {source:#?}"));
-    let heap = execution
-        .heap_frontier
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} heap frontier: {execution:#?}"));
-    let reads = &heap.non_assumed_heap_accesses.reads;
-    assert_eq!(reads.count, reads.sample.len(), "{reads:#?}");
+fn read_origin(graph: &DependencyGraphReport, binding: &str, key: &str) -> u32 {
+    let reads = non_assumed_reads(execution_for(graph, binding));
     reads
-        .sample
         .iter()
         .find_map(|cell| match cell {
-            EffectCellReport::OwnProperty { origin, property } if property == "0" => Some(*origin),
+            EffectCellReport::OwnProperty { origin, property } if property == key => Some(*origin),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("{binding} lacks an exact index read: {reads:#?}"))
+        .unwrap_or_else(|| panic!("{binding} lacks an exact {key} read: {reads:#?}"))
 }
 
 fn assert_no_non_assumed_index_read(graph: &DependencyGraphReport, binding: &str) {
-    let source = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding == binding)
-        })
-        .unwrap_or_else(|| panic!("missing {binding} source unit: {graph:#?}"));
-    let execution = source
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("missing {binding} execution evidence: {source:#?}"));
-    if let Some(heap) = &execution.heap_frontier {
-        let reads = &heap.non_assumed_heap_accesses.reads;
-        assert!(
-            !reads.sample.iter().any(|cell| matches!(
-                cell,
-                EffectCellReport::OwnProperty { property, .. }
-                    if property.parse::<u32>().is_ok()
-            )),
-            "unsupported {binding} acquired an exact index read: {reads:#?}"
-        );
-    }
+    let reads = non_assumed_reads(execution_for(graph, binding));
+    assert!(
+        !reads.iter().any(|cell| matches!(
+            cell,
+            EffectCellReport::OwnProperty { property, .. } if property.parse::<u32>().is_ok()
+        )),
+        "unsupported {binding} acquired an exact index read: {reads:#?}"
+    );
 }
 
 fn assert_no_non_assumed_length_read(graph: &DependencyGraphReport, binding: &str, case: &str) {
-    let source = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding == binding)
-        })
-        .unwrap_or_else(|| panic!("{case}: missing {binding} source unit: {graph:#?}"));
-    let execution = source
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("{case}: missing execution evidence: {source:#?}"));
+    let execution = execution_for(graph, binding);
     assert!(
         !matches!(
             execution.binding_effect_authority.as_ref(),
@@ -153,24 +113,14 @@ fn assert_no_non_assumed_length_read(graph: &DependencyGraphReport, binding: &st
         ),
         "{case}: unsupported length read acquired ordered operation authority: {execution:#?}"
     );
-    if let Some(heap) = &execution.heap_frontier {
-        let reads = &heap.non_assumed_heap_accesses.reads;
-        assert_eq!(
-            reads.count,
-            reads.sample.len(),
-            "{case}: all non-assumed reads must fit the bounded sample: {reads:#?}"
-        );
-        assert!(
-            !reads.sample.iter().any(|cell| matches!(
-                cell,
-                EffectCellReport::OwnProperty {
-                    property,
-                    ..
-                } if property == "length"
-            )),
-            "{case}: unsupported shape recorded an exact non-assumed length read: {reads:#?}"
-        );
-    }
+    let reads = non_assumed_reads(execution);
+    assert!(
+        !reads.iter().any(|cell| matches!(
+            cell,
+            EffectCellReport::OwnProperty { property, .. } if property == "length"
+        )),
+        "{case}: unsupported shape recorded an exact non-assumed length read: {reads:#?}"
+    );
 }
 
 fn assert_push_preserves_root_length_read(
@@ -179,43 +129,21 @@ fn assert_push_preserves_root_length_read(
     earlier_binding: &str,
     read_origin: u32,
 ) {
-    let source_unit = |binding: &str| {
-        graph
-            .nodes
-            .iter()
-            .find(|node| {
-                node.declared_bindings
-                    .iter()
-                    .any(|declared| declared.binding == binding)
-            })
-            .unwrap_or_else(|| panic!("missing source unit for {binding}: {graph:#?}"))
-            .id
-            .clone()
-    };
-    let source = source_unit(later_binding);
-    let target = source_unit(earlier_binding);
+    let source = source_unit_for_binding(graph, later_binding);
+    let target = source_unit_for_binding(graph, earlier_binding);
     assert!(
         graph.edges.iter().any(|edge| {
             edge.edge_kind == DepKind::Sequenced
                 && edge.source == source
                 && edge.target == target
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["rule"] == "cell_order"
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        let has_array_content_read = conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "write_after_read"
-                                && conflict["cell"]["kind"] == "array_contents"
-                                && conflict["cell"]["origin"] == read_origin
-                        });
-                        let has_length_frontier = conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "frontier_after_cell"
-                                && conflict["cell"]["kind"] == "own_property"
-                                && conflict["cell"]["property"] == "length"
-                                && conflict["cell"]["origin"] == read_origin
-                        });
-                        has_array_content_read && has_length_frontier
-                    })
+                && cell_conflicts(edge).any(|conflict| matches!(conflict,
+                    CellConflict::WriteAfterRead { cell: EffectCellReport::ArrayContents { origin }, .. }
+                        if *origin == read_origin
+                ))
+                && cell_conflicts(edge).any(|conflict| matches!(conflict,
+                    CellConflict::FrontierAfterCell { cell: EffectCellReport::OwnProperty { origin, property } }
+                        if property == "length" && *origin == read_origin
+                ))
         }),
         "push {later_binding} must preserve root length read {earlier_binding}: {:#?}",
         graph.edges,
@@ -223,17 +151,12 @@ fn assert_push_preserves_root_length_read(
 }
 
 fn assert_sequenced_order(graph: &DependencyGraphReport, later: usize, earlier: usize) {
-    let target = &graph
-        .nodes
-        .iter()
-        .find(|node| node.statement_ordinal.0 == earlier)
-        .unwrap()
-        .id;
+    let target = source_unit_for_ordinal(graph, earlier);
     assert!(
         graph.edges.iter().any(|edge| {
             edge.edge_kind == DepKind::Sequenced
                 && edge.statement_ordinal.0 == later
-                && &edge.target == target
+                && edge.target == target
         }),
         "ordering {later} -> {earlier}: {:#?}",
         graph.edges
@@ -242,19 +165,7 @@ fn assert_sequenced_order(graph: &DependencyGraphReport, later: usize, earlier: 
 
 fn assert_no_fallback_suppressing_authority(fixture: &Fixture, binding: &str, case: &str) {
     let graph = fixture.dependency_graph();
-    let source = graph
-        .nodes
-        .iter()
-        .find(|node| {
-            node.declared_bindings
-                .iter()
-                .any(|declared| declared.binding == binding)
-        })
-        .unwrap_or_else(|| panic!("{case}: missing {binding} source unit: {graph:#?}"));
-    let execution = source
-        .synchronous_execution
-        .as_ref()
-        .unwrap_or_else(|| panic!("{case}: missing ordered execution report: {source:#?}"));
+    let execution = execution_for(&graph, binding);
     let fallback_safe = matches!(
         execution.binding_effect_authority.as_ref(),
         Some(
@@ -309,26 +220,17 @@ fn compound_owner_keeps_the_value_read_before_its_later_mutation() {
     ));
     assert_preserved_entry_output(&fixture, "8 42\n");
     let graph = fixture.dependency_graph();
-    let compound = &graph
-        .nodes
-        .iter()
-        .find(|node| node.statement_ordinal.0 == 2)
-        .unwrap()
-        .id;
+    let compound = source_unit_for_ordinal(&graph, 2);
     assert!(
         graph
             .edges
             .iter()
-            .filter(|edge| &edge.source == compound || &edge.target == compound)
-            .all(|edge| {
-                !serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts
-                            .iter()
-                            .any(|conflict| conflict["cell"]["kind"] == "own_property")
-                    })
-            })
+            .filter(|edge| edge.source == compound || edge.target == compound)
+            .flat_map(cell_conflicts)
+            .find_map(own_property)
+            .is_none(),
+        "compound initializer acquired an own-property ordering edge: {:#?}",
+        graph.edges
     );
 }
 
@@ -486,11 +388,7 @@ fn an_own_getter_keeps_its_callback_effects() {
     assert_preserved_entry_output(&fixture, "7 get\n");
     let graph = fixture.dependency_graph();
     assert!(
-        !graph
-            .nodes
-            .iter()
-            .find(|node| node.statement_ordinal.0 == 2)
-            .unwrap()
+        !node_at_ordinal(&graph, 2)
             .synchronous_execution
             .as_ref()
             .unwrap()
@@ -548,7 +446,7 @@ fn a_root_dense_array_length_read_orders_against_push_and_preserves_output() {
     );
     assert_preserved_entry_output(&fixture, "0 1\n");
     let graph = fixture.dependency_graph();
-    let length_origin = assert_non_assumed_length_read(&graph, "gamma");
+    let length_origin = read_origin(&graph, "gamma", "length");
     assert_push_preserves_root_length_read(&graph, "alpha", "gamma", length_origin);
 }
 
@@ -569,7 +467,7 @@ fn root_array_index_read_records_its_exact_slot_and_stays_before_a_write() {
     );
     assert_preserved_entry_output(&fixture, "7 42\n");
     let graph = fixture.dependency_graph();
-    assert_non_assumed_index_read(&graph, "before");
+    read_origin(&graph, "before", "0");
     assert_no_non_assumed_index_read(&graph, "after");
     assert_property_frontier(&graph, 2, 1, "0");
 }
@@ -590,39 +488,27 @@ fn push_conflicts_with_a_prior_exact_array_index_read() {
     );
     assert_preserved_entry_output(&fixture, "7 2 42\n");
     let graph = fixture.dependency_graph();
-    assert_non_assumed_index_read(&graph, "before");
-    let unit = |binding: &str| {
-        graph
-            .nodes
-            .iter()
-            .find(|node| {
-                node.declared_bindings
-                    .iter()
-                    .any(|declared| declared.binding == binding)
-            })
-            .unwrap_or_else(|| panic!("missing source unit for {binding}: {graph:#?}"))
-            .id
-            .clone()
+    let origin = read_origin(&graph, "before", "0");
+    let earlier = source_unit_for_binding(&graph, "before");
+    let later = source_unit_for_binding(&graph, "length");
+    let array = EffectCellReport::ArrayContents { origin };
+    let expected = CellConflict::WriteAfterRead {
+        cell: array.clone(),
+        overlap: CellOverlapReport {
+            left: EffectCellReport::OwnProperty {
+                origin,
+                property: "0".into(),
+            },
+            right: array,
+            law: CellOverlapLaw::ArrayContentsIndexOrLength,
+        },
     };
-    let earlier = unit("before");
-    let later = unit("length");
     assert!(
         graph.edges.iter().any(|edge| {
             edge.edge_kind == DepKind::Sequenced
                 && edge.source == later
                 && edge.target == earlier
-                && serde_json::to_value(&edge.sequenced_cause).unwrap()["conflicts"]
-                    .as_array()
-                    .is_some_and(|conflicts| {
-                        conflicts.iter().any(|conflict| {
-                            conflict["kind"] == "write_after_read"
-                                && conflict["cell"]["kind"] == "array_contents"
-                                && conflict["overlap"]["law"] == "array_contents_index_or_length"
-                                && conflict["overlap"]["left"]["kind"] == "own_property"
-                                && conflict["overlap"]["left"]["property"] == "0"
-                                && conflict["overlap"]["right"]["kind"] == "array_contents"
-                        })
-                    })
+                && cell_conflicts(edge).any(|conflict| conflict == &expected)
         }),
         "push should retain the exact index reader as an overlapping dependency: {:#?}",
         graph.edges
@@ -711,7 +597,7 @@ fn push_cannot_be_forced_before_a_root_array_length_read() {
     assert_node_error(&rejected.entry_path(), "ReferenceError");
 
     let graph = rejected.dependency_graph();
-    let length_origin = assert_non_assumed_length_read(&graph, "gamma");
+    let length_origin = read_origin(&graph, "gamma", "length");
     assert_push_preserves_root_length_read(&graph, "alpha", "gamma", length_origin);
     let cycles = rejected.cycles();
     assert!(
