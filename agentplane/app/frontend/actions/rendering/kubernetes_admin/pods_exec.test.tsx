@@ -87,7 +87,7 @@ describe("Pod exec command layout", () => {
     const view = await mount(appActionRendering.renderDetailsArguments(PODS_EXEC, wrapped, "request-1", true));
     await vi.waitFor(() => expect(shownCommand(view)).toEqual(["set -e", "printf example", "echo three", ""]));
     expect(view.textContent).toContain("sh -c");
-    expect(view.textContent).toContain("Formatted preview · runs as recorded");
+    expect(view.textContent).toContain("Formatted preview · execution uses the recorded command");
     await act(async () => button(view, "Show recorded command").click());
     expect(shownCommand(view)).toEqual([JSON.stringify(wrapped.command)]);
   });

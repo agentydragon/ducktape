@@ -68,6 +68,12 @@ describe("ssh exec arguments", () => {
 });
 
 describe("ssh exec summary", () => {
+  it("marks line breaks in an unformatted compact command", async () => {
+    const container = await drawn(renderPreview(execCollapsedPreview, { ...ARGUMENTS, command: "echo one\necho two" }));
+    expect(container.querySelector("code")?.textContent).toBe("echo one ↵ echo two");
+    expect(container.querySelector('[aria-label="Line break"]')).not.toBeNull();
+  });
+
   it("shows the command as highlighted shell", async () => {
     const command = "if true; then echo test-output; fi";
     const container = await drawn(renderPreview(execCollapsedPreview, { ...ARGUMENTS, command }));
@@ -156,7 +162,7 @@ describe("ssh exec command layout", () => {
     );
     const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
     await vi.waitFor(() => expect(shownCommand(container)).toEqual(["set +e", "uptime", "dmesg | tail -3", ""]));
-    expect(container.textContent).toContain("Formatted preview · runs as recorded");
+    expect(container.textContent).toContain("Formatted preview · execution uses the recorded command");
     expect(container.textContent).not.toContain("runs as sh -c");
   });
 

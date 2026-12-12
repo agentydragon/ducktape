@@ -129,8 +129,9 @@ up to 64 KiB per file. A missing branch or file, unreadable content, or changed 
 leaves the comparison unavailable. GitHub can move the branch before execution.
 
 The shell command preview uses the recorded SSH or pod exec presentation contract to interpret the
-command as shell text or an argv array. For pod exec it formats only the script from a recognized
-shell invocation (such as `sh -c`) and returns the interpreter separately. It uses no live reads.
+command as shell text or an argv array. It can unwrap a recognized shell invocation such as
+`bash -euc` from pod argv or a standalone literal SSH command, returning the wrapper and any
+positional arguments separately. It uses no live reads.
 Missing, oversized, unsupported or unparseable commands have no preview. The formatter checks
 the parsed structure, but changes to layout can still affect line-sensitive behavior. The recorded
 arguments remain authoritative and the operator can view them alongside the preview.

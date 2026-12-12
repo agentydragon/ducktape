@@ -13,7 +13,17 @@ import { nix } from "@replit/codemirror-lang-nix";
 import { EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, highlightSpecialChars, WidgetType } from "@codemirror/view";
 import { highlightCode, type Tag, tagHighlighter, tags } from "@lezer/highlight";
-import { type JSX, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import "./code_block.css";
 
@@ -463,22 +473,31 @@ export function InlineCode({
   text,
   language,
   streamingCursor = false,
-  preserveLineBreaks = false,
+  lineBreaks = "space",
 }: {
   text: string;
   language?: Language;
   streamingCursor?: boolean;
-  preserveLineBreaks?: boolean;
+  lineBreaks?: "space" | "preserve" | "mark";
 }): JSX.Element {
-  const runs = useMemo(
-    () => highlightInlineCode(text, language, preserveLineBreaks),
-    [text, language, preserveLineBreaks]
-  );
+  const runs = useMemo(() => highlightInlineCode(text, language, lineBreaks !== "space"), [text, language, lineBreaks]);
   return (
     <code className="ui-code-inline">
       {runs.map((run, index) => (
         <span key={index} className={run.classes}>
-          {withMarkers(run.text)}
+          {lineBreaks === "mark"
+            ? run.text.split(/\r\n|\r|\n/).map((line, index) => (
+                <Fragment key={index}>
+                  {index > 0 && (
+                    <span title="Line break" aria-label="Line break">
+                      {" "}
+                      ↵{" "}
+                    </span>
+                  )}
+                  {withMarkers(line)}
+                </Fragment>
+              ))
+            : withMarkers(run.text)}
         </span>
       ))}
       {streamingCursor && (

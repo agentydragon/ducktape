@@ -218,8 +218,8 @@ message GetShellCommandPreviewResponse {
 }
 
 message ShellCommandPreview {
-  // The interpreter that receives shell_text as its -c argument, such as "bash -lc". Absent when
-  // the saved command is shell text in its own right, as an SSH exec saves it.
+  // The shell invocation around shell_text, if the preview unwraps a script. With positional
+  // arguments, ‹script› marks where shell_text belongs in the invocation.
   optional string program = 1;
   // Shell text formatted for display. Whitespace, quoting, and line numbers may change.
   string shell_text = 2;

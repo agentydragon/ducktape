@@ -28,7 +28,7 @@ export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?:
   if (redrawn === undefined) {
     return (
       <Text size="xs" lineClamp={SHELL_COMMAND_SUMMARY_MAX_LINES} style={{ overflowWrap: "anywhere" }}>
-        <InlineCode text={text} language="bash" />
+        <InlineCode text={text} language="bash" lineBreaks="mark" />
       </Text>
     );
   }
@@ -42,7 +42,7 @@ export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?:
           {redrawn.program === undefined ? null : (
             <>
               {" "}
-              · <InlineCode text={redrawn.program} />
+              · <InlineCode text={redrawn.program} lineBreaks="mark" />
             </>
           )}
         </Text>
@@ -51,7 +51,7 @@ export function ShellCommandSummary({ text, redrawn }: { text: string; redrawn?:
         <InlineCode
           text={lines.slice(0, SHELL_COMMAND_SUMMARY_MAX_LINES).join("\n")}
           language="bash"
-          preserveLineBreaks
+          lineBreaks="preserve"
         />
       </Text>
       {hidden > 0 && (
@@ -100,11 +100,11 @@ export function ShellCommandView(
       {hasFormatting && (
         <DisclosureBody>
           <Text size="xs" c="dimmed">
-            {showRecorded ? "Recorded command" : "Formatted preview · runs as recorded"}
+            {showRecorded ? "Recorded command" : "Formatted preview · execution uses the recorded command"}
             {shown?.program === undefined ? null : (
               <>
                 {" "}
-                · <InlineCode text={shown.program} />
+                · <InlineCode text={shown.program} lineBreaks="mark" />
               </>
             )}
           </Text>
