@@ -276,6 +276,14 @@ def _require_container_success(container: Any, command: list[str], *, user: str 
     return output
 
 
+def _upstream_sql(container: Any, *statements: str) -> str:
+    # Separate -c arguments keep ALTER SYSTEM and CREATE DATABASE out of a transaction block.
+    command = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"]
+    for statement in statements:
+        command.extend(["-c", statement])
+    return _require_container_success(container, command, user="postgres")
+
+
 def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory: Path) -> None:
     directory.mkdir()
     certificate, key = issue_leaf(ca, "localhost", directory)
@@ -286,27 +294,12 @@ def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory:
     _require_container_success(
         container, ["chown", "-R", "postgres:postgres", "/tmp/agentplane-test-files"], user="root"
     )
-    for setting, path in (
-        ("ssl", "on"),
-        ("ssl_cert_file", "/tmp/agentplane-test-files/server.crt"),
-        ("ssl_key_file", "/tmp/agentplane-test-files/server.key"),
-    ):
-        _require_container_success(
-            container,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"ALTER SYSTEM SET {setting} = '{path}'",
-            ],
-            user="postgres",
-        )
+    _upstream_sql(
+        container,
+        "ALTER SYSTEM SET ssl = 'on'",
+        "ALTER SYSTEM SET ssl_cert_file = '/tmp/agentplane-test-files/server.crt'",
+        "ALTER SYSTEM SET ssl_key_file = '/tmp/agentplane-test-files/server.key'",
+    )
     wrapped.restart(timeout=30)
     deadline = time.monotonic() + 30
     while True:
@@ -316,9 +309,7 @@ def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory:
         if time.monotonic() >= deadline:
             raise RuntimeError("PostgreSQL did not become ready after the TLS restart")
         time.sleep(0.2)
-    output = _require_container_success(
-        container, ["psql", "-XAt", "-U", "postgres", "-d", "postgres", "-c", "SHOW ssl"], user="postgres"
-    )
+    output = _upstream_sql(container, "SHOW ssl")
     if output.strip() != "on":
         raise RuntimeError("PostgreSQL did not enable TLS after restart")
 
@@ -347,7 +338,8 @@ def _container_network_gateway(container: Any) -> str:
     return gateway
 
 
-def _run_psql(container: Any, conninfo: str, password: str, query: str) -> tuple[int, str]:
+def _query_identity(container: Any, conninfo: str, password: str) -> tuple[int, str]:
+    query = "SELECT current_user || '|' || current_database()"
     return _container_exec(
         container,
         ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", conninfo, "-c", query],
@@ -389,12 +381,7 @@ async def _cancel_psql_with_sigint(
     try:
         async with asyncio.timeout(15):
             while not running.done():
-                output = await asyncio.to_thread(
-                    _require_container_success,
-                    upstream_container,
-                    ["psql", "-XAt", "-U", "postgres", "-d", "postgres", "-c", active_query],
-                    user="postgres",
-                )
+                output = await asyncio.to_thread(_upstream_sql, upstream_container, active_query)
                 if output.strip() == "1":
                     break
                 await asyncio.sleep(0.1)
@@ -692,37 +679,11 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
     async with postgres_tls_upstream(
         egress.upstream_ca, postgres_image, egress.tmp_path / "postgres-upstream-tls"
     ) as upstream:
-        _require_container_success(
+        await asyncio.to_thread(
+            _upstream_sql,
             upstream,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"CREATE ROLE {role} LOGIN PASSWORD '{actual_password}'",
-            ],
-            user="postgres",
-        )
-        _require_container_success(
-            upstream,
-            [
-                "psql",
-                "-X",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                f"CREATE DATABASE {database} OWNER {role}",
-            ],
-            user="postgres",
+            f"CREATE ROLE {role} LOGIN PASSWORD '{actual_password}'",
+            f"CREATE DATABASE {database} OWNER {role}",
         )
 
         core = k8s_client.CoreV1Api(egress.api.api)
@@ -793,11 +754,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.25), reraise=True):
                     with attempt:
                         code, output = await asyncio.to_thread(
-                            _run_psql,
-                            postgres_container,
-                            conninfo(),
-                            placeholder,
-                            "SELECT current_user || '|' || current_database()",
+                            _query_identity, postgres_container, conninfo(), placeholder
                         )
                         assert code == 0, output
                         assert output.strip() == f"{role}|{database}"
@@ -808,11 +765,10 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                     (role, database, actual_password, "password authentication failed"),
                 ):
                     code, output = await asyncio.to_thread(
-                        _run_psql,
+                        _query_identity,
                         postgres_container,
                         conninfo(username=requested_user, dbname=requested_db),
                         password,
-                        "SELECT current_user || '|' || current_database()",
                     )
                     assert code != 0, output
                     assert expected_error in output
