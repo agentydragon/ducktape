@@ -6,9 +6,9 @@ migrate it. Preserve the App database, Session records, retained History and que
 
 ## Before the cutover
 
-- Deploy the Dispatcher archive RPC to every replica and verify the deployed version. An older
-  replica does not report archive state, even though the database constraint prevents reopening an
-  archived Session.
+- Deploy the Dispatcher archive and historical Thread APIs to every replica and verify the deployed
+  version. An older replica does not report archive state or support the historical catalog, even
+  though the database constraint prevents reopening an archived Session.
 - Prepare and test the App version that reads and writes Dispatcher archive state. Do not apply the
   migration until that version is ready to deploy and its system tests have passed.
 - Back up the App metadata and Dispatcher database, and verify the backups. Record the exact App
@@ -16,8 +16,9 @@ migrate it. Preserve the App database, Session records, retained History and que
   Session's activity, queued and delivering commands, inbox and subscriptions. The migration's
   activity check does not enumerate the Dispatcher command queue or prove an observed host has
   finished every in-flight operation.
-- Resolve missing Dispatcher Sessions and retained-History-only Threads explicitly. The migration
-  refuses missing Sessions; it never deletes their App metadata or History.
+- Inventory Threads without Dispatcher Sessions, including those without retained History. The
+  migration preserves each as a separate historical Thread record; it never creates a runnable
+  Session, deletes App metadata or deletes History.
 - With operator authorization to interrupt active turns, run the App binary as the App service
   identity with `--close-legacy-archived-sessions`. It locks App Thread metadata against writers,
   calls Dispatcher CloseSession for each archived Thread and emits one JSON line per result. It
@@ -36,11 +37,13 @@ migrate it. Preserve the App database, Session records, retained History and que
 2. Run the new App image as a one-off maintenance workload with the App's service identity, its
    normal database and Dispatcher configuration, and no serving listener. Run the binary with
    `--plan-archive-migration` and retain its JSON output. Resolve every reported issue. An unknown
-   activity, an open Session, a missing Session, or a Dispatcher archive absent from the App set
-   blocks apply. Report and investigate held Dispatcher commands separately.
+   activity on a real Session, an open Session, or a Dispatcher archive absent from the App set
+   blocks apply. Missing Sessions are reported as historical Threads, including those without
+   History. Report and investigate held Dispatcher commands separately.
 3. With all fences still held, run the same binary with `--apply-archive-migration`. It locks App
-   Thread metadata against writers, rechecks its inventory, archives each eligible Session, then
-   compares the full Dispatcher archive set to the locked App snapshot. Each Dispatcher call is
+   Thread metadata against writers, rechecks its inventory, archives each eligible Session and
+   imports each historical Thread, then compares the full union of Dispatcher archives to the
+   locked App snapshot. Each Dispatcher call is
    idempotent. If it fails, keep the fences held and retry after resolving the error: an earlier
    subset may already be archived. Retain the output and verify success before continuing.
 4. Start only the App version that uses Dispatcher archive state. Verify the migrated archived
@@ -61,5 +64,6 @@ reconciled rollback is prepared. After the switch, freeze archive and reopen wri
 Dispatcher's current archive set, and copy those flags back into the retained App metadata before
 starting old App writers. Verify both sets. Leave Sessions closed: automatically reopening them could
 resume held commands. If a Dispatcher record cannot be reconciled to App metadata, stop and resolve
-it without deleting either database or History. Keep a Dispatcher version that understands archive
-state until the rollback's admission and read semantics have been verified.
+it without deleting either database or History. Keep the Dispatcher schema, ID reservation triggers
+and historical records in place, and keep a Dispatcher version that understands archive state until
+the rollback's admission and read semantics have been verified.

@@ -23,12 +23,15 @@ type archiveMigrationClient interface {
 	GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error)
 	ListSessions(context.Context, *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error)
 	ArchiveSession(context.Context, *dispatcherpb.ArchiveSessionRequest) (*dispatcherpb.ArchiveSessionResponse, error)
+	ArchiveHistoricalThread(context.Context, *dispatcherpb.ArchiveHistoricalThreadRequest) (*dispatcherpb.ArchiveHistoricalThreadResponse, error)
+	ListHistoricalThreads(context.Context, *dispatcherpb.ListHistoricalThreadsRequest) (*dispatcherpb.ListHistoricalThreadsResponse, error)
 }
 
 type archiveMigrationRow struct {
-	SessionID string `json:"session_id"`
-	Issue     string `json:"issue,omitempty"`
-	Archived  bool   `json:"already_archived"`
+	SessionID  string `json:"session_id"`
+	Issue      string `json:"issue,omitempty"`
+	Archived   bool   `json:"already_archived"`
+	Historical bool   `json:"historical"`
 }
 
 // RunArchiveMigration reads the App's archived IDs and imports them into Dispatcher. It must run
@@ -155,13 +158,22 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 	}
 	rows.Close()
 
+	historical, err := dispatcherHistoricalThreads(ctx, client)
+	if err != nil {
+		return fmt.Errorf("list Dispatcher historical Threads: %w", err)
+	}
 	inventory := make([]archiveMigrationRow, 0, len(ids))
 	blocked := false
 	for _, id := range ids {
 		item := archiveMigrationRow{SessionID: id}
 		response, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id})
-		if err != nil {
+		if status.Code(err) == codes.NotFound {
+			item.Historical = true
+			item.Archived = historical[id]
+		} else if err != nil {
 			item.Issue = err.Error()
+		} else if _, duplicate := historical[id]; duplicate {
+			item.Issue = "Dispatcher returned both a Session and a historical Thread"
 		} else if response.GetSession().GetSessionId() != id {
 			item.Issue = "Dispatcher returned a different Session"
 		} else {
@@ -200,6 +212,16 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 		if item.Archived {
 			continue
 		}
+		if item.Historical {
+			result, err := client.ArchiveHistoricalThread(ctx, &dispatcherpb.ArchiveHistoricalThreadRequest{SessionId: item.SessionID})
+			if err != nil {
+				return fmt.Errorf("archive historical Thread %s (retry after resolving the error): %w", item.SessionID, err)
+			}
+			if result.GetThread().GetSessionId() != item.SessionID || !result.GetThread().GetArchived() {
+				return fmt.Errorf("archive historical Thread %s returned an inconsistent record", item.SessionID)
+			}
+			continue
+		}
 		result, err := client.ArchiveSession(ctx, &dispatcherpb.ArchiveSessionRequest{SessionId: item.SessionID})
 		if err != nil {
 			return fmt.Errorf("archive %s (retry the same migration after resolving the error): %w", item.SessionID, err)
@@ -215,10 +237,15 @@ func migrateArchivedSessions(ctx context.Context, db *sql.DB, client archiveMigr
 	if len(verified) != len(appIDs) {
 		return errors.New("Dispatcher archive set differs from the App archive snapshot")
 	}
+	verifiedIDs := make(map[string]bool, len(verified))
 	for _, id := range verified {
 		if !appIDs[id] {
-			return fmt.Errorf("Dispatcher archived Session %s is absent from the App snapshot", id)
+			return fmt.Errorf("Dispatcher archive %s is absent from the App snapshot", id)
 		}
+		if verifiedIDs[id] {
+			return fmt.Errorf("Dispatcher returned duplicate archive %s", id)
+		}
+		verifiedIDs[id] = true
 	}
 	return nil
 }
@@ -239,10 +266,51 @@ func dispatcherArchivedSessions(ctx context.Context, client archiveMigrationClie
 		}
 		next := page.GetNextPageToken()
 		if next == "" {
-			return archived, nil
+			break
 		}
 		if seen[next] {
 			return nil, errors.New("Dispatcher Session page token did not advance")
+		}
+		seen[next] = true
+		pageToken = next
+	}
+	historical, err := dispatcherHistoricalThreads(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	for id, isArchived := range historical {
+		if isArchived {
+			archived = append(archived, id)
+		}
+	}
+	return archived, nil
+}
+
+func dispatcherHistoricalThreads(ctx context.Context, client archiveMigrationClient) (map[string]bool, error) {
+	records := map[string]bool{}
+	seen := map[string]bool{}
+	pageToken := ""
+	for {
+		page, err := client.ListHistoricalThreads(ctx, &dispatcherpb.ListHistoricalThreadsRequest{Limit: 100, PageToken: pageToken})
+		if err != nil {
+			return nil, err
+		}
+		for _, thread := range page.GetThreads() {
+			id := thread.GetSessionId()
+			if id == "" {
+				return nil, errors.New("Dispatcher returned a historical Thread without an ID")
+			}
+			if _, duplicate := records[id]; duplicate {
+				return nil, fmt.Errorf("Dispatcher returned duplicate historical Thread %s", id)
+			}
+			records[id] = thread.GetArchived()
+		}
+		next := page.GetNextPageToken()
+		if next == "" {
+			return records, nil
+		}
+		if seen[next] {
+			return nil, errors.New("Dispatcher historical Thread page token did not advance")
 		}
 		seen[next] = true
 		pageToken = next
