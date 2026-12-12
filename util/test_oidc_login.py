@@ -18,7 +18,7 @@ from itsdangerous import TimestampSigner
 from pydantic import SecretStr
 
 from testing.asgi import bind_http_server
-from testing.mock_oidc import RSAKeyPair, build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 from testing.oidc_session import sign_user_payload
 from util.oidc_login import LoginConfig, LoginSession, install_login, valid_claims
 
@@ -241,12 +241,12 @@ Serve = Callable[..., AbstractAsyncContextManager[LoginConfig]]
 
 
 @pytest.fixture(scope="module")
-def keypair() -> RSAKeyPair:
-    return generate_rsa_keypair()
+def signing_key() -> SigningKey:
+    return SigningKey()
 
 
 @pytest.fixture
-def serve(keypair: RSAKeyPair) -> Serve:
+def serve(signing_key: SigningKey) -> Serve:
     """The app and a mock IdP whose login yields `subject`, on real sockets; yields the config the app runs on."""
 
     @asynccontextmanager
@@ -255,11 +255,9 @@ def serve(keypair: RSAKeyPair) -> Serve:
     ) -> AsyncIterator[LoginConfig]:
         with bind_http_server() as idp_server, bind_http_server() as app_server:
             idp_url = idp_server.origin
-            private_key, public_key = keypair
             idp = build_mock_oidc_app(
                 issuer_url=idp_url,
-                private_key=private_key,
-                public_key=public_key,
+                signing_key=signing_key,
                 subject=subject,
                 extra_id_token_claims={"preferred_username": "test-user"}
                 if id_token_claims is None

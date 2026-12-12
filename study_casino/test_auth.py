@@ -13,7 +13,7 @@ from study_casino.app import create_app
 from study_casino.config import Settings
 from study_casino.store import SqlStore
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import build_mock_oidc_app
 from testing.oidc_session import login_cookie
 
 _SESSION_SECRET = "test-session-secret-at-least-32-characters"
@@ -35,14 +35,11 @@ def settings(db_url: str, tmp_path: Path) -> Settings:
 
 
 def test_login_keeps_existing_username_ownership_and_websocket_admission(settings: Settings) -> None:
-    private, public = generate_rsa_keypair()
     store = SqlStore(settings.database_url)
     store.state_dump("fixture-user")
     with bind_http_server() as idp, bind_http_server() as server:
         idp_app = build_mock_oidc_app(
             issuer_url=idp.origin,
-            private_key=private,
-            public_key=public,
             subject="unrelated-immutable-subject",
             extra_id_token_claims={"preferred_username": "fixture-user"},
         )

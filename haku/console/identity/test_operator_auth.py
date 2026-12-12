@@ -31,7 +31,7 @@ from haku.console.conftest import TEST_OPERATOR_OIDC, console_settings
 from haku.console.database_schema import OidcIdentity
 from haku.console.identity import operator_auth, operator_login_flow
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import build_mock_oidc_app
 
 AGENT_TOKEN = "agent-secret"  # a test literal, not a real credential
 _OPERATOR_SUBJECT = "op-subject-1"  # the opaque Authentik `sub` the mock IdP issues
@@ -74,13 +74,10 @@ _MATCHING_ISSUER_OAUTH = _StubOAuth({"iss": TEST_OPERATOR_OIDC.issuer, **_OPERAT
 async def _serve_console_with_mock_idp(migrated_db_url: str, tmp_path: Path) -> AsyncIterator[str]:
     """Serve the real console beside a hermetic OIDC provider, each on its own local port; yield the
     console's origin."""
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as idp_endpoint, bind_http_server() as console_endpoint:
         idp_url, console_url = idp_endpoint.origin, console_endpoint.origin
         idp = build_mock_oidc_app(
             issuer_url=idp_url,
-            private_key=private_key,
-            public_key=public_key,
             subject=_OPERATOR_SUBJECT,
             extra_id_token_claims={"preferred_username": _OPERATOR_USERNAME},
         )

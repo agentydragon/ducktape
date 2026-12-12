@@ -30,7 +30,7 @@ from finance.plaid.spend.oidc_principal import (
     VerifiedOidcPrincipal,
 )
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 
 _ISSUER = "https://auth.example.test/application/o/haku-mcp/"
 _CLIENT_ID = "haku-mcp"
@@ -649,13 +649,10 @@ async def _authorization_and_refresh_tokens(
 
 
 async def test_authentik_compatible_mock_access_tokens_match_authentik_audience_contract() -> None:
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as endpoint:
         base_url = endpoint.origin
         issuer = f"{base_url}/application/o/test/"
-        app = build_mock_oidc_app(
-            issuer_url=issuer, private_key=private_key, public_key=public_key, authentik_compatible=True
-        )
+        app = build_mock_oidc_app(issuer_url=issuer, authentik_compatible=True)
         async with endpoint.serve(app), httpx.AsyncClient(base_url=base_url, follow_redirects=False) as client:
             token_responses = await _authorization_and_refresh_tokens(
                 client, authorization_path="/application/o/authorize/", token_path="/application/o/token/"
@@ -674,10 +671,10 @@ async def test_authentik_compatible_mock_access_tokens_match_authentik_audience_
 
 
 async def test_default_mock_access_token_audience_behavior_is_unchanged() -> None:
-    private_key, public_key = generate_rsa_keypair()
+    signing_key = SigningKey()
     with bind_http_server() as endpoint:
         issuer = endpoint.origin
-        app = build_mock_oidc_app(issuer_url=issuer, private_key=private_key, public_key=public_key)
+        app = build_mock_oidc_app(issuer_url=issuer, signing_key=signing_key)
         async with endpoint.serve(app), httpx.AsyncClient(base_url=issuer, follow_redirects=False) as client:
             issued, refreshed = await _authorization_and_refresh_tokens(
                 client, authorization_path="/authorize", token_path="/token"
@@ -685,14 +682,14 @@ async def test_default_mock_access_token_audience_behavior_is_unchanged() -> Non
 
     issued_claims = jwt.decode(
         issued["access_token"],
-        public_key,
+        signing_key.public,
         algorithms=["RS256"],
         audience="https://resource.example.test",
         issuer=issuer,
     )
     refreshed_claims = jwt.decode(
         refreshed["access_token"],
-        public_key,
+        signing_key.public,
         algorithms=["RS256"],
         audience="https://refreshed-resource.example.test",
         issuer=issuer,

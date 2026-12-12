@@ -39,7 +39,7 @@ from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
@@ -107,14 +107,13 @@ async def action_fixture(
         async with policy.client() as writer:
             await writer.grant_identity_policy_binding(identity, [baseline.identity.name])
 
-        private, public = generate_rsa_keypair()
+        signing_key = SigningKey()
         issuer = stack.enter_context(bind_http_server())
         await stack.enter_async_context(
-            issuer.serve_in_loop(build_mock_oidc_app(issuer_url=issuer.origin, private_key=private, public_key=public))
+            issuer.serve_in_loop(build_mock_oidc_app(issuer_url=issuer.origin, signing_key=signing_key))
         )
         now = datetime.now(UTC)
-        token = sign_jwt(
-            private,
+        token = signing_key.sign(
             {
                 "iss": issuer.origin,
                 "aud": _AUDIENCE,
@@ -122,7 +121,7 @@ async def action_fixture(
                 "sub": "test-operator",
                 "iat": now,
                 "exp": now + timedelta(minutes=5),
-            },
+            }
         )
         echo_listener = stack.enter_context(bind_http_server())
         echo_origin = await stack.enter_async_context(echo_listener.serve_in_loop(echo.http_app(stateless_http=True)))
