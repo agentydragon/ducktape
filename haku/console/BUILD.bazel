@@ -213,7 +213,6 @@ py_library(
         "@pypi//itsdangerous",
         "@pypi//pydantic",
         "@pypi//pytest",
-        "@pypi//pyyaml",
         "@pypi//sqlalchemy",
         "@pypi//asyncpg",
         "@pypi//psycopg",
@@ -368,7 +367,9 @@ py_test(
     srcs = ["test_settings.py"],
     deps = [
         ":conftest",
+        ":settings",
         "//:conftest",
+        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

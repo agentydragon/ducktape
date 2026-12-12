@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import base64
 import json
-import textwrap
 import time
 from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import contextmanager
@@ -25,7 +24,6 @@ from typing import Any, cast
 
 import itsdangerous
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -53,9 +51,6 @@ from testing.sqlalchemy_engines import managed_async_engine
 # loads both dialects at runtime, so gazelle cannot see either dependency.
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//psycopg
-
-# The one access profile `make_client`'s default config defines.
-DEFAULT_ACCESS_PROFILE_ID = "no_auto_approval"
 
 # App-owned operator auth for tests. A dummy `operator_oidc` (no live IdP needed) activates
 # SessionMiddleware + the router guards exactly as production does; tests inject the operator session
@@ -96,43 +91,19 @@ def operator_session_cookie(
     return itsdangerous.TimestampSigner(_TEST_SESSION_SECRET).sign(data).decode()
 
 
-def write_config(path: Path, config: dict[str, Any]) -> Path:
-    """Dump a console config dict to `path` as YAML (the deploy-time config-file format)."""
-    path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    return path
-
-
-def _empty_config_file(tmp_path: Path) -> Path:
-    """Return a real empty YAML file for tests that supply every setting as an init override."""
-    path = tmp_path / "empty.yaml"
-    path.write_text("{}\n", encoding="utf-8")
-    return path
-
-
 def console_settings(migrated_db_url: str, tmp_path: Path, **overrides: Any) -> Settings:
-    """The console `Settings` tests need — required `haku_ui_url`/`database_url` defaulted, per-test
-    `overrides` spread last. Shared by `make_client` and by the tests that serve `create_app` over a
-    real socket (so they can't go through `make_client`'s `TestClient`)."""
-    has_catalog = "config_file" in overrides
-    catalog_defaults: dict[str, Any] = {}
-    if not has_catalog:
-        catalog_defaults = {
-            "access_profiles": [{"id": DEFAULT_ACCESS_PROFILE_ID}],
-            "default_access_profile_id": DEFAULT_ACCESS_PROFILE_ID,
-        }
+    """Load the same profile catalog for TestClient and real HTTP server tests."""
+    config = tmp_path / "console_default.yaml"
+    config.write_text("access_profiles: [{id: no_auto_approval}]\ndefault_access_profile_id: no_auto_approval\n")
     defaults: dict[str, Any] = {
+        "config_file": config,
         "haku_ui_url": "https://haku-ui.test",
         "auth_origin": "https://auth.test",
         "database_url": SecretStr(migrated_db_url),
-        "public_base_url": "https://haku.test",
+        "public_base_url": _TEST_PUBLIC_BASE_URL,
         "operator_oidc": TEST_OPERATOR_OIDC,
         "operator_identity": TEST_OPERATOR_IDENTITY,
-        # Unit tests that construct Settings directly still exercise the YAML source;
-        # app-composition tests override this with their real temporary catalog.
-        **catalog_defaults,
     }
-    if "config_file" not in overrides:
-        defaults["config_file"] = _empty_config_file(tmp_path)
     defaults.update(overrides)
     return Settings(**defaults)
 
@@ -192,21 +163,12 @@ def migrated_sessions(migrated_engine: AsyncEngine) -> async_sessionmaker[AsyncS
 
 
 @pytest.fixture
-def make_client(migrated_db_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
-    """Factory: a TestClient over the console app on a fresh migrated database, with optional
-    ``Settings`` overrides (e.g. ``config_file=...``)."""
-    default_config = write_config(
-        tmp_path / "console_default.yaml",
-        {
-            "access_profiles": [{"id": DEFAULT_ACCESS_PROFILE_ID}],
-            "default_access_profile_id": DEFAULT_ACCESS_PROFILE_ID,
-        },
-    )
+def make_client(migrated_db_url: str, tmp_path: Path) -> Callable[..., Any]:
+    """Build a TestClient with a migrated database and optional Settings overrides."""
 
     @contextmanager
     def _make(
         *,
-        config_file: Path | None = None,
         operator: bool = False,
         operator_external_user_key: str = "operator-sub",
         operator_username: str = "operator@example.com",
@@ -215,14 +177,7 @@ def make_client(migrated_db_url: str, tmp_path: Path, monkeypatch: pytest.Monkey
     ) -> Iterator[TestClient]:
         # Every app uses production-shaped OIDC settings. `operator=True` presents an authenticated
         # signed session; false leaves the client anonymous for authorization-boundary tests.
-        # config_file defaults to the profile-only config; a test can override it. haku_ui_url +
-        # database_url come from console_settings.
-        settings = console_settings(
-            migrated_db_url,
-            tmp_path,
-            config_file=config_file if config_file is not None else default_config,
-            **settings_overrides,
-        )
+        settings = console_settings(migrated_db_url, tmp_path, **settings_overrides)
         app = create_app(settings)
         # When the session cookie is Secure (https public_base_url → https_only), drive the client
         # over https so the middleware's re-signed cookie is retained and resent across requests.
@@ -261,7 +216,6 @@ def make_operator_client(make_client: Callable[..., Any]) -> Callable[..., Any]:
 
     @contextmanager
     def _make(**settings_overrides: Any) -> Iterator[TestClient]:
-        settings_overrides.setdefault("public_base_url", _TEST_PUBLIC_BASE_URL)
         with make_client(operator=True, **settings_overrides) as c:
             yield c
 

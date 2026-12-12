@@ -22,7 +22,7 @@ import httpx
 import pytest
 import pytest_bazel
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 from sqlalchemy import func, select
 
 from haku.console.app import create_app
@@ -354,19 +354,6 @@ def test_retired_authentik_headers_cannot_authenticate_an_operator(make_client) 
         )
 
     assert response.status_code == 401
-
-
-def test_operator_oidc_requires_canonical_public_origin(migrated_db_url: str, tmp_path: Path) -> None:
-    oidc = OperatorOidcConfig(
-        issuer="https://auth.test/application/o/haku-console/",
-        client_id="console",
-        client_secret=SecretStr("secret"),
-        session_secret=SecretStr("session"),
-    )
-    with pytest.raises(ValidationError, match="public_base_url"):
-        console_settings(migrated_db_url, tmp_path, operator_oidc=oidc, public_base_url=None)
-    with pytest.raises(ValidationError):
-        console_settings(migrated_db_url, tmp_path, operator_oidc=oidc, public_base_url="https://haku.test/a/path")
 
 
 if __name__ == "__main__":
