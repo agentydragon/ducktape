@@ -223,6 +223,60 @@ private def testRegistryAhead : IO Unit := do
     | .ok _ => pure ()
     | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
 
+private abbrev branchWorld (present : Bool) : World where
+  σ := List String
+  init := []
+  step := fun _ _ _ trace => (.unknown "unexpected host call", trace)
+  talk := fun _ trace => (.unknown "unexpected host conversation", trace)
+  hostRef := fun
+    | .binding "window", trace => some (.identity "window", trace)
+    | _, _ => none
+  hostInObject := (· == "window")
+  hostIn := fun
+    | "window", "x", trace => some (present, trace ++ ["x"])
+    | "window", "y", trace => some (true, trace ++ ["y"])
+    | _, _, _ => none
+
+/-- Moving the guard preserves the schedule. Moving the continuation instead
+exposes a second host observation even when the guard throws. -/
+private def testHostBranch : IO Unit := do
+  let probe (key : String) := Expr.hasProp (.str key) (.prim (.globalRef "window") [])
+  let guardStmt := CoreJS.Stmt.ite (probe "x") (.throw (.str "present")) (.block [])
+  let result := CoreJS.Stmt.decl .const "result" (probe "y")
+  let before := source [guardStmt, result]
+  let names := [("result", "result")]
+  let kept : Program := ⟨"entry.mjs", [
+    ⟨"entry.mjs", [⟨"guard.mjs", []⟩], [(1, result)], names⟩,
+    ⟨"guard.mjs", [], [(0, guardStmt)], []⟩]⟩
+  let early : Program := ⟨"entry.mjs", [
+    ⟨"entry.mjs", [⟨"result.mjs", names⟩], [(0, guardStmt)], names⟩,
+    ⟨"result.mjs", [], [(1, result)], names⟩]⟩
+  let pair ← IO.ofExcept (checkProbePair before kept)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair (allowInitializerSwap := true))
+  unless checked.strength == .runs do
+    throw (IO.userError "expected all-outcomes equality for the order-preserving split")
+  for p in [before, kept] do
+    let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
+    let .ok () normal := runProgram (branchWorld false) [] 32 p
+      | throw (IO.userError "absent x must reach the continuation")
+    unless normal.world.state == ["x", "y"] &&
+        (normal.cellAt cell).bind Binding.value == some (.bool true) do
+      throw (IO.userError "wrong probe order or result after absent x")
+    let .throw (.str "present") abrupt := runProgram (branchWorld true) [] 32 p
+      | throw (IO.userError "present x must throw")
+    unless abrupt.world.state == ["x"] do
+      throw (IO.userError "the continuation ran despite the throw")
+  let changed ← IO.ofExcept (checkProbePair before early)
+  match checkLinkedMove [] changed (allowInitializerSwap := true) with
+  | .ok _ => throw (IO.userError "accepted the second probe ahead of the guard")
+  | .error why =>
+    unless why.contains "unit 1 may throw ahead" do
+      throw (IO.userError s!"unexpected refusal: {why}")
+  let .throw (.str "present") bad := runProgram (branchWorld true) [] 32 early
+    | throw (IO.userError "the reordered program lost the throw")
+  unless bad.world.state == ["y", "x"] do
+    throw (IO.userError "expected the same throw with a different host trace")
+
 private def testChangedCachedBindings : IO Unit := do
   let before := source [.decl .const "stale" (.num 1)]
   let after := source [.decl .const "result" (.num 7)]
@@ -297,6 +351,7 @@ private def testDirectCallContinuation : IO Unit := do
     | throw (IO.userError "the suffix ran after an abrupt dispatch")
 
 def test : IO Unit := do
+  testHostBranch
   testDirectCallContinuation
   testCollectionSites
   testChangedCachedBindings
