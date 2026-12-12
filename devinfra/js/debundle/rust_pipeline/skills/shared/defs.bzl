@@ -80,6 +80,10 @@ _DEBUNDLE_REFERENCES = [
         prefix = "references",
     ),
     skill_mapping(
+        srcs = ["//devinfra/js/debundle/selectors/resolution/selector_resolve:globals.json"],
+        prefix = "references/selectors/resolution/selector_resolve",
+    ),
+    skill_mapping(
         srcs = [
             "//devinfra/js/debundle/rust_pipeline:SPEC.md",
             "//devinfra/js/debundle/rust_pipeline:perf_wrapper.sh",
