@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator, Generator, Iterator
 import pytest
 from _pytest.fixtures import FixtureFunctionDefinition
 from opentelemetry import trace
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.community.postgres import PostgresContainer
@@ -155,8 +156,18 @@ def database_names(request: pytest.FixtureRequest) -> DatabaseNames:
 @pytest.fixture
 def empty_postgres_url(postgres_admin_url: str, database_names: DatabaseNames) -> Iterator[str]:
     """Create a fresh database for a test that applies its own migrations."""
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
+    with create_temporary_database(postgres_admin_url, database_names) as url:
         yield url
+
+
+@pytest.fixture
+def empty_postgres_engine(empty_postgres_url: str) -> Iterator[Engine]:
+    """Dispose the sync engine before dropping its initially empty database."""
+    engine = create_engine(empty_postgres_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 import pytest_bazel
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import IntegrityError
 
 from study_casino.actions import ConvertResult, ImportData, ImportPrize, ImportResult, ResetResult
@@ -119,11 +119,10 @@ def _ledger_rows(store: SqlStore, username: str = _U) -> list[LedgerEventRow]:
         )
 
 
-def test_economy_rebalance_migration_preserves_progress(empty_postgres_url: str) -> None:
-    engine = create_engine(empty_postgres_url)
+def test_economy_rebalance_migration_preserves_progress(empty_postgres_engine: Engine) -> None:
     scripts = Path(__file__).parent / "migrations"
 
-    with engine.begin() as conn:
+    with empty_postgres_engine.begin() as conn:
         upgrade(conn, scripts, "0004")
         conn.execute(text("INSERT INTO balance (user_id, credits, tokens) VALUES ('auragon', 60000, 23114)"))
         conn.execute(
@@ -134,13 +133,11 @@ def test_economy_rebalance_migration_preserves_progress(empty_postgres_url: str)
             )
         )
 
-    with engine.begin() as conn:
+    with empty_postgres_engine.begin() as conn:
         upgrade(conn, scripts, "head")
         assert conn.execute(text("SELECT tokens FROM balance WHERE user_id = 'auragon'")).scalar_one() == 13868
         assert conn.execute(text("SELECT cost FROM prizes WHERE id = 'chair'")).scalar_one() == 21600
         assert conn.execute(text("SELECT cost FROM prizes WHERE id = 'small'")).scalar_one() == 1
-
-    engine.dispose()
 
 
 def test_run_server_action_persists_balance_and_writes_ledger(store: SqlStore) -> None:

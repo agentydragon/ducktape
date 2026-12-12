@@ -7,7 +7,7 @@ import pytest
 import pytest_bazel
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Connection, create_engine
+from sqlalchemy import Connection, Engine
 from sqlalchemy.schema import SchemaItem
 
 from ai_session_archive.database import Base, make_engine
@@ -28,16 +28,14 @@ def _schema_drift(connection: Connection) -> list[Any]:
     return cast(list[Any], compare_metadata(context, Base.metadata))
 
 
-def test_fresh_database_matches_models_and_migration_is_idempotent(empty_postgres_url: str) -> None:
+def test_fresh_database_matches_models_and_migration_is_idempotent(
+    empty_postgres_url: str, empty_postgres_engine: Engine
+) -> None:
     RUNNER.apply(empty_postgres_url)
     RUNNER.apply(empty_postgres_url)
 
-    engine = create_engine(RUNNER.sync_url(empty_postgres_url))
-    try:
-        with engine.connect() as connection:
-            assert _schema_drift(connection) == []
-    finally:
-        engine.dispose()
+    with empty_postgres_engine.connect() as connection:
+        assert _schema_drift(connection) == []
 
 
 def test_make_engine_normalizes_cnpg_uri_to_installed_driver() -> None:
