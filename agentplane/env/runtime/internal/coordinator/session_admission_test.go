@@ -625,63 +625,8 @@ func TestCloseReportsTeardownOperationPublicationFailure(t *testing.T) {
 	}
 }
 
-func TestQuiesceDoesNotWaitForModelLookupOrCreateLateSession(t *testing.T) {
-	modelConfig, started, releaseLookup := blockModelConfig()
-	openFinished := false
-	openStarted := false
-	openDone := make(chan error, 1)
-	defer func() {
-		releaseLookup()
-		if openStarted && !openFinished {
-			select {
-			case <-openDone:
-			case <-time.After(3 * time.Second):
-				t.Error("open request did not finish after releasing model lookup")
-			}
-		}
-	}()
-	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
-	config.ModelConfigClient = modelConfig
-	r := newSessionTestRuntime(t, config)
-	openStarted = true
-	go func() {
-		_, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("late-session", filepath.Join(workspace, "project")))
-		openDone <- err
-	}()
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("model lookup did not start")
-	}
-	quiesceCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	quiesced := make(chan error, 1)
-	go func() {
-		_, err := r.Quiesce(quiesceCtx, &sessionpb.QuiesceRequest{})
-		quiesced <- err
-	}()
-	select {
-	case err := <-quiesced:
-		if err != nil {
-			t.Fatalf("quiesce failed while lookup was blocked: %v", err)
-		}
-	case <-quiesceCtx.Done():
-		t.Fatal("quiesce waited for an in-flight model-config lookup")
-	}
-	releaseLookup()
-	openErr := <-openDone
-	openFinished = true
-	// The accepted lifecycle revision changed while model lookup was outstanding.
-	if code := status.Code(openErr); code != codes.Aborted {
-		t.Fatalf("late session creation error = %v, want Aborted", openErr)
-	}
-	if exists, err := r.store.Exists("late-session"); err != nil || exists {
-		t.Fatalf("late session was persisted: exists=%t err=%v", exists, err)
-	}
-}
-
-func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
+func testRevokedDuringLookup(t *testing.T, revoke func(*Runtime)) {
+	t.Helper()
 	modelConfig, started, releaseLookup := blockModelConfig()
 	workspace := t.TempDir()
 	config := lifecycleConfig(t, workspace, nil, "/bin/false")
@@ -690,49 +635,76 @@ func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
 	if !sessionAdmissionOpen(r) {
 		t.Fatal("fixture did not establish Runtime admission")
 	}
+
 	ctx := sessionCallContext(r, context.Background())
+	req := openLifecycleSession("late-session", filepath.Join(workspace, "project"))
 	openDone := make(chan error, 1)
-	openFinished := false
 	go func() {
-		_, err := (&harnessHost{runtime: r}).CreateSession(ctx, openLifecycleSession("revoked-session", filepath.Join(workspace, "project")))
+		defer close(openDone)
+		_, err := (&harnessHost{runtime: r}).CreateSession(ctx, req)
 		openDone <- err
 	}()
+	// A failure before release must still unblock and join CreateSession before Runtime cleanup.
 	defer func() {
 		releaseLookup()
-		if !openFinished {
-			select {
-			case <-openDone:
-			case <-time.After(3 * time.Second):
-				t.Error("OpenSession did not finish after releasing model lookup")
-			}
+		select {
+		case <-openDone:
+		case <-time.After(3 * time.Second):
+			t.Error("CreateSession did not finish after releasing model lookup")
 		}
 	}()
+
 	select {
 	case <-started:
+	case err := <-openDone:
+		t.Fatalf("CreateSession returned before model lookup: %v", err)
 	case <-time.After(3 * time.Second):
 		t.Fatal("model lookup did not start")
 	}
-
-	// Revoke the authoritative native gate while the remote lookup is outstanding.
-	r.mu.Lock()
-	r.admissionOpen = false
-	r.mu.Unlock()
-	if sessionAdmissionOpen(r) {
-		t.Fatal("Runtime connection gate remained open after revocation")
-	}
+	revoke(r)
 	releaseLookup()
 	select {
 	case err := <-openDone:
-		openFinished = true
 		if status.Code(err) != codes.Aborted {
-			t.Fatalf("OpenSession after admission revocation = %v, want Aborted", err)
+			t.Fatalf("CreateSession after admission revocation = %v, want Aborted", err)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("OpenSession did not finish after model lookup was released")
+		t.Fatal("CreateSession did not finish after model lookup was released")
 	}
-	if exists, err := r.store.Exists("revoked-session"); err != nil || exists {
-		t.Fatalf("revoked OpenSession wrote a durable Session: exists=%t err=%v", exists, err)
+	if exists, err := r.store.Exists(req.GetSessionId()); err != nil || exists {
+		t.Fatalf("late session was persisted: exists=%t err=%v", exists, err)
 	}
+}
+
+func TestQuiesceDoesNotWaitForModelLookupOrCreateLateSession(t *testing.T) {
+	testRevokedDuringLookup(t, func(r *Runtime) {
+		quiesceCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		quiesced := make(chan error, 1)
+		go func() {
+			_, err := r.Quiesce(quiesceCtx, &sessionpb.QuiesceRequest{})
+			quiesced <- err
+		}()
+		select {
+		case err := <-quiesced:
+			if err != nil {
+				t.Fatalf("quiesce failed while lookup was blocked: %v", err)
+			}
+		case <-quiesceCtx.Done():
+			t.Fatal("quiesce waited for an in-flight model-config lookup")
+		}
+	})
+}
+
+func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
+	testRevokedDuringLookup(t, func(r *Runtime) {
+		r.mu.Lock()
+		r.admissionOpen = false
+		r.mu.Unlock()
+		if sessionAdmissionOpen(r) {
+			t.Fatal("Runtime connection gate remained open after revocation")
+		}
+	})
 }
 
 func TestScriptOutputFailureStopsProcessAndReturnsCause(t *testing.T) {
