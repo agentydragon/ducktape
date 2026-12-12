@@ -411,18 +411,19 @@ section
 
 open CoreJS.HoistedFunctionLink
 
-private structure ReachedLast (p : Program) where
+private structure ReachedRegistration (p : Program) where
   site : TerminalCall
+  rest : List LinkedUnit
   state : State World.probe
   hidden : Addr
-  hit : Reaches p [] callFn 98 site.id site.pending state
+  hit : Reaches p [] callFn 98 site.id (site.withRest callFn 96 rest) state
 
-private def reachLast (p : Program) : IO (ReachedLast p) := do
+private def reachRegistration (p : Program) : IO (ReachedRegistration p) := do
   let linked ← IO.ofExcept (checkLink p)
   if root : linked.ready.region = 0 then
     match units : executableUnits linked with
-    | [first, last] =>
-      have start : AfterPrefix p [] callFn 96 [first, last] linked.ready := by
+    | first :: registration :: rest =>
+      have start : AfterPrefix p [] callFn 96 (first :: registration :: rest) linked.ready := by
         rw [← units]
         exact .start linked root
       match init : directInitializer? linked.ready first with
@@ -430,49 +431,66 @@ private def reachLast (p : Program) : IO (ReachedLast p) := do
       | some setup =>
         match reply : setup.pending.invoke (callFn 98) { linked.ready with region := setup.id + 1 } with
         | .ok () next =>
-          match found : directInitializer? next last with
+          match found : directInitializer? next registration with
           | none => throw (IO.userError "missing registration")
           | some site =>
             have hit := (start.resume init reply).reaches found
-            have empty : site.withRest (w := World.probe) callFn 96 [] = site.pending := by
-              simp [TerminalCall.withRest, DirectCallSchedule.run, TerminalCall.pending]
-            return ⟨site, { next with region := site.id + 1 }, setup.result, empty ▸ hit⟩
+            return ⟨site, rest, { next with region := site.id + 1 }, setup.result, hit⟩
         | _ => throw (IO.userError "private initializer stopped")
     | _ => throw (IO.userError "expected two initializers")
   else throw (IO.userError "link did not finish at root")
 
-private def privateProgram (choose : String) (expose abrupt : Bool) : IO ProvenCoreJS := do
+private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO ProvenCoreJS := do
   let text := "function off() { return false; } function on() { return true; } " ++
     "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
     "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
-    "const hidden = " ++ choose ++ "(read); export const result = register(read);"
+    "const hidden = " ++ choose ++ "(read); export const result = register(read);" ++ suffix
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
   let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
   IO.ofExcept (initialDecoded [] decoded)
 
-private def testPrivateCall (expose abrupt : Bool) : IO Unit := do
-  let p := (← privateProgram "off" expose abrupt).baseline
-  let input ← privateProgram "on" expose abrupt
+open SyntaxMatch in
+private def sameRest : MatchEq (List LinkedUnit) :=
+  listEq fun (i, st, env) (j, other, captured) => do
+    let ⟨id⟩ ← scalarEq i j
+    let ⟨stmt⟩ ← stmtEq st other
+    let ⟨bindings⟩ ← scalarEq env captured
+    return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
+
+private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
+  let p := (← privateProgram "off" expose abrupt suffix).baseline
+  let input ← privateProgram "on" expose abrupt suffix
   let q := input.baseline
   let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
   let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.program)))).orderedLinks
-  let l ← reachLast p
-  let r ← reachLast q
+  let l ← reachRegistration p
+  let r ← reachRegistration q
+  unless l.rest.isEmpty == suffix.isEmpty do throw (IO.userError "lost executable suffix")
   let some ⟨changed⟩ := StateMatch.probe r.state (l.state.assign l.hidden (.bool true))
     | throw (IO.userError "expected exactly one private cell difference")
   let .ok (.bool false) _ := readCell l.hidden l.state | throw (IO.userError "missing private value")
   let roots := [some l.site.result]
   if ok : PrivateCall.isolated l.state l.hidden roots l.site.pending then
     if expose then throw (IO.userError "accepted a callback capturing the private cell")
+    let some ⟨rest⟩ := sameRest r.rest l.rest | throw (IO.userError "changed suffix")
     if same : r.site.id = l.site.id ∧ r.site.callee = l.site.callee ∧
         r.site.argument = l.site.argument ∧ r.site.result = l.site.result then
-      have right : Reaches moved.program [] callFn 98 l.site.id l.site.pending
+      have right : Reaches moved.program [] callFn 98 l.site.id (l.site.withRest callFn 96 l.rest)
           (l.state.assign l.hidden (.bool true)) := by
-        have movedHit := links.openCall r.hit
-        simp only [TerminalCall.pending, same.1, same.2.1, same.2.2.1, same.2.2.2, changed] at movedHit
-        exact movedHit
-      have _both := PrivateCall.terminal l.hit right ok
+        simpa only [TerminalCall.withRest, TerminalCall.pending, same.1, same.2.1,
+            same.2.2.1, same.2.2.2, rest, changed] using links.openCall r.hit
+      if allowed : l.rest.all (PrivateFrame.permits l.hidden.region) then
+        if suffix == "throw hidden;" then throw (IO.userError "accepted a private read in the suffix")
+        have _runs := PrivateCall.nonterminal l.hit right ok allowed
+        match empty : l.rest with
+        | [] =>
+          have last : l.site.withRest (w := World.probe) callFn 96 l.rest = l.site.pending := by
+            simp [empty, TerminalCall.withRest, DirectCallSchedule.run, TerminalCall.pending]
+          have _both := PrivateCall.terminal (site := l.site) (last ▸ l.hit) (last ▸ right) ok
+          pure ()
+        | _ :: _ => pure ()
+      else unless suffix == "throw hidden;" do throw (IO.userError "rejected public suffix")
     else throw (IO.userError "changed dispatch")
   else unless expose do throw (IO.userError "rejected an inaccessible cell")
   for (program, flag) in [(p, false), (moved.program, true)] do
@@ -481,7 +499,12 @@ private def testPrivateCall (expose abrupt : Bool) : IO Unit := do
     let expected := if expose then Val.bool flag else .num 7
     match abrupt, runProgram World.probe [] 100 program with
     | false, .ok () s =>
+      if suffix.startsWith "throw" then throw (IO.userError "skipped throwing suffix")
       unless (s.cellAt cell).bind Binding.value == some expected do throw (IO.userError "wrong result")
+    | false, .throw v s =>
+      let thrown := if suffix == "throw hidden;" then Val.bool flag else expected
+      unless suffix.startsWith "throw" && v == thrown && (s.cellAt cell).bind Binding.value == some expected do
+        throw (IO.userError "wrong suffix value or missing initialization")
     | true, .throw v s =>
       unless v == expected && s.cellAt cell == some ⟨none, false⟩ do
         throw (IO.userError "wrong thrown value or result initialized")
@@ -660,6 +683,10 @@ def test : IO Unit := do
   testPrivateCall false false
   testPrivateCall false true
   testPrivateCall true false
+  testPrivateCall false false "const seen = result;"
+  testPrivateCall false false "throw result;"
+  testPrivateCall false true "throw null;"
+  testPrivateCall false false "throw hidden;"
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead

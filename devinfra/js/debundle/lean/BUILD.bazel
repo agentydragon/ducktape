@@ -1643,6 +1643,7 @@ lean_library(
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
         ":corejs_open_call",
+        ":corejs_private_frame",
     ],
 )
 
@@ -1650,6 +1651,7 @@ lean_proof_test(
     name = "corejs_private_call_axioms_test",
     modules = ["EsmSplit.CoreJS.PrivateCall"],
     required_theorems = [
+        "CoreJS.HoistedFunctionLink.PrivateCall.nonterminal",
         "CoreJS.HoistedFunctionLink.PrivateCall.replies",
         "CoreJS.HoistedFunctionLink.PrivateCall.terminal",
     ],
