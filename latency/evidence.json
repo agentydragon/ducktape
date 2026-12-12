@@ -38653,6 +38653,624 @@
         "  done",
         "done"
       ]
+    },
+    "operations": {
+      "date_utc": "2026-12-12",
+      "commit": "1ab87d55773ddc2d468ee09ef3c3bded9cb5809d",
+      "method": "Warm Bazel 9.3.3 test --config=rbe --config=ci with the pinned RBE image, remote and disk caches on. Force test execution with --nocache_test_results. Critical path from Bazel tool log. Spawns count local execution-log records, including cache hits. BuildBuddy invocationLinkType 1 counts new actions, type 2 counts joined actions. Downstream excludes ReadyCompletion itself. Compare both configurations. Single runs under concurrent load. Elapsed excludes some log serialization. No GitHub admission or test selection in these runs.",
+      "targets": [
+        "//devinfra/js/debundle/lean:corejs_axioms_test",
+        "//devinfra/js/debundle/lean/operations:materialize_publication_test",
+        "//devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke"
+      ],
+      "prototype": {
+        "base": "1ab87d55773ddc2d468ee09ef3c3bded9cb5809d",
+        "patch_sha256": "1a6a45154c703972898ff43513dedc2a105d6b6cf69bb0174e2baa9eff286621",
+        "files": 64,
+        "scope": "Unmerged public module integration diff from c649ea3b93 applied to the inspected devel commit, preserving Graph imports of OpenCall and Reachability. Initial integration failed on ReachabilityExamples. Keep that test-only library and source at devel and rerun the whole audit. Measurements describe this exact prototype, not a released migration.",
+        "failed": "42dcb339-4d43-427a-ab65-56ed785d536f"
+      },
+      "warmups": {
+        "initial": "d1938422-4afe-45dc-90d3-aebed9a34114",
+        "warmdef": "cde3d3cf-bb95-402c-88e0-5fef86ef1625",
+        "mprepare": "4a77fabe-6dfa-4336-9125-287a66823dc6",
+        "mrestored": "21dc2421-6054-4deb-bb61-6bee0b94ad1c"
+      },
+      "runs": {
+        "base": {
+          "inv": "37f094e0-9461-477a-9e0e-d42560c2e6f4",
+          "seconds": 20.381,
+          "path": 17.89,
+          "remote_new": {
+            "TestRunner": 3
+          },
+          "remote_joined": {},
+          "spawns": {},
+          "downstream": 0,
+          "executable": "1c461498282d9aeba3063f893907d6eafa9b7042121eb18890cee58e24337b46"
+        },
+        "proof": {
+          "inv": "cd4962d3-d109-472a-b277-ebda48bf5301",
+          "seconds": 376.323,
+          "path": 355.27,
+          "remote_new": {
+            "LeanCompile": 56,
+            "LeanProofCheck": 1,
+            "TestRunner": 3
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 56,
+            "LeanProofCheck": 1
+          },
+          "downstream": 54,
+          "executable": "1c461498282d9aeba3063f893907d6eafa9b7042121eb18890cee58e24337b46"
+        },
+        "def": {
+          "inv": "979bf1bd-f8d8-434e-9992-037b49691182",
+          "seconds": 412.709,
+          "path": 409.02,
+          "remote_new": {
+            "LeanCompile": 26,
+            "LeanCc": 1,
+            "TestRunner": 3
+          },
+          "remote_joined": {
+            "LeanCompile": 40,
+            "LeanProofCheck": 1,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "spawns": {
+            "LeanCompile": 66,
+            "LeanCc": 2,
+            "LeanProofCheck": 1,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "downstream": 64,
+          "executable": "e1119cdd62494d6fba4bf636891d28b94d2311cd28d3e35539d37eec81e35f37"
+        },
+        "mbase": {
+          "inv": "1f64baf2-fd19-4ec0-ac8e-a28016d36b93",
+          "seconds": 19.144,
+          "path": 18.17,
+          "remote_new": {
+            "TestRunner": 3
+          },
+          "remote_joined": {},
+          "spawns": {},
+          "downstream": 0,
+          "executable": "a38681585df0abebd1f7f3413c38ba051a27ef2d260ba5a65c3422194b782610"
+        },
+        "mproof": {
+          "inv": "4493b458-406d-4427-917e-3b633679c09b",
+          "seconds": 35.363,
+          "path": 34.82,
+          "remote_new": {
+            "TestRunner": 4,
+            "LeanProofCheck": 1
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 2,
+            "LeanProofCheck": 1
+          },
+          "downstream": 0,
+          "executable": "a38681585df0abebd1f7f3413c38ba051a27ef2d260ba5a65c3422194b782610"
+        },
+        "fresh": {
+          "inv": "9b974d69-ce11-4f30-bef5-d0488e5995bf",
+          "seconds": 42.412,
+          "path": 41.14,
+          "remote_new": {
+            "LeanCompile": 2,
+            "TestRunner": 3,
+            "LeanProofCheck": 1
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 2,
+            "LeanProofCheck": 1
+          },
+          "downstream": 0,
+          "executable": "a38681585df0abebd1f7f3413c38ba051a27ef2d260ba5a65c3422194b782610"
+        },
+        "mpublic": {
+          "inv": "033c3563-bdb3-4431-9108-e85cc4d09a36",
+          "seconds": 215.787,
+          "path": 214.6,
+          "remote_new": {
+            "LeanCompile": 54,
+            "LeanProofCheck": 1,
+            "TestRunner": 3,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 66,
+            "LeanCc": 2,
+            "LeanProofCheck": 1,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "downstream": 64,
+          "executable": "3ea1a969fa84bb1929fa8d4f7443653371c8eb1bb4727e042544439d4c1b46d7"
+        },
+        "public": {
+          "inv": "c1b66f01-2550-4b0b-9476-fb93fac94698",
+          "seconds": 289.466,
+          "path": 287.52,
+          "remote_new": {
+            "LeanCompile": 40,
+            "LeanProofCheck": 1,
+            "TestRunner": 3,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "remote_joined": {
+            "LeanCompile": 1
+          },
+          "spawns": {
+            "LeanCompile": 66,
+            "LeanCc": 2,
+            "LeanProofCheck": 1,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "downstream": 64,
+          "executable": "e1119cdd62494d6fba4bf636891d28b94d2311cd28d3e35539d37eec81e35f37"
+        },
+        "final": {
+          "inv": "72e8300f-c8b4-458f-9323-f3a0cc8fbd1e",
+          "seconds": 41.012,
+          "path": 40.42,
+          "remote_new": {
+            "LeanCompile": 2,
+            "TestRunner": 3,
+            "LeanProofCheck": 1
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 2,
+            "LeanProofCheck": 1
+          },
+          "downstream": 0,
+          "executable": "91dd20620d9e90524188890562cbd425a951a28259035f48b06a4af9d0daf039"
+        }
+      },
+      "edit_hunks": {
+        "proof": [
+          "-  totalR_pure P a trivial",
+          "+  by",
+          "+    intro s hs",
+          "+    exact \u27e8a, s, rfl, hs, True.intro\u27e9"
+        ],
+        "fresh": [
+          "-  totalR_pure P a trivial",
+          "+  by",
+          "+    intro s hs",
+          "+    refine \u27e8a, s, ?_, hs, ?_\u27e9",
+          "+    \u00b7 rfl",
+          "+    \u00b7 exact True.intro"
+        ],
+        "definition": [
+          "-  e.isLiteral && e.keyTotal || e.literalArithmetic",
+          "+  e.literalArithmetic || (e.isLiteral && e.keyTotal)",
+          "+    rw [Bool.or_comm] at h"
+        ],
+        "final": [
+          "   fun s hs => \u27e8a, s, rfl, hs, ha\u27e9",
+          " ",
+          " theorem total_pure {\u03b1 : Type} (P : State W \u2192 Prop) (a : \u03b1) : Total P (pure a : M W \u03b1) :=",
+          "-  totalR_pure P a trivial",
+          "+  by",
+          "+    intro s hs",
+          "+    exact \u27e8a, s, rfl, hs, trivial\u27e9",
+          " ",
+          " private theorem isSome_set! {\u03b1 : Type} (xs : Array (Array \u03b1)) (i j : Nat) (v : Array \u03b1)",
+          "     (h : (xs[j]?).isSome) : ((xs.set! i v)[j]?).isSome := by"
+        ]
+      },
+      "proof_chain_s": [
+        ["Operations.Cli", 22.84],
+        ["Operations.Main", 24.8],
+        ["Operations.DeploymentStartup", 32.9],
+        ["Operations.GraphTrace", 27.6],
+        ["Operations.Graph", 16.34],
+        ["Operations.Move", 18.29],
+        ["Operations.Schedule", 14.99],
+        ["EsmSplit.CoreJS.LinkedPivotCertificate", 27.8],
+        ["EsmSplit.CoreJS.ClassAliasWindow", 25.83],
+        ["EsmSplit.CoreJS.ThrowPivot", 13.38],
+        ["EsmSplit.CoreJS.LinkedPivotInit", 16.71],
+        ["EsmSplit.CoreJS.LinkedPivotReads", 16.73],
+        ["EsmSplit.CoreJS.KeptPivot", 12.0],
+        ["EsmSplit.CoreJS.HiddenRegion", 9.73],
+        ["EsmSplit.CoreJS.LinkedPivotCheck", 19.17],
+        ["EsmSplit.CoreJS.IntrinsicInitializer", 21.1],
+        ["EsmSplit.CoreJS.FreshEnum", 14.74],
+        ["EsmSplit.CoreJS.FreshPropertyWrite", 0.01],
+        ["EsmSplit.CoreJS.AllocatingInitializer", 0.01],
+        ["EsmSplit.CoreJS.ReadyCompletion", 20.31]
+      ],
+      "downstream_unchanged": [
+        "//devinfra/js/debundle/lean:corejs_fresh_enum",
+        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_hidden_region",
+        "//devinfra/js/debundle/lean:corejs_kept_pivot",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_reads",
+        "//devinfra/js/debundle/lean:corejs_factory_frame",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_init",
+        "//devinfra/js/debundle/lean:corejs_ordinary_enum",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_throw_pivot",
+        "//devinfra/js/debundle/lean:corejs_class_alias_window",
+        "//devinfra/js/debundle/lean:corejs_ordinary_enum_move",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
+        "//devinfra/js/debundle/lean:corejs_run_ahead",
+        "//devinfra/js/debundle/lean/operations:operations_schedule",
+        "//devinfra/js/debundle/lean/operations:operations_move",
+        "//devinfra/js/debundle/lean/operations:operations_graph",
+        "//devinfra/js/debundle/lean/operations:operations_discover",
+        "//devinfra/js/debundle/lean/operations:operations_graph_trace",
+        "//devinfra/js/debundle/lean/operations:operations_deployment_startup",
+        "//devinfra/js/debundle/lean/operations:operations_resolved",
+        "//devinfra/js/debundle/lean/operations:operations_selector_placement",
+        "//devinfra/js/debundle/lean/operations:operations_selector_output",
+        "//devinfra/js/debundle/lean/operations:operations_main",
+        "//devinfra/js/debundle/lean/operations:operations_cli_main"
+      ],
+      "ready_completion_output_sha256": {
+        "initial": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "8decb7323dd0691213a0de9bc940e2f837d6289f2888dce95ba80e1197ed44df",
+          "ReadyCompletion.olean.private": "075ef9299ad60838edee74f198029d5d356b35b6638bea3fbcba2d54de438ed5",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "b19bb613effd48f12188ca2c380226affab8173f6cf7b440c2e154c779a341d0",
+          "ReadyCompletion.c": "f296cdac0bf046fb4a49a96dc4732f704d546f4540c25be46848222dee0ec3e8"
+        },
+        "proof": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "46f6260f4b36397fc0709129a042fe93299082ff30445ea44e8e2283a150e657",
+          "ReadyCompletion.olean.private": "c79f834b784f4c2567f0738d17de987b252eaf3c9dc6ab26b43966646029b626",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "4ac0c57b937017feb71f5704ec1747a9425d4b4eec4d2a07c612bac998fae494",
+          "ReadyCompletion.c": "f296cdac0bf046fb4a49a96dc4732f704d546f4540c25be46848222dee0ec3e8"
+        },
+        "fresh": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "ae6118eaa972ee4f777a3296f90af07a486ef879ed51623d32a5e73ab6a492c8",
+          "ReadyCompletion.olean.private": "61dbe8f9a7cc1671d5c5b7b5dda1d2aaf584b531501e8589461bf2461df92b3d",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "998bee36edacdcea645e5e145ba571a9389806d7cf99a5d600aa260e9a24f6d6",
+          "ReadyCompletion.c": "f296cdac0bf046fb4a49a96dc4732f704d546f4540c25be46848222dee0ec3e8"
+        },
+        "def": {
+          "ReadyCompletion.olean": "f41bae6c6533515db310bb0667d4278bb261e626a38ff9f56490df599f339a6d",
+          "ReadyCompletion.olean.server": "f8c204c0756764963882c4d86e24c27c119c0df202c2ef63a27720d84ef82a66",
+          "ReadyCompletion.olean.private": "d27495a8b906e25a6ee99f111bb8f18d1ada471e64b8fc6bc77bc2f74cc35121",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "2ff6128180f8413aa39adc1132794e3f7e83fe243f0cd951cc21167c06bf8a8d",
+          "ReadyCompletion.ilean": "549fe5eccc14051fb9f51cb67fb2822a8db1dda0b6513eb03c10a65b033f5c0d",
+          "ReadyCompletion.c": "8520cbfe7b56cee49fe168ada0bcf730367e571ed161105befeff7474f0b7ac5"
+        },
+        "final": {
+          "ReadyCompletion.olean": "a025802f5eb67bdbcbb20d6d15742a6761d8b9969e1162ef662a81da51e0fd4c",
+          "ReadyCompletion.olean.server": "9eb39f30abe9c7fdc1b612e03d82a2bc43512e9bb0f80783a5d559f3437fcf2f",
+          "ReadyCompletion.olean.private": "f36085331aeba8b110fc0bd4988bbb309ee134633012caecfaf48d243ba028c4",
+          "ReadyCompletion.ir.sig": "f3e7ca5cecc72799a6f69a601ff5b4986c371ea571be43af0b1e05c13ca4ccd6",
+          "ReadyCompletion.ir": "3086b2a9a2778d9551d946767aa21b9b253d5c524b39e98ccec12c232132339c",
+          "ReadyCompletion.ilean": "50f656f02ee4cb8182e553f04cda31cd0c21c8b22bae50315b0fa5102894e7e5",
+          "ReadyCompletion.c": "f296cdac0bf046fb4a49a96dc4732f704d546f4540c25be46848222dee0ec3e8"
+        }
+      },
+      "artifacts": {
+        "javascript_files": 408,
+        "sha256_of_sorted_sha256sum_lines": "60d40893359f5e6b2433ce748ef1cef3fa5157d5690291e3557df198bf5d3dbe",
+        "report_sha256": "12f3ceb5cbcd886d38d5906a84999d3ff4d13870c4af9678555e62f5b522daaf",
+        "preview": "accepted, up-to-stop, reference stopped"
+      },
+      "audit": {
+        "legacy": "abbed950-b003-4348-8bf6-ce6c31dd6132",
+        "prototype": "5e114023-947f-4a43-9079-e72230450a96",
+        "checked": [6656, 6537],
+        "theorems": [4658, 4603],
+        "normalized_only_before": 170,
+        "normalized_only_after": 51,
+        "removed_theorem_names": [
+          "CoreJS.AllocatingInitializer.checkCollection._proof_1",
+          "CoreJS.AllocatingInitializer.checkDataValue._proof_2",
+          "CoreJS.LinkedBehavior.checkDirectMove._proof_1",
+          "CoreJS.LinkedBehavior.checkDirectMove._proof_2",
+          "CoreJS.LinkedBehavior.checkDirectMove._proof_3",
+          "CoreJS.LinkedBehavior.checkDirectMove._proof_4",
+          "CoreJS.LinkedBehavior.checkExecutingWindow?._proof_1",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_1",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_10",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_11",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_2",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_3",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_4",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_5",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_6",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_7",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_8",
+          "CoreJS.LinkedBehavior.checkGroup?._proof_9",
+          "CoreJS.LinkedBehavior.checkGroup?._simp_17",
+          "CoreJS.LinkedBehavior.checkOwnRows?._proof_1",
+          "CoreJS.LinkedBehavior.checkOwnRows?._proof_2",
+          "CoreJS.LinkedBehavior.checkRegion._proof_1",
+          "CoreJS.LinkedBehavior.checkRegionEnvelope?._proof_1",
+          "CoreJS.LinkedBehavior.checkRows?._proof_1",
+          "CoreJS.LinkedBehavior.checkRows?._proof_2",
+          "CoreJS.LinkedBehavior.checkRows?._proof_3",
+          "CoreJS.LinkedBehavior.checkRun?._proof_1",
+          "CoreJS.LinkedBehavior.checkRun?._proof_2",
+          "CoreJS.LinkedBehavior.checkRuns._proof_1",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_1",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_2",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_3",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_4",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_5",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_6",
+          "CoreJS.LinkedBehavior.checkSchedule._proof_7",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_1",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_10",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_11",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_12",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_13",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_14",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_15",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_16",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_17",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_2",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_3",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_4",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_5",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_6",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_7",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_8",
+          "CoreJS.LinkedBehavior.checkSchedule._unary._proof_9",
+          "CoreJS.LinkedBehavior.checkSchedule._unary.eq_def",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_1",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_2",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_3",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_4",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_5",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_6",
+          "CoreJS.LinkedBehavior.checkSchedulesWith._proof_7",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_1",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_2",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_3",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_4",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_5",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_6",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._proof_7",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._simp_12",
+          "CoreJS.LinkedBehavior.deferredClosureMove?._sparseCasesOn_3.else_eq",
+          "CoreJS.LinkedBehavior.finishProjected._proof_2",
+          "CoreJS.LinkedBehavior.finishProjected._proof_4",
+          "CoreJS.LinkedBehavior.finishProjected._proof_5",
+          "CoreJS.LinkedBehavior.gather?._proof_1",
+          "CoreJS.LinkedBehavior.gather?._proof_2",
+          "CoreJS.LinkedBehavior.gather?._proof_3",
+          "CoreJS.LinkedBehavior.gather?._proof_4",
+          "CoreJS.LinkedBehavior.gather?._proof_5",
+          "CoreJS.LinkedBehavior.gather?._proof_6",
+          "CoreJS.LinkedBehavior.keptAll?._proof_1",
+          "CoreJS.LinkedBehavior.keptAll?._proof_2",
+          "CoreJS.LinkedBehavior.postponeCrossedCapture?._proof_1",
+          "CoreJS.LinkedBehavior.postponeCrossedCapture?._proof_2",
+          "CoreJS.LinkedBehavior.postponeCrossedRun?._proof_1",
+          "CoreJS.LinkedBehavior.postponeCrossedRun?._proof_2",
+          "CoreJS.LinkedBehavior.postponeObservers?._proof_1",
+          "CoreJS.LinkedBehavior.postponePrefixCapture?._proof_1",
+          "CoreJS.LinkedBehavior.postponePrefixCapture?._proof_2",
+          "CoreJS.LinkedBehavior.postponePrefixCapture?._proof_3",
+          "CoreJS.LinkedBehavior.sameUnit?._proof_1",
+          "CoreJS.LinkedBehavior.sameUnit?._proof_2",
+          "CoreJS.LinkedBehavior.sameUnit?._proof_3",
+          "CoreJS.LinkedBehavior.sameUnit?._proof_4",
+          "CoreJS.LinkedBehavior.sameUnitsFrom._proof_1",
+          "CoreJS.LinkedBehavior.selfFallbackMove?._proof_1"
+        ],
+        "comparison": "Log module, name and isTheorem inside the generated checker after checked increments. Remove the Lean private prefix and numeric scope before comparing tuples. All before-only names have a component beginning with underscore. Name comparison cannot prove semantic equivalence."
+      },
+      "wrapper": {
+        "pr": 23839,
+        "head": "3206d79c647c024b9b07906d90b85d7ef2fbb2fa",
+        "validation": {
+          "inv": "3252a921-35d9-44da-9cb0-4a07be267a60",
+          "seconds": 134.35,
+          "path": 83.5,
+          "remote_new": {
+            "TestRunner": 3,
+            "LeanCompile": 2,
+            "LeanCc": 2,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "remote_joined": {},
+          "spawns": {
+            "LeanCompile": 552,
+            "LeanCc": 550,
+            "LeanProofCheck": 1,
+            "LeanLink": 2,
+            "LeanDebundle": 1
+          },
+          "downstream": 550,
+          "executable": "59249552ed654223e6424f74a8719812429465c1e5faf85ce46608ee3273152c"
+        },
+        "method": "Matched target-config operations_core builds. First pair may include cached dependency restoration after the public edit. Other pairs ran concurrently. New comment text in pairs 2 and 3 occupied the same single line. Pair 4 changed usage: to Usage: in the private usage string.",
+        "pairs": [
+          {
+            "edit": "Add a line before Main imports",
+            "before": {
+              "inv": "a594767b-6e70-4215-a634-72ebbf179364",
+              "seconds": 36.343,
+              "path": 34.81,
+              "remote_new": {
+                "LeanCompile": 2
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 33,
+                "LeanCc": 1,
+                "LeanLink": 1
+              },
+              "downstream": 32
+            },
+            "after": {
+              "inv": "75e1a5ef-228b-428c-8885-af663eeaf8c1",
+              "seconds": 24.077,
+              "path": 20.37,
+              "remote_new": {
+                "LeanCompile": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1
+              },
+              "downstream": 1
+            }
+          },
+          {
+            "edit": "Change comment text",
+            "before": {
+              "inv": "dff47213-23ec-431f-a92a-d4697bc8417a",
+              "seconds": 21.356,
+              "path": 20.43,
+              "remote_new": {
+                "LeanCompile": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1
+              },
+              "downstream": 1
+            },
+            "after": {
+              "inv": "0e7ea50e-062e-4148-b015-06c0120cda0d",
+              "seconds": 22.603,
+              "path": 21.65,
+              "remote_new": {
+                "LeanCompile": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1
+              },
+              "downstream": 1
+            }
+          },
+          {
+            "edit": "Change comment text again",
+            "before": {
+              "inv": "9509b07c-e2a9-4bb3-9a26-56a3df98e4f7",
+              "seconds": 23.779,
+              "path": 22.65,
+              "remote_new": {
+                "LeanCompile": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1
+              },
+              "downstream": 1
+            },
+            "after": {
+              "inv": "3bdef52a-9a4f-48e3-a37c-4936cdcb84db",
+              "seconds": 28.049,
+              "path": 27.19,
+              "remote_new": {
+                "LeanCompile": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1
+              },
+              "downstream": 1
+            }
+          },
+          {
+            "edit": "Capitalize usage in CLI help",
+            "before": {
+              "inv": "0e0159b6-fe69-4fb0-9207-fc36ed4d010d",
+              "seconds": 60.812,
+              "path": 59.78,
+              "remote_new": {
+                "LeanCompile": 2,
+                "LeanCc": 1,
+                "LeanLink": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 2,
+                "LeanCc": 1,
+                "LeanLink": 1
+              },
+              "downstream": 2
+            },
+            "after": {
+              "inv": "8c6532d8-d759-4bf5-9cf4-63605443d4cc",
+              "seconds": 50.031,
+              "path": 49.08,
+              "remote_new": {
+                "LeanCompile": 1,
+                "LeanCc": 1,
+                "LeanLink": 1
+              },
+              "remote_joined": {},
+              "spawns": {
+                "LeanCompile": 1,
+                "LeanCc": 1,
+                "LeanLink": 1
+              },
+              "downstream": 1
+            }
+          }
+        ]
+      },
+      "selector": {
+        "pr": 23838,
+        "head": "26ce27623efd2d28ff58b5f76618800fad5064e4",
+        "before": "38e6d92a-4ae5-4228-b8aa-2d17e71f3258",
+        "after": "365c37c8-6a95-496c-a119-6c77d7864e24",
+        "verification": "618666f7-689e-4f44-afa6-6b7bff58c12f",
+        "before_s": 120.57,
+        "after_s": 77.89,
+        "local_closure": [221, 33],
+        "method": "bbr build operations_core after a change in Operations.Resolved on each revision. Baseline SelectorPlacement plus SelectorOutput on path 30.26 s. Both tests of the edit retained the separate CLI wrapper."
+      },
+      "combined": {
+        "inv": "4a172f7a-b661-4f09-934a-723498f78ab2",
+        "seconds": 78.716,
+        "path": 77.36,
+        "remote_new": {
+          "TestRunner": 3,
+          "LeanCompile": 6,
+          "LeanCc": 4,
+          "LeanLink": 2,
+          "LeanDebundle": 1
+        },
+        "remote_joined": {},
+        "spawns": {
+          "LeanCompile": 12,
+          "LeanProofCheck": 1,
+          "LeanCc": 8,
+          "LeanLink": 2,
+          "LeanDebundle": 1
+        },
+        "downstream": 10,
+        "executable": "91dd20620d9e90524188890562cbd425a951a28259035f48b06a4af9d0daf039"
+      }
     }
   }
 }
