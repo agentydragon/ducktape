@@ -12,7 +12,7 @@ fi
 # (home-manager) > XDG_DATA_DIRS, so a hand-installed copy at ~/.local will
 # shadow the devkit-extracted version and you'll be debugging stale JS. We
 # burned an evening on this once; fail loudly instead.
-uuid="$1"
+read -r uuid <"$(rlocation "$1")"
 zip_runfile="$2"
 daemon_runfile="$3"
 fixture_env="$4"

@@ -279,17 +279,48 @@ let
     propagatedBuildInputs = with python314Packages; [ pydantic ];
   };
 
+  # Home Manager needs the UUID at evaluation time. The pinned ZIP may
+  # lag the checkout, so check its identity before installing it.
+  gnomeExtension =
+    metadata: zip:
+    let
+      inherit (lib.importJSON metadata) uuid;
+    in
+    {
+      inherit uuid;
+      nativeBuildInputs = [
+        pkgs.glib
+        pkgs.unzip
+      ];
+      install = ''
+        uuid=${lib.escapeShellArg uuid}
+        extensionDir="$out/share/gnome-shell/extensions/$uuid"
+        mkdir -p "$extensionDir"
+        unzip -o ${zip} -d "$extensionDir"
+        actual="$(${pkgs.jq}/bin/jq -er .uuid "$extensionDir/metadata.json")"
+        if [ "$actual" != "$uuid" ]; then
+          echo "Pinned extension ${zip} declares $actual, expected $uuid" >&2
+          exit 1
+        fi
+        if [ -d "$extensionDir/schemas" ]; then
+          glib-compile-schemas "$extensionDir/schemas"
+        fi
+      '';
+    };
+
   # aiquota and the Python statusline share this overridden Python package set
   # (not stock pkgs.python3Packages). Nix's duplicate-package check fails if
   # their dependencies resolve to different derivations of the same version;
   # see idna.nix for an example of how packageOverrides can cause that ripple.
   aiquota = pkgs.callPackage ./gnome-shell-aiquota.nix {
+    extension = gnomeExtension ../../aiquota/gnome/metadata.json artifacts.aiquota-extension;
     inherit artifacts lib python314Packages;
     claudeApi = ducktape-claude-api;
     networkMonitor = ducktape-network-monitor;
   };
 
   plaid-spend-desktop = pkgs.callPackage ./plaid-spend-desktop.nix {
+    extension = gnomeExtension ../../finance/plaid/spend/gnome/metadata.json artifacts.plaid-spend-desktop-extension;
     inherit artifacts lib python314Packages;
     networkMonitor = ducktape-network-monitor;
   };

@@ -33,7 +33,6 @@ from gnome.testing.session import GnomeMenuCapture, GnomeSession, exec_output, g
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
-_EXTENSION_UUID = "plaid-spend@allegedly.works"
 _SETTINGS_SCHEMA = "org.gnome.shell.extensions.plaid-spend"
 _FIXTURE_NAMES = (
     "ready_allowance",
@@ -171,7 +170,6 @@ def plaid_gnome_session(
         gnome_session,
         gnome_shell_test_image,
         extension_dir=extension_dir,
-        extension=_EXTENSION_UUID,
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         destination=_TEST_DBUS_DEST,
@@ -340,8 +338,8 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
 
 def _assert_no_plaid_extension_error(container: GnomeSession) -> None:
     log = container.log().decode(errors="replace")
-    extension_error = f"/extensions/{_EXTENSION_UUID}/extension.js:"
-    if extension_error in log or f"Extension {_EXTENSION_UUID}:" in log:
+    extension_error = f"/extensions/{container.extension}/extension.js:"
+    if extension_error in log or f"Extension {container.extension}:" in log:
         raise AssertionError(f"GNOME logged a Plaid Spend extension error during default startup:\n{log}")
 
 
@@ -616,7 +614,7 @@ def test_pace_panel_setting_is_preserved_across_restart(
         for method in ("DisableExtension", "EnableExtension"):
             result = session.exec(
                 "gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell "
-                f"--method org.gnome.Shell.Extensions.{method} {shlex.quote(_EXTENSION_UUID)}"
+                f"--method org.gnome.Shell.Extensions.{method} {shlex.quote(session.extension)}"
             )
             assert result.exit_code == 0, exec_output(result)
         wait_until(
@@ -754,7 +752,7 @@ def test_preferences_window_opens(
         result = session.exec(
             "gdbus call --session --timeout 10 --dest org.gnome.Shell.Extensions "
             "--object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.OpenExtensionPrefs "
-            f"{shlex.quote(_EXTENSION_UUID)} '' '{{}}'"
+            f"{shlex.quote(session.extension)} '' '{{}}'"
         )
         raise AssertionError(f"Preferences service call failed: {exec_output(result)}") from error
     test_outputs.publish(

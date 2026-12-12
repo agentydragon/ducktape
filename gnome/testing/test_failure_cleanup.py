@@ -71,6 +71,7 @@ def test_session_log_error_preserves_startup_failure(
     container = MagicMock()
     container.__enter__.return_value = container
     container.get_wrapped_container.return_value = Container()
+    (tmp_path / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
     monkeypatch.setattr(session, "DockerContainer", lambda image: container)
     monkeypatch.setattr(GnomeSession, "boot", lambda session: None)
     monkeypatch.setattr(GnomeSession, "wait_for_paint", lambda session: None)
@@ -90,7 +91,6 @@ def test_session_log_error_preserves_startup_failure(
         session.gnome_session(
             "test-image",
             extension_dir=tmp_path,
-            extension="test@example.invalid",
             fixture_dir=tmp_path,
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
@@ -111,6 +111,7 @@ def test_session_always_saves_shell_log(monkeypatch: pytest.MonkeyPatch, tmp_pat
     container = MagicMock()
     container.__enter__.return_value = container
     container.get_wrapped_container.return_value.exec_run.return_value = _exec_result(0, stdout=b"shell diagnostics")
+    (tmp_path / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
     monkeypatch.setattr(session, "DockerContainer", lambda image: container)
     monkeypatch.setattr(GnomeSession, "boot", lambda session: None)
     monkeypatch.setattr(GnomeSession, "start", lambda session, *, environment: None)
@@ -120,7 +121,6 @@ def test_session_always_saves_shell_log(monkeypatch: pytest.MonkeyPatch, tmp_pat
         with session.gnome_session(
             "test-image",
             extension_dir=tmp_path,
-            extension="test@example.invalid",
             fixture_dir=tmp_path,
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
