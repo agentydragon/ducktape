@@ -163,6 +163,21 @@ reused by that work. Expiry alone schedules no repair. See
 [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
 [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
 
+The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
+
+- `notification.github.subscription.reconciliation.attempts` counts each due GitHub subscription read started.
+- `notification.github.subscription.reconciliation.completed` counts finished reads with one `outcome` attribute:
+  `success`, `deferred`, `error`, `superseded` (the claim was lost), or `canceled` (the caller was canceled).
+- `notification.github.subscription.reconciliation.duration` records processing time in seconds for each finished read.
+- `notification.github.subscription.reconciliation.start_delay` records seconds from the persisted scheduled attempt
+  time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
+  subscription; it does not measure webhook delivery gaps or branch-head recovery.
+
+Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
+Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
+error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
+current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
+
 ## GitHub App setup
 
 To enable GitHub ingestion, set `github.app_id` and any non-default provider settings in YAML
