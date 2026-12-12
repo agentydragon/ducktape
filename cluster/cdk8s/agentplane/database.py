@@ -14,6 +14,8 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManagedRolesEnsure,
     ClusterSpecManagedRolesPasswordSecret,
     ClusterSpecPostgresql,
+    ClusterSpecPrimaryUpdateMethod,
+    ClusterSpecResources,
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
@@ -68,6 +70,8 @@ class DbProps:
     # Node selector, storage class, and control-plane tolerance are selected together.
     profile: ClusterPlacement
     size: str = "5Gi"
+    resources: ClusterSpecResources | None = None
+    primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None
     resize_in_use_volumes: bool | None = None
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
@@ -117,6 +121,8 @@ class Db(Construct):
             instances=props.instances,
             profile=props.profile,
             size=props.size,
+            resources=props.resources,
+            primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
             # Electric's WAL-loss recovery purges every shape, then stays unready while
             # rebuilding its replication pipeline. Keep a bounded outage budget below the

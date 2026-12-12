@@ -955,6 +955,7 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:identity",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/cnpg:cluster",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
