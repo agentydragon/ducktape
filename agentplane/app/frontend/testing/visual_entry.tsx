@@ -2600,6 +2600,7 @@ routes.unshift(
           { status: 400 }
         );
       sandbox.identityName = request.identityName || undefined;
+      sandbox.identityUid = identities.find((item) => item.identity?.name === sandbox.identityName)?.identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
       publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
       return {};
@@ -2747,20 +2748,30 @@ routes.unshift(
   [
     "GET",
     /^\/upstream\/egress\/v1\/decisions:watch$/,
-    (_match, _query, signal) =>
-      window.matchMedia("(max-width: 600px)").matches
+    (_match, query, signal) => {
+      const identity = identities.find(
+        (item) => item.identity?.name === query.get("filter.exactIdentity.name")
+      )?.identity;
+      if (!identity?.uid || query.get("filter.exactIdentity.uid") !== identity.uid) {
+        return Response.json({ code: 3, message: "Expected the exact test Identity" }, { status: 400 });
+      }
+      return window.matchMedia("(max-width: 600px)").matches
         ? Response.json({ code: 14, message: "the egress proxy did not answer: connection refused" }, { status: 503 })
         : ndjsonWatch(
             [
               toJson(
                 WatchDecisionsResponseSchema,
                 create(WatchDecisionsResponseSchema, {
-                  frame: { case: "snapshot", value: { decisions: DECISIONS } },
+                  frame: {
+                    case: "snapshot",
+                    value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
+                  },
                 })
               ),
             ],
             signal
-          ),
+          );
+    },
   ],
   [
     "GET",

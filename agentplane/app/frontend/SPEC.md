@@ -169,6 +169,11 @@ new Sandbox or Session reference can race cleanup; launch and delivery must fail
 Identity no longer exists. Default-on cleanup requires an agreed app-minted origin marker, which is
 not yet present on Identities.
 
+## Sandbox egress log
+
+The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
+Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
+
 ## Thread names
 
 An operator can set, rename, or clear a Thread name from the thread view. An unnamed Thread displays
