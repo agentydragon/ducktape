@@ -154,8 +154,8 @@ func TestTargetHistoryPaginatesMergesAndFiltersBothOutputModes(t *testing.T) {
 				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"PASSED","invocationId":"keep-pass","invocationCreatedAtUsec":"1772409600000000"}]}
 			],"nextPageToken":"page-2"}`)
 			secondPage := []byte(`{"invocationTargets":[
-				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"keep-cutoff","invocationCreatedAtUsec":"1767225600000000"},{"status":"FAILED","invocationId":"old-failure","invocationCreatedAtUsec":"1767139200000000"}]},
-				{"target":{"label":"//pkg:other"},"targetStatus":[{"status":"FAILED","invocationId":"other-failure","invocationCreatedAtUsec":"1767225600000000"}]}
+				{"target":{"label":"//pkg:other"},"targetStatus":[{"status":"FAILED","invocationId":"other-failure","invocationCreatedAtUsec":"1767225600000000"}]},
+				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"keep-cutoff","invocationCreatedAtUsec":"1767225600000000"},{"status":"FAILED","invocationId":"old-failure","invocationCreatedAtUsec":"1767139200000000"}]}
 			],"nextPageToken":"page-3"}`)
 			thirdPage := []byte(`{"invocationTargets":[
 				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"stale-page","invocationCreatedAtUsec":"1767052800000000"}]}

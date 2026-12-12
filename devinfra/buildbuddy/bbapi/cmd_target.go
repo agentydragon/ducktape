@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,9 +68,7 @@ func targetCmd() *cobra.Command {
 
 func targetHistorySubCmd() *cobra.Command {
 	var repo string
-	var label string
-	var failuresOnly bool
-	var count int
+	var filter historyFilter
 	var since string
 	cmd := &cobra.Command{
 		Use:   "history",
@@ -86,16 +85,15 @@ func targetHistorySubCmd() *cobra.Command {
 				},
 				ServerSidePagination: true,
 			}
-			sinceTime, err := parseSince(since, time.Now())
+			filter.since, err = parseSince(since, time.Now())
 			if err != nil {
 				return fmt.Errorf("--since: %w", err)
 			}
 
-			resp, err := fetchAllTargetHistory(c, req, sinceTime)
+			resp, err := fetchTargetHistory(c, req, filter)
 			if err != nil {
 				return err
 			}
-			filterTargetHistory(resp, label, failuresOnly, sinceTime, count)
 			if jsonOutput {
 				return printProtoJSON(resp)
 			}
@@ -114,16 +112,29 @@ func targetHistorySubCmd() *cobra.Command {
 		}),
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect from git)")
-	cmd.Flags().StringVar(&label, "label", "", "Filter to specific target label")
-	cmd.Flags().BoolVar(&failuresOnly, "failures-only", false, "Show only non-PASSED statuses")
-	cmd.Flags().IntVar(&count, "count", 0, "Maximum number of targets to show (0 = all)")
+	cmd.Flags().StringVar(&filter.label, "label", "", "Filter to specific target label")
+	cmd.Flags().BoolVar(&filter.failuresOnly, "failures-only", false, "Show only non-PASSED statuses")
+	cmd.Flags().IntVar(&filter.count, "count", 0, "Maximum number of targets to show (0 = all)")
 	cmd.Flags().StringVar(&since, "since", "", "Show only entries after this time (e.g., 168h, 720h, 2026-04-01)")
 	return cmd
 }
 
-func fetchAllTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, since time.Time) (*targetpb.GetTargetHistoryResponse, error) {
+type historyFilter struct {
+	label        string
+	failuresOnly bool
+	since        time.Time
+	count        int
+}
+
+func (f historyFilter) exclude(status *targetpb.TargetStatus) bool {
+	// Cached tests report their original test start. Filter on invocation creation.
+	return (f.failuresOnly && status.GetStatus().String() == "PASSED") ||
+		(!f.since.IsZero() && time.UnixMicro(status.GetInvocationCreatedAtUsec()).Before(f.since))
+}
+
+func fetchTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, filter historyFilter) (*targetpb.GetTargetHistoryResponse, error) {
 	result := &targetpb.GetTargetHistoryResponse{}
-	indexesByLabel := make(map[string]int)
+	byLabel := make(map[string]*targetpb.TargetHistory)
 	seen := pageTokens{}
 	for {
 		if err := seen.check("GetTargetHistory", req.GetPageToken()); err != nil {
@@ -133,27 +144,36 @@ func fetchAllTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, sin
 		if err != nil {
 			return nil, err
 		}
-		if !since.IsZero() && targetHistoryPageIsOlderThan(page, since) {
+		if !filter.since.IsZero() && targetHistoryPageIsOlderThan(page, filter.since) {
 			break
 		}
 		for _, history := range page.GetInvocationTargets() {
-			if !since.IsZero() {
-				history.TargetStatus = filterTargetHistoryStatuses(history.GetTargetStatus(), false, since)
-			}
 			label := history.GetTarget().GetLabel()
-			if index, ok := indexesByLabel[label]; ok {
-				result.InvocationTargets[index].TargetStatus = append(
-					result.InvocationTargets[index].GetTargetStatus(), history.GetTargetStatus()...,
-				)
+			if filter.label != "" && filter.label != label {
 				continue
 			}
-			indexesByLabel[label] = len(result.InvocationTargets)
+			statuses := slices.DeleteFunc(history.GetTargetStatus(), filter.exclude)
+			if prior := byLabel[label]; prior != nil {
+				prior.TargetStatus = append(prior.TargetStatus, statuses...)
+				continue
+			}
+			// Keep first-seen order even if only a later page has matching statuses.
+			history.TargetStatus = statuses
+			byLabel[label] = history
 			result.InvocationTargets = append(result.InvocationTargets, history)
 		}
 		if page.GetNextPageToken() == "" {
 			break
 		}
 		req.PageToken = page.GetNextPageToken()
+	}
+	if filter.failuresOnly || !filter.since.IsZero() {
+		result.InvocationTargets = slices.DeleteFunc(result.InvocationTargets, func(h *targetpb.TargetHistory) bool {
+			return len(h.GetTargetStatus()) == 0
+		})
+	}
+	if filter.count > 0 && len(result.InvocationTargets) > filter.count {
+		result.InvocationTargets = result.InvocationTargets[:filter.count]
 	}
 	return result, nil
 }
@@ -173,42 +193,6 @@ func targetHistoryPageIsOlderThan(page *targetpb.GetTargetHistoryResponse, since
 		}
 	}
 	return statusCount > 0
-}
-
-func filterTargetHistory(resp *targetpb.GetTargetHistoryResponse, label string, failuresOnly bool, since time.Time, count int) {
-	filteredTargets := make([]*targetpb.TargetHistory, 0, len(resp.GetInvocationTargets()))
-	for _, history := range resp.GetInvocationTargets() {
-		if label != "" && history.GetTarget().GetLabel() != label {
-			continue
-		}
-		filteredStatuses := filterTargetHistoryStatuses(history.GetTargetStatus(), failuresOnly, since)
-		if len(filteredStatuses) == 0 && (failuresOnly || !since.IsZero()) {
-			continue
-		}
-		history.TargetStatus = filteredStatuses
-		filteredTargets = append(filteredTargets, history)
-		if count > 0 && len(filteredTargets) >= count {
-			break
-		}
-	}
-	resp.InvocationTargets = filteredTargets
-	resp.NextPageToken = ""
-}
-
-func filterTargetHistoryStatuses(statuses []*targetpb.TargetStatus, failuresOnly bool, since time.Time) []*targetpb.TargetStatus {
-	filtered := make([]*targetpb.TargetStatus, 0, len(statuses))
-	for _, status := range statuses {
-		if failuresOnly && status.GetStatus().String() == "PASSED" {
-			continue
-		}
-		// Use invocation creation time, not test start time (cached tests report original start).
-		invocationTime := time.UnixMicro(status.GetInvocationCreatedAtUsec())
-		if !since.IsZero() && invocationTime.Before(since) {
-			continue
-		}
-		filtered = append(filtered, status)
-	}
-	return filtered
 }
 
 func (c *client) targetContext(override string) (string, *ctxpb.RequestContext, error) {
