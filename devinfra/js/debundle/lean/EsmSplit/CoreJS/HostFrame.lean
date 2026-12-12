@@ -473,7 +473,7 @@ theorem reachFrame_writeHostProperty (r R cells A) (owner key : String) (value :
   apply
     reachFrame_hostObservation r R cells A (W.hostSet owner key value)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      (.model s!"a property of host value {owner} is written")
+      (.world s!"a property of host value {owner} is written")
   intro s
   unfold writeHostProperty
   cases W.hostSet owner key value s.world.state with
@@ -485,7 +485,7 @@ theorem reachFrame_writeHostHandle (r R cells A) (owner key : String) (handle : 
   apply
     reachFrame_hostObservation r R cells A (W.hostSetHandle owner key handle callable)
       (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A)
-      (.model s!"an object is written to a property of host value {owner}")
+      (.world s!"an object is written to a property of host value {owner}")
   intro s
   unfold writeHostHandle
   cases W.hostSetHandle owner key handle callable s.world.state with
@@ -565,19 +565,19 @@ theorem reachFrame_observeHostIn (r R cells A) (name key : String) :
       reachFrame_hostObservation r R cells A (W.hostIn name key)
         (fun present => pure (Val.bool present))
         (fun present => reachFrame_pure (P := SafeVal A) r R cells A (Val.bool present) (by simp [SafeVal, Val.nodes]))
-        (.model s!"unsupported host in {key} in {name}")
+        (.world s!"unsupported host in {key} in {name}")
     intro s
     simp only [observeHostIn, classified, ↓reduceIte]
     cases W.hostIn name key s.world.state with
     | none => rfl
     | some pair => cases pair; rfl
   · have unclassified : (observeHostIn name key : M W Val) =
-        unknown s!"unclassified host in {key} in {name}" := by
+        worldUnknown s!"unclassified host in {key} in {name}" := by
       funext s
-      unfold observeHostIn unknown
+      unfold observeHostIn worldUnknown
       rw [ite_eq_right classified]
     rw [unclassified]
-    exact reachFrame_unknown r R cells A _ _
+    exact reachFrame_worldUnknown r R cells A _ _
 
 end CoreJS
 

@@ -88,7 +88,7 @@ function move(name, sourcePath, units) {
   const request = path.join(cases, name + ".json");
   const out = path.join(cases, name);
   writeFileSync(request, JSON.stringify([{ source: path.basename(sourcePath), target: worker, units }]));
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", sourcePath, request, out], {
+  const result = spawnSync(process.env.OPERATIONS, [sourcePath, request, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -102,9 +102,6 @@ const accepted = move("accepted", source, moved);
 const { verdict } = accepted;
 assert.equal(accepted.status, 0, JSON.stringify(verdict));
 assert.equal(verdict.status, "accepted");
-assert.equal(verdict.guarantee, "up-to-stop");
-assert.equal(verdict.reference.end, "normal");
-assert.equal(verdict.reference.units, 72);
 assert.deepEqual(verdict.modules.toSorted(), [chunk, worker]);
 
 const emitted = (module) => topLevelStatements(parse(readFileSync(path.join(accepted.out, module), "utf8")).ast);

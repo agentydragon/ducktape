@@ -32,25 +32,26 @@ def _lean_debundle_impl(ctx):
     args.add("--out", tree.path)
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
+    if ctx.attr.browser_empty_import_map:
+        args.add("--browser-empty-import-map")
     if ctx.attr.frame_map:
         args.add("--frame-map")
-    if ctx.attr.placement_only:
-        args.add("--placement-only")
     if ctx.attr.keep_going:
         args.add("--keep-going")
-    if ctx.file.deployment:
-        args.add("--deployment", ctx.file.deployment)
+    if ctx.attr.url_keyed_module_map:
+        args.add("--url-keyed-module-map")
     if ctx.file.source_aliases:
         args.add("--source-aliases", ctx.file.source_aliases)
     for chunk, path in sorted(ctx.attr.chunk_modules.items()):
         args.add_all(["--chunk", chunk, _relative_path(path)])
     args.add_all(ctx.attr.host_promises, before_each = "--host-promise")
+    args.add_all(ctx.attr.source_order_chunks, before_each = "--source-order")
     ctx.actions.run(
         executable = ctx.attr._driver[DefaultInfo].files_to_run,
         arguments = [args],
         # Match the CLI launcher and avoid stalls in transparent huge page compaction.
         env = {"MIMALLOC_ALLOW_THP": "0"},
-        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.deployment + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
+        inputs = depset(ctx.files.srcs + ctx.files.source_tree + ctx.files.entry + ctx.files.source_aliases + ctx.files.modules + [ctx.file.spec_config]),
         tools = [operations],
         outputs = [tree, ctx.outputs.report],
         mnemonic = "LeanDebundle",
@@ -68,26 +69,25 @@ lean_debundle = rule(
 For ordinary sources, set `entry` and include its source graph in `srcs`.
 For a generated bundle, set `source_tree` and an `entry_path` within it.
 The module root is relative to the calling BUILD package.
-Set `deployment` to a versioned JSON file for the startup witness.
-The `report` output group contains the verdict JSON. By default, publication
-requires exact CoreJS equivalence and normal startup in the model. Use
-`placement_only = True` for materializing a layout under investigation.
+The `report` output group contains the verdict JSON. Publication requires the
+ordered-link certificate for the reread output. No program is evaluated.
 """,
     attrs = {
+        "browser_empty_import_map": attr.bool(doc = "Deployment premise: a native browser whose import map has no entries. Includes url_keyed_module_map and also admits a moved literal bare import()."),
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
-        "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Operations startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Operations."),
-        "keep_going": attr.bool(doc = "Publish the accepted moves when Operations reports partial success."),
+        "keep_going": attr.bool(doc = "Include diagnostics for refused owners; any refusal fails the action without publishing."),
         "modules": attr.label_list(allow_files = [".yaml", ".yml"], mandatory = True, doc = "Authored module YAML files."),
         "modules_root": attr.string(mandatory = True, doc = "Directory containing modules, relative to this BUILD package."),
-        "placement_only": attr.bool(doc = "Materialize a placement experiment without requiring the startup certificate."),
         "rename_members": attr.bool(doc = "Apply authored member renames."),
         "report": attr.output(mandatory = True, doc = "Operations verdict JSON from the same run that emitted the tree."),
         "source_aliases": attr.label(allow_single_file = True, doc = "Optional source roster of alias<TAB>physical path rows, or unchanged paths."),
+        "source_order_chunks": attr.string_list(doc = "Chunk IDs to place in inferred executable source order."),
         "source_tree": attr.label(doc = "Bundle target containing one directory artifact."),
+        "url_keyed_module_map": attr.bool(doc = "Loader premise: a relative import resolves against its importer's URL to one module per URL. Admits a moved import() that still reaches its target."),
         "spec_config": attr.label(allow_single_file = [".yaml", ".yml"], mandatory = True),
         "srcs": attr.label_list(allow_files = True, doc = "Source graph files alongside an ordinary entry."),
         "_driver": attr.label(default = ":materialize_bin", executable = True, cfg = "exec"),

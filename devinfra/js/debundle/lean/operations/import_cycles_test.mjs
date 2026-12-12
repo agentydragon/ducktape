@@ -15,7 +15,7 @@ function split(name, run = name, edit = () => {}, source = "entry.mjs") {
   const out = path.join(tmp, `${run}-out`);
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", path.join(input, source), path.join(input, "operations.json"), out],
+    [path.join(input, source), path.join(input, "operations.json"), out],
     { encoding: "utf8" }
   );
   return { input, out, result };
@@ -69,7 +69,6 @@ test("keep the public facade and use a private live import across startup phases
   const { input, out, result } = split("partial_facade");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "reader.mjs", "startup.mjs"]);
   assert.match(readFileSync(path.join(out, "reader.mjs"), "utf8"), /import\s*\{\s*value\s*\} from "\.\/startup\.mjs"/);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /console\.log\("retained", read\(\)\)/);

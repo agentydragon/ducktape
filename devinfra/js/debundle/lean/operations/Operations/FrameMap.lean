@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.ESTreeUnits
 import EsmSplit.ModuleFiles
 import NativeJs.ConstructorSites
 import Hash.Sha256.Fast
@@ -76,7 +77,7 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
       let some logical := restored.get? name | throw (IO.userError s!"missing restored {name}")
       let some m := program.find name | throw (IO.userError s!"missing placement for {name}")
       let logical ← IO.ofExcept (ESTreeUnits.nodes logical)
-      let slots := CoreJS.LinkedInput.executableSlots logical
+      let slots := ESTreeUnits.executableSlots logical
       unless slots.size == m.body.length do throw (IO.userError s!"{name}: wrong executable slot count")
       for (slot, (id, _)) in slots.toList.zip m.body do
         let emittedSites := sites.getD slot #[]

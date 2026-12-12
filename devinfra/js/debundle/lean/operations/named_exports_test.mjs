@@ -31,6 +31,45 @@ test("both public aliases keep the moved helper across successive extractions", 
   assert.deepEqual(observeModule(splitConsumer), observed);
 });
 
+test("a post-startup client sees the live export again after reentry and a throw", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "live-client-"));
+  const input = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  const source = [
+    "let current = 0;",
+    "const initial = 0;",
+    "function set(value) { current = value; }",
+    "function invoke(callback) { return callback(); }",
+    "export {current as observed, initial, set, invoke};",
+  ].join("\n");
+  writeFileSync(input, source);
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "state.mjs", units: [0, 1, 2, 3] }]));
+  execFileSync(process.env.OPERATIONS, [input, ops, out]);
+
+  async function exercise(file) {
+    const ns = await import(file);
+    const token = {};
+    const before = ns.observed;
+    assert.throws(
+      () =>
+        ns.invoke(() => {
+          ns.set(token);
+          throw token;
+        }),
+      (error) => error === token
+    );
+    return [before, ns.initial, ns.observed === token];
+  }
+
+  const original = await exercise(input);
+  assert.deepEqual(original, [0, 0, true]);
+  assert.deepEqual(await exercise(path.join(out, "entry.mjs")), original);
+  const changed = path.join(tmp, "retargeted.mjs");
+  writeFileSync(changed, source.replace("current as observed", "initial as observed"));
+  assert.deepEqual(await exercise(changed), [0, 0, false]);
+});
+
 test("a move cannot extract an export-list ordinal", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "export-row-"));
   const move = path.join(tmp, "move.json");

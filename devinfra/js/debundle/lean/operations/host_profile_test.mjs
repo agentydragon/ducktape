@@ -51,7 +51,7 @@ for (const [kind, unit, target] of [
       assert.equal(refused.verdict.hostPromises, undefined);
       assert.equal(existsSync(refused.out), false);
 
-      const { verdict, out } = run(["--placement-only", ...flags], operations, 0);
+      const { verdict, out } = run([...flags], operations, 0);
       assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", target].toSorted());
       assert.deepEqual(reportedHostPromises(verdict), expected);
       copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
@@ -89,8 +89,7 @@ test("the inherited and global Array constructors dispatch identically", () => {
     source,
     "const marker = 1; export const result = [Array(2).length, [].constructor(2).length, [].constructor === Array];"
   );
-  const { verdict, out } = run(["--host-promise", "ecmascript"], operationsFile(0, "marker.mjs"), 0, source);
-  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  const { out } = run(["--host-promise", "ecmascript"], operationsFile(0, "marker.mjs"), 0, source);
   assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
 });

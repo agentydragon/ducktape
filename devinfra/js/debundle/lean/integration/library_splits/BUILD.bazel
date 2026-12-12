@@ -52,24 +52,6 @@ js_test(
 )
 
 js_test(
-    name = "opaque_caller_test",
-    size = "small",
-    args = ["$(rootpath :real_bundles/semver.mjs)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/lean:opaque_caller_test_runner",
-        "//devinfra/js/debundle/lean/frontend:annotated_estree",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "opaque_caller_test.mjs",
-    env = {
-        "OPAQUE_CALLER": "$(rootpath //devinfra/js/debundle/lean:opaque_caller_test_runner)",
-    },
-)
-
-js_test(
     name = "static_star_exports_test",
     size = "small",
     entry_point = "static_star_exports_test.mjs",

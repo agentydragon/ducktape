@@ -15,6 +15,11 @@ def needsPrimitive {α : Type} : Except Abort α :=
 def inspectsHost {α : Type} (name : String) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
+/-- The world does not classify the host value `name` (`World.hostObject`, `World.hostTypeof`), so an
+operation that needs its type or identity has no answer in this world. -/
+def unclassifiedHost {α : Type} (name : String) : Except Abort α :=
+  .error (.declined s!"host value {name} is not classified")
+
 def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
   match v with
   | .undef | .null => pure false
@@ -25,7 +30,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   | .host name =>
     match hostObject name with
     | some object => pure (!object.htmlDda)
-    | none => inspectsHost name
+    | none => unclassifiedHost name
 
 def toNumber : Val → Except Abort Float
   | .undef => pure Num.nan

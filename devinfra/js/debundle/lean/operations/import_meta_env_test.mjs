@@ -24,7 +24,7 @@ function run(flags, dir, units, expectedExit) {
   const out = path.join(dir, "out");
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", ...flags, path.join(dir, "entry.mjs"), operations, out],
+    ["--url-keyed-module-map", ...flags, path.join(dir, "entry.mjs"), operations, out],
     {
       encoding: "utf8",
     }

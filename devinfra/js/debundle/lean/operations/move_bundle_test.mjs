@@ -16,7 +16,6 @@ async function runSplit(name, operations) {
   const result = execFileSync(process.env.OPERATIONS, [source, path.join(fixture, operations), out]);
   const verdict = JSON.parse(result);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
 
   const imports = Object.fromEntries(
     verdict.modules.map((file) => {

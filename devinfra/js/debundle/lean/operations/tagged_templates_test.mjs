@@ -18,7 +18,8 @@ function split(input, log, flags = []) {
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  return { out, modules: JSON.parse(run.stdout).modules.toSorted() };
+  const verdict = JSON.parse(run.stdout);
+  return { out, modules: verdict.modules.toSorted(), ordered: verdict.orderedLinkedReadback };
 }
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
@@ -43,7 +44,8 @@ test("moved sites keep their template object identity, strings and member receiv
 });
 
 test("a graph input moves a unit beside its tagged templates", () => {
-  const { out, modules } = split("consumer.mjs", operations.slice(2), ["--placement-only"]);
+  const { out, modules, ordered } = split("consumer.mjs", operations.slice(2), []);
+  assert.equal(ordered, true);
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

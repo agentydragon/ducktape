@@ -41,6 +41,13 @@ observable properties on published values; it does not silently discard
 function names, descriptors, source text, or other observations merely because
 an implementation or model does not currently cover them.
 
+The Operations flag `--require-callable-source` adds a publication check for
+the original source strings of retained callables and their naming syntax.
+The checker associates each output with its original executable unit before
+restoring display names. Native observations involving computed property keys
+or mutable captures also depend on the value and state at execution.
+[Callable readback and parser assumptions](../operations/README.md#original-callable-source)
+
 Generated paths are private to this contract. A client that detects, imports,
 or enumerates implementation files is outside this client boundary unless
 the deployment actually encapsulates those files so that the observation is

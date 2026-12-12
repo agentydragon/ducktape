@@ -27,7 +27,7 @@ function split(input, out, entry = "consumer.mjs", flags = [], env = process.env
 
 test("an unchanged dependency the model cannot lower takes part as an opaque stand-in", () => {
   const input = copyInput("stand-in", "stand_in");
-  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", ["--lower-all"]);
+  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", []);
   assert.equal(refused.status, 1);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
   const outputs = [];
@@ -37,7 +37,7 @@ test("an unchanged dependency the model cannot lower takes part as an opaque sta
   for (const frontend of ["acorn", "native"]) {
     const out = path.join(tmp, `stand-in-emitted-${frontend}`);
     const env = { ...process.env, DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend };
-    const result = split(input, out, "entry.mjs", ["--placement-only"], env);
+    const result = split(input, out, "entry.mjs", [], env);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
     assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
@@ -58,7 +58,7 @@ test("Operations refuses direct eval in a stand-in by default and supports Acorn
   delete env.DEBUNDLE_LEAN_STAND_IN_FRONTEND;
 
   const out = path.join(tmp, "stand-in-eval-default");
-  const refused = split(input, out, "entry.mjs", ["--placement-only"], env);
+  const refused = split(input, out, "entry.mjs", [], env);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(out), false);
@@ -68,7 +68,7 @@ test("Operations refuses direct eval in a stand-in by default and supports Acorn
     ["DEBUNDLE_LEAN_JS_FRONTEND", "source"],
   ]) {
     const rollback = path.join(tmp, `stand-in-eval-acorn-${label}`);
-    const accepted = split(input, rollback, "entry.mjs", ["--placement-only"], { ...env, [flag]: "acorn" });
+    const accepted = split(input, rollback, "entry.mjs", [], { ...env, [flag]: "acorn" });
     assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
     assert.deepEqual(
       readFileSync(path.join(rollback, "dependency.mjs")),
@@ -96,7 +96,7 @@ export { state }
     JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
   );
   const out = path.join(tmp, "native-printer-asi-out");
-  const result = split(input, out, "entry.mjs", ["--placement-only"], {
+  const result = split(input, out, "entry.mjs", [], {
     ...process.env,
     DEBUNDLE_LEAN_OUTPUT_PRINTER: "native",
   });
@@ -114,7 +114,7 @@ test("split a provider, an importer and its worker while the original consumer o
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
   const out = path.join(tmp, "emitted");
-  const result = split(input, out, "consumer.mjs", ["--placement-only"]);
+  const result = split(input, out, "consumer.mjs", []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), [
     "before.mjs",
@@ -168,7 +168,7 @@ test("default source loading uses the native parser for full providers", async (
   const entry = path.join(input, "entry.js");
   writeFileSync(entry, `#!/usr/bin/env node\r\n${readFileSync(entry, "utf8")}`);
   const out = path.join(tmp, "native-out");
-  const result = split(input, out, "entry.js", ["--lower-all"], env);
+  const result = split(input, out, "entry.js", [], env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
   assert.deepEqual(readFileSync(path.join(out, "entry.js")), readFileSync(entry));
@@ -177,7 +177,7 @@ test("default source loading uses the native parser for full providers", async (
 
   writeFileSync(path.join(input, "provider.js"), 'export const seed = eval("42");');
   const refusedOut = path.join(tmp, "native-refused");
-  const refused = split(input, refusedOut, "entry.js", ["--lower-all"], env);
+  const refused = split(input, refusedOut, "entry.js", [], env);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(refusedOut), false);
@@ -190,7 +190,7 @@ test("reject an import write inside a retained opaque function before publicatio
   for (const frontend of ["native", "acorn"]) {
     const out = path.join(tmp, `verbatim-write-${frontend}`);
     const env = { ...process.env, DEBUNDLE_LEAN_JS_FRONTEND: frontend };
-    const result = split(input, out, "entry.js", ["--lower-all"], env);
+    const result = split(input, out, "entry.js", [], env);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(JSON.parse(result.stdout).reason, "entry.js: assignment to imported binding answer");
     assert.equal(existsSync(out), false);
@@ -235,7 +235,7 @@ test("a standalone input keeps the logical entry name from its operation", () =>
   const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
   writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
   const out = path.join(tmp, "emitted-singleton");
-  const result = split(input, out, "lib/provider.mjs", ["--placement-only"]);
+  const result = split(input, out, "lib/provider.mjs", []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
 });

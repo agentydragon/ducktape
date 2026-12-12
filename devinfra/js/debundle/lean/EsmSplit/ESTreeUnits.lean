@@ -34,6 +34,15 @@ def nodes (program : Program) : Except String (Array TopLevel) := do
     throw "expected an ESTree module Program"
   return program.body.flatMap split
 
+/-- Static requests and separate export lists do not consume an executable ordinal. -/
+def executableSlots (units : Array TopLevel) : Array Nat := Id.run do
+  let mut slots := #[]
+  for (node, i) in units.zipIdx do
+    match node.item with
+    | .import_ _ | .exportNamed { declaration := none, .. } => continue
+    | _ => slots := slots.push i
+  return slots
+
 /-- The variable declarators of a unit, which carry their own spans. -/
 def declarators (unit : TopLevel) : Array VariableDeclarator :=
   match unit.item with

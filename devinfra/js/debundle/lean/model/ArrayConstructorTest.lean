@@ -221,8 +221,8 @@ private def checkUnclassifiedOpaqueReturn : IO Unit := do
   let completion := WVal.host "unclassified return"
   let world := opaqueCompletionWorld completion
   match opaqueBaseConstructorScenario completion (initialState world 1 []) with
-  | .unknown (.model message) _ =>
-    unless message == "host value unclassified return is inspected" do
+  | .unknown (.world message) _ =>
+    unless message == "host value unclassified return is not classified" do
       throw (IO.userError s!"unexpected opaque return refusal: {message}")
   | _ => throw (IO.userError "an unclassified host return was treated as a primitive")
 

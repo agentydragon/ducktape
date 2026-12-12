@@ -202,6 +202,46 @@ theorem reachFrame_unknown (r R cells A) (P : α → Prop) (why : String) :
     ReachFrame G r R cells A P (unknown why : M W α) :=
   .of_frames (frames_unknown r R why) (fun _ hs _ => hs)
 
+/-- A modeled operation that hands over where the model gives up keeps the operation's frame: the handover
+restores the state the operation started from. -/
+theorem ReachFrame.modeled? {r R cells A} {P : α → Prop} {m : M W α}
+    (hm : ReachFrame G r R cells A P m) :
+    ReachFrame G r R cells A (fun answer => ∀ a, answer = some a → P a) (modeled? m) := by
+  constructor
+  · intro s H C hs hr
+    unfold CoreJS.modeled?
+    rw [hm.replace s H C hs hr]
+    cases m s with
+    | unknown why t => cases why <;> rfl
+    | _ => rfl
+  · intro s hs hr
+    have kept := hm.preserves s hs hr
+    unfold CoreJS.modeled?
+    cases ran : m s with
+    | unknown why t =>
+      rw [ran] at kept
+      cases why with
+      | model _ => exact Preserves.refl r R s
+      | _ => exact kept
+    | _ => rw [ran] at kept; exact kept
+  · intro s hs hr
+    have reach := hm.accessible s hs hr
+    unfold CoreJS.modeled?
+    cases ran : m s with
+    | ok a t =>
+      rw [ran] at reach
+      exact ⟨fun b same => (by cases same; exact reach.1), reach.2⟩
+    | unknown why t =>
+      rw [ran] at reach
+      cases why with
+      | model _ => exact ⟨fun _ same => (by cases same), hs⟩
+      | _ => exact reach
+    | _ => rw [ran] at reach; exact reach
+
+theorem reachFrame_worldUnknown (r R cells A) (P : α → Prop) (why : String) :
+    ReachFrame G r R cells A P (worldUnknown why : M W α) :=
+  .of_frames (frames_worldUnknown r R why) (fun _ hs _ => hs)
+
 theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort α)
     (safe : ∀ a, result = .ok a → P a) : ReachFrame G r R cells A P (lift result : M W α) := by
   cases result with
@@ -209,6 +249,7 @@ theorem reachFrame_lift {r R cells A} {P : α → Prop} (result : Except Abort �
   | error why =>
     cases why with
     | unknown reason => exact reachFrame_unknown r R cells A P reason
+    | declined reason => exact reachFrame_worldUnknown r R cells A P reason
     | error kind message =>
       exact
         ReachFrame.of_frames (frames_throwVal r R (.error kind message))

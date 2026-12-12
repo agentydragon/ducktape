@@ -579,16 +579,23 @@ tells them apart from the program's opaque code of the same number by the parts 
 def hostCode : Nat := 0
 
 /-- A call of a host value: the world's step for a call `hostCall` answers, else a conversation in which the world is
-handed the receiver and the arguments. -/
+handed the receiver and the arguments. Where the modeled answer of an intrinsic in `hostCall`'s table gives up, the
+call is undone and the world has the same conversation: what an unmodeled case of a built-in does is the world's. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
   if name == Object.getOwnPropertyDescriptorsHandle then
     sync (getOwnPropertyDescriptors (args.headD .undef))
   else do
     let state ← sync getState
-    if hostAnswers state name this args then sync (hostCall name this args)
-    else
+    let ask : m Val := do
       opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+    if hostAnswers state name this args then
+      if hostCallExact name then sync (hostCall name this args)
+      else
+        match ← sync (modeled? (hostCall name this args)) with
+        | some value => pure value
+        | none => ask
+    else ask
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
@@ -1018,7 +1025,7 @@ def baseConstructorResult (receiver result : Val) : M W Val :=
   | .obj _ | .error .. => pure result
   | .host name =>
     if (W.hostObject name).isSome then pure result
-    else unknown s!"host value {name} is inspected"
+    else worldUnknown s!"host value {name} is not classified"
   | _ => pure receiver
 
 /-- Default derived constructors preserve the original new target through the superclass chain. -/
@@ -1280,7 +1287,7 @@ theorem evalExpr_cond (n : Nat) (env : Env) (test yes no : Expr) (s : State W) :
   | ok v s' =>
     cases ht : toBoolean v W.hostObject with
     | ok b => cases b <;> simp [bind, h, ht, lift, pure]
-    | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown]
+    | error err => cases err <;> simp [bind, h, ht, lift, throwErr, throwVal, unknown, worldUnknown]
   | _ => simp [bind, h]
 
 /-- A skipped chain executes no keys or arguments up to its enclosing boundary. -/

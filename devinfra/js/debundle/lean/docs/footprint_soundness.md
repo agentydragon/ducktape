@@ -105,7 +105,7 @@ The [`model` coverage matrix](../model/README.md) and
 Passing those tests is not a footprint soundness proof.
 
 For a flat `var` object pattern with a named RHS, the conditional
-[`DataProjection.declaration_commutes_at`](../x/corejs_research/CoreJSResearch/DataProjection.lean)
+`DataProjection.declaration_commutes_at` (research proof, deleted 2026-12-11)
 covers the entire CoreJS block, including receiver capture, getter-free reads and
 writes to each target. Its premises require the resolved binding and the actual
 own data descriptors in the state at the crossing, with the other unit local to

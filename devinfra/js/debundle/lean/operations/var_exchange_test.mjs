@@ -7,10 +7,14 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "var_exchange");
 
-function checkMove(entry, operations, out, expectedStatus) {
-  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, entry), path.join(fixture, operations), out], {
-    encoding: "utf8",
-  });
+function checkMove(entry, operations, out, expectedStatus, flags = []) {
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    [...flags, path.join(fixture, entry), path.join(fixture, operations), out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -20,8 +24,10 @@ test("exchange a closed var initializer with var, let and const initializers", (
   const out = path.join(process.env.TEST_TMPDIR, "var-exchange");
   const verdict = checkMove("consumer.mjs", "operations.json", out, 0);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
+  // The exchange has no ordered link; its all-outcomes proof carries the certificate.
+  assert.equal(verdict.orderedLinkedReadback, undefined);
+  assert.equal(verdict.agreement, "equal-runs");
+  assert.equal(verdict.physicalSyntaxReadback.status, "verified");
   assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "right.mjs", "startup.mjs", "values.mjs"]);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {

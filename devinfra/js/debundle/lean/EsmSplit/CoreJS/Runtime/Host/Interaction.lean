@@ -167,19 +167,19 @@ def observeHostIn (name key : String) : M W Val := fun s =>
   if W.hostInObject name then
     match W.hostIn name key s.world.state with
     | some (present, state) => .ok (.bool present) { s with world := { s.world with state } }
-    | none => unknown s!"unsupported host in {key} in {name}" s
+    | none => worldUnknown s!"unsupported host in {key} in {name}" s
   else
-    unknown s!"unclassified host in {key} in {name}" s
+    worldUnknown s!"unclassified host in {key} in {name}" s
 
 def writeHostProperty (owner key : String) (value : Primitive) : M W Val := fun s =>
   match W.hostSet owner key value s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => .unknown (.model s!"a property of host value {owner} is written") s
+  | none => worldUnknown s!"a property of host value {owner} is written" s
 
 def writeHostHandle (owner key : String) (handle : Nat) (callable : Bool) : M W Val := fun s =>
   match W.hostSetHandle owner key handle callable s.world.state with
   | some (result, state) => fromWorld { s with world := { s.world with state } } result
-  | none => unknown s!"an object is written to a property of host value {owner}" s
+  | none => worldUnknown s!"an object is written to a property of host value {owner}" s
 
 def setHostProperty (owner key : String) (value : Val) : M W Unit := do
   match value with

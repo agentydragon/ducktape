@@ -15,10 +15,6 @@ srcDir = "operations"
 globs = ["Operations.+"]
 
 [[lean_lib]]
-name = "CoreJSResearch"
-srcDir = "x/corejs_research"
-
-[[lean_lib]]
 name = "NativeJs"
 srcDir = "native_js"
 globs = ["NativeJs.+"]
@@ -54,3 +50,12 @@ root = "EsmSplit.CoreJSMain"
 name = "analysis_inventory"
 root = "AnalysisInventory"
 srcDir = "x/translation_validation"
+
+[[lean_lib]]
+name = "Selector"
+srcDir = "selectors"
+globs = ["Selector.+"]
+
+[[lean_lib]]
+name = "SelectorRegex"
+srcDir = "selector_regex"

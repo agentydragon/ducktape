@@ -130,7 +130,7 @@ theorem inert_unknown {α : Type} (why : String) : Inert (unknown why : M W α) 
 
 theorem inert_lift {α : Type} (x : Except Abort α) : Inert (lift x : M W α) := by
   intro s
-  rcases x with (_ | _) | _ <;> rfl
+  rcases x with (_ | _ | _) | _ <;> rfl
 
 theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m) (hf : ∀ a, Inert (f a)) :
     Inert (m >>= f) := by

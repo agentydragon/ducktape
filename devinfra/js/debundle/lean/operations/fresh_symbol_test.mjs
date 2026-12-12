@@ -17,7 +17,7 @@ function split(flags, units, expectedExit, source) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, input, operations, out], {
+  const result = spawnSync(process.env.OPERATIONS, [...flags, input, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(result.error);
@@ -43,8 +43,6 @@ for (const [name, units] of [
 
     const { verdict, out } = split(standard, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["early.mjs", "entry.mjs"]);
-    assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.guarantees[0].coverage, "covered");
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
   });

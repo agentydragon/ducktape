@@ -183,13 +183,9 @@ writeFileSync(
     },
   ])
 );
-const run = spawnSync(
-  process.env.OPERATIONS,
-  ["--placement-only", "--host-promise", "ecmascript", entry, operations, out],
-  {
-    encoding: "utf8",
-  }
-);
+const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+  encoding: "utf8",
+});
 assert.ifError(run.error);
 assert.equal(run.status, 0, run.stdout + run.stderr);
 const emitted = path.join(out, "icons.mjs");
