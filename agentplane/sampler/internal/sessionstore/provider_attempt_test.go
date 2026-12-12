@@ -1468,3 +1468,34 @@ func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
 		}
 	}
 }
+
+func TestReadAdvanceSamplingInputs(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	check := func(turn string, notifications, commands bool) {
+		t.Helper()
+		step, err := store.ReadAdvance(ctx, owner, session.ID, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := protocol.SessionAttribution{SessionID: session.ID, ThreadID: session.ID, TurnID: turn}
+		if step.Attribution != want || step.NotificationsQueued != notifications || step.CommandsQueued != commands {
+			t.Fatalf("attribution=%+v notifications=%t commands=%t", step.Attribution, step.NotificationsQueued, step.CommandsQueued)
+		}
+	}
+	check(session.ID, false, false)
+	admitProviderCommand(t, store, owner, session.ID, "turn", false)
+	check("turn", false, false)
+	admitInput(t, store, session.ID, "steer", "next")
+	check("turn", false, true)
+	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+		t.Fatalf("drained=%t err=%v", drained, err)
+	}
+	check("turn", false, false)
+	if err := store.QueueNotification(ctx, owner, "call", "cell", "ready"); err != nil {
+		t.Fatal(err)
+	}
+	check("turn", true, false)
+	admitInput(t, store, session.ID, "more", "another")
+	check("turn", true, true)
+}

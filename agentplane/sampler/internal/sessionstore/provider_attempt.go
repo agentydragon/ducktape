@@ -231,6 +231,10 @@ type ProviderAdvanceState struct {
 	Frontier                   *ProviderAttempt
 	LiveCellsPresent           bool
 	LiveCellGenerationMismatch bool
+	Attribution                protocol.SessionAttribution
+	// Queue presence is advisory. Only the drain transactions may apply input.
+	NotificationsQueued bool
+	CommandsQueued      bool
 }
 
 // CheckLiveCells preserves the host-availability and generation checks used by CheckLiveCells
@@ -309,13 +313,13 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 		return &ProviderAdvanceReadError{Cause: err}
 	}
 	var (
-		conversationID string
-		activeCommand  sql.NullString
-		sessionBlocked bool
+		conversationID            string
+		activeCommand, activeTurn sql.NullString
+		sessionBlocked            bool
 	)
-	err := tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,blocked
+	err := tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,active_turn,blocked
 			FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(
-		&conversationID, &activeCommand, &sessionBlocked,
+		&conversationID, &activeCommand, &activeTurn, &sessionBlocked,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &ProviderAdvanceReadError{Cause: protocol.ErrMissing}
@@ -326,6 +330,7 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 	if conversationID != owner.ConversationID {
 		return protocol.ErrPrecondition
 	}
+	state.Attribution = providerAttribution(sessionID, activeTurn)
 	state.API, state.Stopped = conversation.API, conversation.Stopped
 	state.Pending = conversation.Pending
 
@@ -341,8 +346,11 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 	}
 	return tx.QueryRowContext(ctx, `SELECT EXISTS(
 			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live'), EXISTS(
-			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2)`,
-		owner.ConversationID, owner.Generation).Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch)
+			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2), EXISTS(
+			SELECT 1 FROM sampler_notification WHERE conversation_id=$1), EXISTS(
+			SELECT 1 FROM sampler_command WHERE session_id=$3 AND id IS DISTINCT FROM $4 AND outcome=$5)`,
+		owner.ConversationID, owner.Generation, sessionID, activeCommand, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).
+		Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch, &state.NotificationsQueued, &state.CommandsQueued)
 }
 
 func scanCurrentProviderAttempt(ctx context.Context, tx *sql.Tx, owner Owner, pending *PendingIntent) (*ProviderAttempt, error) {
