@@ -21,7 +21,7 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _scroll_to,
     _scroll_to_copy,
 )
-from agentplane.app.frontend.testing.visual_fixtures import MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import MOBILE_ONLY, routed_width
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
@@ -205,8 +205,7 @@ async def test_output_heading_releases_after_content(view: VisualPage, app: Agen
 
 
 async def _mount_run(app: AgentplaneFixture, viewport: Viewport) -> Locator:
-    # The desktop sidebar takes 240px.
-    await app.mount_tool_run(width=viewport.width - (0 if viewport == MOBILE else 240))
+    await app.mount_tool_run(width=routed_width(viewport))
     summary = app.page.locator(".ui-disclosure-summary").filter(has_text="2 tool calls, 1 reasoning step")
     await expect(summary.get_by_role("img", name="Streaming")).to_be_visible()
     return summary
@@ -273,7 +272,7 @@ async def test_disclosure_control_reaches_card_edges(
     else:
         await control.hover(position={"x": 5, "y": 2})
         assert await control.evaluate("el => el.matches(':hover')")
-    await view.capture(target=card if state == "tool-hover" else page.get_by_test_id("tool-run"))
+    await view.capture(target=card if state == "tool-hover" else page.get_by_test_id("history-row-frame"))
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
@@ -296,7 +295,7 @@ async def test_run_summary_keeps_horizontal_position(
         assert previous is not None
         assert abs(current["x"] - previous["x"]) <= 1
     await page.mouse.move(0, 0)
-    await view.capture(target=page.get_by_test_id("tool-run"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 if __name__ == "__main__":
