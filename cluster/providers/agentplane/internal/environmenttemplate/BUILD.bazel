@@ -7,6 +7,7 @@ go_library(
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/internal/records",
         "@agentplane_provider_controller_runtime//:controller-runtime",
@@ -21,6 +22,7 @@ go_test(
     embed = [":environmenttemplate"],
     deps = [
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/apis/v1alpha1:environment_template_spec",
         "//cluster/providers/agentplane/internal/records",

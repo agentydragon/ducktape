@@ -13,6 +13,7 @@ go_library(
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/internal/records",
         "@agentplane_provider_controller_runtime//:controller-runtime",
