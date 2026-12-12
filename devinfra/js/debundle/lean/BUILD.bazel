@@ -1960,7 +1960,9 @@ lean_proof_test(
     name = "corejs_open_call_axioms_test",
     modules = ["EsmSplit.CoreJS.OpenCall"],
     required_theorems = [
+        "CoreJS.HoistedFunctionLink.AfterPrefix.reaches",
         "CoreJS.HoistedFunctionLink.OrderedLinks.openCall",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.prefixReplies",
         "CoreJS.HoistedFunctionLink.OrderedLinks.terminalReplies",
         "CoreJS.HoistedFunctionLink.Reaches.run",
         "CoreJS.HoistedFunctionLink.Reaches.runProgram",

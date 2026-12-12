@@ -100,7 +100,7 @@ theorem OrderedLinks.openCall (proof : OrderedLinks source candidate)
   rw [eq.2, ready] at root reached
   exact ⟨pair.after.forWorld w display, pre, env, x, f, args, rest, root, cut, reached⟩
 
-/-- One executable initializer `const x = f(arg)` after hoisting. -/
+/-- One direct initializer `const x = f(arg)`, without its suffix. -/
 structure TerminalCall where
   id : Nat
   callee : Val
@@ -112,20 +112,35 @@ def TerminalCall.pending (site : TerminalCall) : OpenCall w :=
     setCell site.result value
     modifyState fun s => { s with region := 0 }⟩
 
+def TerminalCall.withRest (site : TerminalCall) (dispatch : Nat → Call w) (n : Nat)
+    (rest : List LinkedUnit) : OpenCall w :=
+  ⟨site.callee, [site.argument], fun v => do
+    site.pending.resume v
+    run dispatch (n + 4) rest⟩
+
 def linkedValue (s : State w) (env : Env) (name : Name) : Option Val := do
   let cell ← env.vars.lookup name
   (← s.cellAt cell).value
+
+/-- Resolve both operands in the current state, including writes by earlier calls. -/
+def directInitializer? (s : State w) (u : LinkedUnit) : Option TerminalCall :=
+  match u with
+  | (id, .decl .const x (.call (.var f) [.var arg]), env) =>
+    match linkedValue s env f, linkedValue s env arg, env.vars.lookup x with
+    | some callee, some value, some result =>
+      if s.cellAt result = some ⟨none, false⟩ then some ⟨id, callee, value, result⟩ else none
+    | _, _, _ => none
+  | _ => none
+
+def executableUnits (linked : CheckedLink source w display) : List LinkedUnit :=
+  captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
 
 /-- Check only syntax and linker data. In particular a missing or still
 uninitialized operand cannot pass by raising the same error on both sides. -/
 def terminalCall? (linked : CheckedLink source World.probe []) : Option TerminalCall :=
   if linked.ready.region = 0 then
-    match captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert) with
-    | [(id, .decl .const x (.call (.var f) [.var arg]), env)] =>
-      match linkedValue linked.ready env f, linkedValue linked.ready env arg, env.vars.lookup x with
-      | some callee, some value, some result =>
-        if linked.ready.cellAt result = some ⟨none, false⟩ then some ⟨id, callee, value, result⟩ else none
-      | _, _, _ => none
+    match executableUnits linked with
+    | [u] => directInitializer? linked.ready u
     | _ => none
   else none
 
@@ -146,6 +161,97 @@ private theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
       subst value
       simp [readVar, found, M.bind_apply, getState, cell, pure_apply]
 
+variable {dispatch : Nat → Call w} {n : Nat} {u : LinkedUnit} {rest : List LinkedUnit}
+  {s : State w} {site : TerminalCall}
+
+/-- A cursor on the actual captured schedule. Each advance needs a successful
+reply and initialization, never an evaluation of the remaining units. -/
+inductive AfterPrefix (p : Program) (display : Display) (dispatch : Nat → Call w) (n : Nat) :
+    List LinkedUnit → State w → Prop where
+  | start (linked : CheckedLink p w display) (root : linked.ready.region = 0) :
+      AfterPrefix p display dispatch n (executableUnits linked) linked.ready
+  | resume {u rest s site next}
+      (before : AfterPrefix p display dispatch n (u :: rest) s)
+      (checked : directInitializer? s u = some site)
+      (reply : site.pending.invoke (dispatch (n + 2)) { s with region := site.id + 1 } = .ok () next) :
+      AfterPrefix p display dispatch n rest next
+
+private theorem withRest_nil (site : TerminalCall) (dispatch : Nat → Call w) (n : Nat) :
+    site.withRest dispatch n [] = site.pending := by
+  simp [TerminalCall.withRest, run, TerminalCall.pending]
+
+private theorem suspend_checked {pre : List LinkedUnit} {initial : State w}
+    (ran : run dispatch (n + 4) pre initial = .ok () s)
+    (checked : directInitializer? s u = some site) (tail : List LinkedUnit) :
+    ∃ env x f arg, u = (site.id, .decl .const x (.call (.var f) [.var arg]), env) ∧
+      suspend dispatch (n + 2) pre site.id env x (.var f) [.var arg] tail initial =
+        .ok (site.withRest dispatch n tail) { s with region := site.id + 1 } := by
+  unfold directInitializer? at checked
+  split at checked <;> try contradiction
+  next id x f arg env =>
+    split at checked <;> try contradiction
+    next callee value result hf ha hx =>
+      split at checked <;> try contradiction
+      cases checked
+      refine ⟨env, x, f, arg, rfl, ?_⟩
+      have fn := read_linked (s := { s with region := id + 1 }) (env := env) (x := f) (v := callee) hf
+      have input := read_linked (s := { s with region := id + 1 }) (env := env) (x := arg) (v := value) ha
+      simp only [suspend, M.bind_apply, ran, modifyState, evalExpr, evalArgs, Expr.argument,
+        Bool.false_eq_true, ↓reduceIte, initVar, hx, pure_apply, fn, input]
+      simp only [TerminalCall.withRest, TerminalCall.pending, bind_assoc, List.append_nil]
+
+private theorem AfterPrefix.cut (before : AfterPrefix source display dispatch n rest s) :
+    ∃ linked : CheckedLink source w display, ∃ pre,
+      linked.ready.region = 0 ∧ executableUnits linked = pre ++ rest ∧
+      run dispatch (n + 4) pre linked.ready = .ok () s := by
+  induction before with
+  | start linked root => exact ⟨linked, [], root, rfl, rfl⟩
+  | @resume u rest s site next _ checked reply ih =>
+    obtain ⟨linked, pre, root, cut, ran⟩ := ih
+    obtain ⟨env, x, f, arg, rfl, hit⟩ := suspend_checked ran checked []
+    refine ⟨linked, pre ++ [(site.id, .decl .const x (.call (.var f) [.var arg]), env)], root, ?_, ?_⟩
+    · simp [cut]
+    rw [withRest_nil] at hit
+    rw [suspend_invoke dispatch (n + 2) pre site.id env x (.var f) [.var arg] [], M.bind_apply, hit]
+    exact reply
+
+/-- The pending call includes the actual suffix. Its callee and argument are
+read after every preceding reply, even when the handler reentered CoreJS. -/
+theorem AfterPrefix.reaches (before : AfterPrefix source display dispatch n (u :: rest) s)
+    (checked : directInitializer? s u = some site) :
+    Reaches source display dispatch (n + 2) site.id (site.withRest dispatch n rest)
+      { s with region := site.id + 1 } := by
+  obtain ⟨linked, pre, root, cut, ran⟩ := before.cut
+  obtain ⟨env, x, f, arg, rfl, hit⟩ := suspend_checked ran checked rest
+  exact ⟨linked, pre, env, x, .var f, [.var arg], rest, root, cut, hit⟩
+
+/-- A normal reply gives the next cursor and factors both schedules through
+the untouched suffix, whatever it does. A throw ends both at the handler's
+state, without initializing the binding or executing any more units. -/
+theorem OrderedLinks.prefixReplies (proof : OrderedLinks source candidate)
+    (before : AfterPrefix source display dispatch n (u :: rest) s)
+    (checked : directInitializer? s u = some site) :
+    let reply := dispatch (n + 2) site.callee .undef [site.argument] { s with region := site.id + 1 }
+    let full := fun p => ((link p >>= fun ms => run dispatch (n + 4) (unitsOf ms))
+      (initialState w p.regions display))
+    let both := fun outcome => full source = outcome ∧ full candidate = outcome
+    (∀ v next, reply = .ok v next → ∃ after, site.pending.resume v next = .ok () after ∧
+      AfterPrefix source display dispatch n rest after ∧ both (run dispatch (n + 4) rest after)) ∧
+    (∀ e next, reply = .throw e next → both (.throw e next)) := by
+  have hit := before.reaches checked
+  dsimp only
+  rw [hit.run, (proof.openCall hit).run]
+  constructor
+  · intro v next h
+    have initialized : ∃ after, site.pending.resume v next = .ok () after := ⟨_, rfl⟩
+    obtain ⟨after, init⟩ := initialized
+    refine ⟨after, init, before.resume checked ?_, ?_⟩
+    · simp only [OpenCall.invoke, TerminalCall.pending, M.bind_apply, h]
+      exact init
+    · simp [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, h, init]
+  · intro e next h
+    simp [OpenCall.invoke, TerminalCall.withRest, M.bind_apply, h]
+
 /-- Two ticks evaluate the direct callee and singleton argument list.
 Neither the dispatch nor an evaluation of the program is a premise. -/
 theorem terminalCall_reaches {linked : CheckedLink source World.probe []} {site : TerminalCall}
@@ -156,20 +262,15 @@ theorem terminalCall_reaches {linked : CheckedLink source World.probe []} {site 
   split at checked <;> try contradiction
   next root =>
     split at checked <;> try contradiction
-    next id x f arg env cut =>
+    next u cut =>
+      have start := AfterPrefix.start (dispatch := dispatch) (n := n) (linked.forWorld w display) root
+      change AfterPrefix _ _ _ _ (executableUnits linked) _ at start
+      rw [cut] at start
+      rw [← withRest_nil site dispatch n]
+      apply start.reaches
+      unfold directInitializer? at checked
       split at checked <;> try contradiction
-      next callee value result hf ha hx =>
-        split at checked <;> try contradiction
-        cases checked
-        refine ⟨linked.forWorld w display, [], env, x, .var f, [.var arg], [], root, cut, ?_⟩
-        let s := { linkState w display linked.ready with region := id + 1 }
-        have fn := read_linked (s := s) (env := env) (x := f) (v := callee) hf
-        have input := read_linked (s := s) (env := env) (x := arg) (v := value) ha
-        simp only [s] at fn input
-        simp only [suspend, run, List.foldr_nil, pure_bind, evalExpr, evalArgs, Expr.argument,
-          Bool.false_eq_true, ↓reduceIte, initVar, hx, M.bind_apply, modifyState, CheckedLink.forWorld,
-          TerminalCall.pending, pure_apply, fn, input]
-        rfl
+      exact checked
 
 /-- Both complete schedules finish for every actual return or throw. The
 handler may have reentered JS and changed the state before replying. -/
