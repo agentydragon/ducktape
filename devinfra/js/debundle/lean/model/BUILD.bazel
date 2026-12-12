@@ -155,6 +155,13 @@ test_runner(
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
+executable_test(
+    name = "world_interaction_history_test",
+    src = "WorldInteractionHistoryTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
 js_test(
     name = "array_sort_differential_test",
     data = [":array_sort_test_runner"],
