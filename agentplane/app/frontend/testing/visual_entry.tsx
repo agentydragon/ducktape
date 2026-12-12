@@ -33,7 +33,6 @@ import { CONVERSATION_EPOCH, threadFixture, threadView } from "./thread_fixture"
 import { THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   CONVERSATION_SOURCE,
-  codeFenceRows,
   collapsibleCommandRows,
   command,
   commandProgressRows,
@@ -3327,9 +3326,6 @@ const visualHarness = {
   },
   shellCalls(): void {
     threadEntityRows = shellCallRows;
-  },
-  markdownCodeFence(): void {
-    threadEntityRows = codeFenceRows;
   },
   streamingInterleaved(): void {
     sessionActivityOverrides.set(

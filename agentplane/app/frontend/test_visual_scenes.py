@@ -691,11 +691,24 @@ async def test_session_unnamed(view: VisualPage, app: AgentplaneFixture) -> None
     await view.capture()
 
 
-async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.MARKDOWN_CODE_FENCE)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector(".ui-code-block", state="attached")
-    await view.capture(target=view.page.locator("#app"))
+async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=(
+            "Done. The signature now declares its types explicitly:\n\n"
+            "```python\n"
+            "def greet(name: str) -> str:\n"
+            '    return f"Hello, {name}!"\n'
+            "```\n"
+        ),
+    )
+    code = view.page.locator(".ui-code-block")
+    await expect(code).to_be_visible()
+    await expect(code.locator(".cm-content")).to_contain_text("def greet(name: str) -> str:")
+    await view.check(context="fixture ready")
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:

@@ -145,6 +145,7 @@ ts_library(
         "//agentplane/app/frontend/sessions:history_rows",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:local_commands",
+        "//agentplane/app/frontend/sessions:thread_evidence",
         "//agentplane/app/frontend/sessions:thread_sync",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
         "//agentplane/app/frontend/sessions/testing:entity",

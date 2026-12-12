@@ -10,6 +10,7 @@ import { ItemKind } from "../../../proto/event_pb";
 import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
 import { HistoryRowView } from "../sessions/history_row_views";
 import { historyRows } from "../sessions/history_rows";
+import { revealEvidenceOnTap } from "../sessions/thread_evidence";
 import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { ThreadSyncContext } from "../sessions/thread_sync";
@@ -34,7 +35,8 @@ function HistoryRowVisual({
           <RetainedDisclosureProvider>
             <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
               {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
-              <div data-testid="history-row-frame" style={{ padding: "6px 16px" }}>
+              {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
+              <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
                 <div data-testid="history-row">
                   <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
                 </div>
@@ -51,10 +53,12 @@ export function MessageVisual({
   width,
   author,
   text,
+  streaming = true,
 }: {
   width: number;
   author: "user" | "assistant";
   text: string;
+  streaming?: boolean;
 }): JSX.Element {
   const message =
     author === "user"
@@ -65,12 +69,9 @@ export function MessageVisual({
             inputRef: reference("test-entity-1", ThreadPayloadField.CONFIRMED_INPUT),
           },
         })
-      : testItem(
-          1,
-          ItemKind.ASSISTANT_TEXT,
-          { completion: { case: undefined } },
-          { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
-        );
+      : testItem(1, ItemKind.ASSISTANT_TEXT, streaming ? { completion: { case: undefined } } : {}, {
+          textRef: reference("test-entity-1", ThreadPayloadField.TEXT),
+        });
   const field = author === "user" ? "confirmed_input" : "text";
   return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
 }

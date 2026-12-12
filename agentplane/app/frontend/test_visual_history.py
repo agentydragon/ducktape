@@ -1423,9 +1423,13 @@ async def test_bash_evidence_panel(view: VisualPage, app: AgentplaneFixture, vie
 
 
 @pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
-async def test_bash_evidence_button_reveals_on_tap(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_bash_evidence_button_reveals_on_tap(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    await app.mount_tool_run(width=routed_width(viewport))
     page = view.page
+    await expect(page.get_by_test_id("history-row")).to_be_attached()
+    await view.check(context="fixture ready")
     await _open_run(page)
     owner = (
         page.locator(".ui-collapsible-card.transcript-inspection-owner")
@@ -1440,33 +1444,50 @@ async def test_bash_evidence_button_reveals_on_tap(shell_calls: VisualPage) -> N
     await button.tap()
     await expect(button).to_have_attribute("aria-expanded", "true")
     await expect(owner.locator("[data-evidence-observation]").first).to_be_visible()
-    await view.capture()
+    await view.capture(target=owner)
 
 
 @pytest.mark.parametrize(
-    "target",
-    ['[data-thread-anchor="4"] .transcript-user-bubble', '[data-thread-anchor="34"] .transcript-inspection-owner'],
+    ("author", "owner_selector"),
+    [("user", ".transcript-user-bubble"), ("assistant", ".transcript-inspection-owner")],
     ids=['[data-thread-anchor="4"] .transcript-user-bubble', '[data-thread-anchor="34"] .transcript-inspection-owner'],
 )
-async def test_evidence_button_reveals_on_hover(view: VisualPage, app: AgentplaneFixture, target: str) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_evidence_button_reveals_on_hover(
+    view: VisualPage,
+    app: AgentplaneFixture,
+    viewport: Viewport,
+    author: Literal["user", "assistant"],
+    owner_selector: str,
+) -> None:
+    text = "List the repository files." if author == "user" else "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author=author, text=text)
     page = view.page
-    owner = page.locator(target)
+    row = page.get_by_test_id("history-row")
+    await expect(row).to_contain_text(text)
+    owner = row.locator(owner_selector)
+    button = row.get_by_role("button", name="Evidence")
+    await view.check(context="fixture ready")
     await owner.hover()
-    await expect(owner.get_by_role("button", name="Evidence")).to_have_css("opacity", "1")
-    await view.capture()
+    await expect(button).to_have_css("opacity", "1")
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])
-async def test_evidence_button_reveals_on_tap(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_evidence_button_reveals_on_tap(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    text = "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author="assistant", text=text)
     page = view.page
-    owner = page.locator('[data-thread-anchor="34"] .transcript-inspection-owner')
+    row = page.get_by_test_id("history-row")
+    await expect(row).to_contain_text(text)
+    owner = row.locator(".transcript-inspection-owner")
+    button = owner.get_by_role("button", name="Evidence")
+    await view.check(context="fixture ready")
     await owner.tap()
     await expect(owner).to_have_attribute("data-inspection-revealed", "")
-    await view.capture()
+    await expect(button).to_have_css("opacity", "1")
+    await expect(button).to_have_attribute("aria-expanded", "false")
+    await view.check(context="reveal ready")
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
