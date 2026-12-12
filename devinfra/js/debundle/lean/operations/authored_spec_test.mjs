@@ -10,12 +10,11 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { flags = [], selectorFlags = [] } = {}) {
+function run(name, { entry = source, flags = ["--placement-only"], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [
-      "--placement-only",
       ...flags,
       "--spec-config",
       config,
@@ -24,7 +23,7 @@ function run(name, { flags = [], selectorFlags = [] } = {}) {
       "--chunk",
       "main=main.js",
       ...selectorFlags,
-      source,
+      entry,
       out,
     ],
     { encoding: "utf8" }
@@ -83,7 +82,7 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
 });
 
 test("authored keep-going publishes accepted moves and reports a refused rename", () => {
-  const { out, status, verdict } = run("keep-going", { flags: ["--keep-going"] });
+  const { out, status, verdict } = run("keep-going", { flags: ["--placement-only", "--keep-going"] });
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
   assert.deepEqual(
@@ -93,6 +92,23 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
   assert.ok(verdict.renames.length > 0);
   assert.ok(verdict.refused.some(({ category }) => category === "collision"));
   assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
+});
+
+test("a model stop blocks certified publication after a rename collision", () => {
+  const entry = path.join(tmp, "main.js");
+  // Keep the moved declarations in order and stop in the retained entry.
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  writeFileSync(entry, declarations + "\nconst items = [1]; items.length = 0;");
+  const { out, status, verdict } = run("stopped", { entry, flags: ["--keep-going"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.ok(verdict.renames.length > 0);
+  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "model");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("sequential authored steps publish the same modules as one batch", () => {
