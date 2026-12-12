@@ -115,9 +115,10 @@ sessions:
 `), &groups); err != nil {
 		t.Fatal(err)
 	}
+	const serviceDescription = "Use service\x00authority."
 	configured, err := catalog.New(groups, catalog.ExecutionProfiles{
 		"caller":  {Mode: "caller_identity", Description: "Use the submitting Identity."},
-		"service": {Mode: "action_service", Description: "Use service authority."},
+		"service": {Mode: "action_service", Description: serviceDescription},
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +155,8 @@ sessions:
 	got, err := s.submitAs(t, callerCertificate, request)
 	profile := got.GetExecutionProfile()
 	if err != nil || got.GetState() != pending ||
-		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE {
+		profile.GetMode() != action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE ||
+		profile.GetDescription() != serviceDescription {
 		t.Fatalf("service profile submission = %v, %v", got, err)
 	}
 	discovered, err := s.client.GetExecutionProfile(as(t, callerCertificate), &action_servicepb.GetExecutionProfileRequest{ProfileId: "service"})

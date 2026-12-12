@@ -482,7 +482,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
 				provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id)
 			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
-				$14, $15, $16, $17, $18::jsonb, $19, $20)
+				$14, $15, $16, $17, $18::json, $19, $20)
 			ON CONFLICT (`+conflict+`) DO NOTHING
 			RETURNING `+requestColumns,
 			admission.RequestID, input.IdempotencyKey, input.Action.Group, input.Action.Name, string(input.Arguments),
