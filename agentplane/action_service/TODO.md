@@ -4,7 +4,7 @@ Gaps to close if a workflow needs them; none is committed.
 
 ## Retire the shared executor kind in staging settings
 
-After the Action Service image with per-service executors rolls out, switch the staging
+After Action Service, MCP Edge and sampler images that support the new discovery values roll out, switch the staging
 settings writer to emit `environments`, `session_dispatcher` and `history`. Verify that
 every consumer and rollback image can read those settings before changing the ConfigMap.
 Once all deployed settings use the new kinds, remove the legacy `session_delegation`
