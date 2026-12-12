@@ -155,7 +155,10 @@ py_library(
 py_library(
     name = "tls",
     srcs = ["tls.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/notification_service/testing:__pkg__"],
+    visibility = _TEST_VISIBILITY + [
+        "//agentplane/native/claude/x/remote_io:__pkg__",
+        "//agentplane/notification_service/testing:__pkg__",
+    ],
     deps = ["@pypi//cryptography"],
 )
 

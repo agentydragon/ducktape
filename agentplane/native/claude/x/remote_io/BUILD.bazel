@@ -8,12 +8,6 @@ py_library(
     deps = ["@pypi//aiohttp"],
 )
 
-py_library(
-    name = "local_proxy",
-    srcs = ["local_proxy.py"],
-    deps = ["@pypi//cryptography"],
-)
-
 py_test(
     name = "test_interop",
     size = "medium",
@@ -24,7 +18,6 @@ py_test(
         "@platforms//os:linux",  # keep: native CLI platform
     ],
     deps = [
-        ":local_proxy",
         ":server",
         "//:conftest",
         "//agentplane/native:conftest",
@@ -32,6 +25,7 @@ py_test(
         "//agentplane/native/claude/testing:anthropic_sse",
         "//agentplane/native/claude/testing:messages",
         "//agentplane/testing:connect_proxy",
+        "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//aiohttp",
         "@pypi//pytest",
