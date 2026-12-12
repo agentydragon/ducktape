@@ -791,12 +791,7 @@ def generate_manifests(root: Path) -> None:
     budget_namespace_artifact = artifact("budget-namespace", forgejo_budget_namespace.OUTPUT_DIR)
     forgejo_budget_namespace.budget_namespace(
         flux_chart,
-        write_directory(
-            root,
-            budget_namespace_artifact,
-            forgejo_budget_namespace.chart,
-            forgejo_budget_namespace.git_credentials_chart,
-        ),
+        write_directory(root, budget_namespace_artifact, forgejo_budget_namespace.chart),
         external_secrets_operator_kustomization,
     )
     external_secrets_config_artifact = artifact("external-secrets-config", external_secrets_config.OUTPUT_DIR)
