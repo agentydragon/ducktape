@@ -217,16 +217,15 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         builder.apply_destructuring_group_placement(&ast_analysis.destructuring_groups);
         builder.adopt_bindings_of_claimed_anonymous_statements(declarations);
     }
-    let catchall_request = chunk_unassigned_mode
-        .catchall_file_target()
-        .map(|target| {
-            requests
-                .iter()
-                .find(|request| request.target_path == target)
-                .with_context(|| format!("missing catchall request for {chunk_id}::{target}"))
-        })
-        .transpose()?;
-    builder.add_residual_sweep(catchall_request, declarations, target_dir)?;
+    let catchall = if let Some(target) = chunk_unassigned_mode.catchall_file_target() {
+        let request = requests
+            .iter()
+            .find(|request| request.target_path == target)
+            .with_context(|| format!("missing catchall request for {chunk_id}::{target}"))?;
+        builder.assign_catchall_bindings(request, declarations, target_dir)?
+    } else {
+        None
+    };
     if matches!(&chunk_unassigned_mode, UnassignedMode::PerAtomicGroup) {
         builder.synthesize_per_atomic_group(&precomputed, &source_unit_layout, target_dir)?;
     }
@@ -245,8 +244,8 @@ pub(super) fn finalize_selected_assignment<'a, 'p, 's>(
         )?;
     }
     builder.route_nested_var_statements(&ast_analysis.nested_var_statements);
-    if matches!(chunk_unassigned_mode, UnassignedMode::CatchallFile { .. }) {
-        builder.route_unclaimed_anonymous_to_catchall(&precomputed, &source_unit_layout)?;
+    if let Some(index) = catchall {
+        builder.route_unclaimed_anonymous_to_catchall(index, &precomputed, &source_unit_layout)?;
     }
     if let Some(report_out_dir) = report_emission.rejection_dir() {
         write_selector_diagnostics(&builder, report_out_dir, chunk_id)?;
