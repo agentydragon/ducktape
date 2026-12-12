@@ -50,6 +50,7 @@ py_test(
     deps = [
         ":long_term_corporate",
         "//:conftest",
+        "//finance:calendar_months",
         "//finance/augur:conftest",
         "//finance/evidence:loading",
         "//finance/evidence:sources",

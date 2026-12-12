@@ -570,6 +570,7 @@ py_test(
         ":macro_var",
         ":structural_macro_fit",
         "//:conftest",
+        "//finance:calendar_months",
         "//finance/augur:conftest",
         "//finance/augur/model:historical_windows",
         "//finance/evidence:loading",
