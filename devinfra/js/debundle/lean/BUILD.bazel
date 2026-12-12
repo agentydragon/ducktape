@@ -1949,14 +1949,23 @@ lean_library(
     deps = [":hoisted_function_link"],
 )
 
+executable_test(
+    name = "corejs_open_call_test",
+    src = "OpenCallTest.lean",
+    module_system = True,
+    deps = [":corejs_open_call"],
+)
+
 lean_proof_test(
     name = "corejs_open_call_axioms_test",
     modules = ["EsmSplit.CoreJS.OpenCall"],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OrderedLinks.openCall",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.terminalReplies",
         "CoreJS.HoistedFunctionLink.Reaches.run",
         "CoreJS.HoistedFunctionLink.Reaches.runProgram",
         "CoreJS.HoistedFunctionLink.suspend_invoke",
+        "CoreJS.HoistedFunctionLink.terminalCall_reaches",
     ],
     deps = [":corejs_open_call"],
 )
