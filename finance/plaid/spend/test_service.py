@@ -435,6 +435,50 @@ async def test_read_view_uses_statement_cycle_and_normalizes_transactions(
     assert late_card.model_dump(mode="json")["spend_percent"] == "3.884"
 
 
+async def test_relinked_card_alerts_require_a_complete_cycle(connection: asyncpg.Connection, postgres_url: str) -> None:
+    now = datetime.now(UTC)
+    today = now.date()
+    cutoff = today - timedelta(days=3)
+    await add_link(connection, "relinked", synced=now)
+    await add_account(connection, "current", "relinked", type="credit")
+    await add_transaction(connection, "current", "relinked", "purchase", cutoff, Decimal(80))
+    config = SpendConfiguration(
+        time_zone=_UTC_ZONE,
+        cards=[
+            CardConfig(
+                account_id="card", label="Card", limit_minor_units=10_000, alert_threshold_percent=80, enabled=True
+            )
+        ],
+        account_mappings={
+            "card": AccountMapping(
+                current_plaid_account_id="current",
+                prior_transaction_sources=[
+                    PriorTransactionSource(plaid_account_id="missing", transactions_before=cutoff)
+                ],
+            )
+        },
+    )
+    service = SpendService(postgres_url, config, dashboard_url="https://spend.test")
+    async with service.lifespan():
+        # One day of the current statement belongs to the missing prior source.
+        await add_liability(connection, "current", "relinked", cutoff - timedelta(days=2))
+        (incomplete,) = (await service.read_view()).cards
+        assert incomplete.statement_period.kind == "unavailable"
+        assert incomplete.spend_minor_units is None
+        assert incomplete.alert_state == AlertState.UNAVAILABLE
+
+        # At the exact cutoff the whole cycle belongs to the current source.
+        await add_liability(connection, "current", "relinked", cutoff - timedelta(days=1))
+        (warning,) = (await service.read_view()).cards
+        assert warning.spend_percent == 80
+        assert warning.alert_state == AlertState.WARNING
+
+        await add_transaction(connection, "current", "relinked", "pending", today, Decimal(20), pending=True)
+        (at_limit,) = (await service.read_view()).cards
+        assert at_limit.spend_percent == 100
+        assert at_limit.alert_state == AlertState.EXCEEDED
+
+
 async def test_card_without_statement_reports_observed_spend_not_a_statement_cycle(
     connection: asyncpg.Connection, postgres_url: str
 ) -> None:

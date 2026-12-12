@@ -90,14 +90,9 @@ def select_first_card_transactions(sources: Sequence[TransactionSource], through
 
 
 def select_card_transactions(
-    sources: Sequence[TransactionSource],
-    *,
-    start_date: date,
-    through: date,
-    include_history: bool,
-    include_raw_json: bool,
+    sources: Sequence[TransactionSource], *, start_date: date, through: date, include_history: bool
 ) -> Select[*tuple[Any, ...]]:
-    """Select card transactions, including retained posted replacements when bounded."""
+    """Read full rows for transaction history, or the cycle plus posted replacements for totals."""
     posted_replacement = and_(TransactionRow.pending.is_(False), TransactionRow.pending_transaction_id.is_not(None))
     within_period_or_replacement = and_(
         TransactionRow.date <= through, (TransactionRow.date >= start_date) | posted_replacement
@@ -123,7 +118,7 @@ def select_card_transactions(
         TransactionRow.merchant_name,
         TransactionRow.pfc_primary,
     ]
-    if include_raw_json:
+    if include_history:
         columns.append(TransactionRow.raw_json.label("raw_json"))
         columns.append(counterparties)
     columns.extend(

@@ -99,15 +99,27 @@ py_library(
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
-        ":rules",
         ":statement_queries",
+        ":statement_views",
         ":sustainability",
         ":transaction_views",
         "//finance/plaid/db:models",
         "@pypi//anyio",
         "@pypi//asyncpg",
-        "@pypi//babel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "statement_views",
+    srcs = ["statement_views.py"],
+    visibility = ["//finance/plaid/spend/testing:__pkg__"],
+    deps = [
+        ":allowance",
+        ":configuration",
+        ":models",
+        ":rules",
+        "@pypi//babel",
     ],
 )
 
