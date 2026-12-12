@@ -2435,6 +2435,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",
         "EsmSplit.Approaches.Operations.Renames.display_set",
         "EsmSplit.Approaches.Operations.Renames.intermediate",
+        "EsmSplit.Approaches.Operations.Renames.restore_reuse",
         "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
         "EsmSplit.Approaches.Operations.applyChecked",
         "EsmSplit.Approaches.Operations.applyCheckedNaming_afterPrefix",

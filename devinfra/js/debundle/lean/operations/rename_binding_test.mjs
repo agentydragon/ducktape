@@ -170,6 +170,31 @@ for (const [name, source, rename, reason] of [
   });
 }
 
+test("restoration and reuse without moves preserve distinct live exports", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-live-"));
+  const entry = path.join(tmp, "main.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, 'import { step, count, advance } from "./lib.mjs"; export { step, count, advance };');
+  writeFileSync(
+    path.join(tmp, "lib.mjs"),
+    "const step = 3;\nlet count = 1;\nfunction advance() { count += step; }\nexport { step, count, advance };\n"
+  );
+  const rename = (binding, to) => ({ op: "rename", module: "lib.mjs", binding, to });
+  writeFileSync(ops, JSON.stringify([rename("step", "value"), rename("value", "step"), rename("count", "value")]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const lib = readFileSync(path.join(out, "lib.mjs"), "utf8");
+  assert.match(lib, /const step = 3;/);
+  assert.match(lib, /let value = 1;/);
+  assert.match(lib, /value \+= step;/);
+  assert.match(lib, /value as count/);
+  const api = await import(path.join(out, "main.mjs"));
+  assert.deepEqual([api.step, api.count], [3, 1]);
+  api.advance();
+  assert.deepEqual([api.step, api.count], [3, 4]);
+});
+
 test("a second binding can reuse a released intermediate spelling", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-reuse-"));
   const entry = path.join(tmp, "main.mjs");
