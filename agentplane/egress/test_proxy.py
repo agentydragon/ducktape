@@ -548,6 +548,7 @@ class Egress:
     interception_ca: CertificateAuthority
     upstream_ca: CertificateAuthority
     runtime_ca: CertificateAuthority
+    runtime_ca_file: Path
     upstream: RecordingUpstream
     opaque_upstream: AdmissionUpstream
     sandbox_uid: str
@@ -602,13 +603,14 @@ async def egress(
         client_certificate = issue_workload_leaf(runtime_ca, seeded.runner.uri, client_directory)
         client_tls = ssl.create_default_context(cadata=(runtime_ca.cert_pem + interception_ca.cert_pem).decode())
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
+        runtime_ca_file = write_ca(runtime_ca, tmp_path, "runtime")[0]
         settings = replica_settings(
             api_config=api.kubeconfig,
             policy=policy.peer(EGRESS_PROXY_URI),
             ca=write_ca(interception_ca, tmp_path, "interception"),
             upstream_ca_file=write_ca(upstream_ca, tmp_path, "upstream")[0],
             svid_cert=svid_server,
-            svid_ca_file=write_ca(runtime_ca, tmp_path, "runtime")[0],
+            svid_ca_file=runtime_ca_file,
         )
         settings = settings.model_copy(update={"tls_passthrough_targets": [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]})
         async with go_replica(settings, database_url=history_db_url, directory=tmp_path, tunnel_rules=True) as running:
@@ -621,6 +623,7 @@ async def egress(
                 interception_ca=interception_ca,
                 upstream_ca=upstream_ca,
                 runtime_ca=runtime_ca,
+                runtime_ca_file=runtime_ca_file,
                 upstream=upstream,
                 opaque_upstream=opaque_upstream,
                 sandbox_uid=seeded.sandbox_uid,
@@ -632,9 +635,7 @@ async def egress(
             )
 
 
-def issue_runner_svid(
-    egress: Egress, directory: Path, *, valid_for: datetime.timedelta | None = None
-) -> tuple[Path, Path]:
+def issue_runner_svid(egress: Egress, directory: Path, *, valid_for: datetime.timedelta) -> tuple[Path, Path]:
     directory.mkdir()
     return issue_workload_leaf(
         egress.runtime_ca, egress.runner.uri, directory, dns_name="localhost", valid_for=valid_for
@@ -773,13 +774,11 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 "/tmp", _container_archive({"interception-ca.crt": (client_ca, 0o644)})
             )
             runner_ip = _container_network_gateway(postgres_container)
-            certificate = issue_runner_svid(egress, egress.tmp_path / "postgres-sidecar-client")
-            runtime_ca = write_ca(egress.runtime_ca, egress.tmp_path, "postgres-sidecar-runtime")[0]
             async with sidecar_process(
                 proxy=sidecar_proxy(
                     f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-                    ca_file=runtime_ca,
-                    certificate=certificate,
+                    ca_file=egress.runtime_ca_file,
+                    certificate=egress.client_certificate,
                 ),
                 postgres_listener_host="0.0.0.0",
             ) as sidecar:
@@ -853,14 +852,14 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
 
 
 async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credentials(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "rules-sidecar-client")
-    root = write_ca(egress.runtime_ca, egress.tmp_path, "rules-sidecar-root")[0]
     caller_token = await egress.api.workload_token(
         ServiceAccountRef(namespace=SANDBOX_NAMESPACE, name=SANDBOX_B), ["ignored-caller-token"]
     )
     async with sidecar_process(
         proxy=sidecar_proxy(
-            f"{egress.proxy_listener.host}:{egress.proxy_listener.port}", ca_file=root, certificate=certificate
+            f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+            ca_file=egress.runtime_ca_file,
+            certificate=egress.client_certificate,
         ),
         platform_routes=PlatformRoutes(
             listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -914,15 +913,13 @@ async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> 
 
 
 async def test_svid_listener_maps_live_sandbox_and_ignores_forged_subject_header(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     async with aiohttp.ClientSession() as client:
-        status, _ = await svid_request(client, egress, proxy_tls, "/public/svid")
+        status, _ = await svid_request(client, egress, egress.client_tls, "/public/svid")
         assert status == 200
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/private-b-only",
             headers={"X-Agentplane-Subject": f"{SANDBOX_NAMESPACE}/{SANDBOX_B}"},
         )
@@ -940,9 +937,8 @@ async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress,
         await request_registration(
             egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=egress.runner_owner)
         )
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "svid-client"))
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/revoked")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/revoked")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
@@ -954,18 +950,16 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
     records = egress.policy.sandbox_records
     assert records is not None
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
     assert deleting["metadata"]["deletionTimestamp"]
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/deleting")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/deleting")
     assert status == 200, headers
 
     await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
     await revoke_registration(egress.policy, egress.runner_owner)
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/removed")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
@@ -980,19 +974,18 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
         egress.api, egress.policy, sandbox_a_owner(replacement["metadata"]["uid"], egress.identity_uid), egress.pod_uid
     )
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/replaced")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/replaced")
     assert status == 403, headers
     assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
 
 
 async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) -> None:
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "header-client"))
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/public/untrusted-header",
             headers={"X-Agentplane-Workload-Token": "attacker-controlled token"},
         )
@@ -1704,7 +1697,7 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
         sidecar_process(
             proxy=sidecar_proxy(
                 f"localhost:{egress.proxy_listener.port}",
-                ca_file=egress.tmp_path / "runtime-cert.pem",
+                ca_file=egress.runtime_ca_file,
                 certificate=egress.client_certificate,
             )
         ) as sidecar,
