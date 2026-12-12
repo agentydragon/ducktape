@@ -1,23 +1,31 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 const tmp = process.env.TEST_TMPDIR;
 
 function readChunk(file) {
-  const text = readFileSync(path.join(bundle, file), "utf8");
-  const { ast } = parseModule(text, acorn.parse);
+  const input = path.join(bundle, file);
+  const ast = parseModule(input);
+  const text = ast.sourceText;
+  const sites = JSON.parse(execFileSync(process.env.NATIVE_JS, ["initializer-sites", input]));
+  function initializer(name, outer) {
+    const matches = sites.filter((s) => s.name === name && outer.start <= s.start && s.stop <= outer.end);
+    assert.equal(matches.length, 1, name);
+    const [{ start, rhs, stop }] = matches;
+    return { declaration: text.slice(start, stop), value: text.slice(rhs, stop) };
+  }
   const units = topLevelStatements(ast);
   const decl = (ordinal) => units[ordinal].node.declarations[0];
   const source = ({ start, end }) => text.slice(start, end);
   const emitDecl = (ordinal) => `${units[ordinal].node.kind} ${source(decl(ordinal))};`;
-  return { ast, text, decl, source, emitDecl };
+  return { ast, text, decl, source, emitDecl, initializer };
 }
 
 function importedBinding(chunk, name) {
@@ -107,7 +115,7 @@ for (const key of ["Provider", "Consumer"]) {
 );
 
 const header = `import { ${app.id.name}, ${primitive.id.name}, ${keys.id.name} } from "./namespace.mjs";`;
-const factory = main.source(context.init);
+const factory = main.initializer(context.id.name, context).value;
 const name = context.id.name;
 const source = main.emitDecl(1529);
 const crossed = main.emitDecl(123);
@@ -145,9 +153,10 @@ function factoryBody() {
     tags.map(({ init }) => init.arguments[0].value),
     ["react.context", "react.consumer"]
   );
-  return [...tags.map((tag) => `var ${editor.source(tag)};`), `const make = ${editor.source(installed.right)};`].join(
-    "\n"
-  );
+  return [
+    ...tags.map((tag) => `var ${editor.initializer(tag.id.name, editor.decl(5)).declaration};`),
+    `const make = ${editor.source(installed.right)};`,
+  ].join("\n");
 }
 
 function split(label, unit, input = entry) {
