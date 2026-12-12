@@ -1,7 +1,6 @@
 # gazelle:exclude experiments
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
