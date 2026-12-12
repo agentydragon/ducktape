@@ -375,112 +375,121 @@ func (e *Executor) ReconcileProcesses(ctx context.Context, timeout time.Duration
 		if process.Status == executionstate.ProcessExited || process.Status == executionstate.ProcessExitedUnread {
 			continue
 		}
-		lock := e.processLock(process.ID)
-		if !lock.TryLock() {
-			continue
-		}
-		row, err := e.store.Process(ctx, e.owner, process.ID)
+		result, err := e.reconcileProcess(ctx, process.ID, timeout)
 		if err != nil {
-			lock.Unlock()
 			return progressed, err
 		}
-		if row.Status == executionstate.ProcessAbandoned || row.Status == executionstate.ProcessExited || row.Status == executionstate.ProcessExitedUnread {
-			lock.Unlock()
-			continue
-		}
-		if row.Status != executionstate.ProcessRunning {
-			lock.Unlock()
-			return progressed, fmt.Errorf("cannot reconcile remote process in state %s", row.Status)
-		}
-		readOutput, err := outputbuffer.Restore(outputbuffer.MaxBytes, row.BufferedOutput, row.OmittedBytes)
-		if err != nil {
-			lock.Unlock()
-			return progressed, err
-		}
-		pageCtx, cancel := context.WithTimeout(ctx, e.transport.ReadBudget(timeout))
-		result, rpcErr := operationValue(e.transport.Read(pageCtx, transport.ReadRequest{
-			ProcessID: row.ID, AfterSeq: row.AfterSequence, MaxBytes: 65536,
-			AttemptTimeout: timeout, ObservedOutput: readOutput,
-		}))
-		cancel()
-		if rpcErr != nil {
-			fence := transport.FindFailure(rpcErr, transport.FailureIncarnationFence)
-			rejected := transport.FindFailure(rpcErr, transport.FailureRejected)
-			if (fence != nil && fence.Method == transport.MethodProcessRead) ||
-				(rejected != nil && rejected.Method == transport.MethodProcessRead) {
-				handled := e.outcomeToolError(ctx, rpcErr)
-				var toolFailure *toolcontract.Rejection
-				if !errors.As(handled, &toolFailure) {
-					lock.Unlock()
-					return progressed, handled
-				}
-				progressed = true
-				lock.Unlock()
-				continue
-			}
-			transportFailure := transport.FindFailure(rpcErr, transport.FailureTransport)
-			if transportFailure != nil {
-				transportFailure.AfterSequence = row.AfterSequence
-			}
-			if transportFailure != nil || fence != nil || transport.FindFailure(rpcErr, transport.FailureNotDispatched, transport.FailureEnvironment) != nil {
-				handled := e.outcomeToolError(ctx, rpcErr)
-				var toolOutcome *ToolOutcomeError
-				if !errors.As(handled, &toolOutcome) {
-					lock.Unlock()
-					return progressed, handled
-				}
-				lock.Unlock()
-				return true, nil
-			}
-			lock.Unlock()
-			return progressed, rpcErr
-		}
-		if processReadUncertain(result) {
-			output, err := outputbuffer.Restore(outputbuffer.MaxBytes, row.BufferedOutput, row.OmittedBytes)
-			if err != nil {
-				lock.Unlock()
-				return progressed, err
-			}
-			for _, chunk := range result.Chunks {
-				output.Append(chunk.Chunk)
-			}
-			after := row.AfterSequence
-			if result.NextSeq > 0 {
-				sequence := result.NextSeq - 1
-				after = &sequence
-			}
-			failure := &transport.Failure{
-				Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: row.ID,
-				ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
-				RemoteOutcome: transport.Unknown,
-				Cause:         errors.New("process observation ended without a confirmed outcome: " + describeProcessReadFailure(result)),
-			}
-			handled := e.outcomeToolError(ctx, failure)
-			lock.Unlock()
-			if !errors.As(handled, new(*ToolOutcomeError)) {
-				return progressed, handled
-			}
+		switch result {
+		case processUpdated:
+			progressed = true
+		case processScanStopped:
 			return true, nil
 		}
-		chunks := result.Chunks
-		output := processReadOutput(result)
-		afterValue := result.NextSeq
-		newExit := result.Exited && result.ExitCode != nil && (row.ExitCode == nil || *row.ExitCode != *result.ExitCode)
-		if len(chunks) > 0 || processReadDrained(result) || newExit {
-			seq := uint64(0)
-			if afterValue > 0 {
-				seq = uint64(afterValue - 1)
-			}
-			exitCode := result.ExitCode
-			if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, output, processReadDrained(result), exitCode); err != nil {
-				lock.Unlock()
-				return progressed, err
-			}
-			progressed = true
-		}
-		lock.Unlock()
 	}
 	return progressed, nil
+}
+
+type processReconciliation int
+
+const (
+	processUnchanged processReconciliation = iota
+	processUpdated
+	processScanStopped // Recorded a failure that ends this scan.
+)
+
+func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeout time.Duration) (processReconciliation, error) {
+	lock := e.processLock(processID)
+	if !lock.TryLock() {
+		return processUnchanged, nil
+	}
+	defer lock.Unlock()
+	row, err := e.store.Process(ctx, e.owner, processID)
+	if err != nil {
+		return processUnchanged, err
+	}
+	if row.Status == executionstate.ProcessAbandoned || row.Status == executionstate.ProcessExited || row.Status == executionstate.ProcessExitedUnread {
+		return processUnchanged, nil
+	}
+	if row.Status != executionstate.ProcessRunning {
+		return processUnchanged, fmt.Errorf("cannot reconcile remote process in state %s", row.Status)
+	}
+	readOutput, err := outputbuffer.Restore(outputbuffer.MaxBytes, row.BufferedOutput, row.OmittedBytes)
+	if err != nil {
+		return processUnchanged, err
+	}
+	pageCtx, cancel := context.WithTimeout(ctx, e.transport.ReadBudget(timeout))
+	result, rpcErr := operationValue(e.transport.Read(pageCtx, transport.ReadRequest{
+		ProcessID: row.ID, AfterSeq: row.AfterSequence, MaxBytes: 65536,
+		AttemptTimeout: timeout, ObservedOutput: readOutput,
+	}))
+	cancel()
+	if rpcErr != nil {
+		fence := transport.FindFailure(rpcErr, transport.FailureIncarnationFence)
+		rejected := transport.FindFailure(rpcErr, transport.FailureRejected)
+		if (fence != nil && fence.Method == transport.MethodProcessRead) ||
+			(rejected != nil && rejected.Method == transport.MethodProcessRead) {
+			handled := e.outcomeToolError(ctx, rpcErr)
+			var toolFailure *toolcontract.Rejection
+			if !errors.As(handled, &toolFailure) {
+				return processUnchanged, handled
+			}
+			return processUpdated, nil
+		}
+		transportFailure := transport.FindFailure(rpcErr, transport.FailureTransport)
+		if transportFailure != nil {
+			transportFailure.AfterSequence = row.AfterSequence
+		}
+		if transportFailure != nil || fence != nil || transport.FindFailure(rpcErr, transport.FailureNotDispatched, transport.FailureEnvironment) != nil {
+			handled := e.outcomeToolError(ctx, rpcErr)
+			var toolOutcome *ToolOutcomeError
+			if !errors.As(handled, &toolOutcome) {
+				return processUnchanged, handled
+			}
+			return processScanStopped, nil
+		}
+		return processUnchanged, rpcErr
+	}
+	if processReadUncertain(result) {
+		output, err := outputbuffer.Restore(outputbuffer.MaxBytes, row.BufferedOutput, row.OmittedBytes)
+		if err != nil {
+			return processUnchanged, err
+		}
+		for _, chunk := range result.Chunks {
+			output.Append(chunk.Chunk)
+		}
+		after := row.AfterSequence
+		if result.NextSeq > 0 {
+			sequence := result.NextSeq - 1
+			after = &sequence
+		}
+		failure := &transport.Failure{
+			Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: row.ID,
+			ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
+			RemoteOutcome: transport.Unknown,
+			Cause:         errors.New("process observation ended without a confirmed outcome: " + describeProcessReadFailure(result)),
+		}
+		handled := e.outcomeToolError(ctx, failure)
+		if !errors.As(handled, new(*ToolOutcomeError)) {
+			return processUnchanged, handled
+		}
+		return processScanStopped, nil
+	}
+	chunks := result.Chunks
+	output := processReadOutput(result)
+	afterValue := result.NextSeq
+	newExit := result.Exited && result.ExitCode != nil && (row.ExitCode == nil || *row.ExitCode != *result.ExitCode)
+	if len(chunks) > 0 || processReadDrained(result) || newExit {
+		seq := uint64(0)
+		if afterValue > 0 {
+			seq = uint64(afterValue - 1)
+		}
+		exitCode := result.ExitCode
+		if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, output, processReadDrained(result), exitCode); err != nil {
+			return processUnchanged, err
+		}
+		return processUpdated, nil
+	}
+	return processUnchanged, nil
 }
 
 // StopDispatch prevents new process mutations from being dispatched.
