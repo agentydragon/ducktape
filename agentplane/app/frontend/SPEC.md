@@ -149,7 +149,9 @@ policy-watch loading and failures visible. A draft survives switching tabs on th
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
-that Identity and its grants unchanged, including when the launch fails.
+that Identity and its grants unchanged, including when the launch fails. Launch and rebind requests
+carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
+replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 
 ## Sandbox deletion and identity cleanup
 

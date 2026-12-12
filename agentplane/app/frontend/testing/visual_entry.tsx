@@ -2584,11 +2584,20 @@ routes.unshift(
     /^\/upstream\/environments\/v1\/environments\/agentplane-visual\/([^/]+):identity$/,
     (match, _query, _signal, body) => {
       const sandbox = SANDBOXES.find((item) => item.target?.name === decodeURIComponent(match[1]));
-      const request = body ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string }) : {};
+      const request = body
+        ? (JSON.parse(body) as { target?: { uid?: string }; identityName?: string; identityUid?: string })
+        : {};
       if (!sandbox?.target || sandbox.target.uid !== request.target?.uid)
         return Response.json({ code: 5, message: "environment not found" }, { status: 404 });
       if (sandbox.observedState?.stopStage !== "Stopped")
         return Response.json({ code: 9, message: "spec.identity changes only while nothing runs" }, { status: 400 });
+      const identity = request.identityName
+        ? identities.find(
+            (item) => item.identity?.name === request.identityName && item.identity.uid === request.identityUid
+          )?.identity
+        : undefined;
+      if ((request.identityName && !identity) || (!request.identityName && request.identityUid))
+        return Response.json({ code: 9, message: "Expected the exact test Identity" }, { status: 400 });
       if (request.identityName === "git-origin-identity") {
         sandbox.observedState.stopStage = "";
         publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
@@ -2600,7 +2609,7 @@ routes.unshift(
           { status: 400 }
         );
       sandbox.identityName = request.identityName || undefined;
-      sandbox.identityUid = identities.find((item) => item.identity?.name === sandbox.identityName)?.identity?.uid;
+      sandbox.identityUid = identity?.uid;
       publishStreams("/upstream/environments/v1/environments:watch");
       publishStreams(`/upstream/environments/v1/environments/agentplane-visual/${sandbox.target.name}:watch`);
       return {};

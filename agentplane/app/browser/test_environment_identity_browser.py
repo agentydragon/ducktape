@@ -53,14 +53,19 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             return cast(
                 dict[str, object],
                 await page.evaluate(
-                    """async ({namespace, name, uid}) => {
+                    """async ({namespace, name, uid, identityUid}) => {
                   const response = await fetch(`/upstream/environments/v1/environments/${namespace}/${name}:identity`, {
                     method: 'PATCH', headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({target: {namespace, name, uid}, identityName: 'browser-identity'})
+                    body: JSON.stringify({target: {namespace, name, uid}, identityName: 'browser-identity', identityUid})
                   });
                   return {status: response.status, body: await response.json()};
                 }""",
-                    {"namespace": sandbox.namespace, "name": sandbox.name, "uid": sandbox.uid},
+                    {
+                        "namespace": sandbox.namespace,
+                        "name": sandbox.name,
+                        "uid": sandbox.uid,
+                        "identityUid": identity.identity.uid,
+                    },
                 ),
             )
 
@@ -75,7 +80,11 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         await selector.click()
         await page.get_by_role("option", name="browser-identity").click()
         await expect(panel.get_by_text("The next identity can read anything earlier agents left")).to_be_visible()
-        await panel.get_by_role("button", name="Change identity").click()
+        async with page.expect_request(
+            lambda request: request.method == "PATCH" and request.url.endswith(":identity")
+        ) as patch:
+            await panel.get_by_role("button", name="Change identity").click()
+        assert (await patch.value).post_data_json["identityUid"] == identity.identity.uid
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
         assert (await sandbox.sandbox())["spec"]["identity"] == {"name": "browser-identity"}
 
