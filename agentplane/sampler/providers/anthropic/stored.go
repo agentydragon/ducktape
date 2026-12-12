@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -102,7 +101,10 @@ func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.Raw
 	if err := json.Unmarshal(stored.Payload, &content); err != nil {
 		return nil, fmt.Errorf("decode stored Anthropic message %s: %w", id, err)
 	}
-	fields := cloneFields(content.Fields)
+	fields := content.Fields
+	if fields == nil {
+		fields = make(map[string]json.RawMessage)
+	}
 	switch content.ContentMode {
 	case contentModeAbsent:
 	case contentModeInline:
@@ -286,7 +288,7 @@ func restoreBlock(reader content.ContentReader, id content.ContentID) (json.RawM
 	if kind == "" || stored.Kind != kind {
 		return nil, fmt.Errorf("stored Anthropic block %s has type %q in kind %q", id, blockType, stored.Kind)
 	}
-	return slices.Clone(stored.Payload), nil
+	return stored.Payload, nil
 }
 
 func blockStorageKind(blockType BlockType) content.ContentKind {
@@ -336,7 +338,7 @@ func loadString(reader content.ContentReader, id content.ContentID, kind content
 	if err := json.Unmarshal(content.Payload, &value); err != nil {
 		return nil, fmt.Errorf("content %s is not a JSON string: %w", id, err)
 	}
-	return append(json.RawMessage(nil), content.Payload...), nil
+	return content.Payload, nil
 }
 
 func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
@@ -348,14 +350,6 @@ func decodeObject(raw []byte) (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("expected JSON object")
 	}
 	return fields, nil
-}
-
-func cloneFields(fields map[string]json.RawMessage) map[string]json.RawMessage {
-	copyOfFields := make(map[string]json.RawMessage, len(fields)+2)
-	for name, raw := range fields {
-		copyOfFields[name] = append(json.RawMessage(nil), raw...)
-	}
-	return copyOfFields
 }
 
 func isJSONArray(raw json.RawMessage) bool {

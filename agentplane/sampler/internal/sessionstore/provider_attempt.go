@@ -207,19 +207,11 @@ func scanProviderAttempt(row rowScanner) (*ProviderAttempt, error) {
 }
 
 func sameJSONValue(left, right []byte) bool {
-	leftValue, err := jsonwire.DecodeJSONValue(left)
+	leftCanonical, err := jsonwire.Canonical(left)
 	if err != nil {
 		return false
 	}
-	rightValue, err := jsonwire.DecodeJSONValue(right)
-	if err != nil {
-		return false
-	}
-	leftCanonical, err := json.Marshal(leftValue)
-	if err != nil {
-		return false
-	}
-	rightCanonical, err := json.Marshal(rightValue)
+	rightCanonical, err := jsonwire.Canonical(right)
 	return err == nil && bytes.Equal(leftCanonical, rightCanonical)
 }
 
