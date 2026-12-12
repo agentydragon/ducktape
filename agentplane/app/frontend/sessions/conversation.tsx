@@ -679,7 +679,7 @@ function ConversationBody({
                     Notifications
                   </Menu.Item>
                 )}
-                <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
+                {!thread.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
                 {!thread.historical && (
                   <Menu.Item
                     color={sessionClosed ? undefined : "red"}

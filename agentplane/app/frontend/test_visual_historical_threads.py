@@ -42,6 +42,7 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     await expect(menu).to_contain_text("Historical record · no live Session")
     await expect(menu.get_by_text("Sandbox:", exact=False)).to_have_count(0)
     await expect(menu.get_by_text("Harness:", exact=False)).to_have_count(0)
+    await expect(menu.get_by_role("menuitem", name="Delivery history", exact=True)).to_have_count(0)
     await expect(menu.get_by_role("menuitem", name="Close Session", exact=True)).to_have_count(0)
     await view.capture(name="historical_thread_read_only_detail", target=page.locator("#app"))
 

@@ -1074,6 +1074,7 @@ it("shows a historical Thread as read only and hides live Session controls", asy
   expect(menuItem(items, "Close Session")).toBeUndefined();
   expect(menuItem(items, "Reopen Session")).toBeUndefined();
   expect(menuItem(items, "Notifications")).toBeUndefined();
+  expect(menuItem(items, "Delivery history")).toBeUndefined();
 
   await type(composer(container), "Do not submit");
   await press(composer(container), {});

@@ -118,7 +118,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
   const notice = thread?.historical
-    ? "Historical Thread. Showing retained history; this record has no live Session or runtime controls."
+    ? null
     : !materializationUnconfirmed && !commandsRequireReadySandbox && sandbox && inventoryFresh && !sandboxReady(sandbox)
       ? "Execution Sandbox is unavailable. Central sampling controls remain available."
       : thread &&
