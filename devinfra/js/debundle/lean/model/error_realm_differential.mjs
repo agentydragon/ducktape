@@ -47,6 +47,7 @@ function rethrow(value) {
   try {
     throw value;
   } catch (caught) {
+    if (caught !== value) throw new Error("catch changed thrown-value identity");
     throw caught;
   }
 }
