@@ -3011,10 +3011,12 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.CallbackHandle.handoff",
         "CoreJS.CallbackHandle.Holds.lookup",
+        "CoreJS.CallbackHandle.resolve_iff",
         "CoreJS.CallbackHandle.Holds.resolve",
         "CoreJS.CallbackHandle.Holds.resend",
         "CoreJS.CallbackHandle.Holds.after_handoff",
         "CoreJS.CallbackHandle.Holds.after_talk",
+        "CoreJS.CallbackHandle.Holds.sameSlot_iff",
         "CoreJS.CallbackHandle.Holds.distinct",
     ],
     deps = [":corejs_callback_handle"],
