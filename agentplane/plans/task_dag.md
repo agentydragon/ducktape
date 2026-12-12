@@ -3956,8 +3956,9 @@ the name references to switch, one PR each:
 - **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
   the CLI accepts names and shows the UIDs it resolved.
 
-**Operator direction, 2026-12-11.** Let Crossplane declarations choose `IfNotPresent`
-or `Always` per reference. Prefer `Always` for Ducktape declarations where Git manages
+**Operator direction, 2026-12-11.** Let [Crossplane declarations](https://github.com/agentydragon/ducktape/pull/23583)
+choose `IfNotPresent` or `Always` per reference. Prefer `Always` for
+[Ducktape declarations](https://github.com/agentydragon/ducktape/pull/23584) where Git manages
 both ends and intends to follow replacements. Otherwise pin once. A grant can reactivate
 when a reconciler writes the replacement UID. A stored reference never follows a name on
 its own.
@@ -3973,7 +3974,9 @@ Keep display names only where a user needs them. Do not invent UIDs for historic
 - For policy [readers](https://github.com/agentydragon/ducktape/pull/23574),
   [writers](https://github.com/agentydragon/ducktape/pull/23577) and
   [credentials](https://github.com/agentydragon/ducktape/pull/23578), freeze target deletion
-  and name reuse through backfill. Retire the name-keyed UID maps and legacy name resolution
+  and name reuse through [backfill](https://github.com/agentydragon/ducktape/pull/23585).
+  Migration 20 runs at startup. Hold that release until all older policy writers have drained.
+  Retire the name-keyed UID maps and legacy name resolution
   once callers use direct UID references. Preserve the distinction between an unresolved target
   and an old record awaiting migration.
 - Environment templates and acting Identities need the old-writer paths retired after the
