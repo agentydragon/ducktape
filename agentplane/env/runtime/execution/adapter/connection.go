@@ -32,7 +32,6 @@ type connection struct {
 	ws            *websocket.Conn
 	ctx           context.Context
 	cancel        context.CancelFunc
-	done          <-chan struct{}
 	rpcMu         sync.Mutex
 	pendingMu     sync.Mutex
 	pending       chan nativeFrame
@@ -67,6 +66,7 @@ func (c *connection) failure() (error, []byte) {
 // read routes JSON-RPC replies to the one serialized request and applies bounded
 // backpressure to notifications consumed by the held OpenSession stream.
 func (c *connection) read() {
+	defer close(c.notifications)
 	defer c.stop()
 	for {
 		kind, payload, err := c.ws.Read(c.ctx)
