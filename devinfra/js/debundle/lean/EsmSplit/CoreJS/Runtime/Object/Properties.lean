@@ -514,6 +514,12 @@ def proxyCheckSet (target : Addr) (key : PropertyKey) (value : Val) : M W Unit :
     let allowed ← lift (checkProxySetInvariant desc shown value)
     if !allowed then throwErr .type "Proxy set violates target property invariants"
 
+/-- OrdinarySetWithOwnDescriptor rejects these receiver properties before
+it requests [[DefineOwnProperty]], even when an accessor has a setter. -/
+def blocksReceiverWrite : Option Property → Bool
+  | some (.accessor ..) | some (.data _ false ..) | some (.named _ false ..) => true
+  | _ => false
+
 /-- OrdinarySet's receiver step when the receiver is a Proxy. Its default
 `[[GetOwnProperty]]` and `[[DefineOwnProperty]]` forward to the target; custom
 descriptor traps remain outside this model. -/
@@ -527,6 +533,8 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
       let ownTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "getOwnPropertyDescriptor")
       match ownTrap with
       | .null | .undef =>
+        if blocksReceiverWrite (← readOwnProperty proxy.target key) then
+          return .rejected s!"cannot write property {key} on the Proxy receiver"
         let defineTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "defineProperty")
         match defineTrap with
         | .null | .undef =>
