@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/google/uuid"
@@ -111,6 +112,16 @@ type turnPageCursor struct {
 	Through     uint64 `json:"through_cursor"`
 }
 
+// grpc-go uses ResourceExhausted for both transport limits and application quotas.
+// Only a receive-size failure can be remedied by requesting fewer events.
+func oversizedEventPage(err error) bool {
+	s := status.Convert(err)
+	return s.Code() == codes.ResourceExhausted &&
+		(strings.HasPrefix(s.Message(), "grpc: received message larger than max") ||
+			strings.HasPrefix(s.Message(), "grpc: message after decompression larger than max") ||
+			strings.HasPrefix(s.Message(), "grpc: received message after decompression larger than max"))
+}
+
 // ReadTurns pages through ReadSessionEvents, compacting only events from the named retained
 // Session. A page ends at a completed-turn boundary unless it reaches the pinned History tail;
 // that final page can include an unfinished turn with no inferred terminal status.
@@ -170,16 +181,21 @@ func ReadTurns(ctx context.Context, history historypb.HistoryServiceClient, requ
 	after := cursor.AfterCursor
 	lastComplete := cursor.AfterCursor
 	coveredThrough := cursor.AfterCursor
+	limit := uint32(turnEventPageSize)
 	var contextErr error
 	for after < cursor.Through {
 		pageAfter := after
 		events, readErr := history.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
-			SessionId: sessionID.String(), AfterCursor: after, Limit: turnEventPageSize,
+			SessionId: sessionID.String(), AfterCursor: after, Limit: limit,
 		})
 		if readErr != nil {
 			if ctx.Err() != nil {
 				contextErr = status.FromContextError(ctx.Err()).Err()
 				readErr = contextErr
+			} else if limit > 1 && oversizedEventPage(readErr) {
+				// Retry from the same cursor, keeping the smaller limit for this snapshot read.
+				limit /= 2
+				continue
 			}
 			page.Error = NewSourceError(readErr)
 			break
@@ -239,7 +255,7 @@ func ReadTurns(ctx context.Context, history historypb.HistoryServiceClient, requ
 			addCoverageGaps(&page.HistoryCoverage, events.GetRemoved(), pageAfter, coveredThrough)
 			break
 		}
-		if len(entries) >= turnEventPageSize && lastScanned > after {
+		if len(entries) >= int(limit) && lastScanned > after {
 			addCoverageGaps(&page.HistoryCoverage, events.GetRemoved(), pageAfter, lastScanned)
 			after = lastScanned
 			continue
