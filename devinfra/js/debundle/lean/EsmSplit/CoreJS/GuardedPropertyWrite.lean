@@ -57,14 +57,33 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
         simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
           findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
   have get : getNonProxyObj receiver s = .ok o s := by simp [getNonProxyObj, present, plain]
-  simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, get, noView]
+  have noProxyLookup : proxyLookup s receiver (.str key) = none := by
+    cases found : proxyLookup s receiver (.str key) with
+    | none => rfl
+    | some proxy =>
+      simp only [lookupProp, found] at lookup
+      cases lookup
+  have inspectLookup : inspectProxyLookup receiver (.str key) s = .ok none s := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have inspectReceiver : inspectProxy (.obj receiver) s = .ok none s := by
+    simp [inspectProxy, State.proxyOf, present, plain]
+  simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl]
+  have dispatch : setFromWith call receiver (.obj receiver) (.str key) v s =
+      setFrom call receiver (.obj receiver) (.str key) v s := by
+    change setFromWithFuel proxySetDispatchLimit call receiver (.obj receiver) (.str key) v s = _
+    rw [setFromWithFuel.eq_1]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, inspectReceiver, setFrom]
   have writes : writeObj receiver (fun obj => { obj with props := setOwn obj.props (.str key) (.data v true true true) }) s =
       .ok () (s.withOwnData receiver key v) := by
     simp only [State.rootAllowsOwnData] at allows
     simp [writeObj, unsealed, allows, State.withOwnData, modifyObj]
-  simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup, inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible,
-    ordinary, noView, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite, Option.isNone_some,
-    Option.getD_some]
+  simp only [inspectReceiver, M.bind_apply, get, noView]
+  rw [dispatch]
+  simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup,
+    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible, ordinary, noView,
+    Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite,
+    Option.isNone_some, Option.getD_some]
   simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]
 
 /-- The conditional body of esbuild's normal-property helper. Re-reading the

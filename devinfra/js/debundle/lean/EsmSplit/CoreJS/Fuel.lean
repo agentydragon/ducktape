@@ -183,6 +183,87 @@ theorem setFromResult_le {call call' : Call W} (h : Call.le call call') (a : Add
   repeat' mono_step
   exact h _ _ _
 
+theorem setOnReceiverOutcome_le (receiver : Val) (key : PropertyKey) (value : Val) :
+    (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) ⊑
+      (setOnReceiverOutcome (W := W) receiver key value : M W SetOutcome) := by
+  exact M.le_refl _
+
+theorem ordinarySetOutcome_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    ordinarySetOutcome call a receiver key value ⊑ ordinarySetOutcome call' a receiver key value := by
+  unfold ordinarySetOutcome
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
+
+private theorem setOnReceiverWithOutcome_le {call call' : Call W} (h : Call.le call call')
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setOnReceiverWithOutcome call receiver key value ⊑
+      setOnReceiverWithOutcome call' receiver key value := by
+  unfold setOnReceiverWithOutcome
+  repeat'
+    first
+    | exact getFrom_le h _ _ _
+    | exact setOnReceiverOutcome_le receiver key value
+    | mono_step
+
+private theorem ordinarySetWithOutcome_le {call call' : Call W} (h : Call.le call call')
+    (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
+    ordinarySetWithOutcome call a receiver key value ⊑
+      ordinarySetWithOutcome call' a receiver key value := by
+  unfold ordinarySetWithOutcome
+  repeat'
+    first
+    | exact h _ _ _
+    | exact setOnReceiverWithOutcome_le h _ _ _
+    | mono_step
+private theorem setFromWithOutcomeFuel_le {fuel : Nat} {call call' : Call W}
+    (h : Call.le call call') (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWithOutcomeFuel fuel call a receiver key value ⊑
+      setFromWithOutcomeFuel fuel call' a receiver key value := by
+  induction fuel generalizing a receiver key value with
+  | zero =>
+    unfold setFromWithOutcomeFuel
+    repeat'
+      first
+      | exact ordinarySetOutcome_le h _ _ _ _
+      | exact ordinarySetWithOutcome_le h _ _ _ _
+      | mono_step
+  | succ fuel ih =>
+    unfold setFromWithOutcomeFuel
+    repeat'
+      first
+      | exact getFrom_le h _ _ _
+      | exact ih _ _ _ _
+      | exact ordinarySetOutcome_le h _ _ _ _
+      | exact ordinarySetWithOutcome_le h _ _ _ _
+      | exact h _ _ _
+      | mono_step
+
+theorem setFromWithOutcome_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWithOutcome call a receiver key value ⊑ setFromWithOutcome call' a receiver key value := by
+  simpa [setFromWithOutcome] using
+    (setFromWithOutcomeFuel_le (fuel := proxySetDispatchLimit) h a receiver key value)
+
+theorem setFromWithResult_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWithResult call a receiver key value ⊑ setFromWithResult call' a receiver key value := by
+  unfold setFromWithResult
+  exact M.le_bind (setFromWithOutcome_le h a receiver key value) fun _ => M.le_refl _
+
+private theorem setFromWithFuel_le {fuel : Nat} {call call' : Call W}
+    (h : Call.le call call') (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWithFuel fuel call a receiver key value ⊑ setFromWithFuel fuel call' a receiver key value := by
+  unfold setFromWithFuel
+  exact M.le_bind (setFromWithOutcomeFuel_le h a receiver key value) fun _ => M.le_refl _
+
+theorem setFromWith_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (key : PropertyKey) (value : Val) :
+    setFromWith call a receiver key value ⊑ setFromWith call' a receiver key value := by
+  simpa [setFromWith] using (setFromWithFuel_le (fuel := proxySetDispatchLimit) h a receiver key value)
+
 theorem reflectedSetWith_le {call call' : Call W} (h : Call.le call call') (args : List Val) :
     reflectedSetWith (W := W) (m := M W) (fun run => run) call args ⊑
       reflectedSetWith (W := W) (m := M W) (fun run => run) call' args := by
@@ -195,10 +276,12 @@ theorem reflectedSetWith_le {call call' : Call W} (h : Call.le call call') (args
       let keyValue := (Val.obj a :: rest)[1]?.getD .undef
       let receiver := (Val.obj a :: rest)[3]?.getD (.obj a)
       let value := (Val.obj a :: rest)[2]?.getD .undef
-      change (toKey keyValue >>= fun key => (fun result => Val.bool result) <$> setFromResult call a receiver key value) ⊑
-        (toKey keyValue >>= fun key => (fun result => Val.bool result) <$> setFromResult call' a receiver key value)
+      change (toKey keyValue >>= fun key =>
+          (fun result => Val.bool result) <$> setFromWithResult call a receiver key value) ⊑
+        (toKey keyValue >>= fun key =>
+          (fun result => Val.bool result) <$> setFromWithResult call' a receiver key value)
       exact M.le_bind (M.le_refl _) fun key =>
-        M.le_map (fun result => Val.bool result) (setFromResult_le h a receiver key value)
+        M.le_map (fun result => Val.bool result) (setFromWithResult_le h a receiver key value)
     | _ => exact M.le_refl _
 
 theorem setProp_le {call call' : Call W} (h : Call.le call call') (base key v : Val) :
@@ -206,7 +289,7 @@ theorem setProp_le {call call' : Call W} (h : Call.le call call') (base key v : 
   unfold setProp
   repeat'
     first
-    | exact setFrom_le h _ _ _ _
+    | exact setFromWith_le h _ _ _ _
     | mono_step
 
 theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
@@ -334,7 +417,7 @@ theorem putRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r 
     · exact M.le_refl _
     · cases parent with
       | none => exact M.le_refl _
-      | some parent => exact M.le_bind (M.le_refl _) fun k => setFrom_le h _ _ k _
+      | some parent => exact M.le_bind (M.le_refl _) fun k => setFromWith_le h _ _ k _
   | _ =>
     first
     | exact M.le_refl _

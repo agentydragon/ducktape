@@ -71,13 +71,16 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     throwErr .type "cannot set properties of undefined or null"
   | .obj a =>
     let k ← toKey key
-    let o ← getNonProxyObj a
-    match o.integerView, integerIndex k with
-    | some view, some index =>
-      let n ← lift (toNumber v)
-      if let some i := index.filter (· < view.length) then
-        discard (writeHostProperty view.backing (toString i) (.num n))
-    | _, _ => setFrom call a base k v
+    match ← inspectProxy base with
+    | some _ => setFromWith call a base k v
+    | none =>
+      let o ← getNonProxyObj a
+      match o.integerView, integerIndex k with
+      | some view, some index =>
+        let n ← lift (toNumber v)
+        if let some i := index.filter (· < view.length) then
+          discard (writeHostProperty view.backing (toString i) (.num n))
+      | _, _ => setFromWith call a base k v
   | .str s =>
     let k ← toKey key
     if (stringOwn s k).isSome then
