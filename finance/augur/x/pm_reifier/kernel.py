@@ -4,17 +4,15 @@ The LLM as a stochastic transition kernel: given recent monthly history, return 
 options for the next month — each option is one cross-section over all macro series. Used by both
 forward sampling and the calibration backtest so the proposal lives in exactly one place. Macro-only
 (the series we have ground truth for); discrete OpenAI events belong to the forward sampler, not the
-backtest. Low-level API plumbing (`_post`, endpoints) is reused from run_spike.
+backtest. run_spike owns API calls and backoff.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import time
-import urllib.error
 
-from run_spike import _post
+from run_spike import post_with_backoff
 
 SERIES_DESC = {
     "inflation": "CPI index (a cumulative price level that climbs over time)",
@@ -39,25 +37,6 @@ def system_prompt(n: int) -> str:
         "together coherently (a risk-off month hits equities and crypto together; inflation drags "
         f"rents and home prices). Every option must contain all of: {', '.join(SERIES)}."
     )
-
-
-def _call(endpoint: str, body: dict, tag: str, max_tries: int = 8) -> dict:
-    """_post with exponential backoff on 429 + any 5xx + socket timeouts/connection errors."""
-    delay = 2.0
-    last: Exception = RuntimeError("unreachable")
-    for _ in range(max_tries):
-        try:
-            return _post(endpoint, body, tag)
-        except RuntimeError as e:
-            s = str(e)
-            if "HTTP 429" not in s and "HTTP 5" not in s:
-                raise
-            last = e
-        except (TimeoutError, urllib.error.URLError) as e:
-            last = e
-        time.sleep(delay)
-        delay = min(delay * 2, 30)
-    raise last
 
 
 def sample_step(
@@ -86,7 +65,7 @@ def sample_step(
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system_prompt(n_options)}, {"role": "user", "content": user}],
     }
-    resp = _call(endpoint, body, tag)
+    resp = post_with_backoff(endpoint, body, tag, max_tries=8)
     content = resp["choices"][0]["message"]["content"]
     options: list[dict] = []
     try:
