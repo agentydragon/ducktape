@@ -41,18 +41,27 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
   let b := unitsOf pair.after.linked
   let first := a.filter fun u => !u.stmt.inert
   let second := b.filter fun u => !u.stmt.inert
-  let ⟨runs⟩ ← if allowInitializerSwap then
-      ExactProjectedSwap.checkSchedule pair.before.ready first second
+  let order : PLift (SameUnits first second ∨ ∀ w display n,
+      runUnits n first (linkState w display pair.before.ready) =
+        runUnits n second (linkState w display pair.before.ready)) ←
+    if allowInitializerSwap then
+      let ⟨runs⟩ ← ExactProjectedSwap.checkSchedule pair.before.ready first second
+      pure ⟨.inr runs⟩
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
-      pure ⟨fun w display n => congrFun (runUnits_same n same) (linkState w display pair.before.ready)⟩
+      pure ⟨.inl same⟩
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
     throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
     throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
   if exports : exportsMatchFrom pair.before pair.after = true then
-    return ⟨pair.sameExports exports, by
+    return ⟨by
+      have exported := pair.sameExports exports
+      rcases order.down with same | runs
+      · have proof := HoistedFunctionLink.OrderedLinks.checked pair ready root empty same exported
+        exact ⟨proof.sameExports, proof.equalRuns⟩
+      refine ⟨exported, ?_⟩
       intro w display fuel
       let before := pair.before.forWorld w display
       let after := pair.after.forWorld w display
