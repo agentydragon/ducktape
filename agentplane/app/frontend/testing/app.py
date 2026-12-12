@@ -181,6 +181,11 @@ class AgentplaneFixture:
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
 
+    async def mount_message(self, *, width: int, author: Literal["user", "assistant"], text: str) -> None:
+        await self.page.evaluate(
+            "props => window.agentplaneVisual.mountMessage(props)", {"width": width, "author": author, "text": text}
+        )
+
     async def mount_tool_run(self, *, width: int) -> None:
         await self.page.evaluate("width => window.agentplaneVisual.mountToolRun(width)", width)
 

@@ -1,6 +1,7 @@
 """Agentplane history visual behavior tests."""
 
 import re
+from typing import Literal
 
 import pytest
 import pytest_asyncio
@@ -28,7 +29,7 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _rollout_start,
     _tool_steps,
 )
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_width
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Viewport
@@ -1290,19 +1291,20 @@ async def test_shell_call_run_previews(shell_calls: VisualPage) -> None:
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-@pytest.mark.parametrize("anchor", ["4", "34"], ids=["user-message", "assistant-text"])
-async def test_thread_evidence_panel(view: VisualPage, app: AgentplaneFixture, anchor: str) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
-    page = view.page
-    owner = page.locator(f'[data-thread-anchor="{anchor}"]')
-    button = owner.locator("button.transcript-inspection-toggle").first
-    # The overlay button is reachable by keyboard even when another row covers its corner.
+@pytest.mark.parametrize("author", ["user", "assistant"], ids=["user-message", "assistant-text"])
+async def test_thread_evidence_panel(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport, author: Literal["user", "assistant"]
+) -> None:
+    text = "List the repository files." if author == "user" else "Next I will read the focused implementation."
+    await app.mount_message(width=routed_width(viewport), author=author, text=text)
+    owner = view.page.get_by_test_id("history-row")
+    await expect(owner).to_contain_text(text)
+    button = owner.locator("button.transcript-inspection-toggle")
     await button.focus()
     await button.press("Enter")
     await expect(button).to_have_attribute("aria-expanded", "true")
     await expect(owner.locator("[data-evidence-observation]").first).to_be_visible()
-    if anchor == "4":
+    if author == "user":
         bubble = owner.locator(".transcript-user-bubble")
         panel = owner.locator(".ui-disclosure").first
         await expect(bubble.locator(".ui-disclosure")).to_have_count(0)
@@ -1316,19 +1318,24 @@ async def test_thread_evidence_panel(view: VisualPage, app: AgentplaneFixture, a
         assert abs(panel_box["x"] - owner_box["x"]) <= 1
         assert abs(panel_box["width"] - owner_box["width"]) <= 1
     await button.blur()
-    await page.mouse.move(0, 0)
-    await view.capture()
-    frames = owner.locator("[data-evidence-observation]").first
+    await _capture_evidence(view, view.page.get_by_test_id("history-row-frame"))
+
+
+async def _capture_evidence(view: VisualPage, target: Locator) -> None:
+    frames = target.locator("[data-evidence-observation]").first
+    await expect(frames).to_be_visible()
+    await view.page.mouse.move(0, 0)
+    await view.capture(target=target)
     await frames.get_by_role("button", name=re.compile("Observation .* raw frames")).click()
     await expect(frames.locator(".ui-code-block")).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(name="raw_frames")
+    await view.page.mouse.move(0, 0)
+    await view.capture(name="raw_frames", target=target)
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_bash_evidence_panel(shell_calls: VisualPage) -> None:
-    view = shell_calls
+async def test_bash_evidence_panel(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_tool_run(width=routed_width(viewport))
     page = view.page
     await _open_run(page)
     owner = (
@@ -1361,14 +1368,7 @@ async def test_bash_evidence_panel(shell_calls: VisualPage) -> None:
 
     await button.click()
     await expect(button).to_have_attribute("aria-expanded", "true")
-    frames = owner.locator("[data-evidence-observation]").first
-    await expect(frames).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture()
-    await frames.get_by_role("button", name=re.compile("Observation .* raw frames")).click()
-    await expect(frames.locator(".ui-code-block")).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(name="raw_frames")
+    await _capture_evidence(view, owner)
 
 
 @pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["mobile-touch"])

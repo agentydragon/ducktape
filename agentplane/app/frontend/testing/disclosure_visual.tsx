@@ -1,25 +1,91 @@
 import { Stack, Text } from "@mantine/core";
-import { type JSX } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { type JSX, useState } from "react";
 
 import { ClampedBlock } from "../../../../util/frontend/clamped_block";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
-import { ThreadPayloadField } from "../../../history_service/api/history/history_service_pb";
+import { type ThreadEntity, ThreadPayloadField } from "../../../history_service/api/history/history_service_pb";
 import { ItemKind } from "../../../proto/event_pb";
+import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
 import { HistoryRowView } from "../sessions/history_row_views";
 import { historyRows } from "../sessions/history_rows";
-import { testItem } from "../sessions/testing/entity";
+import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { ThreadSyncContext } from "../sessions/thread_sync";
+import { createAppQueryClient } from "../transport/query";
+import { IDLE_THREAD } from "./thread_ids";
+
+function HistoryRowVisual({
+  width,
+  entities,
+  bodies,
+}: {
+  width: number;
+  entities: ThreadEntity[];
+  bodies: ReadonlyMap<string, string>;
+}): JSX.Element {
+  const [client] = useState(createAppQueryClient);
+  const [row] = historyRows(entities);
+  return (
+    <QueryClientProvider client={client}>
+      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
+        <ThreadSyncContext.Provider value={serving(bodies)}>
+          <RetainedDisclosureProvider>
+            <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
+              {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
+              <div data-testid="history-row-frame" style={{ padding: "6px 16px" }}>
+                <div data-testid="history-row">
+                  <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+                </div>
+              </div>
+            </div>
+          </RetainedDisclosureProvider>
+        </ThreadSyncContext.Provider>
+      </ChronologicalDebugProvider>
+    </QueryClientProvider>
+  );
+}
+
+export function MessageVisual({
+  width,
+  author,
+  text,
+}: {
+  width: number;
+  author: "user" | "assistant";
+  text: string;
+}): JSX.Element {
+  const message =
+    author === "user"
+      ? testEntity(1, {
+          case: "confirmedInput",
+          value: {
+            harnessMessageId: "test-entity-1",
+            inputRef: reference("test-entity-1", ThreadPayloadField.CONFIRMED_INPUT),
+          },
+        })
+      : testItem(
+          1,
+          ItemKind.ASSISTANT_TEXT,
+          { completion: { case: undefined } },
+          { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
+        );
+  const field = author === "user" ? "confirmed_input" : "text";
+  return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
+}
 
 /** One mixed run with a streaming badge and a nested tool control, without a virtualized thread. */
 export function ToolRunVisual({ width }: { width: number }): JSX.Element {
-  const [run] = historyRows([
+  const entities = [
     testItem(
       1,
       ItemKind.TOOL_CALL,
       { toolName: "Bash", completion: { case: "tool", value: { succeeded: true } } },
-      { argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS) }
+      {
+        argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS),
+        outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT),
+      }
     ),
     testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
     testItem(
@@ -28,29 +94,14 @@ export function ToolRunVisual({ width }: { width: number }): JSX.Element {
       { toolName: "Bash", completion: { case: undefined } },
       { argumentsRef: reference("test-entity-3", ThreadPayloadField.ARGUMENTS) }
     ),
+  ];
+  const bodies = new Map([
+    ["test-entity-1:arguments", JSON.stringify({ command: "git status --short", description: "Check local changes" })],
+    ["test-entity-1:output", " M README.md"],
+    ["test-entity-2:text", "The changes are ready to review."],
+    ["test-entity-3:arguments", JSON.stringify({ command: "git diff --stat" })],
   ]);
-  const sync = serving(
-    new Map([
-      [
-        "test-entity-1:arguments",
-        JSON.stringify({ command: "git status --short", description: "Check local changes" }),
-      ],
-      ["test-entity-2:text", "The changes are ready to review."],
-      ["test-entity-3:arguments", JSON.stringify({ command: "git diff --stat" })],
-    ])
-  );
-  return (
-    <ThreadSyncContext.Provider value={sync}>
-      <RetainedDisclosureProvider>
-        <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
-          {/* Keep the shell's side gutters and leave the keyboard focus outline room outside the card. */}
-          <div data-testid="tool-run" style={{ padding: "6px 16px" }}>
-            <HistoryRowView threadId={run.entities[0].sessionId} row={run} live={() => true} />
-          </div>
-        </div>
-      </RetainedDisclosureProvider>
-    </ThreadSyncContext.Provider>
-  );
+  return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
 }
 
 const ABOVE_COPY = Array.from(
