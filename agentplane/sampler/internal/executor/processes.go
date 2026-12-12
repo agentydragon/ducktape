@@ -48,11 +48,25 @@ func processReadDrained(result *transport.ReadResult) bool {
 	return result.Exited && result.Closed && len(result.Chunks) == 0
 }
 
-func describeProcessReadFailure(result *transport.ReadResult) string {
-	if result.Failure != nil {
-		return *result.Failure
+func observedSequence(result *transport.ReadResult, previous *uint64) *uint64 {
+	if result.NextSeq == 0 {
+		return previous
 	}
-	return "output stream closed before an exit was observed"
+	sequence := result.NextSeq - 1
+	return &sequence
+}
+
+func (e *Executor) uncertainProcessRead(ctx context.Context, processID string, result *transport.ReadResult, after *uint64, output *outputbuffer.Buffer) *transport.Failure {
+	reason := "output stream closed before an exit was observed"
+	if result.Failure != nil {
+		reason = *result.Failure
+	}
+	return &transport.Failure{
+		Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: processID,
+		ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
+		RemoteOutcome: transport.Unknown,
+		Cause:         errors.New("process observation ended without a confirmed outcome: " + reason),
+	}
 }
 
 // startProcess registers a model-visible process under a fresh unified exec session number and
@@ -153,10 +167,7 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 				return 0, err
 			}
 		}
-		if result.NextSeq > 0 {
-			sequence := result.NextSeq - 1
-			after = &sequence
-		}
+		after = observedSequence(result, after)
 		if processReadUncertain(result) {
 			_ = e.store.ProcessResult(ctx, e.owner, processID, after, executionstate.ProcessUnknown, nil, false)
 			return 0, fmt.Errorf("setup process outcome unknown: %v", result.Failure)
@@ -324,20 +335,12 @@ func (e *Executor) readProcess(ctx context.Context, processID string, yieldMS in
 		for _, chunk := range result.Chunks {
 			output.Append(chunk.Chunk)
 		}
-		if result.NextSeq > 0 {
-			seq := result.NextSeq - 1
-			after = &seq
-		}
+		after = observedSequence(result, after)
 		if result.Exited && result.ExitCode != nil {
 			exitCode = result.ExitCode
 		}
 		if processReadUncertain(result) {
-			return nil, &transport.Failure{
-				Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: processID,
-				ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
-				RemoteOutcome: transport.Unknown,
-				Cause:         errors.New("process observation ended without a confirmed outcome: " + describeProcessReadFailure(result)),
-			}
+			return nil, e.uncertainProcessRead(ctx, processID, result, after, output)
 		}
 		if processReadDrained(result) {
 			if err := e.store.ProcessResult(ctx, e.owner, processID, after, executionstate.ProcessExited, result.ExitCode, true); err != nil {
@@ -450,41 +453,25 @@ func (e *Executor) reconcileProcess(ctx context.Context, processID string, timeo
 		return processUnchanged, rpcErr
 	}
 	if processReadUncertain(result) {
-		output, err := outputbuffer.Restore(outputbuffer.MaxBytes, row.BufferedOutput, row.OmittedBytes)
-		if err != nil {
-			return processUnchanged, err
-		}
 		for _, chunk := range result.Chunks {
-			output.Append(chunk.Chunk)
+			readOutput.Append(chunk.Chunk)
 		}
-		after := row.AfterSequence
-		if result.NextSeq > 0 {
-			sequence := result.NextSeq - 1
-			after = &sequence
-		}
-		failure := &transport.Failure{
-			Kind: transport.FailureTransport, Method: transport.MethodProcessRead, Phase: "observation", ProcessID: row.ID,
-			ExecutionSessionID: e.retainedExecutorSession(ctx), AfterSequence: after, Output: output,
-			RemoteOutcome: transport.Unknown,
-			Cause:         errors.New("process observation ended without a confirmed outcome: " + describeProcessReadFailure(result)),
-		}
+		after := observedSequence(result, row.AfterSequence)
+		failure := e.uncertainProcessRead(ctx, row.ID, result, after, readOutput)
 		handled := e.outcomeToolError(ctx, failure)
 		if !errors.As(handled, new(*ToolOutcomeError)) {
 			return processUnchanged, handled
 		}
 		return processScanStopped, nil
 	}
-	chunks := result.Chunks
-	output := processReadOutput(result)
-	afterValue := result.NextSeq
+	drained := processReadDrained(result)
 	newExit := result.Exited && result.ExitCode != nil && (row.ExitCode == nil || *row.ExitCode != *result.ExitCode)
-	if len(chunks) > 0 || processReadDrained(result) || newExit {
-		seq := uint64(0)
-		if afterValue > 0 {
-			seq = uint64(afterValue - 1)
+	if len(result.Chunks) > 0 || drained || newExit {
+		var seq uint64
+		if after := observedSequence(result, nil); after != nil {
+			seq = *after
 		}
-		exitCode := result.ExitCode
-		if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, output, processReadDrained(result), exitCode); err != nil {
+		if err := e.store.RetainProcessOutput(ctx, e.owner, row.ID, seq, processReadOutput(result), drained, result.ExitCode); err != nil {
 			return processUnchanged, err
 		}
 		return processUpdated, nil
