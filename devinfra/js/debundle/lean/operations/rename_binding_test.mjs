@@ -213,6 +213,21 @@ test("a moved initializer keeps the inferred name of its exported arrow", async 
   assert.equal(existsSync(unsafe), false);
 });
 
+test("a shorthand parameter keeps its key when a different module binding is renamed", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-key-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(entry, "const size = 7;\nfunction pack(size) { return { size }; }\nexport { size, pack };\n");
+  writeFileSync(ops, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "size", to: "limit" }]));
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /const limit = 7;/);
+  const { size, pack } = await import(path.join(out, "entry.mjs"));
+  assert.equal(size, 7);
+  assert.deepEqual(pack(11), { size: 11 });
+});
+
 for (const [name, source, rename, reason] of [
   [
     "a function an opaque statement declares",
@@ -234,6 +249,12 @@ for (const [name, source, rename, reason] of [
     "const a = 1; export function f() { const y = 2; return a + y; }",
     { binding: "a", to: "y" },
     /already names/,
+  ],
+  [
+    "a class referring to itself in a shorthand property",
+    "class Item { static wrap() { return { Item }; } } export { Item };",
+    { binding: "Item", to: "Box" },
+    /shorthand/,
   ],
   ["a shorthand property", "const a = 1; export const o = { a };", { binding: "a", to: "b" }, /shorthand/],
   ["an inline export", "export const a = 1;", { binding: "a", to: "b" }, /inline export/],
