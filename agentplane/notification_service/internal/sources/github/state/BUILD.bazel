@@ -9,6 +9,7 @@ go_library(
         "commit.go",
         "completion.go",
         "ingest.go",
+        "lock_metrics.go",
         "mergeability.go",
         "pr.go",
         "reconcile.go",
@@ -37,6 +38,17 @@ go_test(
     embed = [":state"],
     deps = [
         "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk_metric//:metric",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+    ],
+)
+
+go_test(
+    name = "lock_metric_test",
+    srcs = ["lock_metric_test.go"],
+    embed = [":state"],
+    deps = [
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",

@@ -23,7 +23,9 @@ import (
 const githubIngressLock = 0x474854504E
 
 func Lock(ctx context.Context, tx transaction.Tx) error {
+	started := time.Now()
 	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock)
+	recordLockWait(ctx, time.Since(started), err)
 	return err
 }
 
