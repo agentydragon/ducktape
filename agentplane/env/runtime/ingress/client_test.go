@@ -167,7 +167,7 @@ func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, 
 	}
 }
 
-func (s *testIngress) accept(t *testing.T, ctx context.Context, tail, committed uint64) *pushCall {
+func (s *testIngress) accept(t *testing.T, ctx context.Context, tail uint64) *pushCall {
 	t.Helper()
 	call := await(t, ctx, s.calls, "journal push")
 	t.Cleanup(func() { close(call.finish) })
@@ -178,7 +178,6 @@ func (s *testIngress) accept(t *testing.T, ctx context.Context, tail, committed 
 	if announce := frame.GetAnnounce(); announce.GetSessionId() != testSessionID || announce.GetLastCursor() != tail {
 		t.Fatalf("first frame = %v, want announcement of %q at %d", frame, testSessionID, tail)
 	}
-	call.acknowledge(t, committed, false)
 	return call
 }
 
@@ -220,6 +219,11 @@ func (c *pushCall) expectSeal(t *testing.T, cursor uint64) {
 	if seal := frame.GetSealed(); seal == nil || seal.GetCursor() != cursor || seal.GetIncarnationUid() != testIncarnation {
 		t.Fatalf("journal frame = %v, want seal at %d for %q", frame, cursor, testIncarnation)
 	}
+}
+
+func (c *pushCall) confirmSeal(t *testing.T, cursor uint64) {
+	t.Helper()
+	c.expectSeal(t, cursor)
 	c.acknowledge(t, cursor, true)
 	c.finish <- nil
 }
@@ -255,7 +259,8 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 	}
 
 	delivered := deliverAsync(ctx, client, source)
-	first := service.accept(t, ctx, 3, 1)
+	first := service.accept(t, ctx, 3)
+	first.acknowledge(t, 1, false)
 	checkEntry(t, first.receive(t), entries[1])
 	store.waitForUnsealedCursor(t, ctx, source.ID, 1)
 	first.finish <- status.Error(codes.Unavailable, "history replica restarted")
@@ -267,7 +272,8 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(continueAnnounce)
-	second := service.accept(t, ctx, 4, 1)
+	second := service.accept(t, ctx, 4)
+	second.acknowledge(t, 1, false)
 	second.expectEntries(t, append(entries[1:], newEntry))
 	second.acknowledge(t, 4, false)
 	store.waitForUnsealedCursor(t, ctx, source.ID, 4)
@@ -285,13 +291,60 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 	second.finish <- second.Context().Err()
 }
 
+func TestDeliverRecoversLostSealAcknowledgement(t *testing.T) {
+	source, store, entries := newTestSource(t, 1)
+	if cursor, err := source.Journal.Seal(t.Context(), testIncarnation); err != nil || cursor != 1 {
+		t.Fatalf("journal seal = cursor %d, err %v", cursor, err)
+	}
+	client, service := store.connect(t)
+	ctx, cancel := deliveryContext(t, 8*time.Second)
+	defer cancel()
+	delivered := deliverAsync(ctx, client, source)
+
+	first := service.accept(t, ctx, 1)
+	first.acknowledge(t, 0, false)
+	first.expectEntries(t, entries)
+	first.expectSeal(t, 1)
+	first.finish <- status.Error(codes.Unavailable, "lost response after committing seal")
+
+	retry := service.accept(t, ctx, 1)
+	store.checkAcknowledgement(t, source.ID, 0, false)
+	retry.acknowledge(t, 1, true)
+	if err := await(t, ctx, delivered, "delivery with a previously committed seal"); err != nil || ctx.Err() != nil {
+		t.Fatalf("seal recovery = %v, context = %v", err, ctx.Err())
+	}
+	store.checkAcknowledgement(t, source.ID, 1, true)
+	if frame, err := retry.Recv(); err == nil {
+		t.Fatalf("replayed frame after seal confirmation: %v", frame)
+	}
+	retry.finish <- nil
+}
+
+func TestIngressRejectsInitialCursorBeyondLocalJournal(t *testing.T) {
+	source, store, _ := newTestSource(t, 1)
+	client, service := store.connect(t)
+	ctx, cancel := deliveryContext(t, 5*time.Second)
+	defer cancel()
+	delivered := pushOnceAsync(ctx, client, source)
+	call := service.accept(t, ctx, 1)
+	call.acknowledge(t, 2, false)
+	call.finish <- nil
+	if err := await(t, ctx, delivered, "cursor beyond journal"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("initial cursor beyond journal = %v, want FailedPrecondition", err)
+	}
+	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack != nil {
+		t.Fatalf("stored acknowledgement = %+v, err %v, want no record", ack, err)
+	}
+}
+
 func TestIngressRejectsAcknowledgementBeyondSentCursor(t *testing.T) {
 	source, store, entries := newTestSource(t, inFlightLimit+6)
 	client, service := store.connect(t)
 	ctx, cancel := deliveryContext(t, 8*time.Second)
 	defer cancel()
 	delivered := pushOnceAsync(ctx, client, source)
-	call := service.accept(t, ctx, uint64(len(entries)), 0)
+	call := service.accept(t, ctx, uint64(len(entries)))
+	call.acknowledge(t, 0, false)
 	call.expectEntries(t, entries[:inFlightLimit])
 	call.acknowledge(t, inFlightLimit+1, false)
 	call.finish <- nil
@@ -312,7 +365,8 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	ctx, cancel := deliveryContext(t, 10*time.Second)
 	defer cancel()
 	delivered := pushOnceAsync(ctx, client, source)
-	call := service.accept(t, ctx, tail, 0)
+	call := service.accept(t, ctx, tail)
+	call.acknowledge(t, 0, false)
 	call.expectEntries(t, entries[:inFlightLimit])
 
 	// Keep the same receive pending across the acknowledgement. An early
@@ -342,7 +396,7 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	}
 	checkEntry(t, got.frame, entries[inFlightLimit])
 	call.expectEntries(t, entries[inFlightLimit+1:])
-	call.expectSeal(t, tail)
+	call.confirmSeal(t, tail)
 	if err := await(t, ctx, delivered, "sealed push"); err != nil {
 		t.Fatalf("push failed: %v", err)
 	}
@@ -363,7 +417,8 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 			ctx, cancel := deliveryContext(t, 5*time.Second)
 			defer cancel()
 			delivered := pushOnceAsync(ctx, client, source)
-			call := service.accept(t, ctx, 0, 0)
+			call := service.accept(t, ctx, 0)
+			call.acknowledge(t, 0, false)
 			store.waitForUnsealedCursor(t, ctx, source.ID, 0)
 
 			var tail uint64
@@ -382,7 +437,7 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 			if cursor, err := source.Journal.Seal(ctx, testIncarnation); err != nil || cursor != tail {
 				t.Fatalf("journal seal = cursor %d, err %v, want %d", cursor, err, tail)
 			}
-			call.expectSeal(t, tail)
+			call.confirmSeal(t, tail)
 			if err := await(t, ctx, delivered, "sealed push"); err != nil {
 				t.Fatalf("push failed: %v", err)
 			}
@@ -401,7 +456,8 @@ func TestJournalReadFailureStopsDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	delivered := deliverAsync(ctx, client, source)
-	call := service.accept(t, ctx, 0, 0)
+	call := service.accept(t, ctx, 0)
+	call.acknowledge(t, 0, false)
 	err := await(t, ctx, delivered, "local journal failure")
 	var local *localError
 	if !errors.As(err, &local) || ctx.Err() != nil {
