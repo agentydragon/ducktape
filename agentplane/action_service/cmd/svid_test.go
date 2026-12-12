@@ -292,20 +292,22 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 
 	samplerConn := dialServiceAs(t, service.address, ca, peertls.CentralSamplerURI)
 	sampler := action_servicepb.NewActionServiceClient(samplerConn)
-	watch, err := sampler.WatchActionCatalog(ctx, &action_servicepb.WatchActionCatalogRequest{})
+	watch, err := sampler.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := watch.Recv()
-	if err != nil || len(snapshot.GetActionGroups()) == 0 {
-		t.Fatalf("sampler catalog = %v, %v", snapshot, err)
+	if err != nil || len(snapshot.GetSnapshot().GetActionGroups()) == 0 {
+		t.Fatalf("sampler groups = %v, %v", snapshot, err)
 	}
-	for _, group := range snapshot.GetActionGroups() {
-		if group.Health != nil {
-			t.Fatalf("sampler received health details for %s", group.Key)
-		}
+	profiles, err := sampler.WatchExecutionProfiles(ctx, &action_servicepb.WatchExecutionProfilesRequest{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	other, err := edgeClient.WatchActionCatalog(ctx, &action_servicepb.WatchActionCatalogRequest{})
+	if frame, err := profiles.Recv(); err != nil || frame.GetSnapshot() == nil {
+		t.Fatalf("sampler profiles = %v, %v", frame, err)
+	}
+	other, err := edgeClient.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

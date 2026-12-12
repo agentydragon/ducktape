@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -191,9 +192,9 @@ func TestTheHTTPFacadeServesTheCatalogReads(t *testing.T) {
 
 type groupStream = grpc.ServerStreamingClient[action_servicepb.WatchActionGroupsResponse]
 
-func (s *served) watchGroups(t *testing.T, ctx context.Context) groupStream {
+func (s *served) watchMCPGroups(t *testing.T, ctx context.Context) groupStream {
 	t.Helper()
-	stream, err := s.client.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
+	stream, err := s.client.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{ExecutorKinds: []action_servicepb.ExecutorKind{action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +236,8 @@ func wantGroupUpsert(t *testing.T, what string, stream groupStream, want *action
 func TestAGroupWatchSendsTheMCPGroupsThenEachChangeItsPrincipalSees(t *testing.T) {
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
-	workload := s.watchGroups(t, as(t, callerCertificate))
-	operator := s.watchGroups(t, as(t, s.operatorToken))
+	workload := s.watchMCPGroups(t, as(t, callerCertificate))
+	operator := s.watchMCPGroups(t, as(t, s.operatorToken))
 	// The MCP groups as ListActionGroups shows them; the sandbox group is not streamed.
 	mcpGroups := testCatalogViews(t, nil)[:2]
 	for name, stream := range map[string]groupStream{"the workload's": workload, "the operator's": operator} {
@@ -269,7 +270,7 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 	s := serveWith(t, newCatalog(t, testCatalog))
 	ctx, cancel := context.WithTimeout(as(t, callerCertificate), holdDeadline)
 	defer cancel()
-	stream := s.watchGroups(t, ctx)
+	stream := s.watchMCPGroups(t, ctx)
 	groupSnapshot(t, stream)
 	wantEnd(t, "a watch with nothing more to send", stream, codes.DeadlineExceeded)
 }
@@ -295,7 +296,7 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	}
 
 	s := serveWith(t, newCatalog(t, string(full)))
-	chunks := groupSnapshot(t, s.watchGroups(t, as(t, s.operatorToken)))
+	chunks := groupSnapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken)))
 	var got []string
 	for _, chunk := range chunks {
 		for _, group := range chunk {
@@ -308,7 +309,7 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 
 	// A catalog without MCP groups completes its snapshot alone.
 	s = serveWith(t, newCatalog(t, string(empty)))
-	if chunks := groupSnapshot(t, s.watchGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
+	if chunks := groupSnapshot(t, s.watchMCPGroups(t, as(t, s.operatorToken))); len(chunks) != 0 {
 		t.Errorf("the snapshot of no MCP group: %v", chunks)
 	}
 }
@@ -316,14 +317,14 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T) {
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
-	refused := s.watchGroups(t, as(t, otherCertificate))
+	refused := s.watchMCPGroups(t, as(t, otherCertificate))
 	groupSnapshot(t, refused)
 	s.revokeCertificate(t, otherCertificate)
 	// A change is not sent once the bearer is refused.
 	groups.Update("test-mcp", func(group *catalog.Group) { group.Available = false })
 	wantEnd(t, "a revoked credential's watch", refused, codes.Unauthenticated)
 
-	renewed := s.watchGroups(t, as(t, callerCertificate))
+	renewed := s.watchMCPGroups(t, as(t, callerCertificate))
 	groupSnapshot(t, renewed)
 	s.gate.Drain()
 	if frame, err := renewed.Recv(); err != nil || frame.GetReconnectRequired() == nil {
@@ -332,31 +333,38 @@ func TestAGroupWatchRenewsOnDrainAndEndsOnceItsCredentialIsRevoked(t *testing.T)
 	wantEnd(t, "the watch after reconnect_required", renewed, codes.OK)
 }
 
-func TestActionCatalogWatchIncludesBuiltinsAndWithdrawsUnavailableTools(t *testing.T) {
+func TestGroupWatchDefaultsToAllKindsAndComparesSelectedFields(t *testing.T) {
 	groups := newCatalog(t, testCatalog)
 	s := serveWith(t, groups)
-	stream, err := s.client.WatchActionCatalog(as(t, callerCertificate), &action_servicepb.WatchActionCatalogRequest{})
+	stream, err := s.client.WatchActionGroups(as(t, callerCertificate), &action_servicepb.WatchActionGroupsRequest{
+		FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"available"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := testCatalogViews(t, nil)
-	for _, group := range want {
-		group.Health = nil
+	chunks := groupSnapshot(t, stream)
+	want := []*action_servicepb.ActionGroup{{Key: "test-mcp", Available: true}, {Key: "test-offline"}, {Key: "test-sandbox", Available: true}}
+	if len(chunks) != 1 || !equalGroups(chunks[0], want) {
+		t.Fatalf("projected groups = %v", chunks)
 	}
-	first, err := stream.Recv()
-	if err != nil || !equalGroups(first.GetActionGroups(), want) {
-		t.Fatalf("initial catalog = %v, %v", first, err)
-	}
+	groups.Update("test-mcp", func(group *catalog.Group) { group.Health = offlineHealth("ignored") })
 	groups.Update("test-sandbox", func(group *catalog.Group) { group.Available = false })
-	for _, group := range want {
-		if group.Key == "test-sandbox" {
-			group.Available = false
-			group.Actions = nil
-			group.DirectTools = nil
+	wantGroupUpsert(t, "built-in withdrawal", stream, &action_servicepb.ActionGroup{Key: "test-sandbox"})
+}
+
+func TestGroupWatchRejectsInvalidSelectors(t *testing.T) {
+	s := serveWith(t, newCatalog(t, testCatalog))
+	for _, request := range []*action_servicepb.WatchActionGroupsRequest{
+		{ExecutorKinds: []action_servicepb.ExecutorKind{0}},
+		{ExecutorKinds: []action_servicepb.ExecutorKind{999}},
+		{FieldMask: &fieldmaskpb.FieldMask{}},
+		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"actions.name"}}},
+		{FieldMask: &fieldmaskpb.FieldMask{Paths: []string{"unknown"}}},
+	} {
+		stream, err := s.client.WatchActionGroups(as(t, callerCertificate), request)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	next, err := stream.Recv()
-	if err != nil || !equalGroups(next.GetActionGroups(), want) {
-		t.Fatalf("updated catalog = %v, %v", next, err)
+		wantEnd(t, "invalid selector", stream, codes.InvalidArgument)
 	}
 }

@@ -69,7 +69,7 @@ const (
 )
 
 var methodPolicies = map[string]methodPolicy{
-	action_servicepb.ActionService_WatchActionCatalog_FullMethodName:                          methodServiceReaderAction,
+	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
 	action_servicepb.ActionService_ListActionRequestHistory_FullMethodName:                    methodServiceReaderAction,
@@ -290,7 +290,7 @@ func (g *Gate) authenticateAction(method string, serviceReader bool) func(contex
 			delegated = delegated || strings.HasPrefix(value, auth.DelegatedScheme+" ")
 		}
 		if !delegated {
-			if method == action_servicepb.ActionService_WatchActionCatalog_FullMethodName {
+			if method == action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName || method == action_servicepb.ActionService_WatchActionGroups_FullMethodName {
 				if id, err := peertls.PeerIdentity(ctx); err == nil && id == peertls.CentralSamplerURI {
 					return g.authenticateSamplerCatalog(ctx)
 				}

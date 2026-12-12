@@ -384,7 +384,7 @@ func actionConnectionDelegation(
 		action_servicepb.ActionService_ListActionRequestEvents_FullMethodName,
 		action_servicepb.ActionService_ListActionGroups_FullMethodName,
 		action_servicepb.ActionService_WatchActionGroups_FullMethodName,
-		action_servicepb.ActionService_WatchActionCatalog_FullMethodName,
+		action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName,
 		action_servicepb.ActionService_GetAction_FullMethodName,
 		action_servicepb.ActionService_ListExecutionProfiles_FullMethodName,
 		action_servicepb.ActionService_GetExecutionProfile_FullMethodName,

@@ -287,12 +287,12 @@ export function followActionRequests(handlers: {
   });
 }
 
-export function followActionGroups(handlers: {
+export function followMcpActionGroups(handlers: {
   onOpen: () => void;
   onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
+  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`, {
     ...handlers,
     onFrame: (result) => {
       const message = fromJson(WatchActionGroupsResponseSchema, result);

@@ -649,9 +649,16 @@ The operator-only `/v1/operator/mcp-servers:watch` follows committed linkage/tok
 every replica, and sends an `upsert` when a linked token expires without a write. The watch starts
 with bounded `snapshot` chunks and `snapshot_complete`, then sends `upsert` frames as rows change.
 The service rechecks authorization before every frame and ends at bearer expiry or with
-`reconnect_required`. `/v1/operator/action-groups:watch` follows the local MCP supervisor's
-catalog/health transitions; health is replica-local, not an invented cluster aggregate. The app
-follows these facade watches independently and joins their latest snapshots by group key/server ID
+`reconnect_required`.
+
+`WatchActionGroups` includes every executor kind by default. The MCP tab selects
+`/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP` for replica-local health.
+An optional field mask selects fields relative to each group. The key always survives.
+Only changes to the authorized projection trigger upserts. `WatchExecutionProfiles`
+sends a complete snapshot on connect and renews on drain. Profile configuration is static
+per replica. Its optional mask always retains the profile ID.
+The app
+follows the MCP linkage and group watches independently and joins their latest snapshots by group key/server ID
 rather than coupling their change rates.
 
 The optional `web_push` configuration enables browser subscription storage and background delivery:

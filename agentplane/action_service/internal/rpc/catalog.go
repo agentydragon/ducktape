@@ -11,11 +11,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/mennanov/fmutils"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -148,9 +150,31 @@ func (s *Service) GetExecutionProfile(_ context.Context, request *action_service
 	return &action_servicepb.GetExecutionProfileResponse{ExecutionProfile: profile.Proto()}, nil
 }
 
-// WatchActionGroups sends the MCP groups, then an upsert of each whose view changes. A change to what the caller does
-// not see, such as a workload's view of McpHealth.detail, sends nothing.
-func (s *Service) WatchActionGroups(_ *action_servicepb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse]) error {
+// catalogMask applies after authorization and before comparing watched views.
+func catalogMask(requested *fieldmaskpb.FieldMask, resource proto.Message, key string) (fmutils.NestedMask, error) {
+	if requested == nil {
+		return nil, nil
+	}
+	mask := proto.CloneOf(requested)
+	if len(mask.Paths) == 0 || !mask.IsValid(resource) {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid field_mask for %s: %q", resource.ProtoReflect().Descriptor().Name(), mask.Paths)
+	}
+	mask.Paths = append(mask.Paths, key)
+	mask.Normalize()
+	return fmutils.NestedMaskFromPaths(mask.Paths), nil
+}
+
+func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse]) error {
+	kinds := request.GetExecutorKinds()
+	for _, kind := range kinds {
+		if _, known := action_servicepb.ExecutorKind_name[int32(kind)]; !known || kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_UNSPECIFIED {
+			return status.Errorf(codes.InvalidArgument, "invalid executor kind %d", kind)
+		}
+	}
+	mask, err := catalogMask(request.GetFieldMask(), &action_servicepb.ActionGroup{}, "key")
+	if err != nil {
+		return err
+	}
 	ctx := stream.Context()
 	writeCtx, stopWrites := watchWriteContext(ctx, s.gate)
 	defer stopWrites()
@@ -163,19 +187,24 @@ func (s *Service) WatchActionGroups(_ *action_servicepb.WatchActionGroupsRequest
 		if err != nil {
 			return err
 		}
-		mcp := slices.DeleteFunc(views, func(view *action_servicepb.ActionGroup) bool {
-			return view.GetExecutorKind() != action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP
+		views = slices.DeleteFunc(views, func(view *action_servicepb.ActionGroup) bool {
+			return len(kinds) != 0 && !slices.Contains(kinds, view.GetExecutorKind())
 		})
+		if mask != nil {
+			for _, view := range views {
+				mask.Filter(view)
+			}
+		}
 		if shown == nil {
-			if err := s.sendGroupSnapshot(ctx, writeCtx, stream, mcp); err != nil {
+			if err := s.sendGroupSnapshot(ctx, writeCtx, stream, views); err != nil {
 				return err
 			}
-			shown = make(map[string]*action_servicepb.ActionGroup, len(mcp))
-			for _, view := range mcp {
+			shown = make(map[string]*action_servicepb.ActionGroup, len(views))
+			for _, view := range views {
 				shown[view.GetKey()] = view
 			}
 		} else {
-			for _, view := range mcp {
+			for _, view := range views {
 				if proto.Equal(shown[view.GetKey()], view) {
 					continue
 				}
@@ -213,34 +242,34 @@ func (s *Service) sendGroupSnapshot(ctx, writeCtx context.Context, stream grpc.S
 	})
 }
 
-// WatchActionCatalog assumes all Session identities see the same tool definitions.
-// If visibility becomes caller-specific, scope both this stream and the sampler cache accordingly.
-func (s *Service) WatchActionCatalog(_ *action_servicepb.WatchActionCatalogRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionCatalogResponse]) error {
+func (s *Service) WatchExecutionProfiles(request *action_servicepb.WatchExecutionProfilesRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchExecutionProfilesResponse]) error {
+	mask, err := catalogMask(request.GetFieldMask(), &action_servicepb.ExecutionProfile{}, "id")
+	if err != nil {
+		return err
+	}
 	ctx := stream.Context()
 	writeCtx, stopWrites := watchWriteContext(ctx, s.gate)
 	defer stopWrites()
-	var previous *action_servicepb.WatchActionCatalogResponse
-	for {
-		changed := s.catalog.Changed()
-		groups, err := groupViews(s.catalog, false)
-		if err != nil {
-			return err
-		}
-		for _, group := range groups {
-			group.Health = nil
-		}
-		snapshot := &action_servicepb.WatchActionCatalogResponse{ActionGroups: groups}
-		for _, profile := range s.catalog.Profiles() {
-			snapshot.ExecutionProfiles = append(snapshot.ExecutionProfiles, profile.Proto())
-		}
-		if !proto.Equal(previous, snapshot) {
-			if err := send(ctx, writeCtx, s.gate, stream, snapshot); err != nil {
-				return err
-			}
-			previous = snapshot
-		}
-		if err := (follower{gate: s.gate, updates: changed}).changed(ctx); err != nil {
-			return err
+	snapshot, err := s.ListExecutionProfiles(ctx, &action_servicepb.ListExecutionProfilesRequest{})
+	if err != nil {
+		return err
+	}
+	if mask != nil {
+		for _, profile := range snapshot.ExecutionProfiles {
+			mask.Filter(profile)
 		}
 	}
+	if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchExecutionProfilesResponse{
+		Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: snapshot},
+	}); err != nil {
+		return err
+	}
+	// Profiles only change on a service roll. Keep checking authorization until renewal.
+	err = (follower{gate: s.gate}).changed(ctx)
+	if errors.Is(err, grpcgate.ErrDraining) {
+		return send(ctx, ctx, s.gate, stream, &action_servicepb.WatchExecutionProfilesResponse{
+			Frame: &action_servicepb.WatchExecutionProfilesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+		})
+	}
+	return err
 }

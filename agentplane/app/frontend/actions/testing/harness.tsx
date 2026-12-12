@@ -47,7 +47,7 @@ import {
 
 export const DECISION_NOTE = "test decision note";
 export const ACTION_REQUEST_WATCH = "/upstream/actions/v1/action-requests:watch?state=ACTION_STATE_DECISION_PENDING";
-export const ACTION_GROUP_WATCH = "/upstream/actions/v1/action-groups:watch";
+export const ACTION_GROUP_WATCH = "/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP";
 export const MCP_LINKAGE_WATCH = "/upstream/actions/v1/operator/mcp-servers:watch";
 
 function stateName(state: ActionState): string {
