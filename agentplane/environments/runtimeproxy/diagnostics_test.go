@@ -46,7 +46,7 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "diagnostic-boot", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
-	expected := proto.Clone(snapshot).(*sessionpb.EnvironmentRuntimeStatus)
+	expected := proto.CloneOf(snapshot)
 	legacyRow := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "legacy-session")
 	legacyRow = protowire.AppendVarint(protowire.AppendTag(legacyRow, 7, protowire.VarintType), 1)
 	// An old Runtime still returns field 2 after Environments contracts its descriptor.

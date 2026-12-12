@@ -83,7 +83,12 @@ class Notifications(Construct):
         self.dispatcher = dispatcher
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
-        variables = {"AGENTPLANE_NOTIFICATIONS_DATABASE_URL": database_url, **(container_env or {})}
+        variables = {
+            "AGENTPLANE_NOTIFICATIONS_DATABASE_URL": database_url,
+            "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+            "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
+            **(container_env or {}),
+        }
         github = env.notifications_github
         health = TlsGrpcHealth(
             port=endpoint.pod_port,
@@ -167,6 +172,6 @@ class Notifications(Construct):
                 self.actions.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
-                database.egress(env.namespace),
+                database.egress(env),
             ],
         )

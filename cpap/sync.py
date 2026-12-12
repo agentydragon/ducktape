@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync all files from an ez Share WiFi SD card into the cpap-data Forgejo repo.
+"""Sync all files from an ez Share WiFi SD card into the cpap-data GitLab repo.
 
 Partial-clones the repo, walks the card's HTTP file index, downloads anything new or
 changed into the worktree, then commits + pushes. The machine running it must already

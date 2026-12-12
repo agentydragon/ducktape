@@ -35,12 +35,12 @@ from agentplane.proto import event_pb2
 from agentplane.sampler.settings import ActionsConfig, Settings
 from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
 from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import bind_http_server
 from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
@@ -80,7 +80,7 @@ async def action_fixture(
 
         def database() -> str:
             url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names))
-            return render_postgresql_url(url, "postgresql", query={"sslmode": "disable"})
+            return go_postgres_url(url)
 
         policy = await stack.enter_async_context(
             policy_controller(
@@ -142,12 +142,12 @@ async def action_fixture(
         operator_creds = grpc.ssl_channel_credentials(
             ca.cert_pem, operator_key.read_bytes(), operator_cert.read_bytes()
         )
-        with listen_tcp() as reservation:
-            port = reservation.port
-        target = f"localhost:{port}"
+        bound = stack.enter_context(listen_tcp())
+        fd = bound.socket.fileno()
+        target = f"localhost:{bound.port}"
         settings = actions_settings.Settings(
             rpc=Listener(
-                listen_address=target,
+                listen_address=f"fd:{fd}",
                 tls=listener.TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -177,10 +177,12 @@ async def action_fixture(
                 Runfiles.CreateOrRaise().root() / "ducktape/agentplane/action_service/cmd/actions_/actions",
                 env={settings.config_file_env: str(config), settings.database_url_env: database()},
                 stderr=undeclared_outputs_dir() / "actions.log",
-                readiness=GrpcHealth(port, operator_creds),
+                readiness=GrpcHealth(bound.port, operator_creds),
                 grace_s=10,
+                pass_fds=(fd,),
             )
         )
+        bound.socket.close()
         channel = await stack.enter_async_context(grpc.aio.secure_channel(target, operator_creds))
         reader = actions_rpc.ActionServiceStub(channel)
         async with asyncio.timeout(15):

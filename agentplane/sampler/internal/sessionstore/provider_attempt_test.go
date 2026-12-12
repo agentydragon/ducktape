@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
-	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -184,6 +184,78 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 	}
 }
 
+func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.API != protocol.APIStyleResponses || state.Stopped || state.Pending != nil ||
+		state.Current != nil || state.Frontier != nil || state.LiveCellsPresent || state.LiveCellGenerationMismatch {
+		t.Fatalf("empty advance state=%+v err=%v", state, err)
+	}
+
+	if err := store.CellResult(t.Context(), owner, "advance-live-cell", executionstate.CellLive); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || !state.LiveCellsPresent || state.CheckLiveCells(false) == nil {
+		t.Fatalf("unavailable live cell state=%+v err=%v", state, err)
+	}
+	if err := state.CheckLiveCells(true); err != nil {
+		t.Fatalf("available same-generation cell state=%+v err=%v", state, err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_cell SET generation=$3 WHERE id=$1 AND conversation_id=$2`,
+		"advance-live-cell", owner.ConversationID, owner.Generation+1); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || !state.LiveCellsPresent || !state.LiveCellGenerationMismatch || state.CheckLiveCells(true) == nil {
+		t.Fatalf("old-generation live cell state=%+v err=%v", state, err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `DELETE FROM sampler_cell WHERE id=$1 AND conversation_id=$2`, "advance-live-cell", owner.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+
+	admitProviderCommand(t, store, owner, session.ID, "advance-provider-attempt", false)
+	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
+	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Pending == nil || state.Pending.ID != intentID || state.Current == nil ||
+		state.Current.IntentID != intentID || state.Frontier != nil {
+		t.Fatalf("current provider attempt state=%+v err=%v", state, err)
+	}
+	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
+		Class: ProviderAttemptTransient, Reason: "fixture retry frontier", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Pending != nil || state.Current != nil || state.Frontier == nil ||
+		state.Frontier.IntentID != intentID || !state.Frontier.Retryable || state.Frontier.Ready {
+		t.Fatalf("provider recovery frontier state=%+v err=%v", state, err)
+	}
+	setProviderRetryDueNow(t, store, intentID)
+	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if err != nil || state.Frontier == nil || !state.Frontier.Ready {
+		t.Fatalf("ready provider recovery frontier state=%+v err=%v", state, err)
+	}
+}
+
+func TestProviderAdvanceStateFencesStaleOwner(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	otherSession := openSessionForStore(t, store, "")
+	if _, err := store.ProviderAdvanceState(t.Context(), owner, otherSession.ID); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("foreign Session advance state error=%v, want precondition", err)
+	}
+	expireLease(t, store, session)
+	claim(t, store, session)
+	_, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
+	if !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("stale owner advance state error=%v, want lost ownership", err)
+	}
+}
+
 func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (deadline, now time.Time) {
 	t.Helper()
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_lease_until,clock_timestamp()
@@ -191,6 +263,10 @@ func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (dead
 		t.Fatal(err)
 	}
 	return deadline, now
+}
+
+func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
+	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}})
 }
 
 func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
@@ -291,7 +367,10 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	observation := &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{
 		ItemId: "provider-item", Text: "\xff",
 	}}}
-	if err := evidence.Record(t.Context(), protocol.WireBytes{Bytes: []byte("response bytes")}, true, observation); err == nil || len(observation.GetSourceSequences()) == 0 {
+	if err := evidence.RecordBatch(t.Context(), []protocol.EvidenceRecord{
+		{Payload: protocol.WireBytes{Bytes: []byte("first")}, SemanticProgress: true},
+		{Payload: protocol.WireBytes{Bytes: []byte("response bytes")}, Observations: []*eventpb.Event{observation}},
+	}); err == nil || len(observation.GetSourceSequences()) == 0 {
 		t.Fatalf("want observation append failure after raw append, err=%v sources=%v", err, observation.GetSourceSequences())
 	}
 	if got, _ := readProviderAttemptLease(t, store, intentID); !got.Equal(initialLease) {
@@ -307,6 +386,62 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	}
 	if after.Cursor != before.Cursor || len(events) != 0 {
 		t.Fatalf("failed evidence committed events=%d, cursor before=%d after=%d", len(events), before.Cursor, after.Cursor)
+	}
+}
+
+func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), `
+		CREATE TABLE sampler_test_projection_statements (table_name text PRIMARY KEY, statements integer NOT NULL);
+		INSERT INTO sampler_test_projection_statements VALUES
+			('sampler_intent_source', 0), ('sampler_intent_started_item', 0);
+		CREATE FUNCTION sampler_test_count_projection_statement() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			UPDATE sampler_test_projection_statements
+			SET statements=statements+1 WHERE table_name=TG_TABLE_NAME;
+			RETURN NULL;
+		END $$;
+		CREATE TRIGGER sampler_test_source_projection_statement AFTER INSERT ON sampler_intent_source
+			FOR EACH STATEMENT EXECUTE FUNCTION sampler_test_count_projection_statement();
+		CREATE TRIGGER sampler_test_item_projection_statement AFTER INSERT ON sampler_intent_started_item
+			FOR EACH STATEMENT EXECUTE FUNCTION sampler_test_count_projection_statement();
+	`)
+
+	const itemCount, recordCount = 4, 3
+	records := make([]protocol.EvidenceRecord, recordCount)
+	for i := range records {
+		var observations []*eventpb.Event
+		if i < recordCount-1 {
+			observations = make([]*eventpb.Event, itemCount/2)
+		}
+		for j := range observations {
+			observations[j] = &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+				ItemId: fmt.Sprintf("item-%d-%d", i, j),
+			}}}
+		}
+		records[i] = protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: []byte(fmt.Sprintf("frame-%d", i))}, Observations: observations}
+	}
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records); err != nil {
+		t.Fatal(err)
+	}
+	for table, wantRows := range map[string]int{
+		"sampler_intent_source":       recordCount - 1,
+		"sampler_intent_started_item": itemCount,
+	} {
+		if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM `+table+` WHERE intent_id=$1`, intentID); got != wantRows {
+			t.Errorf("%s rows=%d, want %d", table, got, wantRows)
+		}
+		var statements int
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT statements FROM sampler_test_projection_statements WHERE table_name=$1`, table).Scan(&statements); err != nil {
+			t.Fatal(err)
+		}
+		if statements != 1 {
+			t.Errorf("%s insert statements=%d, want one statement for the evidence batch", table, statements)
+		}
 	}
 }
 
@@ -345,51 +480,6 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
 	if err != nil || frontier == nil || !frontier.Retryable || frontier.Ready || frontier.RetryIn <= 0 || frontier.RetryIn > failure.RetryAfter {
 		t.Fatalf("configured retry frontier=%+v err=%v", frontier, err)
-	}
-}
-
-func TestProviderAttemptMigrationBackfillsUnresolvedIntentWithoutRetryAllowance(t *testing.T) {
-	store, session, owner := claimedSession(t)
-	const commandID = "pre-attempt-schema-command"
-	admitProviderCommand(t, store, owner, session.ID, commandID, false)
-	request, prepare := providerAttemptTestRequest(PendingIntentSampling)
-	intentID, _, err := store.begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	removePostV17SamplerMigrations(t, store.DB())
-	// Recreate the committed v15 baseline shape and reapply all later migrations to the live row.
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_retry_due_idx`)
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_predecessor_idx`)
-	postgres.Exec(t, store.DB(), `DROP INDEX sampler_intent_provider_attempt_step_idx`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_attempt_fields_check`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_previous_fk`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent DROP CONSTRAINT sampler_intent_provider_step_fk`)
-	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_intent
-		DROP COLUMN provider_step_id, DROP COLUMN provider_attempt_no, DROP COLUMN provider_attempt_budget,
-		DROP COLUMN provider_attempt_lease_until, DROP COLUMN provider_retry_not_before,
-		DROP COLUMN previous_provider_intent_id, DROP COLUMN provider_command_id`)
-	postgres.Exec(t, store.DB(), `DELETE FROM central_sampler_goose_version WHERE version_id>=16 AND is_applied`)
-	if err := migrations.Up(t.Context(), store.DB()); err != nil {
-		t.Fatalf("apply provider-attempt migration to old unresolved intent: %v", err)
-	}
-
-	var stepID string
-	var number, budget int
-	var leaseUntil, ownerLease time.Time
-	var migratedCommand sql.NullString
-	var retryAt sql.NullTime
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT i.provider_step_id::text,i.provider_attempt_no,
-		i.provider_attempt_budget,i.provider_attempt_lease_until,i.provider_command_id,i.provider_retry_not_before,c.lease_until
-		FROM sampler_intent i JOIN sampler_conversation c ON c.id=i.conversation_id WHERE i.id=$1`, intentID).
-		Scan(&stepID, &number, &budget, &leaseUntil, &migratedCommand, &retryAt, &ownerLease); err != nil {
-		t.Fatal(err)
-	}
-	if stepID != intentID || number != 1 || budget != 1 || !migratedCommand.Valid || migratedCommand.String != commandID ||
-		leaseUntil.After(ownerLease) || retryAt.Valid {
-		t.Fatalf("backfilled attempt step=%s number=%d budget=%d command=%v lease=%s owner=%s retry=%v",
-			stepID, number, budget, migratedCommand, leaseUntil, ownerLease, retryAt)
 	}
 }
 
@@ -1293,5 +1383,44 @@ func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testin
 		WHERE id=$1 AND result_json::text=$2 AND provider_has_result_status
 		  AND provider_result_status IS NULL AND NOT provider_has_retry_suppression`, intentID, wire); got != 1 {
 		t.Fatal("unknown status lost its presence bit or changed the retained result")
+	}
+}
+
+func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	id, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := ResponseEvidence{Store: store, Owner: owner, IntentID: id, ProgressLease: time.Minute}
+	records := make([]protocol.EvidenceRecord, 100)
+	for i := range records {
+		delta := &eventpb.TextDelta{ItemId: "item", Text: string(rune('a' + i))}
+		records[i] = protocol.EvidenceRecord{
+			Payload: protocol.WireBytes{Bytes: []byte{byte(i)}}, SemanticProgress: i == 50,
+			Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: delta}}},
+		}
+	}
+	if err := sink.RecordBatch(t.Context(), records); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 301)
+	if err != nil || len(entries) != 300 {
+		t.Fatalf("entries=%d err=%v", len(entries), err)
+	}
+	for i, r := range records {
+		raw, progress, delta := entries[3*i], entries[3*i+1], entries[3*i+2]
+		want, _ := json.Marshal(r.Payload)
+		if !bytes.Equal(raw.Event.GetBoundaryRecord().GetPayload(), want) ||
+			progress.Event.GetExecutionProgress() == nil ||
+			delta.Event.GetTextDelta().GetText() != r.Observations[0].GetTextDelta().GetText() ||
+			len(delta.Event.SourceSequences) != 1 || delta.Event.SourceSequences[0] != raw.Cursor ||
+			delta.Cursor != before.Cursor+uint64(3*i+3) {
+			t.Fatalf("record %d: %v %v %v", i, raw, progress, delta)
+		}
 	}
 }

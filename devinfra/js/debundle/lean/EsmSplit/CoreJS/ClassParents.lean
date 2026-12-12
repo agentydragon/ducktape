@@ -41,7 +41,8 @@ theorem getProp_ownData {s : State W} {a : Addr} {o : Obj} {key : String} {v : V
     | succ n => simp [findProp, propertyAt, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
         hFuel, findOnPrototype]
   change getFrom call a (.obj a) key s = _
-  simp only [getFrom, getFromWith, inspectProxyLookup, noProxy, getOrdinaryFromWith, M.bind_apply, hLookup]
+  rw [getFrom_of_noProxy call _ noProxy]
+  simp only [getOrdinaryFromWith, M.bind_apply, hLookup]
   rfl
 
 /-- An own data `prototype` is found at the first lookup step. Heritage evaluation returns its address without

@@ -2,7 +2,8 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
-load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load(":vitest.bzl", "util_vitest_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -134,11 +135,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "json_view_test",
     srcs = ["json_view.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":json_view",
         ":react_test_utils",
@@ -267,22 +266,18 @@ vitest_config(
     setup_files = ["test_setup.js"],
 )
 
-vitest_test(
+util_vitest_test(
     name = "code_block_test",
     srcs = ["code_block.test.ts"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":code_block",
         "//:node_modules/vitest",
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "inline_code_test",
     srcs = ["inline_code.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":code_block",
         ":react_test_utils",
@@ -292,11 +287,9 @@ vitest_test(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "markdown_test",
     srcs = ["markdown.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":markdown",
         ":react_test_utils",
@@ -333,11 +326,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "help_tooltip_test",
     srcs = ["help_tooltip.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":help_tooltip",
         ":react_test_utils",
@@ -387,11 +378,9 @@ ts_library(
     ],
 )
 
-vitest_test(
+util_vitest_test(
     name = "clamped_block_test",
     srcs = ["clamped_block.test.tsx"],
-    config = ":vitest_config",
-    tsconfig = ":tsconfig",
     deps = [
         ":clamped_block",
         ":react_test_utils",

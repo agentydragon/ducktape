@@ -82,6 +82,7 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 
 ## Further reading
 
+- [Proof glossary: source IDs, linked schedules and frames](docs/proof_glossary.md)
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
 - [Structural checker commands and Node comparisons](experiments/README.md)
 - [Historical scale measurements](experiments/README.md#5-how-far-does-the-check-scale)

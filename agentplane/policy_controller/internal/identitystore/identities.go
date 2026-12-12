@@ -216,33 +216,16 @@ func (s *Store) Snapshot(ctx context.Context, held []uuid.UUID) (Snapshot, error
 		if err := live.Err(); err != nil {
 			return fmt.Errorf("read Identities: %w", err)
 		}
-		snapshot.Deleted = map[uuid.UUID]int64{}
 		if len(held) == 0 {
+			snapshot.Deleted = map[uuid.UUID]int64{}
 			return nil
 		}
-		held := pq.Array(uuidStrings(held))
-		deleted, err := tx.QueryContext(ctx, `SELECT uid, revision FROM identity WHERE deleted_at IS NOT NULL AND uid = ANY($1::uuid[])`, held)
+		snapshot.Deleted, err = postgres.QueryVersions(ctx, tx,
+			`SELECT uid, revision FROM identity WHERE deleted_at IS NOT NULL AND uid = ANY($1::uuid[])`, pq.Array(held))
 		if err != nil {
 			return fmt.Errorf("read deleted Identities: %w", err)
 		}
-		defer deleted.Close()
-		for deleted.Next() {
-			var uid uuid.UUID
-			var revision int64
-			if err := deleted.Scan(&uid, &revision); err != nil {
-				return fmt.Errorf("read deleted Identity: %w", err)
-			}
-			snapshot.Deleted[uid] = revision
-		}
-		return deleted.Err()
+		return nil
 	})
 	return snapshot, err
-}
-
-func uuidStrings(uids []uuid.UUID) []string {
-	out := make([]string, len(uids))
-	for i, uid := range uids {
-		out[i] = uid.String()
-	}
-	return out
 }

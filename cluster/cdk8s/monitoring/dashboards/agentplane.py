@@ -1,0 +1,233 @@
+"""Agentplane staging sampler latency and service health."""
+
+from grafana_foundation_sdk.builders import stat
+from grafana_foundation_sdk.builders.common import ReduceDataOptions, VizLegendOptions
+from grafana_foundation_sdk.builders.dashboard import Dashboard
+from grafana_foundation_sdk.models import common, dashboard
+
+from cluster.cdk8s.monitoring.dashboards.foundation import line_panel, mimir, mimir_query
+
+_JOB = 'job="agentplane/central-sampler"'
+_NS = 'namespace="agentplane-staging"'
+_SERVICES = "central-sampler|actions|history-service|llm-ingress|app"
+_CONTAINERS = f'{_NS},container=~"{_SERVICES}"'
+_PENDING = f"sampler_pending_provider_events{{{_JOB}}}"
+_AGE = f"sampler_oldest_unpersisted_event_age_seconds{{{_JOB}}}"
+_AVAILABLE = f'kube_deployment_status_replicas_available{{{_NS},deployment="central-sampler"}}'
+
+
+def _quantile(metric: str, q: float = 0.95, *, group: str = "", filters: str = "") -> str:
+    labels = f"le, {group}" if group else "le"
+    buckets = f"sampler_{metric}_seconds_bucket{{{_JOB}{filters}}}"
+    return f"histogram_quantile({q}, sum by ({labels}) (rate({buckets}[5m])))"
+
+
+def build_dashboard() -> dashboard.Dashboard:
+    result = (
+        Dashboard("Agentplane • Sampler and services")
+        .uid("agentplane")
+        .description(
+            "Agentplane staging. Follow provider events from the network read through persistence and tool dispatch."
+        )
+        .tags(["agentplane", "staging", "inference"])
+        .refresh("30s")
+        .time("now-1h", "now")
+        .version(1)
+    )
+    for index, (title, expr, unit, description) in enumerate(
+        [
+            ("Available sampler replicas", f"max({_AVAILABLE})", "short", "Kubernetes deployment availability."),
+            (
+                "Sampler exporters",
+                f"count({_PENDING}) or vector(0)",
+                "short",
+                "Instances reporting the pending gauge. Zero means no sampler telemetry. Old instances can linger after rollouts.",
+            ),
+            (
+                "Events awaiting commit",
+                f"sum({_PENDING})",
+                "short",
+                "Complete SSE frames in memory across all reporting replicas.",
+            ),
+            (
+                "Oldest uncommitted event",
+                f"max({_AGE})",
+                "s",
+                "Age since the read containing the frame delimiter. Excludes unread bytes and partial frames.",
+            ),
+        ]
+    ):
+        result.with_panel(
+            stat.Panel()
+            .color_mode(common.BigValueColorMode.NONE)
+            .id(index + 1)
+            .title(title)
+            .description(description)
+            .datasource(mimir())
+            .grid_pos(dashboard.GridPos(h=4, w=6, x=index * 6, y=0))
+            .unit(unit)
+            .reduce_options(ReduceDataOptions().calcs(["lastNotNull"]).fields("").values(False))
+            .with_target(mimir_query(expr, "").instant())
+        )
+
+    def chart(number: int, title: str, unit: str, description: str, *queries: tuple[str, str]) -> None:
+        panel = (
+            line_panel()
+            .id(number + 5)
+            .title(title)
+            .description(description)
+            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (number % 2), y=4 + 8 * (number // 2)))
+            .unit(unit)
+            .min(0)
+            .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
+        )
+        for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
+            panel.with_target(mimir_query(expr, legend, ref))
+        result.with_panel(panel)
+
+    chart(
+        0,
+        "Generation and completion lag · p95",
+        "s",
+        "Responses only. Provider generation versus time from provider completion to local parsing. Clock skew and transport buffering affect lag. Five-minute windows.",
+        (_quantile("provider_generation"), "Provider generation"),
+        (_quantile("provider_completion_lag"), "Completion lag"),
+    )
+    chart(
+        1,
+        "Wire to durable projection",
+        "s",
+        "Final byte read to committed observation. Includes processing earlier events from the same read. Five-minute windows.",
+        (_quantile("wire_to_projection", 0.5), "Median"),
+        (_quantile("wire_to_projection"), "p95"),
+    )
+    chart(
+        2,
+        "Stream throughput",
+        "suffix: events/s",
+        "Five-minute rates. A failed stream can leave fewer committed than received events.",
+        (f"sum by (stage) (rate(sampler_provider_events_total{{{_JOB}}}[5m]))", "{{stage}}"),
+    )
+    chart(
+        3,
+        "Buffered events",
+        "short",
+        "Complete events still awaiting persistence. Short bursts between exports can be missed.",
+        (f"sum({_PENDING})", "Pending"),
+    )
+    chart(
+        4,
+        "Age of buffered events",
+        "s",
+        "Maximum age across reporting instances. A growing age indicates the reader has complete frames it has yet to commit.",
+        (f"max({_AGE})", "Age"),
+    )
+
+    chart(
+        5,
+        "Evidence per transaction",
+        "suffix: payloads",
+        "Mean payloads per successful transaction over five minutes. Raw reads and HTTP headers each count as one.",
+        (
+            f"sum(rate(sampler_evidence_batch_size_sum{{{_JOB}}}[5m])) / sum(rate(sampler_evidence_batch_size_count{{{_JOB}}}[5m]))",
+            "Mean batch size",
+        ),
+    )
+    chart(
+        6,
+        "Evidence transaction time",
+        "s",
+        "Successful evidence writes including transaction setup and commit. Five-minute windows.",
+        *[
+            (_quantile("evidence_transaction", q, filters=',outcome="ok"'), name)
+            for q, name in [(0.5, "Median"), (0.95, "p95")]
+        ],
+    )
+    chart(
+        7,
+        "Persistence phases · p95",
+        "s",
+        "Five-minute percentiles. Journal sealing overlaps append and covers all journal writes. Do not add phase percentiles.",
+        (_quantile("evidence_phase", group="phase"), "{{phase}}"),
+    )
+    chart(
+        8,
+        "Tool dispatch and resampling · p95",
+        "s",
+        "From recording a result to recording the next opposite dispatch in the same turn. Includes the result commit and excludes the dispatch commit. See the phase breakdown below.",
+        (_quantile("sampling_result_to_cell_dispatch"), "Model result → tool dispatch"),
+        (_quantile("cell_result_to_sampling_dispatch"), "Tool result → model dispatch"),
+    )
+    chart(
+        9,
+        "Sampler PostgreSQL sessions",
+        "short",
+        "Connections by state across staging database instances.",
+        (f'sum by (state) (cnpg_backends_total{{{_NS},datname="central_sampler"}})', "{{state}}"),
+    )
+    chart(
+        10,
+        "Available replicas",
+        "short",
+        "Ready-to-serve replicas of core staging deployments.",
+        (
+            f'max by (deployment) (kube_deployment_status_replicas_available{{{_NS},deployment=~"{_SERVICES}"}})',
+            "{{deployment}}",
+        ),
+    )
+    chart(
+        11,
+        "Container restarts · 15 min",
+        "short",
+        "Rolling 15-minute increase across core service containers. Planned pod replacements do not count as restarts.",
+        (
+            f"sum by (container) (increase(kube_pod_container_status_restarts_total{{{_CONTAINERS}}}[15m]))",
+            "{{container}}",
+        ),
+    )
+    chart(
+        12,
+        "CPU usage",
+        "suffix: cores",
+        "Five-minute CPU usage summed across replicas.",
+        (
+            f'sum by (container) (rate(container_cpu_usage_seconds_total{{{_CONTAINERS},cpu="total"}}[5m]))',
+            "{{container}}",
+        ),
+    )
+    chart(
+        13,
+        "Memory working set",
+        "bytes",
+        "Container working set summed across replicas.",
+        (f"sum by (container) (container_memory_working_set_bytes{{{_CONTAINERS}}})", "{{container}}"),
+    )
+    for offset, (direction, label) in enumerate([("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model")]):
+        selector = f'{_JOB},direction="{direction}"'
+        count = f'sum(rate(sampler_handoff_phase_seconds_count{{{selector},phase="result_transaction_finish"}}[5m]))'
+        chart(
+            14 + offset,
+            f"{label} · mean time per handoff",
+            "s",
+            "Five-minute averages for handoffs across non-overlapping transactions. Panel 13 also includes gaps that cannot be split. "
+            "The four phases add up to the mean gap. Outside transactions includes application work and waiting.",
+            (
+                f"sum by (phase) (rate(sampler_handoff_phase_seconds_sum{{{selector}}}[5m])) / scalar({count})",
+                "{{phase}}",
+            ),
+        )
+        chart(
+            16 + offset,
+            f"{label} · intervening transactions",
+            "s",
+            "Mean seconds per measured handoff spent in each operation group over five minutes. "
+            "These groups break down the intervening_transactions phase above.",
+            (
+                f"sum by (operation_group) (rate(sampler_handoff_intervening_transaction_seconds_sum{{{selector}}}[5m]))"
+                f" / scalar({count})",
+                "{{operation_group}}",
+            ),
+        )
+    built = result.build()
+    built.schema_version = 39
+    return built

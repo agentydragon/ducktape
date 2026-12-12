@@ -92,16 +92,16 @@ func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []p
 	if err != nil {
 		return err
 	}
-	if original.Encoding != call.Encoding || original.Name != call.Name || original.Input != call.Input ||
-		(call.SourceRecord != 0 && original.SourceRecord != call.SourceRecord) {
+	if !call.MatchesRecord(original) {
 		return protocol.ErrInvalid
 	}
+	call.SourceRecord = 0
 	return c.apply(func(state protocol.Context) error {
 		local, err := state.FindCall(call.CallID)
 		if err != nil {
 			return err
 		}
-		if local.Encoding != call.Encoding || local.Name != call.Name || local.Input != call.Input {
+		if !call.MatchesRecord(local) {
 			return protocol.ErrInvalid
 		}
 		return state.AppendToolResult(local, output, origin)
@@ -189,6 +189,8 @@ func (pending PendingIntent) Validate() error {
 
 // Session stores the immutable launch request plus the event and command cursors.
 type Session struct {
+	// Non-nil only on a transaction-local session during provider evidence writes.
+	pendingJournal    [][]byte
 	ID                string
 	ConversationID    string
 	OwnerKey          string
@@ -385,12 +387,9 @@ func (result TurnResult) finishesCommand() bool {
 
 // Command is an admitted session command and its durable execution status.
 type Command struct {
-	SessionID     string
-	ID            string
-	Payload       []byte
-	Admission     uint64
-	Outcome       samplerpb.CommandOutcome
-	FailureReason *string
+	ID      string
+	Payload []byte
+	Outcome samplerpb.CommandOutcome
 }
 
 // RemoteProcess retains unread output until the model consumes it.

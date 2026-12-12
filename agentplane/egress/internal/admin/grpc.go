@@ -279,6 +279,11 @@ func subjectOf(filter *egressadminpb.DecisionFilter) (decision.Subject, error) {
 			return nil, status.Error(codes.InvalidArgument, "identity needs a name")
 		}
 		return decision.Identity{Name: scope.Identity.GetName()}, nil
+	case *egressadminpb.DecisionFilter_ExactIdentity:
+		if scope.ExactIdentity.GetName() == "" || scope.ExactIdentity.GetUid() == "" {
+			return nil, status.Error(codes.InvalidArgument, "exact identity needs a name and UID")
+		}
+		return decision.Identity{Name: scope.ExactIdentity.GetName(), UID: scope.ExactIdentity.GetUid()}, nil
 	case *egressadminpb.DecisionFilter_Unauthenticated:
 		return nil, nil
 	default:
@@ -293,6 +298,9 @@ func decisionsOf(records []decision.Record) []*egressadminpb.Decision {
 			EventId: record.EventID.String(), At: timestamppb.New(record.At), Method: record.Method, Host: record.Host, Port: int32(record.Port),
 			Outcome: outcomeOf(record.Outcome), Binding: record.Binding, Policy: record.Policy,
 			Substituted: record.Substituted, Address: record.Address,
+		}
+		if identity, ok := record.Subject.(decision.Identity); ok {
+			decisions[i].IdentityUid = identity.UID
 		}
 		if record.Impersonated != nil {
 			decisions[i].Impersonated = &identitypb.ServiceAccount{

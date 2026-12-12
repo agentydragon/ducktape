@@ -25,8 +25,9 @@ carries each blob's `bytestream://` URI; the publisher passes exact destinations
 CAS references until pixels are needed for a PR comparison or an image is absent
 at the final upload barrier. Those payloads are downloaded in manifest batches;
 each call downloads up to eight blobs concurrently.
-Collection records each variant's CAS source, digest, size, and candidate staging
-path under `<work-dir>/tests/<target-slug>/`. Comparison planning selects the
+Targets with identical screenshots share one candidate file at
+`<work-dir>/tests/<sha256>.png`. Each variant keeps its own test results
+and CAS references in review metadata. Comparison planning selects the
 digests whose pixels are needed before rendering. The bundle is staged under
 `<work-dir>/site/reviews-test-outputs/<sha>/`, while shared images are staged
 under `<work-dir>/site/assets/<sha256>.png`. Pixel comparison reads Before images

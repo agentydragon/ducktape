@@ -82,6 +82,17 @@ spec:
                 secretKeyRef:
                   name: haku-forgejo-git
                   key: password
+            # Haku's GitLab account, read by haku-state scripts.
+            - name: HAKU_GITLAB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: haku-gitlab
+                  key: username
+            - name: HAKU_GITLAB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: haku-gitlab
+                  key: token
             # .netrc machine line for git auth. Must match the host in both clone
             # URLs (.netrc matches on host, ignoring the :3000 port). Both repos are
             # reached via the in-cluster Forgejo Service in its FQDN form: the
@@ -112,8 +123,8 @@ spec:
               mountPath: /workspace
             - name: home # $HOME (.netrc, .gitconfig, ant config) — see HOME env
               mountPath: /home/haku
-            - name: forgejo-tea # ~/.config/tea/config.yml from forgejo-token-rotation
-              mountPath: /home/haku/.config/tea
+            - name: glab # ~/.config/glab-cli/config.yml for Haku's GitLab account
+              mountPath: /home/haku/.config/glab-cli
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -125,9 +136,12 @@ spec:
         # writable emptyDir there (fsGroup 100 makes it haku-writable).
         - name: home
           emptyDir: {}
-        - name: forgejo-tea
+        - name: glab
           secret:
-            secretName: haku-forgejo-tea
+            secretName: haku-gitlab
+            items:
+              - key: config.yml
+                path: config.yml
             defaultMode: 0444
         - name: tmp
           emptyDir: {}

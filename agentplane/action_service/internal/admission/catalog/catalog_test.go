@@ -84,7 +84,7 @@ sessions:
 
 func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity"},
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity"},
 		"actions": {"create": {"description": "create a Session"}}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +94,15 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 		t.Fatal(err)
 	}
 	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != SessionDispatcher || binding.Description != "forward caller identity" {
-		t.Fatalf("executor = %#v, want a typed session delegation binding", group.Executor)
+		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
+		"executor": {"kind": "session_dispatcher", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
+	}
+	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
+		"executor": {"kind": "session_delegation", "description": "forward caller identity"}}}`); err == nil {
+		t.Fatal("accepted the retired shared executor kind")
 	}
 }
 

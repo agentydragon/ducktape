@@ -83,9 +83,8 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 
 	remote, remoteCalls := echoMCPServer(t)
 	actionDB := integrationDatabase.Clone(t)
-	actionAddress := freeTCPAddress(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, actionAddress, remote.URL, nil)
-	actionReaders := dialSVID(t, actionAddress, ca, peertls.NotificationsURI, peertls.ActionsURI)
+	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, remote.URL, nil)
+	actionReaders := dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI)
 	defer actionReaders.Close()
 	reader := actionpb.NewActionServiceClient(actionReaders)
 	waitActionGroupAvailable(t, actions, reader, "remote", "echo")
@@ -94,7 +93,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	edgeURL, rpcAddress, stopEdge := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
+	edgeURL, rpcAddress, stopEdge := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
 	defer stopEdge()
 	session, connectionClient, operatorToken := connectExternal(t, ca, edgeURL, rpcAddress, upstream, identity)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
@@ -352,8 +351,9 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 type runningActions struct {
-	done   chan error
-	output *lockedBuffer
+	address string
+	done    chan error
+	output  *lockedBuffer
 }
 
 func (p *runningActions) outputText() string { return p.output.String() }
@@ -376,20 +376,30 @@ func (b *lockedBuffer) String() string {
 }
 
 func startActionsBinary(
-	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, address, remoteURL string, configure func(map[string]any, peertls.Config),
+	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, remoteURL string, configure func(map[string]any, peertls.Config),
 ) *runningActions {
 	t.Helper()
 	binary, err := runfiles.Rlocation(actionsBinaryRlocation)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bound, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bound.Close()
+	file, err := bound.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
 	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
 		"rpc": map[string]any{
-			"listen_address": address,
+			"listen_address": "fd:3",
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},
 			"auth":           []map[string]string{{"mode": "spiffe", "ca_file": ca.RootFile}},
 		},
@@ -424,6 +434,7 @@ func startActionsBinary(
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	command := exec.CommandContext(ctx, binary)
+	command.ExtraFiles = []*os.File{file} // The first entry becomes fd 3 in the child.
 	command.Env = withoutEnvironment(os.Environ(), "KUBECONFIG", "AGENTPLANE_ACTIONS_CONFIG_FILE", "AGENTPLANE_ACTIONS_DATABASE_URL")
 	command.Env = append(
 		command.Env,
@@ -436,7 +447,7 @@ func startActionsBinary(
 		cancel()
 		t.Fatalf("start Actions binary: %v", err)
 	}
-	process := &runningActions{done: make(chan error, 1), output: output}
+	process := &runningActions{address: bound.Addr().String(), done: make(chan error, 1), output: output}
 	go func() {
 		process.done <- command.Wait()
 		close(process.done)
@@ -495,19 +506,6 @@ func waitActionGroupAvailable(
 		case <-ticker.C:
 		}
 	}
-}
-
-func freeTCPAddress(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return address
 }
 
 func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, serverURI string) *grpc.ClientConn {

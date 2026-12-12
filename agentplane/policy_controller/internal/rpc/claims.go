@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -63,6 +64,22 @@ func (s *Service) RegisterIdentityClaim(ctx context.Context, request *policypb.R
 	return s.identities.registerClaim(ctx, kind, request)
 }
 
+func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetClaimedIdentityRequest) (*identitypb.Identity, error) {
+	kind, err := s.callerClaimKind(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name, key := request.GetIdentityName(), request.GetClaimKey()
+	if name == "" || key == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity_name and claim_key are required")
+	}
+	uid, err := s.identities.getClaimedIdentityUID(ctx, kind, name, key)
+	if err != nil {
+		return nil, err
+	}
+	return &identitypb.Identity{Name: name, Uid: uid}, nil
+}
+
 func (s *Service) ReleaseIdentityClaim(ctx context.Context, request *policypb.ReleaseIdentityClaimRequest) (*policypb.ReleaseIdentityClaimResponse, error) {
 	kind, err := s.callerClaimKind(ctx)
 	if err != nil {
@@ -95,6 +112,17 @@ func (d *databaseIdentities) registerClaim(ctx context.Context, owner ClaimOwner
 		return nil, unavailableIdentity(ctx, "claimed", err)
 	}
 	return &policypb.RegisterIdentityClaimResponse{Revision: revision}, nil
+}
+
+func (d *databaseIdentities) getClaimedIdentityUID(ctx context.Context, owner ClaimOwnerKind, name, key string) (string, error) {
+	uid, err := d.store.GetClaimedIdentityUID(ctx, string(owner), name, key)
+	switch {
+	case errors.Is(err, identitystore.ErrNotFound):
+		return "", status.Error(codes.NotFound, "no live Identity matches this claim")
+	case err != nil:
+		return "", unavailableIdentity(ctx, "read claim", err)
+	}
+	return uid, nil
 }
 
 func (d *databaseIdentities) releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error {

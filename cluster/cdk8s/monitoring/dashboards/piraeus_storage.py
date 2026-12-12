@@ -1,20 +1,39 @@
 """Piraeus LVM storage dashboard."""
 
-from grafana_foundation_sdk.models import barchart, common, dashboard, stat, text
+from grafana_foundation_sdk.models import common, dashboard, stat, text
 
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     field_override,
     last_value,
+    merged_table,
     mimir,
     mimir_multi_variable,
     mimir_query,
     mimir_table_query,
     series_options,
+    storage_bar_fields,
+    storage_bar_options,
 )
 
 _POOL_COLORS = (("ssd", "#5794F2"), ("hdd", "#FF9830"))
 _POOL_SELECTION = 'node=~"$node", storage_pool=~"$storage_pool"'
+_COPY_LABELS = ("node", "storage_pool", "phase", "resource", "persistentvolume", "namespace", "persistentvolumeclaim")
+_COPY_GROUP = ", ".join(_COPY_LABELS)
 _BOUND_PVC_LIMIT = 'max by (namespace, persistentvolumeclaim) (disk_usage:volume_capacity_bytes{phase="Bound", storage_pool=~"$storage_pool"})'
+
+
+def _allocated_bytes(selector: str = _POOL_SELECTION) -> str:
+    return f"sum by ({_COPY_GROUP}) (disk_usage:volume_allocated_bytes{{{selector}}})"
+
+
+def _labelled_allocations(*, has_pvc: bool) -> str:
+    # Retained copies without a claim still have a LINSTOR resource name.
+    name = "persistentvolumeclaim" if has_pvc else "resource"
+    matcher = 'persistentvolumeclaim!=""' if has_pvc else 'persistentvolumeclaim=""'
+    allocated = _allocated_bytes(f"{_POOL_SELECTION}, {matcher}")
+    copy = f'label_join({allocated}, "copy", "/", "namespace", "{name}")'
+    location = f'label_join({copy}, "location", "/", "node", "storage_pool")'
+    return f'label_join({location}, "copy", " · ", "copy", "location", "phase")'
 
 
 def _pool_series_fields() -> dashboard.FieldConfigSource:
@@ -177,35 +196,20 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=10, w=24, y=15),
                 transformations=[
                     *_table_series("ABCDEF", ("node", "storage_pool")),
-                    dashboard.DataTransformerConfig(id_val="merge", options={}),
-                    dashboard.DataTransformerConfig(
-                        id_val="organize",
-                        options={
-                            "excludeByName": {"Time": True},
-                            "indexByName": {
-                                "node": 0,
-                                "storage_pool": 1,
-                                "Value #A": 3,
-                                "Value #B": 4,
-                                "Value #C": 2,
-                                "Value #D": 5,
-                                "Value #E": 6,
-                                "Value #F": 7,
-                            },
-                            "renameByName": {
-                                "node": "Storage node",
-                                "storage_pool": "Pool",
-                                "Value #A": "Physical capacity",
-                                "Value #B": "Physical used",
-                                "Value #C": "Physical used %",
-                                "Value #D": "Diskful copy limits",
-                                "Value #E": "Copy limits / capacity",
-                                "Value #F": "Uncommitted limit headroom",
-                            },
+                    *merged_table(
+                        {
+                            "node": "Storage node",
+                            "storage_pool": "Pool",
+                            "Value #A": "Physical capacity",
+                            "Value #B": "Physical used",
+                            "Value #C": "Physical used %",
+                            "Value #D": "Diskful copy limits",
+                            "Value #E": "Copy limits / capacity",
+                            "Value #F": "Uncommitted limit headroom",
                         },
-                    ),
-                    dashboard.DataTransformerConfig(
-                        id_val="sortBy", options={"fields": {}, "sort": [{"field": "Physical used", "desc": True}]}
+                        sort_by="Value #B",
+                        # Put utilization before the raw byte counts.
+                        positions={"Value #A": 3, "Value #B": 4, "Value #C": 2},
                     ),
                 ],
                 field_config=dashboard.FieldConfigSource(
@@ -264,7 +268,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 id_val=36,
                 targets=[
                     mimir_table_query(
-                        f'topk(15, (label_join(label_join(label_join(sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}, persistentvolumeclaim!=""}}), "copy", "/", "namespace", "persistentvolumeclaim"), "location", "/", "node", "storage_pool"), "copy", " · ", "copy", "location", "phase")) or (label_join(label_join(label_join(sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}, persistentvolumeclaim=""}}), "copy", "/", "namespace", "resource"), "location", "/", "node", "storage_pool"), "copy", " · ", "copy", "location", "phase")))',
+                        f"topk(15, ({_labelled_allocations(has_pvc=True)}) or ({_labelled_allocations(has_pvc=False)}))",
                         legend="{{copy}}",
                     ).build()
                 ],
@@ -291,38 +295,16 @@ def build_dashboard() -> dashboard.Dashboard:
                         },
                     ),
                 ],
-                options=barchart.Options(
-                    x_field="copy",
-                    orientation=common.VizOrientation.HORIZONTAL,
-                    stacking=common.StackingMode.NORMAL,
-                    show_value=common.VisibilityMode.NEVER,
-                    bar_width=0.8,
-                    tooltip=common.VizTooltipOptions(
-                        mode=common.TooltipDisplayMode.MULTI, sort=common.SortOrder.DESCENDING, hide_zeros=True
-                    ),
-                ),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="bytes",
-                        min_val=0,
-                        color=dashboard.FieldColor(mode=dashboard.FieldColorModeId.PALETTE_CLASSIC),
-                        custom=barchart.FieldConfig(
-                            line_width=0, fill_opacity=85, axis_placement=common.AxisPlacement.AUTO, axis_soft_min=0
-                        ),
-                    ),
-                    overrides=_pool_color_overrides(),
-                ),
+                options=storage_bar_options("copy"),
+                field_config=storage_bar_fields(_pool_color_overrides()),
             ),
             dashboard.Panel(
                 type_val="table",
                 id_val=37,
                 targets=[
+                    mimir_table_query(_allocated_bytes()).build(),
                     mimir_table_query(
-                        f"sum by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_allocated_bytes{{{_POOL_SELECTION}}})"
-                    ).build(),
-                    mimir_table_query(
-                        f"max by (node, storage_pool, phase, resource, persistentvolume, namespace, persistentvolumeclaim) (disk_usage:volume_capacity_bytes{{{_POOL_SELECTION}}})",
-                        ref_id="B",
+                        f"max by ({_COPY_GROUP}) (disk_usage:volume_capacity_bytes{{{_POOL_SELECTION}}})", ref_id="B"
                     ).build(),
                 ],
                 title="Diskful copy allocation estimates and PV limits",
@@ -330,55 +312,20 @@ def build_dashboard() -> dashboard.Dashboard:
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=14, w=24, y=48),
                 transformations=[
-                    *_table_series(
-                        "AB",
-                        (
-                            "node",
-                            "storage_pool",
-                            "phase",
-                            "resource",
-                            "persistentvolume",
-                            "namespace",
-                            "persistentvolumeclaim",
-                        ),
-                    ),
-                    dashboard.DataTransformerConfig(id_val="merge", options={}),
-                    dashboard.DataTransformerConfig(
-                        id_val="organize",
-                        options={
-                            "excludeByName": {"Time": True},
-                            "indexByName": {
-                                name: index
-                                for index, name in enumerate(
-                                    (
-                                        "node",
-                                        "storage_pool",
-                                        "namespace",
-                                        "persistentvolumeclaim",
-                                        "Value #A",
-                                        "Value #B",
-                                        "phase",
-                                        "resource",
-                                        "persistentvolume",
-                                    )
-                                )
-                            },
-                            "renameByName": {
-                                "node": "Storage node",
-                                "storage_pool": "Pool",
-                                "namespace": "Namespace",
-                                "persistentvolumeclaim": "PVC",
-                                "Value #A": "Estimated allocated bytes",
-                                "Value #B": "PV capacity limit",
-                                "phase": "PV phase",
-                                "resource": "LINSTOR resource",
-                                "persistentvolume": "PV",
-                            },
+                    *_table_series("AB", _COPY_LABELS),
+                    *merged_table(
+                        {
+                            "node": "Storage node",
+                            "storage_pool": "Pool",
+                            "namespace": "Namespace",
+                            "persistentvolumeclaim": "PVC",
+                            "Value #A": "Estimated allocated bytes",
+                            "Value #B": "PV capacity limit",
+                            "phase": "PV phase",
+                            "resource": "LINSTOR resource",
+                            "persistentvolume": "PV",
                         },
-                    ),
-                    dashboard.DataTransformerConfig(
-                        id_val="sortBy",
-                        options={"fields": {}, "sort": [{"field": "Estimated allocated bytes", "desc": True}]},
+                        sort_by="Value #A",
                     ),
                 ],
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bytes")),
@@ -414,29 +361,16 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=11, w=24, y=63),
                 transformations=[
                     *_table_series("ABC", ("namespace", "persistentvolumeclaim", "node")),
-                    dashboard.DataTransformerConfig(id_val="merge", options={}),
-                    dashboard.DataTransformerConfig(
-                        id_val="organize",
-                        options={
-                            "excludeByName": {"Time": True},
-                            "indexByName": {
-                                name: index
-                                for index, name in enumerate(
-                                    ("namespace", "persistentvolumeclaim", "node", "Value #A", "Value #B", "Value #C")
-                                )
-                            },
-                            "renameByName": {
-                                "namespace": "Namespace",
-                                "persistentvolumeclaim": "PVC",
-                                "node": "Consumer node",
-                                "Value #A": "Filesystem used",
-                                "Value #B": "Bound PV capacity limit",
-                                "Value #C": "Filesystem used / PV limit",
-                            },
+                    *merged_table(
+                        {
+                            "namespace": "Namespace",
+                            "persistentvolumeclaim": "PVC",
+                            "node": "Consumer node",
+                            "Value #A": "Filesystem used",
+                            "Value #B": "Bound PV capacity limit",
+                            "Value #C": "Filesystem used / PV limit",
                         },
-                    ),
-                    dashboard.DataTransformerConfig(
-                        id_val="sortBy", options={"fields": {}, "sort": [{"field": "Filesystem used", "desc": True}]}
+                        sort_by="Value #A",
                     ),
                 ],
                 field_config=dashboard.FieldConfigSource(

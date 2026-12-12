@@ -91,13 +91,13 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 		t.Fatalf("opened Session executes as %v (%v), want %v", opened.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
 	}
 	// A retry from a Dispatcher that predates the field keeps the retained Identity.
-	older := proto.Clone(request).(*harnesshostpb.CreateSessionRequest)
+	older := proto.CloneOf(request)
 	older.ExecutionIdentity = nil
 	retried, err := (&harnessHost{runtime: r}).CreateSession(ctx, older)
 	if err != nil || !proto.Equal(retried.GetAttached().GetExecutionIdentity(), request.ExecutionIdentity) {
 		t.Fatalf("retry without the Identity: %v (%v), want %v", retried.GetAttached().GetExecutionIdentity(), err, request.ExecutionIdentity)
 	}
-	replaced := proto.Clone(request).(*harnesshostpb.CreateSessionRequest)
+	replaced := proto.CloneOf(request)
 	replaced.ExecutionIdentity.Uid = "replacement-identity-uid"
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, replaced); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("retry under another Identity = %v, want AlreadyExists", err)
@@ -519,7 +519,7 @@ func (s *initialOperationFailureState) Modify(ctx context.Context, value resourc
 	}, opts...)
 }
 
-func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *initialOperationFailureState, string) {
+func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *initialOperationFailureState) {
 	t.Helper()
 	workspace := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "harness-launched")
@@ -565,123 +565,56 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 	case <-ctx.Done():
 		t.Fatal("initial operation publication failure was not reported")
 	}
-	return r, store, marker
+	t.Cleanup(func() {
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+		}
+	})
+	return r, store
 }
 
-func TestCloseSettlesAfterInitialOperationPublicationFailure(t *testing.T) {
-	r, store, marker := failedInitialOperationHost(t, false)
-
+func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
+	t.Helper()
+	// Bound the test independently of Close: the Runtime must settle without caller cancellation.
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- r.Close(context.Background()) }()
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancelClose()
 	select {
 	case err := <-closeDone:
-		if !errors.Is(err, store.initialFailure) {
-			t.Fatalf("Close after initial publication failure = %v, want original failure", err)
-		}
-	case <-closeCtx.Done():
+		return err
+	case <-time.After(2 * time.Second):
 		r.lifecycleCancel()
 		select {
 		case <-closeDone:
 		case <-time.After(time.Second):
 			t.Fatal("Close did not return after Host cancellation")
 		}
-		t.Fatal("Close hung after initial operation publication failure")
+		t.Fatal("Close hung after operation publication failure")
+		return nil
 	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+}
+
+func TestCloseSettlesAfterInitialOperationPublicationFailure(t *testing.T) {
+	r, store := failedInitialOperationHost(t, false)
+	if err := closeAfterPublicationFailure(t, r); !errors.Is(err, store.initialFailure) {
+		t.Fatalf("Close after initial publication failure = %v, want original failure", err)
 	}
 	requireOwnerReleased(t, r.config.StateDir, "settled cleanup retained the environment owner")
 }
 
 func TestCloseReportsTeardownOperationPublicationFailure(t *testing.T) {
-	r, store, marker := failedInitialOperationHost(t, true)
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancelClose()
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
-	select {
-	case err := <-closeDone:
-		if err == nil || !strings.Contains(err.Error(), "publish operation start") {
-			t.Fatalf("Close error after teardown publication failure = %v, want publication error", err)
-		}
-		select {
-		case <-store.teardownFailed:
-		default:
-			t.Fatal("Close returned before the teardown publication fault was injected")
-		}
-	case <-closeCtx.Done():
-		r.lifecycleCancel()
-		select {
-		case <-closeDone:
-		case <-time.After(time.Second):
-			t.Fatal("Close did not return after Host cancellation")
-		}
-		t.Fatal("Close hung after teardown operation publication failure")
+	r, store := failedInitialOperationHost(t, true)
+	if err := closeAfterPublicationFailure(t, r); err == nil || !strings.Contains(err.Error(), "publish operation start") {
+		t.Fatalf("Close error after teardown publication failure = %v, want publication error", err)
 	}
-	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed initial operation launched the native harness: stat err=%v", err)
+	select {
+	case <-store.teardownFailed:
+	default:
+		t.Fatal("Close returned before the teardown publication fault was injected")
 	}
 }
 
-func TestQuiesceDoesNotWaitForModelLookupOrCreateLateSession(t *testing.T) {
-	modelConfig, started, releaseLookup := blockModelConfig()
-	openFinished := false
-	openStarted := false
-	openDone := make(chan error, 1)
-	defer func() {
-		releaseLookup()
-		if openStarted && !openFinished {
-			select {
-			case <-openDone:
-			case <-time.After(3 * time.Second):
-				t.Error("open request did not finish after releasing model lookup")
-			}
-		}
-	}()
-	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
-	config.ModelConfigClient = modelConfig
-	r := newSessionTestRuntime(t, config)
-	openStarted = true
-	go func() {
-		_, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("late-session", filepath.Join(workspace, "project")))
-		openDone <- err
-	}()
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("model lookup did not start")
-	}
-	quiesceCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	quiesced := make(chan error, 1)
-	go func() {
-		_, err := r.Quiesce(quiesceCtx, &sessionpb.QuiesceRequest{})
-		quiesced <- err
-	}()
-	select {
-	case err := <-quiesced:
-		if err != nil {
-			t.Fatalf("quiesce failed while lookup was blocked: %v", err)
-		}
-	case <-quiesceCtx.Done():
-		t.Fatal("quiesce waited for an in-flight model-config lookup")
-	}
-	releaseLookup()
-	openErr := <-openDone
-	openFinished = true
-	// The accepted lifecycle revision changed while model lookup was outstanding.
-	if code := status.Code(openErr); code != codes.Aborted {
-		t.Fatalf("late session creation error = %v, want Aborted", openErr)
-	}
-	if exists, err := r.store.Exists("late-session"); err != nil || exists {
-		t.Fatalf("late session was persisted: exists=%t err=%v", exists, err)
-	}
-}
-
-func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
+func testRevokedDuringLookup(t *testing.T, revoke func(*Runtime)) {
+	t.Helper()
 	modelConfig, started, releaseLookup := blockModelConfig()
 	workspace := t.TempDir()
 	config := lifecycleConfig(t, workspace, nil, "/bin/false")
@@ -690,49 +623,76 @@ func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
 	if !sessionAdmissionOpen(r) {
 		t.Fatal("fixture did not establish Runtime admission")
 	}
+
 	ctx := sessionCallContext(r, context.Background())
+	req := openLifecycleSession("late-session", filepath.Join(workspace, "project"))
 	openDone := make(chan error, 1)
-	openFinished := false
 	go func() {
-		_, err := (&harnessHost{runtime: r}).CreateSession(ctx, openLifecycleSession("revoked-session", filepath.Join(workspace, "project")))
+		defer close(openDone)
+		_, err := (&harnessHost{runtime: r}).CreateSession(ctx, req)
 		openDone <- err
 	}()
+	// A failure before release must still unblock and join CreateSession before Runtime cleanup.
 	defer func() {
 		releaseLookup()
-		if !openFinished {
-			select {
-			case <-openDone:
-			case <-time.After(3 * time.Second):
-				t.Error("OpenSession did not finish after releasing model lookup")
-			}
+		select {
+		case <-openDone:
+		case <-time.After(3 * time.Second):
+			t.Error("CreateSession did not finish after releasing model lookup")
 		}
 	}()
+
 	select {
 	case <-started:
+	case err := <-openDone:
+		t.Fatalf("CreateSession returned before model lookup: %v", err)
 	case <-time.After(3 * time.Second):
 		t.Fatal("model lookup did not start")
 	}
-
-	// Revoke the authoritative native gate while the remote lookup is outstanding.
-	r.mu.Lock()
-	r.admissionOpen = false
-	r.mu.Unlock()
-	if sessionAdmissionOpen(r) {
-		t.Fatal("Runtime connection gate remained open after revocation")
-	}
+	revoke(r)
 	releaseLookup()
 	select {
 	case err := <-openDone:
-		openFinished = true
 		if status.Code(err) != codes.Aborted {
-			t.Fatalf("OpenSession after admission revocation = %v, want Aborted", err)
+			t.Fatalf("CreateSession after admission revocation = %v, want Aborted", err)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("OpenSession did not finish after model lookup was released")
+		t.Fatal("CreateSession did not finish after model lookup was released")
 	}
-	if exists, err := r.store.Exists("revoked-session"); err != nil || exists {
-		t.Fatalf("revoked OpenSession wrote a durable Session: exists=%t err=%v", exists, err)
+	if exists, err := r.store.Exists(req.GetSessionId()); err != nil || exists {
+		t.Fatalf("late session was persisted: exists=%t err=%v", exists, err)
 	}
+}
+
+func TestQuiesceDoesNotWaitForModelLookupOrCreateLateSession(t *testing.T) {
+	testRevokedDuringLookup(t, func(r *Runtime) {
+		quiesceCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		quiesced := make(chan error, 1)
+		go func() {
+			_, err := r.Quiesce(quiesceCtx, &sessionpb.QuiesceRequest{})
+			quiesced <- err
+		}()
+		select {
+		case err := <-quiesced:
+			if err != nil {
+				t.Fatalf("quiesce failed while lookup was blocked: %v", err)
+			}
+		case <-quiesceCtx.Done():
+			t.Fatal("quiesce waited for an in-flight model-config lookup")
+		}
+	})
+}
+
+func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
+	testRevokedDuringLookup(t, func(r *Runtime) {
+		r.mu.Lock()
+		r.admissionOpen = false
+		r.mu.Unlock()
+		if sessionAdmissionOpen(r) {
+			t.Fatal("Runtime connection gate remained open after revocation")
+		}
+	})
 }
 
 func TestScriptOutputFailureStopsProcessAndReturnsCause(t *testing.T) {

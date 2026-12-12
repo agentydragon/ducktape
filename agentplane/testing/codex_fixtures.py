@@ -9,10 +9,10 @@ from uuid import uuid4
 
 import pytest
 from python.runfiles import Runfiles
-from sqlalchemy.engine import make_url
 
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.postgres import create_temporary_database
+from util.db_url import render_postgresql_url
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class ExecutorServer:
 @pytest.fixture
 def database_url(postgres_admin_url: str) -> Iterator[str]:
     with create_temporary_database(postgres_admin_url, "agentplane_test_" + uuid4().hex) as url:
-        yield make_url(url).set(drivername="postgresql+asyncpg").render_as_string(hide_password=False)
+        yield render_postgresql_url(url, "postgresql+asyncpg")
 
 
 @pytest.fixture

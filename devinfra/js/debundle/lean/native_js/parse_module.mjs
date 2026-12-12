@@ -9,3 +9,15 @@ export function parseModule(file) {
   assert.equal(program.sourceText, readFileSync(file, "utf8"));
   return program;
 }
+
+// Keep repeated references: a second read of a global can be observable.
+export function globalReferences(program) {
+  const names = [];
+  function visit(node) {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "Identifier" && node.k === "G") names.push(node.name);
+    for (const child of Object.values(node)) visit(child);
+  }
+  visit(program.body);
+  return names;
+}

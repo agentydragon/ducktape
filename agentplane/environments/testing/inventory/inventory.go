@@ -82,9 +82,13 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	address := grpcserver.Serve(t, server)
 	return address, func(name, owner string) *identitypb.EnvironmentTarget {
 		t.Helper()
+		identityUID, _, err := identities.GetIdentityUID(t.Context(), owner)
+		if err != nil {
+			t.Fatal(err)
+		}
 		box := &sandboxapi.Sandbox{
 			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-			Spec:       sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner}},
+			Spec:       sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner, UID: identityUID}},
 		}
 		if err := records.Create(t.Context(), box); err != nil {
 			t.Fatal(err)

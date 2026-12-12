@@ -21,7 +21,7 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
     (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | floor | trunc | imul | number | clz32
+  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
@@ -29,6 +29,7 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
   | "%Math.abs%" => some .abs
+  | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
   | "%Math.trunc%" => some .trunc
   | "%Math.imul%" => some .imul
@@ -45,6 +46,10 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
     let text ← toStr first.val
     return Num.parseFloat (text.units.map (Char.ofNat ∘ UInt16.toNat))
   | .abs => return (← toNumber first.val).abs
+  | .sign =>
+    let n ← toNumber first.val
+    -- Math.sign preserves both zero signs, unlike a comparison-based result.
+    return if n.isNaN || n == 0 then n else if n < 0 then -1 else 1
   | .floor => return (← toNumber first.val).floor
   | .trunc =>
     let n ← toNumber first.val
@@ -68,19 +73,26 @@ def numericCall (fn : String) (args : List Primitive) : Option HostResult := do
   | .error (.error kind message) => return .error kind message
   | .error (.unknown reason) => return .unknown reason
 
-/-- The one-string-argument forms used in browser feature detection. String
-indices are UTF-16 code unit indices, including for isolated surrogates. -/
+/-- Dispatch by intrinsic identity. With primitive string receiver and query, ToString
+is the identity and IsRegExp is false without a property lookup. Only
+[endsWith](https://tc39.es/ecma262/#sec-string.prototype.endswith) defaults an
+undefined position to the length. Compare code units even inside surrogate pairs. -/
 def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
   let .str input := receiver | none
-  let [.str query] := args | none
+  let .str query :: rest := args | none
   let source := input.units
   let needle := query.units
-  let atIndex := fun (i : Nat) => needle.isPrefixOf (source.drop i)
+  let position := rest.headD .undef
+  let offset ← match fn, position with
+    | "String.prototype.endsWith", .undef => some source.length
+    | _, _ => (stringBound source.length position).toOption
   match fn with
-  | "String.prototype.startsWith" => return .ret (.bool (atIndex 0))
-  | "String.prototype.includes" => return .ret (.bool ((List.range (source.length + 1)).any atIndex))
+  | "String.prototype.startsWith" => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
+  | "String.prototype.endsWith" =>
+    return .ret (.bool (needle.length ≤ offset && needle.isPrefixOf (source.drop (offset - needle.length))))
+  | "String.prototype.includes" => return .ret (.bool (stringIndexOf source needle offset).isSome)
   | "String.prototype.indexOf" =>
-    match (List.range (source.length + 1)).find? atIndex with
+    match stringIndexOf source needle offset with
     | some i => return .ret (.num (Float.ofNat i))
     | none => return .ret (.num (-1))
   | _ => none
@@ -130,6 +142,12 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
       some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
+    | .error (.unknown why) => some (.unknown why)
+  | "String.prototype.codePointAt", .str text, args =>
+    match stringCodePointAt text args with
+    | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
+    | .ok none => some (.ret .undef)
+    | .error (.error kind message) => some (.error kind message)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))

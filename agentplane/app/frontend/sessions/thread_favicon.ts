@@ -98,9 +98,12 @@ function faviconUrl(mark: ThreadStatusMark, closed: boolean): string {
  * Set the thread's status in the favicon, drawn from the same mark as the in-page indicator. It stays
  * still: a favicon is only seen in a background tab, where the browser throttles timers.
  */
-export function installThreadFavicon(kind: ThreadTabStatus["kind"], closed = false): () => void {
+export function installThreadFavicon(kind: ThreadTabStatus["kind"], closed = false, stale = false): () => void {
   const icon = document.getElementById(FAVICON_ID);
   if (!(icon instanceof HTMLLinkElement)) return () => {};
-  icon.href = faviconUrl(THREAD_STATUS_MARKS[kind], closed);
+  icon.href = faviconUrl(
+    stale ? { ...THREAD_STATUS_MARKS[kind], color: THREAD_STATUS_MARKS.unobserved.color } : THREAD_STATUS_MARKS[kind],
+    closed
+  );
   return () => icon.setAttribute("href", FAVICON_PATH);
 }

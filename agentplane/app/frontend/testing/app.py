@@ -157,9 +157,16 @@ class AgentplaneFixture:
             [thread_id, deleted],
         )
 
-    async def set_mailbox_status(self, session_id: str, status: dict[str, object]) -> None:
+    async def set_retained_mailbox(self, session_id: str, state: str, reason: str | None) -> None:
         await self.page.evaluate(
-            "([sessionId, status]) => window.agentplaneVisual.setMailboxStatus(sessionId, status)", [session_id, status]
+            "([sessionId, state, reason]) => window.agentplaneVisual.setRetainedMailbox(sessionId, state, reason)",
+            [session_id, state, reason],
+        )
+
+    async def mount_notification_status(self, thread_id: str, *, deleted: bool) -> None:
+        await self.page.evaluate(
+            "([threadId, deleted]) => window.agentplaneVisual.mountNotificationStatus(threadId, deleted)",
+            [thread_id, deleted],
         )
 
     async def name_thread(self, thread_id: str, name: str) -> None:
@@ -186,6 +193,9 @@ class AgentplaneFixture:
             "([name, width]) => window.agentplaneVisual.mountSandboxStatus(name, width)", [name, width]
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
+
+    async def mount_debug_history(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
 
     async def mount_message(
         self, *, width: int, author: Literal["user", "assistant"], text: str, streaming: bool = True

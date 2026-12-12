@@ -59,6 +59,8 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			objects := readerWithObjects(t, sandbox)
 			policy := newPolicy(t, objects)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
+			sandbox.Spec.Identity.UID = identity.UID
+			objects.record(t, sandbox)
 			other := policy.CreateIdentityAndWait(t, "test-other")
 			rules := access.NewIndex()
 			caller := identity

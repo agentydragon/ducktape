@@ -23,7 +23,7 @@ variable "talos_machine_secrets_version" {
 }
 
 # CLEANUP(added 2026-03-26): Reassess this incident-era pin after validating
-# the target Talos release on Atlas. See debug/kernel_6_18_amd_kvm_stall.md.
+# the target Talos release on Atlas. See debug/kvm_stalls/2026_03_atlas_guests.md.
 variable "proxmox_talos_version" {
   description = "Talos version for Proxmox nodes, pinned during the Atlas guest stall investigation"
   type        = string

@@ -33,12 +33,6 @@ variable {W : World}
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
-  else if name == "Set.prototype.add" then setAdd this (args.headD .undef)
-  else if name == "Set.prototype.has" then setHas this (args.headD .undef)
-  else if name == "get Set.prototype.size" then setSize this
-  else if name == "Map.prototype.has" then mapHas this (args.headD .undef)
-  else if name == "Map.prototype.get" then mapGet this (args.headD .undef)
-  else if name == "Map.prototype.set" then mapSet this (args.headD .undef) (args[1]?.getD .undef)
   else if regexpWordReplaceCall name this args then
     match args with
     | search :: replacement :: _ => regexpWordReplace this search replacement
@@ -76,9 +70,6 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name == Object.createHandle ||
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
-    (name == "Set.prototype.add" && !(this matches .host _) && (args.headD .undef).primitive?.isSome) ||
-    (["Set.prototype.has", "get Set.prototype.size", "Map.prototype.has", "Map.prototype.get", "Map.prototype.set"].contains name &&
-      !(this matches .host _)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (worldArgs name this args).isSome

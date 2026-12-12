@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,44 +68,32 @@ func targetCmd() *cobra.Command {
 
 func targetHistorySubCmd() *cobra.Command {
 	var repo string
-	var label string
-	var failuresOnly bool
-	var count int
+	var filter historyFilter
 	var since string
 	cmd := &cobra.Command{
 		Use:   "history",
 		Short: "Show pass/fail/flake history for targets",
 		RunE: withClient(func(c *client, _ []string) error {
-			var err error
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
-			}
-			groupID, err := c.resolveGroupID(repo)
+			repo, requestContext, err := c.targetContext(repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetHistoryRequest{
-				RequestContext: &ctxpb.RequestContext{
-					GroupId: groupID,
-				},
+				RequestContext: requestContext,
 				Query: &targetpb.TargetQuery{
 					RepoUrl: repo,
 				},
 				ServerSidePagination: true,
 			}
-			sinceTime, err := parseSince(since, time.Now())
+			filter.since, err = parseSince(since, time.Now())
 			if err != nil {
 				return fmt.Errorf("--since: %w", err)
 			}
 
-			resp, err := fetchAllTargetHistory(c, req, sinceTime)
+			resp, err := fetchTargetHistory(c, req, filter)
 			if err != nil {
 				return err
 			}
-			filterTargetHistory(resp, label, failuresOnly, sinceTime, count)
 			if jsonOutput {
 				return printProtoJSON(resp)
 			}
@@ -123,42 +112,68 @@ func targetHistorySubCmd() *cobra.Command {
 		}),
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect from git)")
-	cmd.Flags().StringVar(&label, "label", "", "Filter to specific target label")
-	cmd.Flags().BoolVar(&failuresOnly, "failures-only", false, "Show only non-PASSED statuses")
-	cmd.Flags().IntVar(&count, "count", 0, "Maximum number of targets to show (0 = all)")
+	cmd.Flags().StringVar(&filter.label, "label", "", "Filter to specific target label")
+	cmd.Flags().BoolVar(&filter.failuresOnly, "failures-only", false, "Show only non-PASSED statuses")
+	cmd.Flags().IntVar(&filter.count, "count", 0, "Maximum number of targets to show (0 = all)")
 	cmd.Flags().StringVar(&since, "since", "", "Show only entries after this time (e.g., 168h, 720h, 2026-04-01)")
 	return cmd
 }
 
-func fetchAllTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, since time.Time) (*targetpb.GetTargetHistoryResponse, error) {
+type historyFilter struct {
+	label        string
+	failuresOnly bool
+	since        time.Time
+	count        int
+}
+
+func (f historyFilter) exclude(status *targetpb.TargetStatus) bool {
+	// Cached tests report their original test start. Filter on invocation creation.
+	return (f.failuresOnly && status.GetStatus().String() == "PASSED") ||
+		(!f.since.IsZero() && time.UnixMicro(status.GetInvocationCreatedAtUsec()).Before(f.since))
+}
+
+func fetchTargetHistory(c *client, req *targetpb.GetTargetHistoryRequest, filter historyFilter) (*targetpb.GetTargetHistoryResponse, error) {
 	result := &targetpb.GetTargetHistoryResponse{}
-	indexesByLabel := make(map[string]int)
+	byLabel := make(map[string]*targetpb.TargetHistory)
+	seen := pageTokens{}
 	for {
+		if err := seen.check("GetTargetHistory", req.GetPageToken()); err != nil {
+			return nil, err
+		}
 		page, err := c.rpc.GetTargetHistory(context.Background(), req)
 		if err != nil {
 			return nil, err
 		}
-		if !since.IsZero() && targetHistoryPageIsOlderThan(page, since) {
+		if !filter.since.IsZero() && targetHistoryPageIsOlderThan(page, filter.since) {
 			break
 		}
 		for _, history := range page.GetInvocationTargets() {
-			if !since.IsZero() {
-				history.TargetStatus = filterTargetHistoryStatuses(history.GetTargetStatus(), false, since)
-			}
 			label := history.GetTarget().GetLabel()
-			if index, ok := indexesByLabel[label]; ok {
-				result.InvocationTargets[index].TargetStatus = append(
-					result.InvocationTargets[index].GetTargetStatus(), history.GetTargetStatus()...,
-				)
+			if filter.label != "" && filter.label != label {
 				continue
 			}
-			indexesByLabel[label] = len(result.InvocationTargets)
+			statuses := slices.DeleteFunc(history.GetTargetStatus(), filter.exclude)
+			if prior := byLabel[label]; prior != nil {
+				prior.TargetStatus = append(prior.TargetStatus, statuses...)
+				continue
+			}
+			// Keep first-seen order even if only a later page has matching statuses.
+			history.TargetStatus = statuses
+			byLabel[label] = history
 			result.InvocationTargets = append(result.InvocationTargets, history)
 		}
 		if page.GetNextPageToken() == "" {
 			break
 		}
 		req.PageToken = page.GetNextPageToken()
+	}
+	if filter.failuresOnly || !filter.since.IsZero() {
+		result.InvocationTargets = slices.DeleteFunc(result.InvocationTargets, func(h *targetpb.TargetHistory) bool {
+			return len(h.GetTargetStatus()) == 0
+		})
+	}
+	if filter.count > 0 && len(result.InvocationTargets) > filter.count {
+		result.InvocationTargets = result.InvocationTargets[:filter.count]
 	}
 	return result, nil
 }
@@ -180,76 +195,53 @@ func targetHistoryPageIsOlderThan(page *targetpb.GetTargetHistoryResponse, since
 	return statusCount > 0
 }
 
-func filterTargetHistory(resp *targetpb.GetTargetHistoryResponse, label string, failuresOnly bool, since time.Time, count int) {
-	filteredTargets := make([]*targetpb.TargetHistory, 0, len(resp.GetInvocationTargets()))
-	for _, history := range resp.GetInvocationTargets() {
-		if label != "" && history.GetTarget().GetLabel() != label {
-			continue
-		}
-		filteredStatuses := filterTargetHistoryStatuses(history.GetTargetStatus(), failuresOnly, since)
-		if len(filteredStatuses) == 0 && (failuresOnly || !since.IsZero()) {
-			continue
-		}
-		history.TargetStatus = filteredStatuses
-		filteredTargets = append(filteredTargets, history)
-		if count > 0 && len(filteredTargets) >= count {
-			break
-		}
+func (c *client) targetContext(override string) (string, *ctxpb.RequestContext, error) {
+	repo, err := resolveRepoURL(override)
+	if err != nil {
+		return "", nil, err
 	}
-	resp.InvocationTargets = filteredTargets
-	resp.NextPageToken = ""
+	groupID, err := c.resolveGroupID(repo)
+	if err != nil {
+		return "", nil, err
+	}
+	return repo, &ctxpb.RequestContext{GroupId: groupID}, nil
 }
 
-func filterTargetHistoryStatuses(statuses []*targetpb.TargetStatus, failuresOnly bool, since time.Time) []*targetpb.TargetStatus {
-	filtered := make([]*targetpb.TargetStatus, 0, len(statuses))
-	for _, status := range statuses {
-		if failuresOnly && status.GetStatus().String() == "PASSED" {
-			continue
-		}
-		// Use invocation creation time, not test start time (cached tests report original start).
-		invocationTime := time.UnixMicro(status.GetInvocationCreatedAtUsec())
-		if !since.IsZero() && invocationTime.Before(since) {
-			continue
-		}
-		filtered = append(filtered, status)
+type flakeFilters struct {
+	repo, branch                string
+	startedAfter, startedBefore *timestamppb.Timestamp
+}
+
+func (f *flakeFilters) bind(cmd *cobra.Command) {
+	var since, until string
+	cmd.Flags().StringVar(&f.repo, "repo", "", "Repository URL (default: auto-detect)")
+	cmd.Flags().StringVar(&f.branch, "branch", "", "Filter to invocations on this branch")
+	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
+	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+
+	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
+		var err error
+		f.startedAfter, f.startedBefore, err = parseTargetTimeRange(since, until, time.Now())
+		return err
 	}
-	return filtered
 }
 
 func targetStatsSubCmd() *cobra.Command {
-	var repo string
-	var branch string
-	var since string
-	var until string
+	var filters flakeFilters
 	cmd := &cobra.Command{
 		Use:   "stats",
 		Short: "Show flake statistics for targets",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			startedAfter, startedBefore, err := parseTargetTimeRange(since, until, time.Now())
-			if err != nil {
-				return err
-			}
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
-			}
-			groupID, err := c.resolveGroupID(repo)
+		RunE: withClient(func(c *client, _ []string) error {
+			repo, requestContext, err := c.targetContext(filters.repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetStatsRequest{
-				RequestContext: &ctxpb.RequestContext{GroupId: groupID},
+				RequestContext: requestContext,
 				Repo:           repo,
-				BranchName:     branch,
-				StartedAfter:   startedAfter,
-				StartedBefore:  startedBefore,
+				BranchName:     filters.branch,
+				StartedAfter:   filters.startedAfter,
+				StartedBefore:  filters.startedBefore,
 			}
 			resp, err := c.rpc.GetTargetStats(context.Background(), req)
 			if err != nil {
@@ -273,51 +265,30 @@ func targetStatsSubCmd() *cobra.Command {
 			}
 			t.flush()
 			return nil
-		},
+		}),
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect)")
-	cmd.Flags().StringVar(&branch, "branch", "", "Filter to invocations on this branch")
-	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
-	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+	filters.bind(cmd)
 	return cmd
 }
 
 func targetFlakesSubCmd() *cobra.Command {
-	var repo string
-	var branch string
-	var since string
-	var until string
+	var filters flakeFilters
 	cmd := &cobra.Command{
 		Use:   "flakes <target-label>",
 		Short: "Show flake samples for a target",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			startedAfter, startedBefore, err := parseTargetTimeRange(since, until, time.Now())
-			if err != nil {
-				return err
-			}
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-			defer c.close()
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
-			}
-			groupID, err := c.resolveGroupID(repo)
+		RunE: withClient(func(c *client, args []string) error {
+			repo, requestContext, err := c.targetContext(filters.repo)
 			if err != nil {
 				return err
 			}
 			req := &targetpb.GetTargetFlakeSamplesRequest{
-				RequestContext: &ctxpb.RequestContext{GroupId: groupID},
+				RequestContext: requestContext,
 				Label:          args[0],
 				Repo:           repo,
-				BranchName:     branch,
-				StartedAfter:   startedAfter,
-				StartedBefore:  startedBefore,
+				BranchName:     filters.branch,
+				StartedAfter:   filters.startedAfter,
+				StartedBefore:  filters.startedBefore,
 			}
 			resp, err := fetchAllTargetFlakeSamples(c, req)
 			if err != nil {
@@ -337,22 +308,19 @@ func targetFlakesSubCmd() *cobra.Command {
 				fmt.Println("No flake samples found")
 			}
 			return nil
-		},
+		}),
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "Repository URL (default: auto-detect)")
-	cmd.Flags().StringVar(&branch, "branch", "", "Filter to invocations on this branch")
-	cmd.Flags().StringVar(&since, "since", "", "Restrict to invocations after this time (Go duration such as 168h or date YYYY-MM-DD)")
-	cmd.Flags().StringVar(&until, "until", "", "Restrict to invocations before this time (Go duration ago, such as 24h, or date YYYY-MM-DD)")
+	filters.bind(cmd)
 	return cmd
 }
 
 func fetchAllTargetFlakeSamples(c *client, req *targetpb.GetTargetFlakeSamplesRequest) (*targetpb.GetTargetFlakeSamplesResponse, error) {
 	result := &targetpb.GetTargetFlakeSamplesResponse{}
-	seenPageTokens := make(map[string]struct{})
-	if token := req.GetPageToken(); token != "" {
-		seenPageTokens[token] = struct{}{}
-	}
+	seen := pageTokens{}
 	for {
+		if err := seen.check("GetTargetFlakeSamples", req.GetPageToken()); err != nil {
+			return nil, err
+		}
 		page, err := c.rpc.GetTargetFlakeSamples(context.Background(), req)
 		if err != nil {
 			return nil, err
@@ -365,10 +333,6 @@ func fetchAllTargetFlakeSamples(c *client, req *targetpb.GetTargetFlakeSamplesRe
 		if nextPageToken == "" {
 			break
 		}
-		if _, ok := seenPageTokens[nextPageToken]; ok {
-			return nil, fmt.Errorf("GetTargetFlakeSamples returned repeated next_page_token %q", nextPageToken)
-		}
-		seenPageTokens[nextPageToken] = struct{}{}
 		req.PageToken = nextPageToken
 	}
 	return result, nil

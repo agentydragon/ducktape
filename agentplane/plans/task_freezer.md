@@ -600,6 +600,14 @@ background work ([child evidence](../native/docs/child_sessions.md),
 
 ## Frontend
 
+### `SESSION_SUMMARY_WATCH_503` — summary watch failures at page load
+
+**Revisit only if the failure recurs on the current implementation.** During one
+[staging investigation on November 26, 2026](https://github.com/agentydragon/ducktape/pull/20511),
+the unfiltered `session-summaries:watch` returned HTTP 503 on three page loads. No retry
+was visible within about eight seconds. A manual request later streamed normally.
+The cause was never established, and the watch implementation has since changed.
+
 ### `CENTRAL_SAMPLER_COMPACTION_TIMELINE` — show compaction in the agent’s context history
 
 **Deferred at the operator’s request.** Revisit when History separates the

@@ -141,6 +141,7 @@ ts_library(
         "//agentplane/app/frontend/actions/testing:visual_fixtures",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/egress:decision_fixture",
+        "//agentplane/app/frontend/notifications:notification_status",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sandboxes:sandbox_status",

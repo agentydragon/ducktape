@@ -65,9 +65,5 @@ func Methods(options Options, resolver *auth.SVIDResolver) (auth.Methods, error)
 		notificationspb.Notifications_CancelSubscription_FullMethodName: owners,
 		notificationspb.Notifications_WatchSubscriptions_FullMethodName: owners,
 	}
-	return methods.WithServiceCallers(operatorReaderMethods(), options.OperatorReaderServices)
-}
-
-func operatorReaderMethods() []string {
-	return []string{notificationspb.Notifications_WatchSubscriptions_FullMethodName}
+	return methods.WithServiceCallers([]string{notificationspb.Notifications_WatchSubscriptions_FullMethodName}, options.OperatorReaderServices)
 }

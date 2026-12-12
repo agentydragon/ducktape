@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -78,6 +78,18 @@ _PARSE_ENV = {
     "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
     "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
 }
+
+js_test(
+    name = "callback_registration_test",
+    data = [
+        "fixtures/callback_registration/counter.mjs",
+        "fixtures/callback_registration/entry.mjs",
+        "fixtures/callback_registration/host.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "callback_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
 
 js_test(
     name = "closure_test",
@@ -1081,6 +1093,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_commuting_move_split",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
@@ -1115,6 +1128,8 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
@@ -1200,11 +1215,20 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_placement",
+    testonly = False,
+    srcs = ["Operations/Placement.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:resolver_export"],
+)
+
+lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],
     deps = [
         ":operations_graph",
+        ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
     ],
@@ -1244,6 +1268,7 @@ lean_library(
 executable_test(
     name = "frame_map_import_test",
     src = "Operations/FrameMapImportTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean/native_js:parser",
@@ -1254,6 +1279,7 @@ lean_library(
     name = "operations_frame_map",
     testonly = False,
     srcs = ["Operations/FrameMap.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:module_files",
@@ -1304,13 +1330,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_cli_main",
-    testonly = False,
-    srcs = ["Operations/Cli.lean"],
-    deps = [":operations_main"],
-)
-
-lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
@@ -1331,12 +1350,32 @@ executable_test(
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
         "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+lean_library(
+    name = "operations_host_branch",
+    srcs = ["Operations/HostBranch.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_window_guard",
+    ],
+)
+
+lean_proof_test(
+    name = "host_branch_axioms_test",
+    modules = ["Operations.HostBranch"],
+    required_theorems = ["CoreJS.HostBranch.progress"],
+    deps = [":operations_host_branch"],
 )
 
 executable_test(
@@ -1344,9 +1383,14 @@ executable_test(
     src = "Operations/MoveTest.lean",
     deps = [
         ":operations_graph_trace",
+        ":operations_host_branch",
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
@@ -1423,8 +1467,9 @@ lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/SelectorPlacement.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
+        ":operations_placement",
         "//devinfra/js/debundle/lean/selectors:export",
     ],
 )
@@ -1434,7 +1479,6 @@ lean_library(
     testonly = False,
     srcs = ["Operations/SelectorOutput.lean"],
     deps = [
-        ":operations_resolved",
         ":operations_selector_candidates",
         ":operations_selector_placement",
         "//devinfra/js/debundle/lean/selectors:export",

@@ -84,7 +84,7 @@ from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
@@ -109,16 +109,6 @@ _LIVENESS_HEALTH_SERVICE = "livez"
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
-# The in-cluster Forgejo, plain HTTP, so the proxy reads the request without bumping TLS.
-# It is the name to prefer: the public name below would hairpin out through the Gateway and back
-# for a Service one hop away.
-FORGEJO_HOST = forgejo.HTTP.fqdn
-# The same Service under the shorter names its search path resolves (haku-ci's runners spell it
-# `forgejo-http.forgejo`). The proxy matches a request's host on the exact string,
-# so a spelling left out is refused `no-rule` although it dials the same address.
-FORGEJO_HOST_ALIASES = (forgejo.HTTP.host, f"{forgejo.HTTP.name}.{forgejo.HTTP.pods.namespace}")
-# Forgejo by its public name: HTTPS through the Gateway, resolving to public addresses.
-FORGEJO_PUBLIC_HOST = "git.allegedly.works"
 # Home Assistant's in-cluster Service, plain HTTP. The proxy matches requests on this exact string.
 HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 # The trust bundles' ConfigMap key.
@@ -197,11 +187,16 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
     )
 
 
+_GITHUB_PAT_CREDENTIAL = "github-pat"
+_OLLAMA_CREDENTIAL = "ollama"
+_LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
+
+
 def _egress_credentials(scope: Construct, *, namespace: str) -> None:
     EgressCredential(
         scope,
         "egresscredential-github-pat",
-        metadata=ApiObjectMetadata(name="github-pat", namespace=namespace),
+        metadata=ApiObjectMetadata(name=_GITHUB_PAT_CREDENTIAL, namespace=namespace),
         definition=EgressCredentialSpecForProvider(
             description=(
                 "A GitHub personal access token belonging to the bot account agentydragon-agent. "
@@ -245,14 +240,14 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
 
     for name, source, description in (
         (
-            "ollama",
+            _OLLAMA_CREDENTIAL,
             ollama.DIRECT_TOKEN,
             f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.authority}. "
             "Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. "
             "Shared local GPUs; avoid unbounded or concurrent load experiments.",
         ),
         (
-            "litellm-cheap-experiments",
+            _LITELLM_EXPERIMENTS_CREDENTIAL,
             CHEAP_EXPERIMENTS_KEY,
             f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
@@ -315,7 +310,7 @@ def _egress_policies(
                         cluster_internal=True,
                         methods=[PolicySetSpecForProviderRulesMethods.GET],
                         paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[ollama.AUTH_PROXY.fqdn],
@@ -332,14 +327,14 @@ def _egress_policies(
                             "/v1/responses",
                             "/v1/embeddings",
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[litellm_host],
                         cluster_internal=litellm_cluster_internal,
                         methods=[PolicySetSpecForProviderRulesMethods.GET],
                         paths=["/v1/models", "/models", "/model/info"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[litellm_host],
@@ -354,10 +349,11 @@ def _egress_policies(
                             "/v1/embeddings",
                             "/v1/audio/transcriptions",
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(_OLLAMA_CREDENTIAL, _LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
@@ -477,10 +473,11 @@ def _egress_policies(
                             PolicySetSpecForProviderRulesMethods.PATCH,
                             PolicySetSpecForProviderRulesMethods.DELETE,
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="github-pat"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_GITHUB_PAT_CREDENTIAL),
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(_GITHUB_PAT_CREDENTIAL),
         ),
     )
     PolicySet(
@@ -537,7 +534,8 @@ def _egress_policies(
                         credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BUILDBUDDY_POLICY),
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(BUILDBUDDY_POLICY),
         ),
     )
     PolicySet(
@@ -871,7 +869,7 @@ class Egress(Construct):
                 IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
             ],
             egress=[
-                database.egress(namespace),
+                database.egress(self.env),
                 self.admin.egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),

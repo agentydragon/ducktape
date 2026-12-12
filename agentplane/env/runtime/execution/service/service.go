@@ -237,7 +237,7 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 
 // Runtime authenticates the environment owner; Gateway authorizes remote callers. This service
 // checks one immutable incarnation; it cannot adopt or replace a Runtime epoch.
-func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
+func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) error {
 	if scope == nil || scope.Destination == nil || scope.Destination.Owner == nil || scope.SessionId == "" || len(scope.SessionId) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
@@ -247,7 +247,7 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope, _ b
 	if err := ctx.Err(); err != nil {
 		return status.FromContextError(err).Err()
 	}
-	return accept(ctx)
+	return nil
 }
 
 // ValidateScopeBinding checks the request destination and expected incarnation

@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.IndexedCheckedSplit
-import EsmSplit.CoreJS.IndexedInlinePlan
+module
+
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.IndexedCheckedSplit
+public import EsmSplit.CoreJS.IndexedInlinePlan
+
+public section
 
 /-! A proof-carrying indexed constructor for the actual decoded inline source
 and a plan checked against the authored request. Its output is the same indexed program used by local export
@@ -11,6 +15,7 @@ namespace CoreJS.PlacementConstructor
 open LinkedBehavior
 
 /-- Count authored selectors before the planner deduplicates their units. -/
+@[expose]
 def SelectorsOnce (body : List (Nat × Stmt)) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) : Prop :=
   ∀ unit ∈ body,
     (S.modules.flatMap fun module =>

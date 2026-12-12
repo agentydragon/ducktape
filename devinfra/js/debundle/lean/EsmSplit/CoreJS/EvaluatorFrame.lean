@@ -313,15 +313,14 @@ private theorem execStmt_preservesOutside (n : Nat) (env : Env) (st : Stmt) (s :
 properties of sealed objects outside its allocation region. Throws retain
 both facts when an opaque request or catch handler resumes evaluation. -/
 theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : State W) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t =>
+    Res.StateOutcome
+      (fun t =>
       (∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome) ∧
         ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
           (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
-    | .fuel | .violated _ => True := by
+      ) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
+  exact post.mapState fun _ framed => ⟨framed.live, framed.sealedProps⟩
 
 private theorem runUnits_preservesStores {n : Nat} {s t : State W} {units : List LinkedUnit}
     (run : runUnits n units s = .ok () t) :
@@ -356,12 +355,9 @@ every stateful statement outcome, including across opaque callback requests. -/
 theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : State W)
     {key : PropertyKey} {promise : String} (active : s.region ≠ 0)
     (offered : (key, promise) ∈ W.absentRootKeys) (absent : s.RootOwnAbsent key) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t => t.RootOwnAbsent key
-    | .fuel | .violated _ => True := by
+    Res.StateOutcome (fun t => t.RootOwnAbsent key) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
+  exact post.mapState fun t framed => framed.rootOwnAbsent active key promise offered absent
 
 end CoreJS
 

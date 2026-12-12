@@ -87,7 +87,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 		frame, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
 			h.mu.Lock()
-			h.snapshots = append(h.snapshots, proto.Clone(announcement.Session).(*sessionpb.Attached))
+			h.snapshots = append(h.snapshots, proto.CloneOf(announcement.Session))
 			h.mu.Unlock()
 			return nil
 		}
@@ -108,7 +108,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 				h.mu.Unlock()
 				return status.Error(codes.DataLoss, "cursor gap")
 			}
-			h.entries[entry.GetCursor()] = proto.Clone(entry).(*eventlogpb.EventEntry)
+			h.entries[entry.GetCursor()] = proto.CloneOf(entry)
 			h.cursor = entry.GetCursor()
 			hook := h.onEntry
 			h.onEntry = nil

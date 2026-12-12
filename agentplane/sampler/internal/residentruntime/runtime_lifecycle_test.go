@@ -24,7 +24,6 @@ import (
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 
-	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -36,6 +35,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -661,15 +661,17 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 
 func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for len(f.peers()) == 0 {
-		if time.Now().After(deadline) {
+	var peers []*runtimetesting.CodeModePeer
+	defer func() {
+		if len(peers) == 0 {
 			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
-			t.Fatal("fake Code Mode host did not start")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	return f.peers()[0]
+	}()
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		peers = f.peers()
+		return len(peers) > 0, "fake Code Mode host did not start"
+	})
+	return peers[0]
 }
 
 func sendNestedExecCommand(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession string, id int64) {
@@ -713,29 +715,6 @@ func completeCell(t *testing.T, peer *runtimetesting.CodeModePeer, codeSession s
 	}
 }
 
-func receiveDelegateResponse(t *testing.T, peer *runtimetesting.CodeModePeer, id int64) {
-	t.Helper()
-	deadline := time.After(3 * time.Second)
-	for {
-		select {
-		case fields := <-peer.Frames:
-			var frame struct {
-				Type string `json:"type"`
-			}
-			if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &frame); err != nil {
-				t.Fatal(err)
-			}
-			if frame.Type == "delegate/response" {
-				runtimetesting.AssertDelegateResponse(t, fields, id, "ok")
-				return
-			}
-		case <-deadline:
-			runtimetesting.DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", id))
-			t.Fatalf("nested tool %d did not respond", id)
-		}
-	}
-}
-
 // drainWithDispatchedNestedCommand starts the fixture, reaches the incident state, begins the
 // drain while the provider request is in flight, then lets the provider answer with a wait on
 // the live cell. It returns once the owner has asked the host to wait on the cell.
@@ -744,7 +723,8 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 	f.runtime.Wake(f.session.ID)
 	peer := f.peer(t)
 	execute := runtimetesting.ReceiveCodeOperationRequest(t, peer, "", "session/execute")
-	sendNestedExecCommand(t, peer, execute.SessionID, 9001)
+	codeSessionID := execute.Operation.SessionID
+	sendNestedExecCommand(t, peer, codeSessionID, 9001)
 	yieldCell(t, peer, execute.ID)
 	select {
 	case <-f.providerCalled:
@@ -758,8 +738,8 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 		t.Fatal("runtime did not enter drain")
 	}
 	close(f.providerRespond)
-	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, execute.SessionID, "session/wait")
-	return peer, execute.SessionID, wait.ID
+	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, codeSessionID, "session/wait")
+	return peer, codeSessionID, wait.ID
 }
 
 func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
@@ -770,7 +750,7 @@ func TestRuntimeDrainServesLiveCellUntilNestedCommandSettles(t *testing.T) {
 	defer f.captureFailureDiagnostics(t, logs)
 	peer, codeSession, waitID := f.drainWithDispatchedNestedCommand(t, cancel)
 	close(f.startGate)
-	receiveDelegateResponse(t, peer, 9001)
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "ok")
 	completeCell(t, peer, codeSession, waitID)
 	waitRuntimeDone(t, done)
 

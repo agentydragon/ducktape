@@ -702,6 +702,33 @@ func TestToolInvocationShapeSeparatesUnknownNamesFromMalformedItems(t *testing.T
 	}
 }
 
+func TestEventOwnsProviderEvidenceAfterStreamBufferReuse(t *testing.T) {
+	const response = `{"status":"completed","usage":{"total_tokens":47},"opaque":9007199254740993}`
+	const original = `{"type":"response.completed","response":` + response + `,"provider_field":true}`
+	data := []byte(original)
+	var event Event
+	if err := json.Unmarshal(data, &event); err != nil {
+		t.Fatal(err)
+	}
+	clear(data)
+	if event.Type != EventCompleted || event.Response == nil || string(event.ResponseRaw) != response || string(event.Response.Raw) != response {
+		t.Fatalf("lost terminal evidence: %+v", event)
+	}
+	if tokens := event.Response.TotalTokens(); tokens == nil || *tokens != 47 {
+		t.Fatalf("lost usage: %s", event.Response.Usage)
+	}
+	if got := wiretest.MustMarshalJSON(t, event); string(got) != original {
+		t.Fatalf("event replay = %s, want %s", got, original)
+	}
+	// A malformed completion still needs its original value for failure evidence.
+	if err := json.Unmarshal([]byte(`{"type":"response.completed","response":"invalid"}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Response != nil || string(event.ResponseRaw) != `"invalid"` {
+		t.Fatalf("stale or missing completion evidence: %+v", event)
+	}
+}
+
 func TestContextRetainsNativeRawRecordsAndNumericPrecision(t *testing.T) {
 	state := &Context{}
 	input := json.RawMessage(` {"type":"reasoning","provider_data":{"large":9007199254740993}} `)
@@ -802,19 +829,15 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	functionOutput := []byte(`{"type":"function_call_output","call_id":"call-1","output":[]}`)
 	for _, test := range []struct {
 		name    string
-		records [][]byte
+		records []json.RawMessage
 	}{
-		{name: "duplicate call", records: [][]byte{call, call}},
-		{name: "orphan output", records: [][]byte{functionOutput}},
-		{name: "wrong output encoding", records: [][]byte{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
+		{name: "duplicate call", records: []json.RawMessage{call, call}},
+		{name: "orphan output", records: []json.RawMessage{functionOutput}},
+		{name: "wrong output encoding", records: []json.RawMessage{call, []byte(`{"type":"custom_tool_call_output","call_id":"call-1","output":[]}`)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := &Context{}
-			records := make([]json.RawMessage, len(test.records))
-			for index, record := range test.records {
-				records[index] = record
-			}
-			if err := state.AppendRecords(records); err == nil {
+			if err := state.AppendRecords(test.records); err == nil {
 				t.Fatalf("accepted invalid call/output pairing: %s", test.name)
 			}
 			if len(state.items) != 0 {
@@ -826,8 +849,37 @@ func TestContextRejectsDuplicateOrOrphanToolRecords(t *testing.T) {
 	if err := state.AppendRecords([]json.RawMessage{call}); err != nil {
 		t.Fatal(err)
 	}
+	if err := state.AppendRecords([]json.RawMessage{functionOutput, call}); err == nil {
+		t.Fatal("accepted a call ID already present in the previous batch")
+	}
+	if state.RecordCount() != 1 {
+		t.Fatal("rejected batch retained a partial tool output")
+	}
 	if err := state.CheckSettled(); err == nil {
 		t.Fatal("unanswered call was considered settled")
+	}
+}
+
+func TestAuthoredMessagesKeepContentAndOrigins(t *testing.T) {
+	state := &Context{}
+	origin := protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: "cmd-1"}
+	raw := json.RawMessage(`{"type":"input_text","text":"hi","annotation":9007199254740993}`)
+	if err := state.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "hi", Raw: raw}}, origin); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if err := state.AppendNotice(nil, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.OriginAt(0); got != origin {
+		t.Fatalf("origin=%+v, want %+v", got, origin)
+	}
+	var restored Context
+	if err := json.Unmarshal(wiretest.MustMarshalJSON(t, state), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored.RecordCount() != 2 || string(restored.items[0].Content) != `[{"type":"input_text","text":"hi","annotation":9007199254740993}]` || string(restored.items[1].Content) != "[]" {
+		t.Fatalf("reloaded messages = %s", wiretest.MustMarshalJSON(t, &restored))
 	}
 }
 
@@ -910,10 +962,20 @@ func TestToolInputStreamingUsesCallIdentity(t *testing.T) {
 	}
 }
 
-type streamObservations struct{ events []*eventpb.Event }
+type streamObservations struct {
+	events  []*eventpb.Event
+	batches []int
+	fail    error
+}
 
-func (s *streamObservations) Record(_ context.Context, _ protocol.ProviderEvidence, _ bool, events ...*eventpb.Event) error {
-	s.events = append(s.events, events...)
+func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+	s.batches = append(s.batches, len(records))
+	if s.fail != nil {
+		return s.fail
+	}
+	for _, r := range records {
+		s.events = append(s.events, r.Observations...)
+	}
 	return nil
 }
 
@@ -945,5 +1007,70 @@ data: {"type":"response.completed","response":{"status":"completed","output":[]}
 	}
 	if got := recorder.events[3].GetToolArguments().GetArgumentsJson(); got != `{"source":"first second"}` {
 		t.Fatalf("final arguments: %s", got)
+	}
+}
+
+func TestBufferedResponseBatches(t *testing.T) {
+	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	for _, tc := range []struct {
+		name, input string
+		want        []int
+		success     bool
+	}{
+		{"hundred", strings.Repeat(delta, 99) + done, []int{100}, true},
+		{"cap", strings.Repeat(delta, 129) + done, []int{128, 2}, true},
+		{"malformed", delta + "data: {\n\n", []int{1}, false},
+		{"truncated", delta + "data: {", []int{1}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &streamObservations{}
+			_, err := readStream(t.Context(), strings.NewReader(tc.input), sink, protocol.ProviderHooks{})
+			if (err == nil) != tc.success || !slices.Equal(sink.batches, tc.want) {
+				t.Fatalf("batches %v, err %v", sink.batches, err)
+			}
+		})
+	}
+	sink := &streamObservations{fail: errors.New("commit failed")}
+	_, err := readStream(t.Context(), strings.NewReader(delta+done), sink, protocol.ProviderHooks{Progress: func() error { t.Fatal("progress before commit"); return nil }})
+	if !errors.Is(err, sink.fail) || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) || !slices.Equal(sink.batches, []int{2}) {
+		t.Fatalf("batches %v, err %v", sink.batches, err)
+	}
+}
+
+type checkedRefill func([]byte) (int, error)
+
+func (f checkedRefill) Read(b []byte) (int, error) { return f(b) }
+
+func TestResponseFlushesBeforeReadingPartialLineRemainder(t *testing.T) {
+	sink := &streamObservations{}
+	next := checkedRefill(func(b []byte) (int, error) {
+		if !slices.Equal(sink.batches, []int{1}) {
+			t.Fatalf("read before flush: %v", sink.batches)
+		}
+		return copy(b, "ta: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"), io.EOF
+	})
+	_, err := readStream(t.Context(), io.MultiReader(strings.NewReader("data: {\"type\":\"response.created\"}\n\nda"), next), sink, protocol.ProviderHooks{})
+	if err != nil || !slices.Equal(sink.batches, []int{1, 1}) {
+		t.Fatalf("batches %v, err %v", sink.batches, err)
+	}
+}
+
+func TestConfiguredBatchLimits(t *testing.T) {
+	const event = "data: {\"type\":\"response.created\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	for _, tc := range []struct {
+		hooks protocol.ProviderHooks
+		want  []int
+	}{
+		{protocol.ProviderHooks{BatchEvents: 1}, []int{1, 1, 1, 1, 1}},
+		{protocol.ProviderHooks{BatchEvents: 3}, []int{3, 2}},
+		{protocol.ProviderHooks{ReadBufferBytes: 2 * len(event)}, []int{2, 2, 1}},
+	} {
+		sink := &streamObservations{}
+		_, err := readStream(t.Context(), strings.NewReader(strings.Repeat(event, 4)+done), sink, tc.hooks)
+		if err != nil || !slices.Equal(sink.batches, tc.want) {
+			t.Fatalf("batches %v, want %v, err %v", sink.batches, tc.want, err)
+		}
 	}
 }

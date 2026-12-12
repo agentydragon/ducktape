@@ -1,23 +1,15 @@
 """Shopping-list batch tools."""
 
-from __future__ import annotations
-
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient
 from grocy_mcp.grocy_types import EntityType
-from grocy_mcp.mcp_types import (
-    MAX_BATCH_SIZE,
-    EditShoppingListField,
-    ShoppingItem,
-    ShoppingListItemError,
-    ShoppingListItemOk,
-)
+from grocy_mcp.mcp_types import EditShoppingListField, ShoppingItem, ShoppingListItemError, ShoppingListItemOk
 
 
 def row_name(row: dict[str, Any]) -> str | None:
@@ -110,8 +102,7 @@ def register_shopping_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def shopping_list_items_add(
-        items: Annotated[list[ShoppingItem], Field(description=f"Items to add. Max {MAX_BATCH_SIZE} per call.")],
-        client: GrocyClient = client_dependency,
+        items: Annotated[list[ShoppingItem], ctx.batch_field("Items to add.")], client: GrocyClient = client_dependency
     ) -> list[ShoppingListItemOk | ShoppingListItemError]:
         """Add items to a shopping list.
 
@@ -143,9 +134,7 @@ def register_shopping_tools(mcp: FastMCP, ctx: BatchContext) -> None:
             item_id = await ctx.retry_mutation(_do, describe=f"add item to shopping list {item.shopping_list!r}")
             return await _shopping_receipt(client, item_id, body)
 
-        return await ctx.ordered_batch(
-            items, "items", _add, lambda _item, exc: ShoppingListItemError(error=format_exc(exc))
-        )
+        return await ordered_batch(items, _add, lambda _item, exc: ShoppingListItemError(error=format_exc(exc)))
 
     @mcp.tool()
     async def shopping_list_item_edit(
@@ -193,12 +182,7 @@ def register_shopping_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def shopping_list_items_remove(
-        item_ids: Annotated[
-            list[int],
-            Field(
-                description=f"Shopping-list item IDs to remove (from `shopping_list_get`). Max {MAX_BATCH_SIZE} per call."
-            ),
-        ],
+        item_ids: Annotated[list[int], ctx.batch_field("Shopping-list item IDs to remove (from `shopping_list_get`).")],
         client: GrocyClient = client_dependency,
     ) -> list[ShoppingListItemOk | ShoppingListItemError]:
         """Remove specific items from a shopping list.
@@ -216,9 +200,7 @@ def register_shopping_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
             return await _shopping_receipt(client, item_id, item)
 
-        return await ctx.ordered_batch(
-            item_ids, "item_ids", _remove, lambda _item, exc: ShoppingListItemError(error=format_exc(exc))
-        )
+        return await ordered_batch(item_ids, _remove, lambda _item, exc: ShoppingListItemError(error=format_exc(exc)))
 
     @mcp.tool()
     async def shopping_list_clear(

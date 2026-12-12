@@ -30,6 +30,12 @@ func TestContentReferencesDispatchesOnlyProviderReferenceKinds(t *testing.T) {
 			want:    []content.ContentID{"system", "tool"},
 		},
 		{
+			name:    "Anthropic message with repeated blocks",
+			kind:    anthropic.ContentAnthropicMessage,
+			payload: `{"content_mode":"array","blocks":["b","a","b"]}`,
+			want:    []content.ContentID{"b", "a", "b"},
+		},
+		{
 			name:    "provider leaf",
 			kind:    responses.ContentOpenAIItem,
 			payload: `{"type":"message","content_refs":["ignored"]}`,
@@ -56,10 +62,18 @@ func TestContentReferencesDispatchesOnlyProviderReferenceKinds(t *testing.T) {
 }
 
 func TestContentReferencesReturnsMalformedProviderReferenceErrors(t *testing.T) {
-	if _, err := ContentReferences(responses.ContentOpenAIRequest, json.RawMessage(`{"instructions_ref":""}`)); err == nil {
-		t.Fatal("empty Responses reference was accepted")
-	}
-	if _, err := ContentReferences(anthropic.ContentAnthropicRequest, json.RawMessage(`{"system_id":""}`)); err == nil {
-		t.Fatal("empty Anthropic reference was accepted")
+	for _, tc := range []struct {
+		kind    content.ContentKind
+		payload string
+	}{
+		{responses.ContentOpenAIRequest, `{"instructions_ref":""}`},
+		{responses.ContentOpenAIRequest, `{"instructions_ref":"i","tool_refs":["t",""]}`},
+		{anthropic.ContentAnthropicRequest, `{"system_id":""}`},
+		{anthropic.ContentAnthropicRequest, `{"system_id":"s","tools":["t",""]}`},
+		{anthropic.ContentAnthropicMessage, `{"content_mode":"array","blocks":["b",""]}`},
+	} {
+		if _, err := ContentReferences(tc.kind, json.RawMessage(tc.payload)); err == nil {
+			t.Errorf("accepted missing reference in %s: %s", tc.kind, tc.payload)
+		}
 	}
 }

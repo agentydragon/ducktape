@@ -69,6 +69,8 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
     assert serving_certificate["spec"]["uris"] == [CENTRAL_SAMPLER_URI]
     env = {entry["name"]: entry for entry in container["env"]}
+    assert env["OTEL_METRICS_EXPORTER"]["value"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"]["value"] == "cumulative"
     database = env["AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"]["valueFrom"]["secretKeyRef"]
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 
@@ -216,10 +218,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert anthropic_egress["toPorts"] == [{"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]
 
 
-def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart) -> None:
+def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
-    env = replace(staging.ENV, central_sampler=replace(sampler, turn_timeout_seconds=123))
+    configured = replace(sampler, turn_timeout_seconds=123, provider_batch_events=17, provider_read_buffer_bytes=8192)
+    env = replace(staging.ENV, central_sampler=configured)
     central_sampler_workload.CentralSampler(
         scratch_chart, "sampler", env, database_url=EnvValue.from_value("postgresql://test.invalid/sampler")
     )
@@ -230,6 +233,8 @@ def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart)
     )
     config = json.loads(settings_map.data["settings.json"])
     assert config["turn_timeout_seconds"] == 123
+    assert config["provider_batch_events"] == 17
+    assert config["provider_read_buffer_bytes"] == 8192
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:

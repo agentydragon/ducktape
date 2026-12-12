@@ -7,7 +7,7 @@ import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
 import { type ThreadEntity, ThreadPayloadField } from "../../../history_service/api/history/history_service_pb";
 import { ItemKind } from "../../../proto/event_pb";
-import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
+import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/chronological_debug";
 import { HistoryRowView } from "../sessions/history_row_views";
 import { historyRows } from "../sessions/history_rows";
 import { revealEvidenceOnTap } from "../sessions/thread_evidence";
@@ -485,4 +485,9 @@ export function DisclosureVisual({
       </div>
     </main>
   );
+}
+
+export function DebugHistoryTrigger(): JSX.Element {
+  const open = useOpenChronologicalDebug();
+  return <button onClick={() => open()}>Debug history</button>;
 }

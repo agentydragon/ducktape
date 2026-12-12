@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // decisionsChannel is notified with every committed batch, to every replica listening.
@@ -30,9 +31,9 @@ const (
 
 const columns = "event_id, decided_at, producer_id, subject_namespace, subject_name, source_pod_uid, connection_id, " +
 	"phase, method, host, port, outcome, reason, binding, policy, rule, substituted, address, " +
-	"impersonated_namespace, impersonated_name, subject_identity"
+	"impersonated_namespace, impersonated_name, subject_identity, subject_identity_uid"
 
-const columnCount = 21
+const columnCount = 22
 
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
@@ -135,7 +136,7 @@ func insertStatement(records []decision.Record) (string, []any) {
 			fmt.Fprintf(&query, "$%d", i*columnCount+column+1)
 		}
 		query.WriteByte(')')
-		namespace, name, identity := subjectColumns(record.Subject)
+		namespace, name, identity, uid := subjectColumns(record.Subject)
 		var impersonatedNamespace, impersonatedName *string
 		if account := record.Impersonated; account != nil {
 			impersonatedNamespace, impersonatedName = &account.Namespace, &account.Name
@@ -143,22 +144,25 @@ func insertStatement(records []decision.Record) (string, []any) {
 		args = append(args, record.EventID, record.At, record.ProducerID, namespace, name, record.SourcePodUID,
 			record.ConnectionID, record.Phase, record.Method, record.Host, record.Port, record.Outcome,
 			record.Reason, record.Binding, record.Policy, record.Rule, record.Substituted, record.Address,
-			impersonatedNamespace, impersonatedName, identity)
+			impersonatedNamespace, impersonatedName, identity, uid)
 	}
 	query.WriteString(" ON CONFLICT (event_id) DO NOTHING")
 	return query.String(), args
 }
 
 // subjectColumns is a subject as its row stores it: a ServiceAccount's namespace and name, or an
-// Identity's name; all three are NULL for a request that never authenticated.
-func subjectColumns(subject decision.Subject) (namespace, name, identity *string) {
+// Identity's name and UID; all four are NULL for a request that never authenticated.
+func subjectColumns(subject decision.Subject) (namespace, name, identity, uid *string) {
 	switch subject := subject.(type) {
 	case nil:
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	case decision.ServiceAccount:
-		return &subject.Namespace, &subject.Name, nil
+		return &subject.Namespace, &subject.Name, nil, nil
 	case decision.Identity:
-		return nil, nil, &subject.Name
+		if subject.UID != "" {
+			uid = &subject.UID
+		}
+		return nil, nil, &subject.Name, uid
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
@@ -167,11 +171,11 @@ func subjectColumns(subject decision.Subject) (namespace, name, identity *string
 // scanRecord reads one row selected as `columns`.
 func scanRecord(rows *sql.Rows) (decision.Record, error) {
 	var record decision.Record
-	var namespace, name, impersonatedNamespace, impersonatedName, identity sql.NullString
+	var namespace, name, impersonatedNamespace, impersonatedName, identity, uid sql.NullString
 	if err := rows.Scan(&record.EventID, &record.At, &record.ProducerID, &namespace, &name, &record.SourcePodUID,
 		&record.ConnectionID, &record.Phase, &record.Method, &record.Host, &record.Port, &record.Outcome,
 		&record.Reason, &record.Binding, &record.Policy, &record.Rule, &record.Substituted, &record.Address,
-		&impersonatedNamespace, &impersonatedName, &identity); err != nil {
+		&impersonatedNamespace, &impersonatedName, &identity, &uid); err != nil {
 		return decision.Record{}, err
 	}
 	// The table's constraints admit at most one subject kind per row.
@@ -179,7 +183,7 @@ func scanRecord(rows *sql.Rows) (decision.Record, error) {
 	case namespace.Valid && name.Valid:
 		record.Subject = decision.ServiceAccount{Namespace: namespace.String, Name: name.String}
 	case identity.Valid:
-		record.Subject = decision.Identity{Name: identity.String}
+		record.Subject = decision.Identity{Name: identity.String, UID: uid.String}
 	}
 	if impersonatedNamespace.Valid && impersonatedName.Valid {
 		record.Impersonated = &decision.ServiceAccount{Namespace: impersonatedNamespace.String, Name: impersonatedName.String}
@@ -201,6 +205,10 @@ func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decisio
 		where, args = "subject_namespace = $1 AND subject_name = $2", []any{subject.Namespace, subject.Name}
 	case decision.Identity:
 		where, args = "subject_identity = $1", []any{subject.Name}
+		if subject.UID != "" {
+			where += " AND subject_identity_uid = $2"
+			args = append(args, subject.UID)
+		}
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
@@ -236,15 +244,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	}
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	args := make([]any, len(eventIDs))
-	placeholders := make([]string, len(eventIDs))
-	for i, eventID := range eventIDs {
-		args[i] = eventID
-		placeholders[i] = fmt.Sprintf("$%d", i+1)
-	}
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
-		"SELECT %s FROM egress_decision WHERE event_id IN (%s)", columns, strings.Join(placeholders, ","),
-	), args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM egress_decision WHERE event_id = ANY($1::uuid[])", pq.Array(eventIDs))
 	if err != nil {
 		return nil, err
 	}

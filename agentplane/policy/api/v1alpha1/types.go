@@ -219,7 +219,12 @@ type BoundIdentitySelector struct {
 type CredentialRef struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name" proto:"1"`
+	// UID pins the referenced record. An omitted UID is a name lookup at admission.
+	UID string `json:"uid,omitempty" proto:"2"`
 }
+
+// UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
+const UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
 
 // +kubebuilder:validation:MinItems=1
 // +kubebuilder:validation:items:MinLength=1
@@ -319,6 +324,8 @@ type ServiceAccountRef struct {
 type IdentityRef struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name" proto:"1"`
+	// UID pins the referenced record. An omitted UID is a name lookup at admission.
+	UID string `json:"uid,omitempty" proto:"2"`
 }
 
 // Subject is who a binding grants to: a ServiceAccount by namespace and name, or an Identity
@@ -343,6 +350,9 @@ type PolicyBindingSpec struct {
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned
 	// binding, which GitOps would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
+	// PolicySetUIDs records the incarnation of each named set. A missing target
+	// stays unresolved until the binding is explicitly updated.
+	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
 }
 
 // +genclient
@@ -421,6 +431,8 @@ type ServiceAccountGrantSpec struct {
 	// The Policy Controller deletes the grant at this instant. Do not set it on a GitOps-owned grant, which GitOps
 	// would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
+	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
+	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
 }
 
 type ServiceAccountGrantStatus struct {

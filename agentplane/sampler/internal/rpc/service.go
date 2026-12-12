@@ -182,7 +182,7 @@ func (s *Sampler) sessionConfiguration(request *harnesshostpb.CreateSessionReque
 		}
 	}
 	configuration := &sessionconfig.Configuration{
-		SessionId: request.GetSessionId(), Spec: proto.Clone(request.GetSpec()).(*sessionpb.SessionSpec),
+		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
 		Executor: executor, SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
 	}
 	// Only a successful first Executor OpenSession establishes a new Session's incarnation fence.

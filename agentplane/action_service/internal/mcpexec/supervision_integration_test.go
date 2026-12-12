@@ -416,7 +416,7 @@ func TestAStdioServerRunsWithoutThisProcesssEnvironment(t *testing.T) {
 	awaitGroup(t, groups, offering("test_environment"))
 	f.work(t, groups, s.Executor, workerTiming())
 
-	request := f.await(t, f.allowed(t, "test_environment", `{}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
+	request := f.Await(t, f.allowed(t, "test_environment", `{}`), action_servicepb.ActionState_ACTION_STATE_SUCCEEDED)
 	var result struct {
 		StructuredContent struct{ Names []string } `json:"structuredContent"`
 	}

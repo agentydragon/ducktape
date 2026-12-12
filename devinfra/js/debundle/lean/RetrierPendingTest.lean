@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.ModuleFiles
+module
+
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.ModuleFiles
+
+public section
 
 open Lean CoreJS EsmSplit ModuleFiles
 

@@ -31,7 +31,7 @@ type fakeSessionDispatcher struct {
 }
 
 func (f *fakeSessionDispatcher) CreateSession(_ context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
-	f.openRequest = proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+	f.openRequest = proto.CloneOf(request)
 	if f.err != nil {
 		return nil, f.err
 	}

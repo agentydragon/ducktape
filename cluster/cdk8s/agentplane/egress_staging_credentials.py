@@ -47,7 +47,7 @@ from constructs import Construct
 from cluster.cdk8s import cilium
 from cluster.cdk8s.activitywatch import app as activitywatch
 from cluster.cdk8s.agentplane import gaffer_archive
-from cluster.cdk8s.agentplane.egress import FORGEJO_HOST, FORGEJO_HOST_ALIASES, FORGEJO_PUBLIC_HOST, HOME_ASSISTANT_HOST
+from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
     EXTERNAL_CREDS_READER,
     EXTERNAL_CREDS_STORE,
@@ -65,7 +65,7 @@ from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
 
@@ -81,8 +81,9 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # only here. Exported because a launch preset or a PolicyBinding refers to them by name; as in
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
-FORGEJO_HAKU_POLICY = "forgejo-haku"
-FORGEJO_FINANCE_AGENT_POLICY = "forgejo-finance-agent"
+FINANCE_AGENT_POLICY = "finance-agent-agentplane"
+HAKU_FINANCE_POLICY = "finance-agent-haku"
+HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -119,7 +120,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         credential=archive,
         description="Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.",
         source=Source.secret_ref(name=archive, key="token"),
-        target=_BEARER,
+        targets=[_BEARER],
         rules=[
             _rule(
                 archive,
@@ -136,8 +137,15 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         ],
     )
     _gaffer_contributor(construct, namespace=namespace)
-    _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _haku_gitlab(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _gitlab_git(
+        construct,
+        reader=reader,
+        namespace=namespace,
+        credentials_namespace=credentials_namespace,
+        project="agentydragon/finance-agent",
+        credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
+    )
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -229,13 +237,13 @@ def _credential(
     credential: str,
     description: str,
     source: EgressCredentialSpecForProviderSource,
-    target: EgressCredentialSpecForProviderTargets,
+    targets: Sequence[EgressCredentialSpecForProviderTargets],
 ) -> None:
     EgressCredential(
         scope,
         f"egresscredential-{id}",
         metadata=ApiObjectMetadata(name=credential, namespace=namespace),
-        definition=EgressCredentialSpecForProvider(description=description, source=source, targets=[target]),
+        definition=EgressCredentialSpecForProvider(description=description, source=source, targets=targets),
     )
 
 
@@ -247,45 +255,55 @@ def _present(
     credential: str,
     description: str,
     source: EgressCredentialSpecForProviderSource,
-    target: EgressCredentialSpecForProviderTargets,
+    targets: Sequence[EgressCredentialSpecForProviderTargets],
     rules: Sequence[PolicySetSpecForProviderRules],
 ) -> None:
     """The EgressCredential `credential`, read from `source`, and the egress PolicySet `policy`
     that scopes where the proxy presents it."""
     _credential(
-        scope, policy, namespace=namespace, credential=credential, description=description, source=source, target=target
+        scope,
+        policy,
+        namespace=namespace,
+        credential=credential,
+        description=description,
+        source=source,
+        targets=targets,
     )
     PolicySet(
         scope,
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(credential)
+        ),
     )
 
 
 def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
     # Keep the current PolicySet name so existing bindings select the two repositories.
     rules = []
-    for name, repo in (
-        (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private"),
-        (gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN, "ducktape"),
-    ):
-        EgressCredential(
+    repositories = {
+        gaffer_archive.CONTRIBUTOR_TOKEN: "gaffer-private",
+        gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN: "ducktape",
+    }
+    for name, repo in repositories.items():
+        _credential(
             scope,
-            f"egresscredential-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=namespace),
-            definition=EgressCredentialSpecForProvider(
-                description=f"Scoped Git and GitHub API access to agentydragon/{repo}.",
-                source=Source.secret_ref(name=name, key="token"),
-                targets=[_BASIC_PASSWORD, _BEARER],
-            ),
+            name,
+            namespace=namespace,
+            credential=name,
+            description=f"Scoped Git and GitHub API access to agentydragon/{repo}.",
+            source=Source.secret_ref(name=name, key="token"),
+            targets=[_BASIC_PASSWORD, _BEARER],
         )
         rules.extend(_github_contributor_rules(name, f"agentydragon/{repo}"))
     PolicySet(
         scope,
         f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
         metadata=ApiObjectMetadata(name=GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(*repositories)
+        ),
     )
 
 
@@ -342,85 +360,89 @@ def _github_contributor_rules(credential_name: str, repository: str) -> list[Pol
     ]
 
 
-def _forgejo_rules(credential: str) -> list[PolicySetSpecForProviderRules]:
-    # No method or path list. The credential is a whole Forgejo account, so a verb or path list
-    # here would narrow the request without narrowing the authority behind it -- the same reason
-    # the Kubernetes rule carries none. What it does admit is the whole Forgejo surface: git
-    # smart-HTTP (clone, fetch and push), the REST API, and the web UI. That holds under every
-    # name: the host list decides which spellings reach the Service, not what the password may do.
-    return [
-        _rule(credential, FORGEJO_HOST, *FORGEJO_HOST_ALIASES, cluster_internal=True),
-        # The public name is a rule of its own so it stays off `cluster_internal`: it resolves to
-        # public addresses, and were it ever to resolve into the cluster the proxy's refusal of
-        # private addresses should still stop the password going there.
-        _rule(credential, FORGEJO_PUBLIC_HOST),
-    ]
-
-
-def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
     source = _copy_secret(
         scope,
-        "forgejo",
+        HAKU_GITLAB_POLICY,
         reader=reader,
         credentials_namespace=credentials_namespace,
-        source_namespace="haku-sandbox",
-        source="haku-forgejo-git",
-        key="password",
+        source_namespace="gitlab",
+        source=HAKU_GITLAB_POLICY,
+        key="token",
     )
     _present(
         scope,
-        FORGEJO_HAKU_POLICY,
+        HAKU_GITLAB_POLICY,
         namespace=namespace,
-        credential="forgejo-haku",
+        credential=HAKU_GITLAB_POLICY,
         description=(
-            "The password of the `haku` account on the internal Forgejo, the service user that "
-            "owns haku-state and haku's mirrors. Requests carrying it act as that account with "
-            "its full authority -- it is the account's own password, not a scoped token, so it "
-            "reaches every repository haku can reach and the web UI besides. The proxy narrows "
-            "nothing but the host: treat a sandbox bound to this as holding haku's Forgejo "
-            "account."
+            "The api + write_repository personal access token of `haku-agent`, Haku's GitLab "
+            "service account (tf/gitops/gitlab). It acts with that account's project memberships, "
+            "Maintainer on haku-state included. Git sends it as the Basic password; the API "
+            "takes it as a Bearer token or the PRIVATE-TOKEN header, which glab uses."
         ),
         source=source,
-        # Git over HTTP and Forgejo's REST API both authenticate with `Basic
-        # base64(haku:<password>)`, so the placeholder travels as the password half. A client
-        # sends the username itself; only the secret half is substituted here.
-        target=_BASIC_PASSWORD,
-        rules=_forgejo_rules("forgejo-haku"),
+        targets=[
+            _BASIC_PASSWORD,
+            _BEARER,
+            EgressCredentialSpecForProviderTargets(
+                header="PRIVATE-TOKEN", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+            ),
+        ],
+        # No method or path list: the token is account-wide, so a verb or path list would narrow
+        # the request without narrowing the authority behind it.
+        rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")],
     )
 
 
-def _forgejo_finance_agent(
-    scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str
+def _gitlab_git(
+    scope: Construct,
+    *,
+    reader: ServiceAccount,
+    namespace: str,
+    credentials_namespace: str,
+    project: str,
+    credentials: Sequence[str],
 ) -> None:
-    # Sources directly from the `forgejo` namespace, where tf/gitops/finance-agent creates the
-    # Secret -- unlike `_forgejo_haku` above, nothing else needs a copy of it, so there is no
-    # existing namespace to piggyback on.
-    source = _copy_secret(
-        scope,
-        "forgejo-finance-agent",
-        reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace="forgejo",
-        source="finance-agent-git-creds",
-        key="password",
-    )
-    _present(
-        scope,
-        FORGEJO_FINANCE_AGENT_POLICY,
-        namespace=namespace,
-        credential="forgejo-finance-agent",
-        description=(
-            "The password of the `finance-agent` account on the internal Forgejo, the service "
-            "user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal "
-            "financial-leash agent workspace. Requests carrying it act as that account with its "
-            "full authority, but the account owns exactly one repo, so the blast radius is that "
-            "repo alone."
-        ),
-        source=source,
-        # Same Basic-auth shape as forgejo-haku.
-        target=_BASIC_PASSWORD,
-        rules=_forgejo_rules("forgejo-finance-agent"),
-    )
+    """One GitLab project token per credential, copied from its same-named Secret in `gitlab`
+    and presented only on that project's Git discovery, fetch and push endpoints."""
+    repo = f"/{project}.git"
+    for credential in credentials:
+        source = _copy_secret(
+            scope,
+            credential,
+            reader=reader,
+            credentials_namespace=credentials_namespace,
+            source_namespace="gitlab",
+            source=credential,
+            key="password",
+        )
+        _present(
+            scope,
+            credential,
+            namespace=namespace,
+            credential=credential,
+            description=(
+                f"GitLab project token {credential} for fetching and pushing {project}, "
+                "including direct pushes to main. Use HTTP Basic with username oauth2."
+            ),
+            source=source,
+            targets=[_BASIC_PASSWORD],
+            rules=[
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.GET,
+                    paths=[f"{repo}/info/refs"],
+                ),
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.POST,
+                    paths=[f"{repo}/git-upload-pack", f"{repo}/git-receive-pack"],
+                ),
+            ],
+        )
 
 
 def _google_readonly(scope: Construct, *, namespace: str) -> None:
@@ -443,7 +465,7 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
             "presents it."
         ),
         source=Source.secret_ref(name="google-access-token", key="access_token"),
-        target=_BEARER,
+        targets=[_BEARER],
         rules=[
             # One API per host, so read-only methods are the only restriction needed.
             _rule(
@@ -506,7 +528,7 @@ def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: s
         # The grocy-sf.allegedly.works outpost turns HTTP Basic into a client_credentials grant
         # against its own proxy provider, so the placeholder travels as the password half. A
         # client sends the username itself; only the password is substituted here.
-        target=_BASIC_PASSWORD,
+        targets=[_BASIC_PASSWORD],
     )
 
 
@@ -567,7 +589,7 @@ def _home_assistant_readonly(
             "entity states and their history."
         ),
         source=source,
-        target=_BEARER,
+        targets=[_BEARER],
     )
 
 
@@ -615,7 +637,7 @@ def _activitywatch_read(
             "device's window titles, URLs and AFK history."
         ),
         source=source,
-        target=_BEARER,
+        targets=[_BEARER],
         rules=[
             # The API half of what the read route admits; its web UI stays unreachable.
             _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.GET, paths=["/api/0/**"]),
@@ -653,7 +675,7 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         source=Source.secret_ref(
             name=AGENTPLANE_STAGING_BEARER.secret_key.secret.name, key=AGENTPLANE_STAGING_BEARER.secret_key.key
         ),
-        target=_BEARER,
+        targets=[_BEARER],
     )
     history = clickhouse.AIQUOTA_HISTORY_CREDENTIALS
     source = _copy_secret(
@@ -672,7 +694,7 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         credential=history,
         description="Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.",
         source=source,
-        target=_BASIC_PASSWORD,
+        targets=[_BASIC_PASSWORD],
     )
     PolicySet(
         scope,
@@ -713,7 +735,8 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         paths=["/"],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(credential, history),
         ),
     )
 
@@ -732,7 +755,7 @@ def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
             "The bearer is substituted only for the listed lookup paths."
         ),
         source=Source.secret_ref(name="platform-sessions-quest-scheduler-bearer", key="token"),
-        target=_BEARER,
+        targets=[_BEARER],
     )
     PolicySet(
         scope,
@@ -773,7 +796,8 @@ def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(QUEST_SCHEDULER_READ_POLICY),
         ),
     )
 
@@ -786,7 +810,7 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
         credential=THRIVE_READ_POLICY,
         description="Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.",
         source=Source.secret_ref(name="platform-sessions-thrive-read-bearer", key="token"),
-        target=_BEARER,
+        targets=[_BEARER],
     )
     PolicySet(
         scope,
@@ -809,7 +833,8 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
                         ],
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(THRIVE_READ_POLICY),
         ),
     )
 
@@ -838,7 +863,7 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             "over JMAP; it cannot send mail or administer the server (haku/docs/security.md)."
         ),
         source=source,
-        target=_BEARER,
+        targets=[_BEARER],
         rules=[
             # JMAP only: the session document and the API, blob and event-source endpoints under
             # /jmap/. The same host serves Stalwart's management API, which stays unreachable.
@@ -892,7 +917,7 @@ def _plaid_pgweb(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
             "pgweb's query API."
         ),
         source=source,
-        target=_BASIC_PASSWORD,
+        targets=[_BASIC_PASSWORD],
     )
 
 
@@ -932,9 +957,11 @@ def _plaid_postgres(scope: Construct, *, reader: ServiceAccount, namespace: str,
         credential=name,
         description="Read Plaid with psql as plaid_ro. Use the placeholder as the PostgreSQL password.",
         source=password,
-        target=EgressCredentialSpecForProviderTargets(
-            method=EgressCredentialSpecForProviderTargetsMethod.POSTGRES_PASSWORD
-        ),
+        targets=[
+            EgressCredentialSpecForProviderTargets(
+                method=EgressCredentialSpecForProviderTargetsMethod.POSTGRES_PASSWORD
+            )
+        ],
         rules=[
             PolicySetSpecForProviderRules(
                 type=PolicySetSpecForProviderRulesType.POSTGRES,

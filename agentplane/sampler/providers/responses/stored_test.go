@@ -94,6 +94,21 @@ func TestStoreRequestSharesProfileContentAcrossCallsAndRendersNativeRequest(t *t
 	}
 	jsonassert.RequireEqual(t, rendered, want)
 
+	empty, err := RestoreRequest(memory, profileID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Input json.RawMessage `json:"input"`
+	}
+	mustUnmarshal(t, empty, &envelope)
+	jsonassert.RequireEqual(t, envelope.Input, []byte(`[]`))
+	for _, invalid := range []string{`null`, `[]`, `{"type":}`, `{} {}`} {
+		if _, err := RestoreRequest(memory, profileID, []json.RawMessage{json.RawMessage(invalid)}); err == nil {
+			t.Errorf("accepted invalid request input %s", invalid)
+		}
+	}
+
 	var firstProfile storedRequestProfile
 	mustUnmarshal(t, memory[profileID].Payload, &firstProfile)
 	if firstProfile.Instructions != findStringContent(t, memory, content.ContentText, "shared payload") {

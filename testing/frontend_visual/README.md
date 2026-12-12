@@ -157,12 +157,11 @@ mount; inline pages include that CSS automatically. Capture waits for fonts, ima
 paint and the fixture network ledger, and checks uncaught page errors and escaped requests.
 These are **not** application-readiness conditions: the test must assert its content first.
 
-Generic families remain pinned to Liberation. Each browser also gets DejaVu Sans 2.37
-from Bazel runfiles through its own Fontconfig configuration. This supplies missing symbols
-such as U+21BB (↻) without replacing primary fonts or requiring an RBE image change. The
-configuration includes the system aliases and keeps its writable cache inside the temporary
-browser profile. `test_context` checks actual platform fonts through Chromium's CSS domain
-and publishes a symbol specimen for review.
+Generic families remain pinned to Liberation. The shared browser profile loads DejaVu Sans
+2.37 for symbols such as ↻ and Noto Color Emoji for 🔥 and 💭. Both are Bazel runfiles.
+Noto comes from the same snapshot-pinned Debian package as the GNOME tests. Fontconfig
+keeps the system aliases and caches inside the temporary profile. `test_context` checks
+Chromium's actual font choices and publishes a specimen for review.
 
 Capture then repaints the whole page (`repaint` in `page_capture.py`) before taking the
 screenshot. Chromium's compositor can keep a layer's tiles rastered for the pixel alignment the

@@ -2,7 +2,7 @@
  {
   "name": "get_guide",
   "title": "Read an Agentplane guide",
-  "description": "Read a shared Agentplane workflow guide. Start with get_guide() for /index.md, then pass a listed path unchanged, e.g. /actions/session_delegation.md before delegating. Returns path and Markdown. Performs no Action and grants no access.",
+  "description": "Read a shared Agentplane workflow guide. Pass a Markdown path directly, e.g. /actions/recovery.md after a lost response. Omit the path to browse /index.md. Returns path and Markdown. Performs no Action and grants no access.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

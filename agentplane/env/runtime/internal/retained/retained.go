@@ -80,7 +80,7 @@ func NewRecord(spec *sessionpb.SessionSpec, setupScript string, totalContextBudg
 		return nil, errors.New("total context budget must be positive")
 	}
 	record := &Record{
-		Placement: proto.Clone(spec.GetPlacement().GetEnvironmentHosted()).(*sessionpb.EnvironmentHostedPlacement), Cwd: spec.GetCwd(), InitialModel: spec.GetModel(),
+		Placement: proto.CloneOf(spec.GetPlacement().GetEnvironmentHosted()), Cwd: spec.GetCwd(), InitialModel: spec.GetModel(),
 		InitialReasoningEffort: spec.GetReasoningEffort(), Instructions: spec.GetInstructions(),
 		SetupScript: []byte(setupScript), EventSourceId: uuid.NewString(),
 	}
@@ -99,7 +99,7 @@ func MatchesSetupScript(record *Record, script string) bool {
 
 func ReservationSpec(record *Record) *sessionpb.SessionSpec {
 	return &sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: proto.Clone(record.Placement).(*sessionpb.EnvironmentHostedPlacement)}}, Cwd: record.Cwd, Model: record.InitialModel,
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: proto.CloneOf(record.Placement)}}, Cwd: record.Cwd, Model: record.InitialModel,
 		ReasoningEffort: record.InitialReasoningEffort, Instructions: record.Instructions,
 	}
 }

@@ -11,38 +11,36 @@ filegroup(
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
-js_test(
-    name = "lodash_sorted_uniq_test",
-    size = "small",
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "lodash_sorted_uniq_test.mjs",
-)
-
-js_test(
-    name = "lodash_is_length_test",
-    size = "small",
-    data = [
-        "lodash_is_length/default_export_list.mjs",
-        "lodash_is_length/default_expression.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
-    ],
-    entry_point = "lodash_is_length_test.mjs",
-)
-
 _NATIVE_PARSE_DATA = [
     "//devinfra/js/debundle/lean/native_js:native_js",
     "//devinfra/js/debundle/lean/native_js:parse_module",
 ]
 
 _NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"}
+
+_LODASH_DATA = _NATIVE_PARSE_DATA + [
+    ":node_modules/lodash-es",
+    "//devinfra/js/debundle/lean/frontend:scope_metadata",
+]
+
+js_test(
+    name = "lodash_sorted_uniq_test",
+    size = "small",
+    data = _LODASH_DATA,
+    entry_point = "lodash_sorted_uniq_test.mjs",
+    env = _NATIVE_PARSE_ENV,
+)
+
+js_test(
+    name = "lodash_is_length_test",
+    size = "small",
+    data = _LODASH_DATA + [
+        "lodash_is_length/default_export_list.mjs",
+        "lodash_is_length/default_expression.mjs",
+    ],
+    entry_point = "lodash_is_length_test.mjs",
+    env = _NATIVE_PARSE_ENV,
+)
 
 _ZOD_V3_DATA = _NATIVE_PARSE_DATA + [
     "zod_v3_static_graph/consumer.mjs",
@@ -68,13 +66,10 @@ js_binary(
     name = "prepare",
     data = glob(["entries/*.mjs"]) + [
         ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
         ":node_modules/semver",
         ":node_modules/zod",
         "//:node_modules/esbuild",
-        "//devinfra/js/debundle/lean/frontend:annotated_estree",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "prepare.mjs",
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
@@ -112,7 +107,6 @@ _LIBRARY_VARIANTS = _LIBRARY_CERT_VARIANTS + [
         name = "prepare_" + variant,
         outs = ["real_bundles/" + variant + ext for ext in [
             ".mjs",
-            ".json",
             ".map",
             ".meta.json",
         ]],
@@ -137,10 +131,7 @@ _CENSUS_EXTRA = [
 [
     js_run_binary(
         name = "prepare_" + variant,
-        outs = ["real_bundles/" + variant + ext for ext in [
-            ".mjs",
-            ".json",
-        ]],
+        outs = ["real_bundles/" + variant + ".mjs"],
         args = [
             "real_bundles",
             variant,
@@ -159,20 +150,14 @@ js_test(
     name = "semver_wrapper_node_test",
     size = "medium",
     args = ["$(rootpath :real_bundles/semver.mjs)"],
-    data = [
+    data = _NATIVE_PARSE_DATA + [
         "semver_wrapper_controls.mjs",
         "smoke.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/lean/frontend:module_io",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
-        "//devinfra/js/debundle/lean/translation:syntax_inventory",
     ],
     entry_point = "semver_wrapper_node_test.mjs",
-    env = {
-        "MODULE_IO": "$(rootpath //devinfra/js/debundle/lean/frontend:module_io)",
-    },
+    env = _NATIVE_PARSE_ENV,
 )
 
 _COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
@@ -297,15 +282,12 @@ js_test(
     name = "retrier_pending_test",
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
+    data = _NATIVE_PARSE_DATA + [
         "//:pinned_retrier_package",
         "//devinfra/js/debundle/lean:retrier_pending_runner",
-        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "retrier_pending_test.mjs",
-    env = {
+    env = _NATIVE_PARSE_ENV | {
         "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle/lean:retrier_pending_runner)",
     },
 )
@@ -387,33 +369,27 @@ js_test(
     name = "zod_object_spread_test",
     size = "medium",
     args = ["$(rootpath :real_bundles/zod.mjs)"],
-    data = [
+    data = _NATIVE_PARSE_DATA + [
         "source_ownership.mjs",
         "source_pins.json",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
         ":real_bundles/zod.mjs",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
     entry_point = "zod_object_spread_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
-
-_LODASH_JOIN_DATA = [
-    "lodash_join/caller.mjs",
-    "lodash_join/oracle.mjs",
-    "lodash_join/split.json",
-    "source_ownership.mjs",
-    ":node_modules/acorn",
-    ":node_modules/eslint-scope",
-    ":node_modules/lodash-es",
-    "//devinfra/js/debundle/lean/frontend:scope_metadata",
-]
 
 js_test(
     name = "lodash_join_test",
     size = "small",
-    data = _LODASH_JOIN_DATA,
+    data = _LODASH_DATA + [
+        "lodash_join/caller.mjs",
+        "lodash_join/oracle.mjs",
+        "lodash_join/split.json",
+        "source_ownership.mjs",
+    ],
     entry_point = "lodash_join_test.mjs",
+    env = _NATIVE_PARSE_ENV,
 )
 
 js_test(

@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/cpap-sync
-    newTag: devel-20261203095732-c98dd4c # {"$imagepolicy": "flux-system:cpap-sync:tag"}
+    newTag: devel-20261212093306-81c1163 # {"$imagepolicy": "flux-system:cpap-sync:tag"}
   - name: git.allegedly.works/ducktape-ci/cpap-gateway
     newTag: devel-20261212034817-7712d23 # {"$imagepolicy": "flux-system:cpap-gateway:tag"}
   - name: git.allegedly.works/ducktape-ci/vm-image-restart

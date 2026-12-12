@@ -4,38 +4,36 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import * as acorn from "acorn";
-import * as eslintScope from "eslint-scope";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
-import { walk } from "../../translation/syntax_inventory.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 import { smoke } from "./smoke.mjs";
 
 const [source] = process.argv.slice(2);
 const bytes = readFileSync(source);
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 assert.equal(sha256, "9a1ab71f40d915f55f3985c314a844d7686f936b1a097dd78ded2c92cf84ba44");
-const { ast, scopes, code } = parseModule(bytes.toString("utf8"), acorn.parse, eslintScope);
+const ast = parseModule(source);
+const code = ast.sourceText;
 const units = topLevelStatements(ast);
 assert.equal(units.length, 59);
-const moduleScope = scopes.scopes.find((scope) => scope.type === "module");
+assert.equal(units.length, ast.body.length); // Each unit is a whole statement in this bundle.
+
 const declaration = (id) => units[id].node.declarations[0];
 const factory = declaration(6);
 const helper = declaration(3);
 assert.equal(factory.id.name, "__commonJS");
 assert.equal(helper.id.name, "__getOwnPropNames");
-const loaderScope = scopes.acquire(factory.init.body);
-const helperCell = moduleScope.set.get(helper.id.name);
-assert(
-  loaderScope.through.some(({ resolved, identifier }) => resolved === helperCell && identifier.name === helper.id.name)
-);
+assert.equal(helper.id.d, 1);
+assert.equal(factory.id.d, 1);
+assert(factory.init.body.opaqueCaptures.includes(helper.id.name));
 
 const callbacks = new Map();
 const loaderRows = new Map();
 for (const [id, { node }] of units.entries()) {
   const d = node.declarations?.[0];
   if (d?.init?.callee?.name !== factory.id.name) continue;
-  const binding = moduleScope.set.get(factory.id.name);
-  assert(binding.references.some(({ identifier }) => identifier === d.init.callee));
+  assert.equal(d.init.callee.k, "T");
+  assert.equal(d.id.d, 1);
   const [callback] = d.init.arguments[0].properties;
   assert.equal(d.init.arguments[0].properties.length, 1);
   assert(callback.method && typeof callback.key.value === "string");
@@ -49,16 +47,26 @@ assert.equal(loaderRows.get("require_semver2").id, 55);
 assert.equal(declaration(56).init.arguments[0].callee.name, "require_semver2");
 assert.equal(declaration(56).init.callee.name, "__toESM");
 
+assert.equal(loaderRows.size, 47);
 const directCalls = [];
-for (const [owner, { node }] of units.entries()) {
-  walk(node, (expr) => {
-    const { callee } = expr;
-    if (expr.type !== "CallExpression" || callee.type !== "Identifier") return;
-    const row = loaderRows.get(callee.name);
-    const ref = row && moduleScope.set.get(row.binding).references.find(({ identifier }) => identifier === callee);
-    if (ref) directCalls.push({ from: owner, to: row.id, topLevel: ref.from.variableScope === moduleScope });
-  });
+function inspectCalls(node, from, topLevel) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+    const loader = loaderRows.get(node.callee.name);
+    if (loader) {
+      assert.equal(node.callee.k, "T", node.callee.name);
+      directCalls.push({ from, to: loader.id, topLevel });
+    }
+  }
+  const nested = ["FunctionExpression", "ArrowFunctionExpression", "FunctionDeclaration"].includes(node.type);
+  for (const child of Object.values(node)) inspectCalls(child, from, topLevel && !nested);
 }
+ast.body.forEach((node, id) => inspectCalls(node, id, true));
+assert.deepEqual(
+  directCalls.filter(({ to }) => to === 9).map(({ from }) => from),
+  [11, 14, 38, 40, 41, 55]
+);
+assert.equal(directCalls.length, 125);
 assert.deepEqual(
   directCalls.filter((call) => call.topLevel),
   [{ from: 56, to: 55, topLevel: true }]
@@ -132,8 +140,9 @@ assert.deepEqual(abruptLookups, [55, 11, 9]);
 const fresh = await import(tracedUrl + "?fresh");
 assert.equal(fresh.semver.valid("1.2.3"), "1.2.3");
 
+// Moving declarations can renumber local binders. Keep resolution classes and names.
 const syntax = (node) =>
-  JSON.stringify(node, (key, value) => (["start", "end", "range", "loc"].includes(key) ? undefined : value));
+  JSON.stringify(node, (key, value) => (["start", "end", "range", "b"].includes(key) ? undefined : value));
 
 // Add a test-only closure which can rebind the existing lexical cell before
 // the actual first load. Keep all 59 original units in their original order.
@@ -143,37 +152,20 @@ const liveName = "semver-live-rebind.mjs";
 const controlsName = "semver_wrapper_controls.mjs";
 const controlSource = new URL("./semver_wrapper_controls.mjs", import.meta.url);
 copyFileSync(controlSource, path.join(liveDir, controlsName));
-const liveSource = path.join(tmp, "live-printer-source.mjs");
-// Parse the new nodes with ranges in the printer's source. Only the AST
-// splice below changes the evaluation sequence.
-const augmented =
-  code +
-  `
-import { installLiveProbe } from "./${controlsName}";
-installLiveProbe(__getOwnPropNames, (replacement) => { __getOwnPropNames = replacement; });
-`;
-writeFileSync(liveSource, augmented);
-const augmentedUnits = topLevelStatements(parseModule(augmented, acorn.parse).ast);
-const [probeImport, probeInstall] = augmentedUnits.slice(units.length).map(({ node }) => node);
-const body = units.map(({ node }) => node);
-const liveManifest = path.join(tmp, "live-rebind.json");
-writeFileSync(
-  liveManifest,
-  JSON.stringify({
-    [liveName]: {
-      type: "Program",
-      sourceType: "module",
-      body: [probeImport, ...body.slice(0, 56), probeInstall, ...body.slice(56)],
-    },
-  })
-);
-execFileSync(process.env.MODULE_IO, ["--print", liveManifest, liveDir, liveSource]);
 const livePath = path.join(liveDir, liveName);
-const liveUnits = topLevelStatements(parseModule(readFileSync(livePath, "utf8"), acorn.parse).ast);
+const entry = units[56].start;
+writeFileSync(
+  livePath,
+  `import { installLiveProbe } from "./${controlsName}";
+${code.slice(0, entry)}
+installLiveProbe(__getOwnPropNames, (replacement) => { __getOwnPropNames = replacement; });
+${code.slice(entry)}`
+);
+const liveUnits = topLevelStatements(parseModule(livePath));
 assert.equal(liveUnits.length, units.length + 2);
 assert.deepEqual(
   liveUnits.filter((_, i) => i !== 0 && i !== 57).map(({ node }) => syntax(node)),
-  body.map(syntax)
+  units.map(({ node }) => syntax(node))
 );
 const { configureLiveProbe } = await import(pathToFileURL(path.join(liveDir, controlsName)).href);
 const liveUrl = pathToFileURL(livePath).href;
@@ -198,39 +190,24 @@ assert.deepEqual(warm.trace, { before: duringImport.slice(0, 4), after: duringIm
 const projectionIds = [3, 6, 9];
 const projectionDir = path.join(output, "projection");
 mkdirSync(projectionDir);
-const driver = parseModule(
-  'import { observe } from "./semver_wrapper_controls.mjs"; observe(__commonJS, require_constants);',
-  acorn.parse
-).ast.body;
-const projection = "semver-projection.mjs";
-const manifest = path.join(tmp, "projection.json");
+const projectionPath = path.join(projectionDir, "semver-projection.mjs");
+const statements = projectionIds.map((i) => code.slice(units[i].start, units[i].end));
 writeFileSync(
-  manifest,
-  JSON.stringify({
-    [projection]: {
-      type: "Program",
-      sourceType: "module",
-      body: [...projectionIds.map((i) => units[i].node), ...driver],
-    },
-  })
+  projectionPath,
+  `${statements.join("\n")}
+import { observe } from "./${controlsName}";
+observe(__commonJS, require_constants);
+`
 );
-execFileSync(process.env.MODULE_IO, ["--print", manifest, projectionDir, source]);
-const projectionPath = path.join(projectionDir, projection);
-const parsedProjection = parseModule(readFileSync(projectionPath, "utf8"), acorn.parse);
-const printedUnits = topLevelStatements(parsedProjection.ast);
+const parsedProjection = parseModule(projectionPath);
+const printedUnits = topLevelStatements(parsedProjection);
+assert.equal(printedUnits.length, projectionIds.length + 2);
 for (const [index, ordinal] of projectionIds.entries()) {
-  const original = declaration(ordinal).init;
-  const readback = printedUnits[index].node.declarations[0].init;
-  assert.equal(syntax(readback), syntax(original));
-  if (ordinal === 6) {
-    assert.equal(parsedProjection.code.slice(readback.start, readback.end), code.slice(original.start, original.end));
-  }
-  assert.equal(printedUnits[index].node.declarations[0].id.name, declaration(ordinal).id.name);
+  const { node, start, end } = printedUnits[index];
+  assert.equal(parsedProjection.sourceText.slice(start, end), statements[index]);
+  assert.equal(syntax(node), syntax(units[ordinal].node));
 }
-copyFileSync(
-  new URL("./semver_wrapper_controls.mjs", import.meta.url),
-  path.join(projectionDir, "semver_wrapper_controls.mjs")
-);
+copyFileSync(controlSource, path.join(projectionDir, controlsName));
 const controlRun = JSON.parse(execFileSync(process.execPath, [projectionPath], { encoding: "utf8" }));
 
 writeFileSync(

@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -41,19 +42,45 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 // the newest state. A Snapshot that is not current answers UnknownIdentity rather than an error, so lifecycle work
 // that needs no Identity proceeds.
 func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentials.IdentityLookup, error) {
-	if sandbox.Spec.Identity == nil {
+	ref := sandbox.Spec.Identity
+	if ref == nil || ref.UID == "" {
 		return runtimecredentials.MissingIdentity{}, nil
 	}
-	identity, found, err := r.Identities.Snapshot().Lookup(sandbox.Spec.Identity.Name)
+	identity, found, err := r.Identities.Snapshot().Lookup(ref.Name)
 	switch {
 	case errors.Is(err, identitycache.ErrStale):
 		return runtimecredentials.UnknownIdentity{}, nil
 	case err != nil:
 		return nil, err
-	case !found:
+	case !found || !ref.Matches(identity.Name, identity.UID):
 		return runtimecredentials.MissingIdentity{}, nil
 	}
 	return runtimecredentials.LiveIdentity{Identity: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil
+}
+
+// pinLegacyIdentity recovers the already-bound incarnation from a durable claim or an exact
+// WorkloadRegistration. The row's resource version fences concurrent rebinds while those are read.
+func (r *Reconciler) pinLegacyIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	ref := sandbox.Spec.Identity
+	if ref == nil || ref.UID != "" {
+		return nil
+	}
+	uid, claimErr := r.Claims.ClaimedUID(ctx, sandbox)
+	if uid == "" {
+		record, err := r.Credentials.Inspect(ctx, runtimecredentials.Owner(sandbox))
+		if err != nil {
+			return errors.Join(claimErr, err)
+		}
+		if record == nil || record.Deleting || record.Subject.Name != ref.Name || record.Subject.UID == "" {
+			return claimErr
+		}
+		uid = string(record.Subject.UID)
+	}
+	sandbox.Spec.Identity.UID = uid
+	if err := r.Rows.WriteSpec(ctx, sandbox); err != nil {
+		return fmt.Errorf("pin the Sandbox's acting Identity: %w", err)
+	}
+	return nil
 }
 
 // owned is the metadata of an object named after the Sandbox and labeled with it.

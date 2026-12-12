@@ -11,7 +11,10 @@ py_library(
     name = "models",
     srcs = ["models.py"],
     visibility = ["//visibility:public"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        ":statuses",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(
@@ -726,7 +729,6 @@ py_library(
     deps = [
         ":database",
         ":record_payloads",
-        ":restic",
         ":session_projection",
         ":snapshot_inventory",
         ":source_paths",

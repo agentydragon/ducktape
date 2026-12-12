@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 npm_link_all_packages(name = "node_modules")
@@ -31,27 +32,27 @@ js_library(
     deps = [":scope_metadata"],
 )
 
-js_binary(
-    name = "module_io",
-    testonly = True,
-    data = [
-        ":annotated_estree",
-        ":parser",
-        ":print",
-        ":scope_metadata",
+test_runner(
+    name = "binding_readback",
+    src = "BindingReadback.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
-    entry_point = "module_io.mjs",
-    visibility = ["//devinfra/js/debundle/lean/integration/library_splits:__pkg__"],
 )
 
 js_test(
     name = "import_binding_readback_test",
     data = [
-        ":module_io",
-        ":parser",
+        ":binding_readback",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "import_binding_readback_test.mjs",
-    env = {"MODULE_IO": "$(rootpath :module_io)"},
+    env = {
+        "BINDING_READBACK": "$(rootpath :binding_readback)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(
@@ -104,16 +105,6 @@ js_test(
         ":scope_metadata",
     ],
     entry_point = "parser_dump_test.mjs",
-)
-
-js_library(
-    name = "print",
-    srcs = ["print.mjs"],
-    deps = [
-        ":node_modules/astring",
-        ":parser",
-        ":scope_metadata",
-    ],
 )
 
 js_library(

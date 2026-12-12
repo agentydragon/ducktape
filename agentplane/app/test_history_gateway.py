@@ -5,20 +5,25 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, identity_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
+from agentplane.proto import command_pb2, session_pb2
+from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session, admitted
+from agentplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
+    admitted,
+    create_and_wait,
+)
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
@@ -28,18 +33,8 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
-# gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
-
-
-def _exact_session_spec(spec: session_pb2.SessionSpec, sandbox: str, sandbox_uid: str) -> session_pb2.SessionSpec:
-    exact = session_pb2.SessionSpec()
-    exact.CopyFrom(spec)
-    if exact.placement.WhichOneof("kind") != "environment_hosted":
-        raise ValueError("History gateway tests require an environment-hosted Session")
-    exact.placement.environment_hosted.environment.name = sandbox
-    exact.placement.environment_hosted.environment.uid = sandbox_uid
-    return exact
+# gazelle:include_dep //agentplane/testing:runtime_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
@@ -53,18 +48,13 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
-    response = await http.post(
-        f"/sandboxes/{SANDBOX}/sessions",
-        json={
-            "session_id": str(uuid4()),
-            "sandbox_uid": sandbox.uid,
-            "identity_name": sandbox.execution_identity_name,
-            "spec": MessageToDict(exact_spec),
-        },
+    session = await Client(http).create_session(
+        sandbox.name,
+        uuid4(),
+        sandbox_uid=sandbox.uid,
+        identity_name=sandbox.execution_identity_name,
+        overrides=MessageToDict(spec),
     )
-    assert response.status_code == 201, response.text
-    session = ParseDict(response.json(), session_dispatcher_pb2.Session())
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
     assert runner_session.session_id == session.session_id
@@ -84,17 +74,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     first = command_pb2.Command(command_id="remote-first", submit_input=command_pb2.SubmitInput(text="first"))
     receipt = await admitted(
         session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    command_id=first.command_id,
-                    session_id=str(thread),
-                    expected_sandbox_uid=sandbox.uid,
-                    text=first.submit_input.text,
-                ),
-            )
-        ).dispatch,
+        await session_dispatcher.submit_input(str(thread), first.command_id, sandbox.uid, first.submit_input.text),
     )
     assert receipt.admission.event.command_admitted.command == first
     # The runner receipt can arrive before the independent app archive copy.
@@ -128,17 +108,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     second = command_pb2.Command(command_id="remote-second", submit_input=command_pb2.SubmitInput(text="second"))
     next_receipt = await admitted(
         session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    command_id=second.command_id,
-                    session_id=str(thread),
-                    expected_sandbox_uid=sandbox.uid,
-                    text=second.submit_input.text,
-                ),
-            )
-        ).dispatch,
+        await session_dispatcher.submit_input(str(thread), second.command_id, sandbox.uid, second.submit_input.text),
     )
     assert next_receipt.admission.cursor > receipt.admission.cursor
     assert next_receipt.admission.origin.source_id == receipt.admission.origin.source_id
@@ -205,20 +175,8 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    session_id = str(uuid4())
-    exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=session_id,
-            spec=exact_spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
-        ),
-    )
-    await accepted_session(session_dispatcher, UUID(session_id))
-    await admitted(
-        session_dispatcher, await session_dispatcher.submit_input(session_id, "first", SANDBOX, sandbox.uid, "hi")
-    )
+    session_id = await create_and_wait(session_dispatcher, spec, sandbox.execution_identity)
+    await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", sandbox.uid, "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = sandbox_control.runner(sandbox.destination)
     async for attempt in AsyncRetrying(
@@ -249,15 +207,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     assert not dormant.active_turn_id
 
     receipt = await admitted(
-        session_dispatcher,
-        (
-            await session_dispatcher.unary(
-                session_dispatcher.stub.SubmitInput,
-                session_dispatcher_pb2.SubmitInputRequest(
-                    session_id=session_id, command_id="wake-on-input", expected_sandbox_uid=sandbox.uid, text="again"
-                ),
-            )
-        ).dispatch,
+        session_dispatcher, await session_dispatcher.submit_input(session_id, "wake-on-input", sandbox.uid, "again")
     )
     assert receipt.admission.event.command_admitted.command.command_id == "wake-on-input"
     await model.reply(await model.request(), Text("resumed"))

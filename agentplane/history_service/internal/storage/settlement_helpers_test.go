@@ -5,10 +5,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 )
 
-func settlementRanges(settlement *historypb.SettledDeltas) []CursorRange {
-	var ranges []CursorRange
-	for _, cursorRange := range settlement.GetRanges() {
-		ranges = append(ranges, CursorRange{cursorRange.First, cursorRange.Last})
+func rangeBounds(input []*historypb.CursorRange) [][2]uint64 {
+	var ranges [][2]uint64
+	for _, cursorRange := range input {
+		ranges = append(ranges, [2]uint64{cursorRange.First, cursorRange.Last})
 	}
 	return ranges
 }

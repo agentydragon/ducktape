@@ -6,7 +6,7 @@ with their Providers, and the Secret that points the ntfy Provider at the self-h
 from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import ServiceAccount, k8s
+from cdk8s_plus_34 import k8s
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecRefreshPolicy,
     ExternalSecretSpecTargetCreationPolicy,
@@ -37,7 +37,6 @@ from flux_receiver_crds.io.fluxcd.toolkit.notification import (
 
 from cluster.cdk8s import flux, ntfy
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.monitoring import flux_annotations, grafana_instance
@@ -104,24 +103,16 @@ def chart(app: App) -> Chart:
             ],
         ),
     )
-    # Forgejo main pushes request a source fetch; the new artifact then triggers
+    # GitLab main pushes request a source fetch; the new artifact then triggers
     # the policy Kustomization. Periodic reconciliation remains the fallback.
-    finance_token = "finance-agent-flux-webhook-token"
-    finance_reader = ServiceAccount(
-        chart,
-        "finance-webhook-secret-reader",
-        metadata=ApiObjectMetadata(name="finance-agent-webhook-reader", namespace=NAMESPACE),
-        automount_token=False,
-    )
-    secret_copy.secret_copy(chart, finance_token, reader=finance_reader)
     Receiver(
         chart,
         "finance-agent-receiver",
         metadata=ApiObjectMetadata(name="finance-agent", namespace=NAMESPACE),
-        # Same token-derived URL authentication as the existing Haku receiver.
         spec=ReceiverSpec(
-            type=ReceiverSpecType.GENERIC,
-            secret_ref=ReceiverSpecSecretRef(name=finance_token),
+            type=ReceiverSpecType.GITLAB,
+            events=["Push Hook"],
+            secret_ref=ReceiverSpecSecretRef(name="finance-agent-gitlab-webhook"),
             resources=[ReceiverResource.git_repository("finance-agent", namespace="ducktape-flux")],
         ),
     )
