@@ -32,7 +32,15 @@ def test_slots_spin_writes_game_event(client: TestClient, db_url: str) -> None:
         ledger = s.scalars(select(LedgerEventRow).where(LedgerEventRow.client_action_id == "slots-1")).one()
         game = s.scalars(select(GameEventRow).where(GameEventRow.client_event_id == "slots-1")).one()
     assert ledger.action_type == "casino.slots.spin"
-    assert (game.source, game.rng_version) == ("server_resolved", RNG_VERSION)
+    audit, _ = rng_audit_rows(db_url, "slots-1")
+    assert audit is not None
+    assert (audit.ledger_event_id, audit.game_event_id) == (ledger.id, game.id)
+    assert game.source == "server_resolved"
+    assert game.rng_version == ledger.rng_version == audit.rng_version == RNG_VERSION
+    assert game.server_at_ms == game.occurred_at_ms == ledger.server_at_ms == audit.server_at_ms
+    assert game.credits_before == ledger.credits_before == 5000
+    assert game.credits_after == ledger.credits_after == 4000
+    assert game.tokens_after == ledger.tokens_after == game.payout_tokens
 
     state = client.get("/state").json()
     assert state["balance"]["credits_millis"] == 4000

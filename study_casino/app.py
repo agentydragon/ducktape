@@ -489,7 +489,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                     payout_tokens=settlement.payout_tokens,
                     outcome=settlement.outcome,
                 ),
-                rng_version=RNG_VERSION,
                 rng_audit=rng.audit(),
             )
 
@@ -518,7 +517,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                     payout_tokens=settlement.payout_tokens,
                     outcome=settlement.outcome,
                 ),
-                rng_version=RNG_VERSION,
                 rng_audit=rng.audit(),
             )
 
@@ -590,7 +588,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                 result=result,
                 details={"hand_id": hand_id, "wager_credits": body.wager_credits},
                 game_event=game_event,
-                rng_version=RNG_VERSION,
                 rng_audit=rng.audit(),
             )
 

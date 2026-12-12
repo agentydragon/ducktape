@@ -93,7 +93,6 @@ class ActionMutation:
     details: dict[str, Any] | None = None
     game_event: GameEventMutation | None = None
     rng_audit: RngActionAudit | None = None
-    rng_version: str | None = None
 
 
 # The store locks the user's balance before checking the receipt or calling the mutator.
@@ -203,53 +202,31 @@ class SqlStore:
 
             mutation = mutator(s, balance, now_ms)
 
-            after_credits = balance.credits
-            after_tokens = balance.tokens
-
-            result_json = mutation.result.model_dump_json()
-            details_json = canonical_json(mutation.details or {})
-            event_row = LedgerEventRow(
+            ledger = LedgerEventRow(
                 user_id=username,
                 client_action_id=client_action_id,
                 server_at_ms=now_ms,
                 action_type=action_type,
                 source="server_action",
                 rules_version=RULES_VERSION,
-                rng_version=mutation.rng_version,
+                rng_version=mutation.rng_audit.rng_version if mutation.rng_audit is not None else None,
                 credits_before=before_credits,
-                credits_after=after_credits,
+                credits_after=balance.credits,
                 tokens_before=before_tokens,
-                tokens_after=after_tokens,
-                details_json=details_json,
-                result_json=result_json,
+                tokens_after=balance.tokens,
+                details_json=canonical_json(mutation.details or {}),
+                result_json=mutation.result.model_dump_json(),
             )
-            s.add(event_row)
-
-            game_event_row: GameEventRow | None = None
+            s.add(ledger)
+            game = None
             if mutation.game_event is not None:
-                game_event_row = self._game_event_row(
-                    username=username,
-                    client_event_id=client_action_id,
-                    server_at_ms=now_ms,
-                    event=mutation.game_event,
-                    credits_before=before_credits,
-                    credits_after=after_credits,
-                    tokens_before=before_tokens,
-                    tokens_after=after_tokens,
-                    rng_version=mutation.rng_version,
-                )
-                s.add(game_event_row)
+                game = self._game_event_row(ledger, mutation.game_event)
+                s.add(game)
 
             s.flush()
             if mutation.rng_audit is not None:
                 self._persist_rng_audit(
-                    s=s,
-                    username=username,
-                    client_action_id=client_action_id,
-                    server_at_ms=now_ms,
-                    ledger_event_id=event_row.id,
-                    game_event_id=game_event_row.id if game_event_row is not None else None,
-                    audit=mutation.rng_audit,
+                    s, ledger, game_event_id=game.id if game is not None else None, audit=mutation.rng_audit
                 )
 
         return mutation.result
@@ -376,57 +353,39 @@ class SqlStore:
             note=note,
         )
 
-    def _game_event_row(
-        self,
-        *,
-        username: str,
-        client_event_id: str,
-        server_at_ms: int,
-        event: GameEventMutation,
-        credits_before: int,
-        credits_after: int,
-        tokens_before: int,
-        tokens_after: int,
-        rng_version: str | None,
-    ) -> GameEventRow:
+    @staticmethod
+    def _game_event_row(ledger: LedgerEventRow, event: GameEventMutation) -> GameEventRow:
         return GameEventRow(
-            user_id=username,
-            client_event_id=client_event_id,
-            server_at_ms=server_at_ms,
-            occurred_at_ms=server_at_ms,
+            user_id=ledger.user_id,
+            client_event_id=ledger.client_action_id,
+            server_at_ms=ledger.server_at_ms,
+            occurred_at_ms=ledger.server_at_ms,
             game=event.game,
             event_type="settle",
             source="server_resolved",
             wager_credits=event.wager_credits,
             payout_tokens=event.payout_tokens,
-            credits_before=credits_before,
-            credits_after=credits_after,
-            tokens_before=tokens_before,
-            tokens_after=tokens_after,
-            server_credits=credits_after,
-            server_tokens=tokens_after,
+            credits_before=ledger.credits_before,
+            credits_after=ledger.credits_after,
+            tokens_before=ledger.tokens_before,
+            tokens_after=ledger.tokens_after,
+            server_credits=ledger.credits_after,
+            server_tokens=ledger.tokens_after,
             outcome_json=event.outcome.model_dump_json(),
-            rules_version=RULES_VERSION,
-            rng_version=rng_version,
+            rules_version=ledger.rules_version,
+            rng_version=ledger.rng_version,
         )
 
+    @staticmethod
     def _persist_rng_audit(
-        self,
-        *,
-        s: Session,
-        username: str,
-        client_action_id: str,
-        server_at_ms: int,
-        ledger_event_id: int,
-        game_event_id: int | None,
-        audit: RngActionAudit,
+        s: Session, ledger: LedgerEventRow, *, game_event_id: int | None, audit: RngActionAudit
     ) -> None:
         action_row = RngActionAuditRow(
-            user_id=username,
-            client_action_id=client_action_id,
-            ledger_event_id=ledger_event_id,
+            user_id=ledger.user_id,
+            client_action_id=ledger.client_action_id,
+            ledger_event_id=ledger.id,
             game_event_id=game_event_id,
-            server_at_ms=server_at_ms,
+            server_at_ms=ledger.server_at_ms,
             rng_version=audit.rng_version,
             rng_key_id=audit.rng_key_id,
             seed_material_json=audit.seed_material_json,
@@ -439,8 +398,8 @@ class SqlStore:
             s.add(
                 RngCallAuditRow(
                     action_audit_id=action_row.id,
-                    user_id=username,
-                    client_action_id=client_action_id,
+                    user_id=ledger.user_id,
+                    client_action_id=ledger.client_action_id,
                     call_index=call.call_index,
                     purpose=call.purpose,
                     method=call.method,
