@@ -28,6 +28,7 @@ go_library(
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/proto/sessionplacement",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

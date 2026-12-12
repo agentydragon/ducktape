@@ -17,6 +17,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -33,20 +34,16 @@ func (e *Executor) createSession(ctx context.Context, backend backendClients, ca
 	if err != nil {
 		return nil, err
 	}
+	target := &sessionpb.ExactEnvironment{Name: args.Sandbox.Name, Uid: string(args.Sandbox.UID)}
+	harness := sessionpb.Harness(sessionpb.Harness_value[string(args.Spec.Harness)])
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: args.SessionID.String(), SetupScript: args.SetupScript, Identity: identity,
 		Spec: &sessionpb.SessionSpec{
+			Placement:       sessionplacement.ForHarness(harness, target),
 			Model:           args.Spec.Model,
 			Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 			ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.Spec.Instructions,
 		},
-	}
-	target := &sessionpb.ExactEnvironment{Name: args.Sandbox.Name, Uid: string(args.Sandbox.UID)}
-	harness := sessionpb.Harness(sessionpb.Harness_value[string(args.Spec.Harness)])
-	if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-		request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: target}}}
-	} else {
-		request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: target, Harness: harness}}}
 	}
 	response, err := backend.dispatcher.CreateSession(ctx, request)
 	if err != nil {
