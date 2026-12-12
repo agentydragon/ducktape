@@ -956,16 +956,24 @@ def test_mint_streams_determinism_under_fixed_seeds() -> None:
         )
 
 
+def _sample_mint_shares(
+    issuer: PrivateEquityRiskIssuerConfig, *, seeds: tuple[int, ...], horizon_months: int
+) -> npt.NDArray[np.float64]:
+    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
+        issuer,
+        valuation_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_valuation"),
+        round_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_rounds"),
+        mint_seeds=derive_stream_rollout_seeds(seeds, stream_id="acme:pe_risk_mint"),
+        horizon_months=horizon_months,
+    )
+    return shares
+
+
 def test_mint_streams_shares_non_decreasing() -> None:
     """Employee mint and primary rounds both ADD shares; the trajectory must be monotone-up."""
 
     issuer = _mint_streams_issuer()
-    valuation_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds(tuple(range(50)), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=tuple(range(50)), horizon_months=120)
     deltas = np.diff(shares, axis=1)
     assert np.all(deltas >= -1e-9), "shares trajectory must be non-decreasing"
 
@@ -973,15 +981,12 @@ def test_mint_streams_shares_non_decreasing() -> None:
 def test_mint_streams_round_events_fire_at_expected_rate() -> None:
     """Realized round count per rollout over the horizon ≈ hazard × horizon."""
 
+    monthly_hazard = 1.0 / 12.0
+    horizon = 120
     issuer = _mint_streams_issuer(
-        primary_round_config=PrimaryRoundConfig(monthly_hazard=1.0 / 12.0, cash_over_v_pre_median=0.08)
+        primary_round_config=PrimaryRoundConfig(monthly_hazard=monthly_hazard, cash_over_v_pre_median=0.08)
     )
-    valuation_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds(tuple(range(500)), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=tuple(range(500)), horizon_months=horizon)
     # Round events are the discrete jumps in `shares` beyond what continuous employee mint
     # contributes per month. log_step_per_month ≈ log(1 + m_mature)/12 for the no-round
     # baseline; jumps exceed that by orders of magnitude (round dilution is ~5-15%).
@@ -991,7 +996,7 @@ def test_mint_streams_round_events_fire_at_expected_rate() -> None:
     mint_per_month_log = math.log1p(0.03) / 12.0
     round_mask = monthly_delta > 2.0 * mint_per_month_log
     rounds_per_rollout = round_mask.sum(axis=1)
-    expected_rounds = (1.0 / 12.0) * 120  # = 10
+    expected_rounds = monthly_hazard * horizon
     # Mean realized rounds should be within ~10% of the Poisson expectation at this sample size.
     assert abs(rounds_per_rollout.mean() - expected_rounds) < 1.5
 
@@ -1003,12 +1008,7 @@ def test_mint_streams_zero_hazard_is_continuous_mint_only() -> None:
         primary_round_config=PrimaryRoundConfig(monthly_hazard=1e-9, cash_over_v_pre_median=0.08),
         employee_mint_config=EmployeeMintConfig(annual_mint_rate_mature=0.03),
     )
-    valuation_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_valuation")
-    round_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_rounds")
-    mint_seeds = derive_stream_rollout_seeds((1, 2, 3), stream_id="acme:pe_risk_mint")
-    _, shares = _sample_company_valuation_and_shares_with_rounds_vectorized(
-        issuer, valuation_seeds=valuation_seeds, round_seeds=round_seeds, mint_seeds=mint_seeds, horizon_months=120
-    )
+    shares = _sample_mint_shares(issuer, seeds=(1, 2, 3), horizon_months=120)
     # At month 120, shares should equal shares0 * (1.03)^10 (10 years of 3%/yr smooth mint).
     expected_terminal = 1.0e9 * (1.03**10)
     np.testing.assert_allclose(shares[:, -1], expected_terminal, rtol=1e-6)
