@@ -185,6 +185,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           {thread && (
             <ThreadStatusIndicator
+              threadId={threadId}
               kind={topbarStatus.kind}
               label={topbarStatus.label}
               stale={topbarStatus.stale}

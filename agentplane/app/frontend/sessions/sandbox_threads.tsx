@@ -53,6 +53,7 @@ export function SandboxThreadsTable({
             <Table.Tr key={threadId}>
               <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                 <ThreadStatusIndicator
+                  threadId={threadId}
                   kind={status.kind}
                   label={status.label}
                   stale={status.stale}

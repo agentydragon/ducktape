@@ -125,6 +125,7 @@ function ThreadRow({
       }}
     >
       <ThreadStatusIndicator
+        threadId={threadId}
         kind={status.kind}
         label={status.label}
         stale={status.stale}

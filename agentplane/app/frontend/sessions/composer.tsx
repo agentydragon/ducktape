@@ -3,7 +3,7 @@ import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from 
 
 import { IconFiles, IconPlayerStop, IconSend } from "../ui/icons";
 
-import type { ComposerDraftState } from "./composer_drafts";
+import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
 
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";
 
@@ -65,7 +65,7 @@ export function ThreadComposer({
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
-  const otherDraftCount = drafts.drafts.filter((item) => item.revisionId !== drafts.editor?.revisionId).length;
+  const otherDraftCount = countUnsentDrafts(drafts.drafts, drafts.editor);
   const draftLabel = otherDraftCount > 0 ? `Drafts (${otherDraftCount})` : "Drafts";
   const syncHint =
     drafts.pendingSync === "local"

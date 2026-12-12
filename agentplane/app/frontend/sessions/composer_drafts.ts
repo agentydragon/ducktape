@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { fetchJson } from "../transport/client";
 import { Listeners } from "../transport/listeners";
 
+import { useDraftPresence } from "./draft_presence";
+
 interface Draft {
   revisionId: string;
   text: string;
@@ -22,6 +24,10 @@ interface Snapshot {
   notice: string | null;
   problem: string | null;
   pendingSync: "local" | "unconfirmed-local" | null;
+}
+
+export function countUnsentDrafts(drafts: readonly Draft[], editor: Draft | null): number {
+  return drafts.filter((draft) => draft.revisionId !== editor?.revisionId && draft.text.trim() !== "").length;
 }
 
 const EMPTY: Snapshot = { drafts: [], editor: null, notice: null, problem: null, pendingSync: null };
@@ -109,6 +115,7 @@ class ComposerDrafts extends Listeners {
     return `agentplane:drafts:${this.account}:${this.threadId}:`;
   }
 
+  getAccount = () => this.account;
   getSnapshot = (): Snapshot => this.snapshot;
 
   private publish(patch: Partial<Snapshot> = {}): void {
@@ -356,8 +363,21 @@ export function useComposerDrafts(threadId: string): ComposerDraftState {
   // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
   const [pickerOpen, setPickerOpen] = useState(false);
   const store = useMemo(() => new ComposerDrafts(threadId), [threadId]);
+  const presence = useDraftPresence();
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
+    const publish = () => {
+      const { drafts, editor, pendingSync } = store.getSnapshot();
+      const account = store.getAccount();
+      if (!account) return;
+      presence?.observe(threadId, {
+        account,
+        any: countUnsentDrafts(drafts, null) > 0,
+        other: countUnsentDrafts(drafts, editor) > 0,
+        pending: pendingSync !== null,
+      });
+    };
+    const unsubscribe = store.subscribe(publish);
     store.restoreOffline();
     store.refresh();
     window.addEventListener("storage", store.externalUpdate);
@@ -365,12 +385,14 @@ export function useComposerDrafts(threadId: string): ComposerDraftState {
     window.addEventListener("online", store.refresh);
     const timer = window.setInterval(store.refresh, 15_000);
     return () => {
+      unsubscribe();
+      presence?.leave(threadId);
       window.removeEventListener("storage", store.externalUpdate);
       window.removeEventListener("focus", store.refresh);
       window.removeEventListener("online", store.refresh);
       window.clearInterval(timer);
     };
-  }, [store]);
+  }, [store, presence, threadId]);
   return {
     ...snapshot,
     pickerOpen,

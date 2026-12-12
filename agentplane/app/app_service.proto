@@ -69,6 +69,10 @@ service AppService {
   }
 
   // Private composer drafts for the authenticated operator.
+  // Presence only: the sidebar never needs the contents of another Session's drafts.
+  rpc ListDraftThreads(google.protobuf.Empty) returns (DraftThreads) {
+    option (google.api.http) = {get: "/v1/draft-threads"};
+  }
   rpc ListThreadDrafts(ThreadMetadataTarget) returns (ThreadDrafts) {
     option (google.api.http) = {get: "/v1/threads/{thread_id}/drafts"};
   }
@@ -321,6 +325,11 @@ message ThreadDraft {
   string revision_id = 1;
   string text = 2;
   google.protobuf.Timestamp updated_at = 3;
+}
+
+message DraftThreads {
+  repeated string thread_ids = 1;
+  string account_key = 2;
 }
 
 message ThreadDrafts {

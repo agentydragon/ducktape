@@ -1485,6 +1485,16 @@ function pendingActions(): ActionRequest[] {
 // live streams above.
 const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: string }>>();
 const visualDraftAccount = "visual-draft-account";
+routes.push([
+  "GET",
+  /^\/upstream\/app\/v1\/draft-threads$/,
+  () => ({
+    accountKey: visualDraftAccount,
+    threadIds: [...visualDrafts]
+      .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
+      .map(([id]) => id),
+  }),
+]);
 routes.push(
   [
     "GET",
