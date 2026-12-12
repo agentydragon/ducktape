@@ -396,6 +396,31 @@ test("a loop nest beyond the budget is given up", () => {
   assert.equal(verdict.guarantees[0].coverage, "unknown");
 });
 
+test("Proxy own descriptor queries forward without reading getters or inherited keys", () => {
+  const source = `const marker = 1;
+    const target = Object.create({ inherited: true });
+    function read() { throw "getter"; }
+    Object.defineProperty(target, "hidden", { get: read });
+    const proxy = new Proxy(target, { getOwnPropertyDescriptor: null });
+    const desc = Object.getOwnPropertyDescriptor(proxy, "hidden");
+    if (desc.get !== read || desc.enumerable || desc.configurable) throw 1;
+    if (Object.getOwnPropertyDescriptor(proxy, "inherited") !== undefined) throw 2;
+    if (!proxy.hasOwnProperty("hidden") || proxy.hasOwnProperty("inherited")) throw 3;`;
+  vm.runInNewContext(source);
+  const flags = ["--host-promise", "ecmascript"];
+  const verdict = split({ "entry.mjs": source }, [0], flags);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const custom = `const marker = 1;
+    const proxy = new Proxy({ key: 1 }, { getOwnPropertyDescriptor() { return undefined; } });
+    if (proxy.hasOwnProperty("key")) throw 1;`;
+  vm.runInNewContext(custom);
+  const stopped = split({ "entry.mjs": custom }, [0], ["--placement-only", ...flags]).reference;
+  assert.equal(stopped.end, "stopped");
+  assert.equal(stopped.reason, "unsupported Proxy getOwnPropertyDescriptor trap");
+});
+
 test("Proxy key reflection forwards an inherited null trap without reading values", () => {
   const source = `const marker = 1;
     const token = Symbol("token");
