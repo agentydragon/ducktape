@@ -41,7 +41,7 @@ from cluster.cdk8s.agentplane.egress import (
 )
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
-    FORGEJO_FINANCE_AGENT_POLICY,
+    FINANCE_AGENT_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
     PLAID_POSTGRES_READ_POLICY,
 )
@@ -144,7 +144,7 @@ def config(
         ),
     )
     # The "haku" and "finance-agent" launch presets name staging's own credentials (haku:
-    # forgejo-haku, haku-mailbox; finance-agent: forgejo-finance-agent, plaid-pgweb). Preset order
+    # forgejo-haku, haku-mailbox; finance-agent: finance-agent-agentplane, plaid-pgweb). Preset order
     # here is the launch form's order.
     #
     # Haku launches on the stock EXL3 TabbyAPI checkpoint with the 256K window
@@ -170,6 +170,9 @@ def config(
             "into haku-state. Commit and push every persistent change to the "
             "owning repository's upstream or authorized fork as you go. A new "
             "Thread starts from fresh checkouts. Git auth is already in place. "
+            "For finance-agent, use GitLab even if older notes point to Forgejo. Clone "
+            "https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git "
+            "beside haku-state when needed. "
             "haku-state also holds who "
             "you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then "
             "your run procedure at memory/procedures/run.md. Read those, then "
@@ -202,7 +205,7 @@ def config(
         cwd="/state/workspaces/{session_id}/finance-agent",
         reasoning_effort="medium",
         instructions=_FINANCE_AGENT_INSTRUCTIONS,
-        # The egress policy substitutes the inert Forgejo password placeholder in this script.
+        # The egress policy substitutes the inert GitLab password placeholder in this script.
         setup_script=_FINANCE_AGENT_THREAD_SETUP,
     )
     cfg.sandbox_presets["finance-agent"] = SandboxPreset(
@@ -211,7 +214,7 @@ def config(
         policy_sets=[
             PACKAGES_POLICY,
             AIQUOTA_READ_POLICY,
-            FORGEJO_FINANCE_AGENT_POLICY,
+            FINANCE_AGENT_POLICY,
             PLAID_POSTGRES_READ_POLICY,
             GITHUB_AGENTYDRAGON_AGENT_POLICY,
             GITHUB_CLONE_POLICY,

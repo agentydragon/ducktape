@@ -82,7 +82,8 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FORGEJO_HAKU_POLICY = "forgejo-haku"
-FORGEJO_FINANCE_AGENT_POLICY = "forgejo-finance-agent"
+FINANCE_AGENT_POLICY = "finance-agent-agentplane"
+HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
@@ -137,7 +138,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     )
     _gaffer_contributor(construct, namespace=namespace)
     _forgejo_haku(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _forgejo_finance_agent(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _finance_git(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _google_readonly(construct, namespace=namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -389,38 +390,44 @@ def _forgejo_haku(scope: Construct, *, reader: ServiceAccount, namespace: str, c
     )
 
 
-def _forgejo_finance_agent(
-    scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str
-) -> None:
-    # Sources directly from the `forgejo` namespace, where tf/gitops/finance-agent creates the
-    # Secret -- unlike `_forgejo_haku` above, nothing else needs a copy of it, so there is no
-    # existing namespace to piggyback on.
-    source = _copy_secret(
-        scope,
-        "forgejo-finance-agent",
-        reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace="forgejo",
-        source="finance-agent-git-creds",
-        key="password",
-    )
-    _present(
-        scope,
-        FORGEJO_FINANCE_AGENT_POLICY,
-        namespace=namespace,
-        credential="forgejo-finance-agent",
-        description=(
-            "The password of the `finance-agent` account on the internal Forgejo, the service "
-            "user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal "
-            "financial-leash agent workspace. Requests carrying it act as that account with its "
-            "full authority, but the account owns exactly one repo, so the blast radius is that "
-            "repo alone."
-        ),
-        source=source,
-        # Same Basic-auth shape as forgejo-haku.
-        target=_BASIC_PASSWORD,
-        rules=_forgejo_rules("forgejo-finance-agent"),
-    )
+def _finance_git(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    repo = "/agentydragon/finance-agent.git"
+    for credential in (FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY):
+        source = _copy_secret(
+            scope,
+            credential,
+            reader=reader,
+            credentials_namespace=credentials_namespace,
+            source_namespace="gitlab",
+            source=credential,
+            key="password",
+        )
+        _present(
+            scope,
+            credential,
+            namespace=namespace,
+            credential=credential,
+            description=(
+                f"GitLab project token {credential} for fetching and pushing agentydragon/finance-agent, "
+                "including direct pushes to main. Use HTTP Basic with username oauth2."
+            ),
+            source=source,
+            target=_BASIC_PASSWORD,
+            rules=[
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.GET,
+                    paths=[f"{repo}/info/refs"],
+                ),
+                _rule(
+                    credential,
+                    "gitlab.allegedly.works",
+                    method=PolicySetSpecForProviderRulesMethods.POST,
+                    paths=[f"{repo}/git-upload-pack", f"{repo}/git-receive-pack"],
+                ),
+            ],
+        )
 
 
 def _google_readonly(scope: Construct, *, namespace: str) -> None:
