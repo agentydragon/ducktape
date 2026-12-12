@@ -450,7 +450,8 @@ def _haku_gitlab(scope: Construct, *, reader: ServiceAccount, namespace: str, cr
         f"egresspolicy-{HAKU_GITLAB_POLICY}",
         metadata=ApiObjectMetadata(name=HAKU_GITLAB_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")])
+            for_provider=PolicySetSpecForProvider(rules=[_rule(HAKU_GITLAB_POLICY, "gitlab.allegedly.works")]),
+            reference_policies=follow_git_credentials(HAKU_GITLAB_POLICY),
         ),
     )
 
