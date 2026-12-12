@@ -11,6 +11,7 @@ import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.PrivateCall
+import EsmSplit.CoreJS.PrivateChain
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
@@ -444,11 +445,40 @@ private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : St
   let text := "function off() { return false; } function on() { return true; } " ++
     "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
     "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
-    "const hidden = " ++ choose ++ "(read); export const result = register(read);" ++ suffix
+    "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
   let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
   IO.ofExcept (initialDecoded [] decoded)
+
+private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
+  let suffix := if throwSuffix then "throw result;" else "const seen = result;"
+  let p := (← privateProgram "false" expose abrupt suffix).baseline
+  let input ← privateProgram "true" expose abrupt suffix
+  let pair ← IO.ofExcept (checkProbePair p input.baseline)
+  let some e := PrivatePrefix.check pair.before pair.after
+    | throw (IO.userError "failed to derive the one-cell prefix")
+  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
+  let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.baseline moved.program)))
+  if eligible : PrivateChain.eligible e World.probe [] [] then
+    if expose then throw (IO.userError "accepted a capturing callback")
+    have _runs := PrivateChain.runs e links.orderedLinks eligible 96
+    pure ()
+  else unless expose do throw (IO.userError "rejected an isolated callback")
+  for (program, flag) in [(p, false), (moved.program, true)] do
+    let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing export")
+    unless cell == e.cut.site.result do throw (IO.userError "wrong result address")
+    let expected := if expose then Val.bool flag else .num 7
+    let final ← match abrupt || throwSuffix, runProgram World.probe [] 100 program with
+      | false, .ok () s => pure s
+      | true, .throw v s =>
+        unless v == expected do throw (IO.userError "wrong thrown value")
+        pure s
+      | _, _ => throw (IO.userError "unexpected private chain outcome")
+    let result := if abrupt then none else some expected
+    unless final.cellAt cell == some ⟨result, false⟩ &&
+        (final.cellAt e.cell).bind Binding.value == some (.bool flag) do
+      throw (IO.userError "wrong public or private result")
 
 open SyntaxMatch in
 private def sameRest : MatchEq (List LinkedUnit) :=
@@ -459,8 +489,8 @@ private def sameRest : MatchEq (List LinkedUnit) :=
     return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
 
 private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
-  let p := (← privateProgram "off" expose abrupt suffix).baseline
-  let input ← privateProgram "on" expose abrupt suffix
+  let p := (← privateProgram "off(read)" expose abrupt suffix).baseline
+  let input ← privateProgram "on(read)" expose abrupt suffix
   let q := input.baseline
   let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
   let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.program)))).orderedLinks
@@ -687,6 +717,10 @@ def test : IO Unit := do
   testPrivateCall false false "throw result;"
   testPrivateCall false true "throw null;"
   testPrivateCall false false "throw hidden;"
+  testPrivateChain false false false
+  testPrivateChain false true false
+  testPrivateChain false false true
+  testPrivateChain true false false
   testCollectionSites
   testChangedCachedBindings
   testRegistryAhead

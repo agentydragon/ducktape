@@ -2268,6 +2268,23 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_private_chain",
+    srcs = ["EsmSplit/CoreJS/PrivateChain.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_private_call",
+        ":corejs_private_prefix",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_private_chain_axioms_test",
+    modules = ["EsmSplit.CoreJS.PrivateChain"],
+    required_theorems = ["CoreJS.HoistedFunctionLink.PrivateChain.runs"],
+    deps = [":corejs_private_chain"],
+)
+
+lean_library(
     name = "corejs_private_prefix",
     srcs = ["EsmSplit/CoreJS/PrivatePrefix.lean"],
     module_system = True,
