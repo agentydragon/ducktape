@@ -447,26 +447,49 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 }
 
 func TestJournalReadFailureStopsDelivery(t *testing.T) {
-	source, store, _ := newTestSource(t, 0)
-	client, service := store.connect(t)
-	ctx, cancel := deliveryContext(t, 5*time.Second)
-	defer cancel()
-	// The handshake metadata is available after Close, but reading the journal is not.
-	if err := source.Journal.Close(); err != nil {
-		t.Fatal(err)
+	for _, test := range []struct {
+		name          string
+		closeWhenIdle bool
+	}{
+		{name: "before handshake"},
+		{name: "after acknowledgement", closeWhenIdle: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source, store, entries := newTestSource(t, 1)
+			client, service := store.connect(t)
+			ctx, cancel := deliveryContext(t, 5*time.Second)
+			defer cancel()
+			if !test.closeWhenIdle {
+				if err := source.Journal.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			delivered := deliverAsync(ctx, client, source)
+			call := service.accept(t, ctx, 1)
+			call.acknowledge(t, 0, false)
+			var cursor uint64
+			if test.closeWhenIdle {
+				call.expectEntries(t, entries)
+				cursor = 1
+				call.acknowledge(t, cursor, false)
+				// The client drains its page before processing the acknowledgement.
+				// Closing the journal must wake it without another remote frame.
+				store.waitForUnsealedCursor(t, ctx, source.ID, cursor)
+				if err := source.Journal.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := await(t, ctx, delivered, "local journal failure")
+			var local *localError
+			if !errors.As(err, &local) || ctx.Err() != nil {
+				t.Fatalf("journal failure retried or timed out: err=%v ctxerr=%v", err, ctx.Err())
+			}
+			store.checkAcknowledgement(t, source.ID, cursor, false)
+			if frame, err := call.Recv(); err == nil {
+				t.Fatalf("unexpected frame after a local journal failure: %v", frame)
+			}
+			await(t, ctx, call.Context().Done(), "journal failure stream cancellation")
+			call.finish <- call.Context().Err()
+		})
 	}
-	delivered := deliverAsync(ctx, client, source)
-	call := service.accept(t, ctx, 0)
-	call.acknowledge(t, 0, false)
-	err := await(t, ctx, delivered, "local journal failure")
-	var local *localError
-	if !errors.As(err, &local) || ctx.Err() != nil {
-		t.Fatalf("journal failure retried or timed out: err=%v ctxerr=%v", err, ctx.Err())
-	}
-	store.checkAcknowledgement(t, source.ID, 0, false)
-	if frame, err := call.Recv(); err == nil {
-		t.Fatalf("unexpected frame after a local journal failure: %v", frame)
-	}
-	await(t, ctx, call.Context().Done(), "journal failure stream cancellation")
-	call.finish <- call.Context().Err()
 }
