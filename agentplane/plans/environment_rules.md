@@ -32,23 +32,16 @@ them, optionally by UID, makes each grant say what may be lost.
 Each refusal keeps the built rule: `NotFound` where the caller cannot read the target, else
 `PermissionDenied`, so `read` also decides which refusals reveal a target.
 
-## Deferred elsewhere
+## Session authority and placement
 
-- **Binding across Identities:**
-  [`CROSS_IDENTITY_SESSION_BINDING`](task_dag.md#cross_identity_session_binding--binding-a-session-to-another-identitys-environment).
-- **Acting on another Identity's Session**, the first step of admitting a binding:
-  [`SESSION_CROSS_IDENTITY_AUTHORITY`](task_dag.md#session_cross_identity_authority--acting-on-another-identitys-sessions).
-- **`orchestration_v1` on these grants:** `ORCHESTRATION_V1_BACKEND_GRANTS` makes its executor call
-  as the caller; a launch's launcher grant becomes an owned `PolicySet` whose `environment` rule names
-  the new Sandbox by UID, with its `boundIdentity`, for `resume` and `bind_session`, replacing the
-  `argument_schema` auto-approval.
+An orchestrator with `resume` and `bind_session` on `worker-1` can resume it. To create a
+Session there as its bound Identity `worker`, the orchestrator also needs explicit
+[Session create access](../policy/sessionaccess/README.md) to that exact Identity.
+The orchestrator receives a creation receipt. Sending input requires `control`;
+`WAKE_ON_DELIVERY_DESIGN` covers wake behavior.
 
-An orchestrator holding `resume` and `bind_session` on
-`[{sandbox: {name: worker-1}, boundIdentity: {name: worker}}]` can resume `worker-1` and create a
-Session there, which runs as `worker` with the orchestrator recorded as creator. Sending input to that
-Session is `SESSION_CROSS_IDENTITY_AUTHORITY`'s; whether it wakes a suspended worker is
-`WAKE_ON_DELIVERY_DESIGN`'s. Identity creation in the Dispatcher is what
-`SESSION_SUBAGENT_DELEGATION` builds on.
+Binding a Session to an Environment running as a different Identity remains
+[separate work](task_dag.md#cross_identity_session_binding--binding-a-session-to-another-identitys-environment).
 
 ## Creating a Session with no environment
 
