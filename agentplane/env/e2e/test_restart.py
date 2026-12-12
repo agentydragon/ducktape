@@ -18,7 +18,7 @@ import pytest_bazel
 
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
-from agentplane.env.e2e.testing.driver import RunnerDriver, runner_test_session_id
+from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, runner_test_session_id
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
@@ -212,6 +212,27 @@ async def driver(gateway: Gateway, history_service: GoHistoryService) -> AsyncIt
         yield started
 
 
+async def _seed_for_resume(
+    session: SessionFollow, model: ScriptedModel, state_dir: Path, command_id: str, reply: str
+) -> None:
+    """Complete one turn so the crash exercises recovery of an existing native thread.
+
+    Claude can report completion before its transcript reaches disk.
+    """
+    await session.submit_input(command_id, f"Reply with exactly: {reply}")
+    await model.reply(await model.request(), Text(reply))
+    done = await session.until(events.turn_completed)
+    assert done.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
+    await wait_for_claude_transcript(session.attached.spec, session.attached.session_id, session.seen, state_dir, reply)
+
+
+async def _crash_with_harness(runner: RunnerProcess, session: SessionFollow) -> None:
+    """Require crash() to wait for a real native process before the successor can start."""
+    pids = [entry.event.harness_started.pid for entry in events.of_kind(session.seen, "harness_started")]
+    assert pids, "no harness start observed before the crash"
+    await runner.crash(pids)
+
+
 def _assert_runner_owns_state(state_dir: Path) -> None:
     """A separate open file description must be unable to take the running owner's lock."""
     with (state_dir / "runtime-resources.db").open("rb") as database, pytest.raises(BlockingIOError):
@@ -228,24 +249,18 @@ async def test_runner_sigkill_fences_an_active_native_group_before_successor_dis
     """A successor cannot dispatch while the killed runner's native harness awaits upstream."""
     first_runner = await start_runner()
     first = await driver.attach("writer-handoff-active", spec=spec)
-    # Establish a durable resume point before interrupting the later active turn.
-    await first.submit_input("seed-before-active-crash", "Reply with exactly: ACTIVE_SEED_OK")
-    await model.reply(await model.request(), Text("ACTIVE_SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "ACTIVE_SEED_OK")
+    await _seed_for_resume(first, model, tmp_path / "state", "seed-before-active-crash", "ACTIVE_SEED_OK")
     await first.submit_input("active-before-crash", "Reply with exactly: ACTIVE_FENCE_OK")
     active_request = await model.request()
     assert active_request.user_texts[-1] == "Reply with exactly: ACTIVE_FENCE_OK"
     await model.hold(active_request)
     confirmed = await first.until(events.is_kind("harness_user_message_confirmed"))
     lost_turn_id = confirmed.event.harness_user_message_confirmed.turn_id
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
 
     _assert_runner_owns_state(tmp_path / "state")
     assert model.request_count == 2
 
-    # ``crash`` waits the actual native harness PID, not merely the dead runner or supervisor.
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     await _wait_for_session_ready(driver, "writer-handoff-active")
@@ -280,13 +295,8 @@ async def test_a_restarted_runner_reports_the_loss_and_resumes_the_conversation(
 ) -> None:
     first_runner = await start_runner()
     first = await driver.attach("restart-1", spec=spec)
-    await first.submit_input("input-1", "Reply with exactly: SEED_OK")
-    request = await model.request()
-    await model.reply(request, Text("SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _seed_for_resume(first, model, tmp_path / "state", "input-1", "SEED_OK")
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     second = await driver.attach("restart-1", spec=spec, after_cursor=first.cursor)
@@ -419,16 +429,7 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
     uncertain_text = "Reply with exactly: UNCERTAIN_PAYLOAD_MUST_NOT_BE_RETRIED"
     first_runner = await start_runner(test_debug_checkpoint=("after-dispatch-planned", command_id))
     first = await driver.attach("restart-uncertain-dispatch", spec=spec)
-    # Both native harnesses make a durable resume point only after one completed turn. This is the
-    # normal target for a later command and keeps the crash test about command recovery, not a
-    # harness's first-thread bootstrap contract.
-    await first.submit_input("seed-before-uncertain-dispatch", "Reply with exactly: UNCERTAIN_SEED_OK")
-    seed_request = await model.request()
-    await model.reply(seed_request, Text("UNCERTAIN_SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(
-        spec, first.attached.session_id, first.seen, tmp_path / "state", "UNCERTAIN_SEED_OK"
-    )
+    await _seed_for_resume(first, model, tmp_path / "state", "seed-before-uncertain-dispatch", "UNCERTAIN_SEED_OK")
     await first.submit_input(command_id, uncertain_text)
     await first.until(events.is_kind("command_admitted"))
     debug = await first.until(events.is_kind("debug_checkpoint"))
@@ -437,8 +438,7 @@ async def test_crash_after_dispatch_planned_does_not_retry_uncertain_command(
         command_id,
     )
     _assert_runner_owns_state(tmp_path / "state")
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     # The first process is dead. The successor cannot safely reissue a command once its native
     # dispatch was planned, so that payload remains unconfirmed.
@@ -522,8 +522,7 @@ async def test_codex_unjournaled_turn_start_response_allows_fresh_input_without_
     assert accepted.user_texts.count(uncertain_text) == 1
     assert accepted.user_texts[-1] == uncertain_text
     await model.hold(accepted)
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     second = await driver.attach("codex-un-journaled-turn-start", spec=spec, after_cursor=first.cursor)
@@ -650,8 +649,7 @@ async def test_codex_acceptance_before_confirmation_crash_confirms_native_turn_w
     await model.hold(tool_result_request)
     assert effect_file.read_text() == "ran\n"
 
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     second = await driver.attach("codex-accepted-before-confirmation", spec=spec, after_cursor=first.cursor)
@@ -710,11 +708,7 @@ async def test_crash_after_terminal_effect_persists_replays_that_effect(
     # native confirmation gate, then crash after its atomic command/Event commit.
     first_runner = await start_runner(test_debug_checkpoint=("after-terminal-outcome", command_id))
     first = await driver.attach("restart-effect-1", spec=spec)
-    await first.submit_input("seed-before-effect", "Reply with exactly: EFFECT_SEED_OK")
-    seed_request = await model.request()
-    await model.reply(seed_request, Text("EFFECT_SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "EFFECT_SEED_OK")
+    await _seed_for_resume(first, model, tmp_path / "state", "seed-before-effect", "EFFECT_SEED_OK")
     await first.submit_input(command_id, "Reply with exactly: EFFECT_REPLAY_OK")
     await first.until(events.is_kind("command_admitted"))
     # Claude's confirmation correlation is its first response-side `message_start`, unlike
@@ -736,8 +730,7 @@ async def test_crash_after_terminal_effect_persists_replays_that_effect(
     # Command outcome and Event already committed together, before the checkpoint.
     assert published.cursor < debug.cursor
     lost_turn_id = published.event.harness_user_message_confirmed.turn_id
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     # Lost-turn recovery is runner-owned. Wait for READY before attaching so the follower snapshot
@@ -833,16 +826,12 @@ async def test_a_reasoning_item_cut_off_by_a_harness_kill_is_reported_absent_and
 ) -> None:
     first_runner = await start_runner()
     first = await driver.attach("cut-off-reasoning-1", spec=spec)
-    await first.submit_input("seed", "Reply with exactly: SEED_OK")
-    await model.reply(await model.request(), Text("SEED_OK"))
-    await first.until(events.turn_completed)
-    await wait_for_claude_transcript(spec, first.attached.session_id, first.seen, tmp_path / "state", "SEED_OK")
+    await _seed_for_resume(first, model, tmp_path / "state", "seed", "SEED_OK")
     await first.submit_input("input-1", "Reply with exactly: SEED_OK")
     await model.hold_after_first_delta(await model.request(), Reasoning("CUT_OFF_THOUGHT"))
     cut_off = (await first.until(events.is_kind("item_started"))).event.item_started.item_id
     await first.until(events.is_kind("text_delta"))
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     second = await driver.attach("cut-off-reasoning-1", spec=spec, after_cursor=first.cursor)
@@ -882,8 +871,7 @@ async def test_missing_claude_transcript_after_crash_is_not_replayed(
         for frame in _native_frames(first.seen, event_pb2.DIRECTION_FROM_HARNESS)
         if frame.get("type") == "system" and frame.get("subtype") == "init"
     )
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
     # Claude can lose a not-yet-written transcript when PID 1 is killed. Make that
     # observed case deterministic even if this run happened to flush the file.
     directory = tmp_path / "state" / "sessions" / first.attached.session_id / "claude" / "projects"
@@ -1000,8 +988,7 @@ async def test_codex_failed_turn_recovery_uses_selected_paginated_history(
     failed = await first.until(events.turn_completed)
     assert failed.event.turn_completed.status == event_pb2.TURN_STATUS_FAILED
 
-    harness_pids = [entry.event.harness_started.pid for entry in events.of_kind(first.seen, "harness_started")]
-    await first_runner.crash(harness_pids)
+    await _crash_with_harness(first_runner, first)
 
     await start_runner()
     reconnected = await driver.attach(session_id, after_cursor=first.cursor)
