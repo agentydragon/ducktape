@@ -564,7 +564,7 @@ structure CheckedGraph where
 
 /-- In the linked graph, each original module's public names resolve to its
 original live cells, including when a generated module now owns a cell. -/
-def PreservesPublicExports (originals : List CoreJS.Module) (source candidate : Program) : Prop :=
+@[expose] def PreservesPublicExports (originals : List CoreJS.Module) (source candidate : Program) : Prop :=
   ∀ {w : World} {display : Display} (before : CheckedLink source w display)
     (after : CheckedLink candidate w display) (original : CoreJS.Module),
     original ∈ originals →
@@ -1204,7 +1204,7 @@ private theorem GraphState.apply_installed {state next : GraphState} {op : Opera
         | split at result
     all_goals first | assumption | apply of_mapError_ok; assumption
 
-private theorem GraphState.orderedLinks (state : GraphState)
+theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
   cases h : state.layout.proof with
