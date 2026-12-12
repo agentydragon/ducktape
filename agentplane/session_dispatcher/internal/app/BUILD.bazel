@@ -27,7 +27,7 @@ go_library(
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
-        "//agentplane/sandboxes/api",
+        "//agentplane/sandboxes/environmentruntimeclient",
         "//agentplane/session_dispatcher/dispatcher",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/session_dispatcher/dispatcher/wake",

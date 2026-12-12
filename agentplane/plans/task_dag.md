@@ -4037,7 +4037,7 @@ that the per-target nodes cite.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
-**In progress.** Since 2026-12-04, `orchestration_v1` (#22025) and the Session Dispatcher
+**Implemented in source.** Since 2026-12-04, `orchestration_v1` (#22025) and the Session Dispatcher
 (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService. The durable record
 moved to Postgres on 2026-12-05 (`SANDBOX_RECORD_DB`). As of 2026-12-12 the staging chart grants
 no Deployment, including Egress, access to the retired Sandbox CR. Only Environments receives
@@ -4047,17 +4047,11 @@ History ingress and the Dispatcher mailbox still check a credential's Kubernetes
 (`ENVIRONMENT_ATTACHMENT_AUTH`). KubeVirt launcher admission reads labels on the VirtualMachine.
 Neither operation reads a Sandbox record.
 
-**Remaining exit criterion:** Bazel visibility keeps `sandboxes/api` and `environments/lifecycle`
-inside Environments. `environments/internal/sandboxreader` is already Go-internal.
-
-Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
-`sandboxes/api` for the Policy Controller's Sandbox owner references, the two owner checks under
-`ENVIRONMENT_ATTACHMENT_AUTH`, the App's `IsValidSandboxName`, the Runtime proxy metadata keys and
-target template (Dispatcher, `environmentruntimeclient`), and `SuspendedByRequested` and
-`StopStageStopped`, which the Dispatcher compares with the EnvironmentDescriptor's `suspended_by`
-and `stop_stage` strings. Identity auth's SVID test support still builds Sandbox objects as
-credential owners. Constant moves alone do not change who reads the record, so they wait for the
-visibility PR.
+Bazel limits `sandboxes/api` and `environments/lifecycle` to Environments packages.
+`environments/internal/sandboxreader` is Go-internal. Other components use the shared owner
+references, observed state constants and Runtime client metadata. Crossplane compiles the
+template schema from `environments/templatespec` without the Sandbox record. Test callers seed
+records through Environments fixtures.
 
 ### `SANDBOX_RECORD_DB` — move the durable Sandbox record into an Agentplane database
 

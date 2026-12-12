@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -29,7 +30,6 @@ import (
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -524,7 +524,7 @@ func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", Labels: map[string]string{
-			sandboxapi.SandboxLabel: "test-sandbox", sandboxapi.SandboxUIDLabel: "00000000-0000-4000-8000-000000000002",
+			reference.SandboxLabel: "test-sandbox", reference.SandboxUIDLabel: "00000000-0000-4000-8000-000000000002",
 		}},
 		Spec: workloadapi.WorkloadCredentialSpec{
 			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,

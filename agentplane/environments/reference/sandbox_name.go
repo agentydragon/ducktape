@@ -1,4 +1,4 @@
-package api
+package reference
 
 import "k8s.io/apimachinery/pkg/util/validation"
 

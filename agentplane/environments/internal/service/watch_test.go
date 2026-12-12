@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -27,7 +28,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

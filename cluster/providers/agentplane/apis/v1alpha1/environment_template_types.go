@@ -3,14 +3,14 @@
 package v1alpha1
 
 import (
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type EnvironmentTemplateSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              sandboxapi.SandboxTemplateSpec `json:"forProvider"`
+	ForProvider              templatespec.SandboxTemplateSpec `json:"forProvider"`
 }
 
 type EnvironmentTemplateStatus struct {

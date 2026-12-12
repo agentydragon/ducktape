@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -133,7 +134,7 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 				t.Errorf("Running reason = %s, want IdentityMissing", reason)
 			}
 			// Nothing runs, which is what admission reads to let the Sandbox be bound.
-			if sandbox.Status.StopStage != sandboxapi.StopStageStopped {
+			if sandbox.Status.StopStage != observedstate.StopStageStopped {
 				t.Errorf("stopStage = %q, want Stopped", sandbox.Status.StopStage)
 			}
 		})

@@ -7,10 +7,10 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -66,7 +66,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 
 	meta := newPolicyMeta(s.namespace, request.GetSandboxName()+".launcher")
 	meta.OwnerReferences = []metav1.OwnerReference{{
-		APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind,
+		APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
 		Name: request.GetSandboxName(), UID: types.UID(ownerUID.String()),
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
@@ -127,7 +127,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, grants []string) (policyapi.
 
 func launcherOwned(object metav1.Object, ownerUID uuid.UUID) bool {
 	return slices.ContainsFunc(object.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
-		return ref.Kind == sandboxapi.SandboxKind && ref.APIVersion == sandboxapi.GroupVersion.String() && string(ref.UID) == ownerUID.String()
+		return ref.Kind == reference.SandboxKind && ref.APIVersion == reference.SandboxAPIVersion && string(ref.UID) == ownerUID.String()
 	})
 }
 

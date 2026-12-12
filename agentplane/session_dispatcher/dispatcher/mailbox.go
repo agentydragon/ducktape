@@ -5,13 +5,13 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -183,7 +183,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != sandboxapi.GroupVersion.String() || owner.Kind != sandboxapi.SandboxKind || owner.Name == "" {
+	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.Name == "" {
 		return nil, status.Error(codes.PermissionDenied, "sender is not a Sandbox workload")
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())

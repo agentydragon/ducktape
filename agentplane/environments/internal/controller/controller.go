@@ -12,6 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -96,7 +99,7 @@ func WorkspaceVolumeName(sandbox string) string { return sandbox + "-workspace" 
 type unready struct {
 	reason, message string
 	// The stage of stopping the workload this wait is, if any; readers see it as `status.stopStage`.
-	stage sandboxapi.StopStage
+	stage observedstate.StopStage
 	// Nonzero where no watch event will end the wait.
 	retryAfter time.Duration
 }
@@ -170,7 +173,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	priorFirecrackerPod := sandbox.Status.Incarnation != nil ||
 		(sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")
 	if w.pod == nil && priorFirecrackerPod && sandbox.Status.Volumes != nil &&
-		sandbox.Status.Volumes.State != nil && sandbox.Status.Volumes.State.Layout.Type == sandboxapi.RawDiskImage {
+		sandbox.Status.Volumes.State != nil && sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage {
 		return r.updateStatus(ctx, &sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
 	// Nothing may start without a live Identity, so nothing needs a credential.
@@ -265,7 +268,7 @@ func (r *Reconciler) pod(ctx context.Context, sandbox *sandboxapi.Sandbox) (*cor
 // the Sandbox is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
 	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.Status.Volumes != nil && sandbox.Status.Volumes.State != nil &&
-		sandbox.Status.Volumes.State.Layout.Type == sandboxapi.RawDiskImage &&
+		sandbox.Status.Volumes.State.Layout.Type == templatespec.RawDiskImage &&
 		(sandbox.Status.Incarnation != nil || (sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")) {
 		return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving checkpoint during deletion", retryAfter: 5 * time.Second}, nil
 	}
@@ -429,11 +432,11 @@ func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, r
 	if snapshot.fresh(r.Now()) && facts.Stage == QuiesceQuiesced {
 		sandbox.Status.QuiescedIncarnation = &runtimeUID
 		sandbox.Status.QuiesceAttempt = nil
-		return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
+		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
 	}
 	if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
 		if remaining := attempt.AttemptedAt.Add(quiesceDeadline).Sub(r.Now()); remaining > 0 {
-			return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "waiting to retry Environment Runtime quiescence", retryAfter: remaining}, nil
+			return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "waiting to retry Environment Runtime quiescence", retryAfter: remaining}, nil
 		}
 	}
 	sandbox.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: runtimeUID, AttemptedAt: metav1.NewTime(r.Now())}
@@ -441,20 +444,20 @@ func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, r
 	// no stop stage, and the Gateway must be able to route this Quiesce before outer status update.
 	sandbox.Status.OperatingMode = sandboxOperatingMode(sandbox)
 	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = sandboxSuspension(sandbox)
-	sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
+	sandbox.Status.StopStage = observedstate.StopStageQuiescing
 	if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 		return nil, fmt.Errorf("recording quiesce attempt for %s: %w", sandbox.Name, err)
 	}
 	result, err := r.Quiescer.Quiesce(ctx, sandbox, nil)
 	if err != nil {
-		return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: err.Error(), retryAfter: quiesceDeadline}, nil
+		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: err.Error(), retryAfter: quiesceDeadline}, nil
 	}
 	if result.Quiescing {
-		return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "the Environment Runtime has not finished quiescing", retryAfter: quiesceDeadline}, nil
+		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has not finished quiescing", retryAfter: quiesceDeadline}, nil
 	}
 	sandbox.Status.QuiescedIncarnation = &runtimeUID
 	sandbox.Status.QuiesceAttempt = nil
-	return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
+	return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
 }
 
 // deleteIfLive deletes obj, that very object, unless its deletion has begun.
@@ -506,8 +509,8 @@ func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) 
 
 // validTemplate is the condition a template that cannot start a Sandbox holds it in, or nil.
 func validTemplate(template *recordstore.Template) *unready {
-	err := sandboxapi.ValidateTemplateSpec(&template.Spec)
-	var layout *sandboxapi.VolumeLayoutError
+	err := templatespec.ValidateTemplateSpec(&template.Spec)
+	var layout *templatespec.VolumeLayoutError
 	switch {
 	case err == nil:
 		return nil
@@ -715,12 +718,12 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 // sandboxLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
 // UID makes the object the Sandbox's. No owner reference does: a Sandbox need not be a Kubernetes object.
 func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
-	return map[string]string{sandboxapi.SandboxLabel: sandbox.Name, sandboxapi.SandboxUIDLabel: string(sandbox.UID)}
+	return map[string]string{reference.SandboxLabel: sandbox.Name, reference.SandboxUIDLabel: string(sandbox.UID)}
 }
 
 // ownedBy reports whether obj is the Sandbox's: it carries the Sandbox's UID label.
 func ownedBy(obj metav1.Object, sandbox *sandboxapi.Sandbox) bool {
-	return obj.GetLabels()[sandboxapi.SandboxUIDLabel] == string(sandbox.UID)
+	return obj.GetLabels()[reference.SandboxUIDLabel] == string(sandbox.UID)
 }
 
 func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
@@ -772,10 +775,10 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 		condition.Reason, condition.Message = "Starting", "no Pod or VM is created yet"
 	case w.vm != nil:
 		condition.Reason, condition.Message = "Stopped", fmt.Sprintf("VM %s is halted; its disks and the state PVC are kept", w.vm.Name)
-		status.StopStage = sandboxapi.StopStageStopped
+		status.StopStage = observedstate.StopStageStopped
 	default:
 		condition.Reason, condition.Message = "Stopped", "no Pod; the state PVC is kept"
-		status.StopStage = sandboxapi.StopStageStopped
+		status.StopStage = observedstate.StopStageStopped
 	}
 	meta.SetStatusCondition(&status.Conditions, condition)
 	workloadReady := workloadReadyCondition(sandbox, condition, incarnation)
@@ -997,7 +1000,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return out
 	})
 	sandboxOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
-		name, ok := obj.GetLabels()[sandboxapi.SandboxLabel]
+		name, ok := obj.GetLabels()[reference.SandboxLabel]
 		if !ok {
 			return nil
 		}

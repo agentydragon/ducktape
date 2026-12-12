@@ -12,6 +12,7 @@ import (
 
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -23,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
@@ -246,7 +246,7 @@ func TestSessionGatewayRejectsBeforeEffects(t *testing.T) {
 			t.Fatalf("status %d effects %v: %s", response.Code, peer.calls, response.Body.String())
 		}
 	}
-	for _, name := range []string{"Upper", "a-", strings.Repeat("a", sandboxapi.MaxSandboxNameLength+1)} {
+	for _, name := range []string{"Upper", "a-", strings.Repeat("a", reference.MaxSandboxNameLength+1)} {
 		peer := &sessionTestPeer{}
 		path := "/sandboxes/" + name + "/sessions"
 		body := `{"spec":{},"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","sandbox_uid":"uid"}`

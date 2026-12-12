@@ -11,7 +11,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"google.golang.org/grpc/codes"
@@ -35,7 +34,7 @@ type HarnessHostClient struct {
 func (r *HarnessHostClient) target(sandbox string) string {
 	template := r.TargetTemplate
 	if template == "" {
-		template = sandboxapi.RuntimeProxyTargetTemplate()
+		template = environmentruntimeclient.TargetTemplate()
 	}
 	return environmentruntimeclient.ExpandTarget(template, sandbox, r.Namespace)
 }
@@ -52,11 +51,11 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 		return harnessHostTarget{}, errors.New("complete in-namespace Sandbox identity is required for HarnessHost proxy")
 	}
 	return harnessHostTarget{address: r.target(sandbox.Name), tokenFile: r.TokenFile, tls: r.GatewayTLS, metadata: metadata.Pairs(
-		sandboxapi.RuntimeProxySandboxMetadataKey, sandbox.Name,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey, sandbox.Namespace,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey, sandbox.UID,
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey, sandbox.Namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey, sandbox.Name,
+		environmentruntimeclient.SandboxMetadataKey, sandbox.Name,
+		environmentruntimeclient.SandboxNamespaceMetadataKey, sandbox.Namespace,
+		environmentruntimeclient.SandboxUIDMetadataKey, sandbox.UID,
+		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, sandbox.Namespace,
+		environmentruntimeclient.SandboxOwnerNameMetadataKey, sandbox.Name,
 	)}, nil
 }
 

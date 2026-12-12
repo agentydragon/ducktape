@@ -57,10 +57,10 @@ everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`sandboxes/api`](../sandboxes/api/types.go) contains the shared Sandbox types and scheme. Bazel
-  generates the controller-gen deep-copy methods; build `//agentplane/sandboxes/api:deepcopy` to
-  check them directly. The pinned upstream `controller-gen` binary and Go SDK run with declared
-  Bazel inputs, so no generated Go file is committed.
+- [`sandboxes/api`](../sandboxes/api/types.go) contains the Sandbox record and scheme, with Bazel
+  visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
+  against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
+  generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
   Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change

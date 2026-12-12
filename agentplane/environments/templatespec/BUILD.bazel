@@ -1,0 +1,67 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
+load("//devinfra/python:defs.bzl", "py_test")
+
+go_library(
+    name = "templatespec",
+    srcs = [
+        "types.go",
+        "validation.go",
+        ":deepcopy",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
+    visibility = [
+        "//agentplane/environments:__subpackages__",
+        "//agentplane/sandboxes/api:__pkg__",
+    ],
+    deps = [
+        "@io_k8s_api//core/v1:core",
+        "@io_kubevirt_api//core/v1:core",
+    ],
+)
+
+go_library(
+    name = "deepcopy_inputs",
+    srcs = ["types.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
+    deps = [
+        "@io_k8s_api//core/v1:core",
+        "@io_kubevirt_api//core/v1:core",
+    ],
+)
+
+go_path(
+    name = "deepcopy_gopath",
+    mode = "copy",
+    deps = [":deepcopy_inputs"],
+)
+
+controller_deepcopy(
+    name = "deepcopy",
+    gopath = ":deepcopy_gopath",
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
+)
+
+# The Crossplane provider compiles the template schema against its own Kubernetes and KubeVirt dependencies.
+filegroup(
+    name = "provider_api_sources",
+    srcs = [
+        "types.go",
+        ":deepcopy",
+    ],
+    visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
+
+py_test(
+    name = "test_template_admission",
+    srcs = ["test_template_admission.py"],
+    data = ["//cluster/providers/agentplane/apis/v1alpha1:environment_template_crd"],
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:crd_admission",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)

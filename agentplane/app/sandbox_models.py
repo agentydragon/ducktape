@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-# Mirrors the CEL floor on `spec.idleSuspendAfter` in agentplane/sandboxes/api/types.go; the CRD is the authority.
+# Mirrors the one-minute minimum enforced by EnvironmentService.
 MIN_IDLE_SUSPEND_AFTER_SECONDS = 60
 
 InboxTag = Annotated[str, StringConstraints(min_length=1, max_length=63)]

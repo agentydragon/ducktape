@@ -1,92 +1,12 @@
-// Package api defines Agentplane's shared Sandbox Kubernetes API and the template spec Sandboxes start from.
 package api
 
 import (
 	"fmt"
 
-	corev1 "k8s.io/api/core/v1"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	kubevirtv1 "kubevirt.io/api/core/v1"
 )
-
-// StateVolume is the controller-owned PVC for retained environment state. Pod and VM backends keep
-// a directory tree; Firecracker stores the guest state disk and its checkpoints.
-type StateVolume struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +kubebuilder:validation:Schemaless
-	// +kubebuilder:pruning:PreserveUnknownFields
-	// +kubebuilder:validation:Type=object
-	Claim corev1.PersistentVolumeClaimSpec `json:"claim"`
-	// +kubebuilder:validation:XValidation:rule="self.type == 'DirectoryTree' || self.type == 'RawDiskImage'",message="state volume requires DirectoryTree or RawDiskImage"
-	Layout VolumeLayout `json:"layout"`
-}
-
-type VolumeLayoutType string
-
-const (
-	DirectoryTree   VolumeLayoutType = "DirectoryTree"
-	RawDiskImage    VolumeLayoutType = "RawDiskImage"
-	BlockFilesystem VolumeLayoutType = "BlockFilesystem"
-)
-
-// VolumeLayout describes contents independently of the workload attachment.
-// +kubebuilder:validation:XValidation:rule="self.type == 'DirectoryTree' ? !has(self.filesystem) : has(self.filesystem)",message="DirectoryTree omits filesystem; disk layouts require it"
-type VolumeLayout struct {
-	// +kubebuilder:validation:Enum=DirectoryTree;RawDiskImage;BlockFilesystem
-	Type VolumeLayoutType `json:"type"`
-	// +kubebuilder:validation:Enum=ext4
-	Filesystem string `json:"filesystem,omitempty"`
-}
-
-// WorkspaceVolume is retained by the Sandbox across workload replacements.
-// +kubebuilder:validation:XValidation:rule="self.layout.type == 'BlockFilesystem' ? has(self.claim.volumeMode) && self.claim.volumeMode == 'Block' : !has(self.claim.volumeMode) || self.claim.volumeMode == 'Filesystem'",message="BlockFilesystem needs Block volumeMode; other layouts use Filesystem"
-type WorkspaceVolume struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +kubebuilder:pruning:PreserveUnknownFields
-	Claim  corev1.PersistentVolumeClaimSpec `json:"claim"`
-	Layout VolumeLayout                     `json:"layout"`
-}
-
-// FirecrackerTemplate describes a launcher Pod and the two immutable images it mounts.
-type FirecrackerTemplate struct {
-	// +kubebuilder:validation:Schemaless
-	// +kubebuilder:pruning:PreserveUnknownFields
-	// +kubebuilder:validation:Type=object
-	Pod corev1.PodTemplateSpec `json:"pod"`
-	// +kubebuilder:validation:MinLength=1
-	BootImage string `json:"bootImage"`
-	// +kubebuilder:validation:MinLength=1
-	RunnerImage string `json:"runnerImage"`
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=32
-	VCPUCount int32 `json:"vcpuCount"`
-	// +kubebuilder:validation:Minimum=128
-	MemoryMiB int64 `json:"memoryMiB"`
-}
-
-// SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod, VM and Firecracker.
-// +kubebuilder:validation:ExactlyOneOf=pod;vm;firecracker
-// +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
-// +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || (self.stateVolume.layout.type == 'RawDiskImage' && self.stateVolume.layout.filesystem == 'ext4')",message="Firecracker state requires an ext4 RawDiskImage"
-// +kubebuilder:validation:XValidation:rule="has(self.firecracker) || (self.stateVolume.layout.type == 'DirectoryTree' && !has(self.stateVolume.layout.filesystem))",message="Pod and VM state require DirectoryTree without a filesystem"
-// +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || !has(self.workspaceVolume) || (self.workspaceVolume.layout.type != 'DirectoryTree' && self.workspaceVolume.layout.filesystem == 'ext4')",message="Firecracker workspace requires an ext4 disk layout"
-// +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || has(self.workspaceVolume)",message="Firecracker requires a workspace volume"
-type SandboxTemplateSpec struct {
-	// +kubebuilder:validation:Schemaless
-	// +kubebuilder:pruning:PreserveUnknownFields
-	// +kubebuilder:validation:Type=object
-	Pod *corev1.PodTemplateSpec `json:"pod,omitempty"`
-	// VM is the VirtualMachine's spec; the controller sets its run strategy from spec.running.
-	// +kubebuilder:validation:Schemaless
-	// +kubebuilder:pruning:PreserveUnknownFields
-	// +kubebuilder:validation:Type=object
-	VM              *kubevirtv1.VirtualMachineSpec `json:"vm,omitempty"`
-	Firecracker     *FirecrackerTemplate           `json:"firecracker,omitempty"`
-	StateVolume     StateVolume                    `json:"stateVolume"`
-	WorkspaceVolume *WorkspaceVolume               `json:"workspaceVolume,omitempty"`
-}
 
 type SandboxSpec struct {
 	// Template is the display name and watch key of the template chosen at create.
@@ -241,12 +161,12 @@ type SandboxStatus struct {
 	OperatingMode OperatingMode `json:"operatingMode,omitempty"`
 	// SuspendedBy is why the Sandbox is suspended. `Idle` keeps a Sandbox stopped that `spec.running` says to run,
 	// and SuspendedAtWakeGeneration is the `spec.wakeGeneration` it stopped it at.
-	SuspendedBy               *SuspendedBy `json:"suspendedBy,omitempty"`
-	SuspendedAtWakeGeneration *int64       `json:"suspendedAtWakeGeneration,omitempty"`
+	SuspendedBy               *observedstate.SuspendedBy `json:"suspendedBy,omitempty"`
+	SuspendedAtWakeGeneration *int64                     `json:"suspendedAtWakeGeneration,omitempty"`
 	// StopStage is how far the controller has taken stopping the Sandbox's workload; absent while
 	// the workload runs or starts. Readers dispatch on it; condition reasons are display only.
-	StopStage  StopStage          `json:"stopStage,omitempty"`
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	StopStage  observedstate.StopStage `json:"stopStage,omitempty"`
+	Conditions []metav1.Condition      `json:"conditions,omitempty"`
 }
 
 type FirecrackerSuspension struct {
@@ -266,9 +186,9 @@ const (
 
 // WorkspaceBinding projects the creation record and pins the claim's identity.
 type WorkspaceBinding struct {
-	Name   string       `json:"name"`
-	UID    string       `json:"uid"`
-	Layout VolumeLayout `json:"layout"`
+	Name   string                    `json:"name"`
+	UID    string                    `json:"uid"`
+	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
 type SandboxVolumes struct {
@@ -278,9 +198,9 @@ type SandboxVolumes struct {
 
 // StateBinding projects the state PVC's durable layout record and pins the claim's identity.
 type StateBinding struct {
-	Name   string       `json:"name"`
-	UID    string       `json:"uid"`
-	Layout VolumeLayout `json:"layout"`
+	Name   string                    `json:"name"`
+	UID    string                    `json:"uid"`
+	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
 type OperatingMode string
@@ -288,28 +208,6 @@ type OperatingMode string
 const (
 	OperatingModeRunning   OperatingMode = "Running"
 	OperatingModeSuspended OperatingMode = "Suspended"
-)
-
-type SuspendedBy string
-
-const (
-	// The controller suspended the Sandbox because its runner stayed idle for `spec.idleSuspendAfter`.
-	SuspendedByIdle SuspendedBy = "Idle"
-	// A requester cleared `spec.running`.
-	SuspendedByRequested SuspendedBy = "Requested"
-)
-
-type StopStage string
-
-const (
-	// The controller is sealing the current incarnation's Sessions before it stops or deletes it. A
-	// Sandbox resumed meanwhile still waits for the seal and gets a new incarnation.
-	StopStageQuiescing StopStage = "Quiescing"
-	// The Sandbox is being deleted and has no Session left to seal; the controller deletes its
-	// workload and runner credentials.
-	StopStageDeleting StopStage = "Deleting"
-	// No Pod or VM runs; the state volume is kept.
-	StopStageStopped StopStage = "Stopped"
 )
 
 // +kubebuilder:object:root=true
@@ -323,7 +221,7 @@ type Sandbox struct {
 // StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
 func (s *Sandbox) StopRequested() bool {
-	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == SuspendedByRequested)
+	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByRequested)
 }
 
 // +kubebuilder:object:root=true

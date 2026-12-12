@@ -69,7 +69,7 @@ and grants.
 
 ## EnvironmentTemplate
 
-- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/sandboxes/api`, with its validation. The template name
+- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/environments/templatespec`, with its validation. The template name
   is `metadata.name`; Sandboxes name their template by it.
 - Name, UID and create recovery follow policy sets. EnvironmentService refuses a spec that cannot start a Sandbox
   (`INVALID_ARGUMENT`), reported as `Synced=False`.

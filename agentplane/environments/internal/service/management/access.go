@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -278,7 +280,7 @@ func claimError(identity string, err error) error {
 // stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
 // workload stopped.
 func stopped(resource *sandboxapi.Sandbox) bool {
-	return resource.Status.OperatingMode == "" || resource.Status.StopStage == sandboxapi.StopStageStopped
+	return resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped
 }
 
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
@@ -411,7 +413,7 @@ func sandboxForCreate(
 	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &sandboxapi.Sandbox{
-		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind},
+		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
 		},
@@ -434,7 +436,7 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
 	name := request.GetName()
-	if !sandboxapi.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
+	if !reference.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
 	if request.GetIdentity() == "" {

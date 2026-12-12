@@ -1,6 +1,7 @@
 package sandboxcontroller
 
 import (
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
@@ -8,8 +9,6 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 // CacheByObject restricts the manager's cache. Of the kinds the controller creates or watches by the
@@ -19,7 +18,7 @@ import (
 //
 // Every controller-created object filtered by the Sandbox label carries it.
 func CacheByObject(kubeVirt bool) (map[client.Object]cache.ByObject, error) {
-	labelled, err := labels.NewRequirement(sandboxapi.SandboxLabel, selection.Exists, nil)
+	labelled, err := labels.NewRequirement(reference.SandboxLabel, selection.Exists, nil)
 	if err != nil {
 		return nil, err
 	}

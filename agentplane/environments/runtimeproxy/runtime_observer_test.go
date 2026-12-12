@@ -13,6 +13,9 @@ import (
 	"time"
 
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -26,7 +29,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -365,7 +367,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	}
 	quiescing := f.sandbox.DeepCopy()
 	quiescing.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	quiescing.Status.StopStage = sandboxapi.StopStageQuiescing
+	quiescing.Status.StopStage = observedstate.StopStageQuiescing
 	if err := f.rows.WriteStatus(t.Context(), quiescing); err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +543,7 @@ func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
 			mutate: func(f *sandboxFixture) error {
 				sandbox := f.sandbox.DeepCopy()
 				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-				sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
+				sandbox.Status.StopStage = observedstate.StopStageQuiescing
 				return f.rows.WriteStatus(t.Context(), sandbox)
 			},
 		},
@@ -752,7 +754,7 @@ func TestRuntimeObserverKeepsUnchangedDestinationOnSandboxUpdate(t *testing.T) {
 	// A status update causes another read of the same identity into a new protobuf value.
 	updated := f.sandbox.DeepCopy()
 	updated.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	updated.Status.StopStage = sandboxapi.StopStageQuiescing
+	updated.Status.StopStage = observedstate.StopStageQuiescing
 	if err := f.rows.WriteStatus(t.Context(), updated); err != nil {
 		t.Fatal(err)
 	}
@@ -833,10 +835,10 @@ func TestRuntimeDiscoveryEnqueuesTheSandboxAnEventConcerns(t *testing.T) {
 	g := &Server{observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]())}
 	defer g.observerQueue.ShutDown()
 	handler := g.RuntimeDiscoveryHandler()
-	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-pod-box"}}}
+	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.SandboxLabel: "test-pod-box"}}}
 	handler.OnUpdate(labelled, labelled)
 	handler.OnAdd(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-unlabelled-pod"}}, false)
-	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{sandboxapi.SandboxLabel: "test-deleted-box"}}}})
+	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.SandboxLabel: "test-deleted-box"}}}})
 	queued := make(map[string]struct{})
 	for g.observerQueue.Len() > 0 {
 		name, _ := g.observerQueue.Get()

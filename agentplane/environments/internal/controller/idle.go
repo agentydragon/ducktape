@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -156,7 +157,7 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 		return idleCheck{recheck: quiesceDeadline, suspendAt: &deadline}, nil
 	}
 	logger.Info("suspending an idle Sandbox", "sandbox", key.String(), "idleSince", facts.IdleSince, "idleSuspendAfter", after.String())
-	idle, generation := sandboxapi.SuspendedByIdle, sandbox.Spec.WakeGeneration
+	idle, generation := observedstate.SuspendedByIdle, sandbox.Spec.WakeGeneration
 	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = &idle, &generation
 	// The accepted request is the quiesce's first attempt, so the stop path does not repeat it at once.
 	runtimeUID := string(pod.UID)

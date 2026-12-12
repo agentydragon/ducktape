@@ -10,7 +10,6 @@ import (
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -50,14 +49,14 @@ func WithClient(ctx context.Context, config Config, call func(context.Context, e
 	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
 	metadataPairs := []string{
-		sandboxapi.RuntimeProxySandboxMetadataKey, config.SandboxName,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey, config.SandboxNamespace,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey, config.SandboxUID,
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey, config.SandboxNamespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey, config.SandboxName,
+		SandboxMetadataKey, config.SandboxName,
+		SandboxNamespaceMetadataKey, config.SandboxNamespace,
+		SandboxUIDMetadataKey, config.SandboxUID,
+		SandboxOwnerNamespaceMetadataKey, config.SandboxNamespace,
+		SandboxOwnerNameMetadataKey, config.SandboxName,
 	}
 	if config.ExpectedIncarnationUID != "" {
-		metadataPairs = append(metadataPairs, sandboxapi.RuntimeProxyIncarnationUIDMetadataKey, config.ExpectedIncarnationUID)
+		metadataPairs = append(metadataPairs, IncarnationUIDMetadataKey, config.ExpectedIncarnationUID)
 	}
 	ctx = metadata.AppendToOutgoingContext(ctx, metadataPairs...)
 	return call(ctx, environmentruntimepb.NewEnvironmentRuntimeClient(conn))

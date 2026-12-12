@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -29,11 +29,11 @@ type activityWireHost struct {
 func (h *activityWireHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	for key, want := range map[string]string{
-		sandboxapi.RuntimeProxySandboxMetadataKey:               h.sandbox.Name,
-		sandboxapi.RuntimeProxySandboxUIDMetadataKey:            h.sandbox.UID,
-		sandboxapi.RuntimeProxySandboxNamespaceMetadataKey:      h.sandbox.Namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNamespaceMetadataKey: h.sandbox.Namespace,
-		sandboxapi.RuntimeProxySandboxOwnerNameMetadataKey:      h.sandbox.Name,
+		environmentruntimeclient.SandboxMetadataKey:               h.sandbox.Name,
+		environmentruntimeclient.SandboxUIDMetadataKey:            h.sandbox.UID,
+		environmentruntimeclient.SandboxNamespaceMetadataKey:      h.sandbox.Namespace,
+		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey: h.sandbox.Namespace,
+		environmentruntimeclient.SandboxOwnerNameMetadataKey:      h.sandbox.Name,
 	} {
 		if h.central {
 			if len(md.Get(key)) != 0 {
@@ -92,7 +92,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				applied := 0
 				sentinel := status.Error(codes.Canceled, "test received guarded frame")
 				apply := func(*harnesshostpb.WatchSessionsResponse) error { applied++; return sentinel }
-				ctx := metadata.AppendToOutgoingContext(t.Context(), sandboxapi.RuntimeProxySandboxMetadataKey, "wrong-sandbox")
+				ctx := metadata.AppendToOutgoingContext(t.Context(), environmentruntimeclient.SandboxMetadataKey, "wrong-sandbox")
 				if central {
 					client.GatewayTLS.ServerURI = serverURI
 					sampler := &CentralActivityClient{Target: &CentralTarget{Target: serverAddr, TLS: client.GatewayTLS}, Timeout: client.Timeout}

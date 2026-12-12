@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -179,7 +180,7 @@ func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	stored := sandbox.DeepCopy()
 	stored.ResourceVersion = ""
 	stored.ManagedFields = nil
-	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))
+	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(reference.SandboxKind))
 	return json.Marshal(stored)
 }
 

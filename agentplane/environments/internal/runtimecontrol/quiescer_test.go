@@ -15,6 +15,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -75,7 +76,7 @@ func TestGatewayQuiescerRetriesUnavailableForPinnedIncarnation(t *testing.T) {
 	}
 	for range 2 {
 		call := <-observed
-		if got := call.metadata.Get(sandboxapi.RuntimeProxyIncarnationUIDMetadataKey); !slices.Equal(got, []string{"test-pod-uid"}) {
+		if got := call.metadata.Get(environmentruntimeclient.IncarnationUIDMetadataKey); !slices.Equal(got, []string{"test-pod-uid"}) {
 			t.Fatalf("Quiesce incarnation headers = %v, want the original Pod UID", got)
 		}
 		if got := call.metadata.Get("authorization"); !slices.Equal(got, []string{"Bearer test-controller-token"}) {
