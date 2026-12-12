@@ -1,4 +1,4 @@
-"""Smoke test: `build_mcp` parses the fixed Grocy spec without raising."""
+"""Grocy tool discovery, input validation and per-call client lifetimes."""
 
 from __future__ import annotations
 
@@ -8,26 +8,20 @@ from contextlib import asynccontextmanager
 import httpx2
 import pytest
 import pytest_bazel
-from fastmcp import Client, FastMCP
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from prometheus_client import REGISTRY
 
 from grocy_mcp.batch_tools import build_batch_tools_mcp
 from grocy_mcp.client import GrocyClient
+from grocy_mcp.dump_tools import schema_server
 from grocy_mcp.mcp_types import ServerSettings
 from grocy_mcp.request_scoped_openapi import borrowed_http_client_provider
 from grocy_mcp.server import build_mcp, record_tool_count
 
 
-@pytest.fixture
-async def plain_mcp() -> AsyncIterator[FastMCP]:
-    settings = ServerSettings(grocy_url="https://grocy.example.com")
-    async with GrocyClient(base_url=f"{settings.grocy_url}/api") as client:
-        yield build_mcp(settings, client_provider=borrowed_http_client_provider(client))
-
-
-async def test_record_tool_count_exports_metric(plain_mcp: FastMCP) -> None:
-    tool_count = await record_tool_count(plain_mcp)
+async def test_record_tool_count_exports_metric() -> None:
+    tool_count = await record_tool_count(schema_server())
 
     assert tool_count > 0
     assert REGISTRY.get_sample_value("grocy_mcp_tools") == tool_count

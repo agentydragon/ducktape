@@ -2,7 +2,7 @@
 
 Starts a real Grocy container (LinuxServer image, auth disabled),
 wires the MCP server to it, and exercises tool calls through the full MCP
-protocol via fastmcp.Client with FastMCPTransport.
+protocol via the in-process FastMCP client.
 
 The session-scoped setup is charged to the first test: about 20 s on RBE (image load 15 s, container start
 3 s, readiness 3.5 s; measured 2026-04-20).
@@ -18,8 +18,7 @@ import httpx
 import httpx2
 import pytest
 import pytest_bazel
-from fastmcp.client import Client
-from fastmcp.client.transports import FastMCPTransport
+from fastmcp import Client
 from opentelemetry import trace
 
 from grocy_mcp.client import GrocyClient
@@ -45,7 +44,7 @@ async def mcp_client(grocy_base_url: str, grocy_http_client: GrocyClient) -> Asy
         mcp = build_mcp(
             ServerSettings(grocy_url=grocy_base_url), client_provider=borrowed_http_client_provider(grocy_http_client)
         )
-    async with Client(FastMCPTransport(mcp)) as client:
+    async with Client(mcp) as client:
         yield client
 
 

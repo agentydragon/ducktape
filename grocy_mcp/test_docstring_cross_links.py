@@ -10,13 +10,9 @@ from __future__ import annotations
 import re
 
 import pytest_bazel
-from fastmcp.client import Client
-from fastmcp.client.transports import FastMCPTransport
+from fastmcp import Client
 
-from grocy_mcp.client import GrocyClient
-from grocy_mcp.mcp_types import ServerSettings
-from grocy_mcp.request_scoped_openapi import borrowed_http_client_provider
-from grocy_mcp.server import build_mcp
+from grocy_mcp.dump_tools import schema_server
 
 # Tokens that appear backtick-quoted in tool descriptions but that no tool's
 # schema carries as a property name or enum value — function parameter names,
@@ -59,11 +55,8 @@ def _schema_tokens(node: object) -> set[str]:
 
 async def test_docstring_cross_links_resolve() -> None:
     """Every backtick-quoted identifier in a tool description resolves to a live tool."""
-    settings = ServerSettings(grocy_url="https://grocy.example.com")
-    async with GrocyClient(base_url=f"{settings.grocy_url}/api") as http_client:
-        mcp = build_mcp(settings, client_provider=borrowed_http_client_provider(http_client))
-        async with Client(FastMCPTransport(mcp)) as client:
-            tools = await client.list_tools()
+    async with Client(schema_server()) as client:
+        tools = await client.list_tools()
 
     actual_names = {t.name for t in tools}
     tool_ref_re = re.compile(r"`([a-z][a-z0-9_]*)`")
