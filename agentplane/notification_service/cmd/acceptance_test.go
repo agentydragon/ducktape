@@ -80,8 +80,8 @@ type mailboxDispatcher struct {
 	mailbox mailboxtesting.Fake
 }
 
-func (d *mailboxDispatcher) AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	return d.mailbox.AppendMailboxEvent(ctx, in)
+func (d *mailboxDispatcher) AppendMailboxEntry(ctx context.Context, in *dispatcherpb.AppendMailboxEntryRequest) (*dispatcherpb.AppendMailboxEntryResponse, error) {
+	return d.mailbox.AppendMailboxEntry(ctx, in)
 }
 
 type openingDispatcher struct {
