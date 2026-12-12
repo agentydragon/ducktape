@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -220,14 +221,6 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 	alpha := startRouteBackend(t, "alpha")
 	beta := startRouteBackend(t, "beta")
 	telemetry := startRouteBackend(t, "telemetry")
-	deadListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadAddress := deadListener.Addr().String()
-	if err := deadListener.Close(); err != nil {
-		t.Fatal(err)
-	}
 
 	alphaToken := writeRouteToken(t, "alpha-token")
 	betaToken := writeRouteToken(t, "beta-token")
@@ -235,7 +228,7 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 		"alpha":       {ServicePrefixes: []string{"/route.alpha.Service/"}, Upstream: alpha.address, Transport: plaintextRouteTransportConfig{TokenFile: alphaToken}},
 		"beta":        {ServicePrefixes: []string{"/route.beta.Service/"}, Upstream: beta.address, Transport: plaintextRouteTransportConfig{TokenFile: betaToken}},
 		"telemetry":   {ServicePrefixes: []string{"/route.telemetry.Service/"}, Upstream: telemetry.address, Transport: plaintextRouteTransportConfig{}},
-		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: deadAddress, Transport: plaintextRouteTransportConfig{}},
+		"unavailable": {ServicePrefixes: []string{"/route.unavailable.Service/"}, Upstream: listenertest.RefusingAddress(t), Transport: plaintextRouteTransportConfig{}},
 	}, keepalive.ClientParameters{})
 
 	alpha.checkUnary(t, client, "alpha-request", "Bearer alpha-token")

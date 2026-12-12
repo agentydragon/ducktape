@@ -12,6 +12,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -293,7 +294,7 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Nothing listens at the Sessions URL, so a call that reached it would exit 3, not 2.
 			env := map[string]string{
-				"AGENTPLANE_SESSIONS_URL":        "http://127.0.0.1:1",
+				"AGENTPLANE_SESSIONS_URL":        "http://" + listenertest.RefusingAddress(t),
 				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
 			}
