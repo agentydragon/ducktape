@@ -427,6 +427,28 @@ test("reentrant Proxy reads see a trap deleted during lookup", () => {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("a set trap can report success for an absent key after lookup freezes the target", () => {
+  const source = `const marker = 1;
+    const target = { fixed: 1 };
+    let calls = 0;
+    const wrapper = new Proxy(target, {
+      get set() {
+        Object.freeze(target);
+        return function () { calls++; return true; };
+      }
+    });
+    wrapper.absent = 2;
+    if (calls !== 1 || target.absent !== undefined) throw 1;
+    let rejected = false;
+    try { wrapper.fixed = 2; } catch (error) { rejected = typeof error === "object"; }
+    if (!rejected || calls !== 2 || target.fixed !== 1) throw 2;`;
+  vm.runInNewContext(`"use strict";\n${source}`);
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const verdict = split({ "entry.mjs": source }, [0], flags);
+  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world runs shared primitive calls", () => {
   const files = {
     "entry.mjs": `const marker = 1;
