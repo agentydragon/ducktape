@@ -174,9 +174,10 @@ receiver and argument order.
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
-linked graph is checked once, after the last move, with the checks a single
-move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
-module's public cells). Every graph move is checked against the original
+linked graph is checked once, after the last move.
+[`GraphState.check`](Operations/Graph.lean) calls
+[`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
+each original module's public cells. Every graph move is checked against the original
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
 world that satisfies the [host profile](#host-promises)'s stable intrinsics
@@ -314,8 +315,9 @@ Its object, prototype and any self-binding get the same addresses under its orig
 unit identity. Calling the function during initialization can read the binding
 immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
 
-When no such exchange applies, Lean can still run an allocation-only
-declaration (see below) ahead of any units, including effectful or opaque ones.
+A **pivot** is a unit the checker moves ahead of a group of other units.
+When no such exchange applies, an allocation-only declaration can still
+serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
 ([`QuietAhead.lean`](../EsmSplit/CoreJS/QuietAhead.lean),
