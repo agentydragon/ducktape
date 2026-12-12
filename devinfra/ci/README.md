@@ -163,9 +163,8 @@ up to four attempts per run.
 
 Automatic convergence is conditional on retained, readable CI evidence; no
 hosted BuildBuddy retention duration is assumed. A service outage retries on
-the next sync. If pruning removes an older, unpinned release after the planner
-has skipped republishing it, pin sync keeps the current pin. A later CI run
-can republish the missing release if the source still produces that content.
+the next sync. Content may become desired again after its release was pruned.
+Pin sync keeps the current pin until a later CI run republishes the missing release.
 Permanent evidence loss or a pruned release requires rerunning the selected
 **push CI run** or letting a newer ordinary devel push finish CI.
 Standalone `workflow_dispatch` does not replace that recovery path because the
@@ -218,12 +217,22 @@ maintenance branch, name it `release/<component>/<release-line>`, for example
 
 ## Release retention
 
-[Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
-non-draft, non-prerelease releases whose GitHub `published_at` is over 30 days old,
-except pinned releases and the release with the newest source commit date per
-component. Deletion removes the Git tag as well as the GitHub release. Only
-`release/<component>/sha256-<hash>` tags are managed; historical flat tags are
-left in place.
+[Retention](../../.github/workflows/prune-releases.yml) reports a batch of up to
+25 deletion candidates daily, oldest publication first, with a read-only token.
+It lists releases once over REST after selecting the same CI-eligible source as pin sync. Candidates are
+public, non-prerelease `release/<component>/sha256-<hash>` releases whose GitHub
+`published_at` is over 30 days old. The newest release by source commit date per
+component, current pins and verified desired tags are protected. A component
+without a verified desired identity keeps every release, including retired
+components that no longer appear in the selected registry.
+
+The source and pins must come from the same observed devel checkout. Retention
+checks the devel head again after the inventory and discards the plan if it
+changed. The workflow shares `release-pin-retention` with pin sync. A manual
+devel edit after the last ref read can still race an explicitly enabled apply.
+Apply deletes the GitHub release and Git tag in separate operations, which can
+leave the tag behind if deletion is interrupted. The scheduled workflow runs
+without `--apply`.
 
 ## Bootstrap dependencies
 
