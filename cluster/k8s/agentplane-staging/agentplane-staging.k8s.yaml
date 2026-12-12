@@ -7515,7 +7515,6 @@ data:
 
     ```json
     {
-      "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
       "session_id": "11111111-1111-4111-8111-111111111111",
       "command_id": "22222222-2222-4222-8222-222222222222",
       "text": "<your task>"
