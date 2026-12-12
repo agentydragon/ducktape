@@ -57,20 +57,22 @@ func newTestSource(t *testing.T, count int) (Source, ingressTestStore, []*eventl
 		}
 	})
 	store := newTestStore(t)
+	entries := make([]*eventlogpb.EventEntry, 0, count)
 	if err := j.WithBatch(context.Background(), func(ctx context.Context) error {
 		for i := 1; i <= count; i++ {
-			if _, err := j.Append(ctx, &eventpb.Event{
+			entry, err := j.Append(ctx, &eventpb.Event{
 				Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte(fmt.Sprintf("line %d", i))}},
-			}, journal.AppendOptions{}); err != nil {
+			}, journal.AppendOptions{})
+			if err != nil {
 				return err
 			}
+			if entry.GetCursor() != uint64(i) {
+				return fmt.Errorf("appended entry %d at cursor %d", i, entry.GetCursor())
+			}
+			entries = append(entries, entry)
 		}
 		return nil
 	}); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := j.Since(context.Background(), 0, max(1, count))
-	if err != nil {
 		t.Fatal(err)
 	}
 	source := Source{
@@ -272,179 +274,157 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 	}
 }
 
-type beyondSentIngress struct {
+type testIngress struct {
 	ingresspb.UnimplementedSessionJournalIngressServer
-	result chan error
+	calls chan *pushCall
 }
 
-func (s *beyondSentIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
-	defer func() { s.result <- resultErr }()
-	frame, err := stream.Recv()
+type pushCall struct {
+	grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	finish chan error
+}
+
+// Keep Push alive while the test drives the server side of the RPC. Only an
+// accepted call waits for finish. The test also releases it on early failure.
+func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) error {
+	call := &pushCall{BidiStreamingServer: stream, finish: make(chan error)}
+	select {
+	case s.calls <- call:
+		return <-call.finish
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	}
+}
+
+func (s *testIngress) accept(t *testing.T, ctx context.Context, tail, committed uint64) *pushCall {
+	t.Helper()
+	call := await(t, ctx, s.calls, "journal push")
+	t.Cleanup(func() { close(call.finish) })
+	if auth := metadata.ValueFromIncomingContext(call.Context(), "authorization"); len(auth) != 1 || auth[0] != "Bearer test-ingress-token" {
+		t.Fatalf("ingress authorization = %q", auth)
+	}
+	frame := call.receive(t)
+	if announce := frame.GetAnnounce(); announce.GetSessionId() != testSessionID || announce.GetLastCursor() != tail {
+		t.Fatalf("first frame = %v, want announcement of %q at %d", frame, testSessionID, tail)
+	}
+	call.acknowledge(t, committed, false)
+	return call
+}
+
+func (c *pushCall) acknowledge(t *testing.T, cursor uint64, sealed bool) {
+	t.Helper()
+	if err := c.Send(&ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed}); err != nil {
+		t.Fatalf("acknowledge cursor %d: %v", cursor, err)
+	}
+}
+
+func (c *pushCall) receive(t *testing.T) *ingresspb.PushFrame {
+	t.Helper()
+	frame, err := c.Recv()
 	if err != nil {
-		return err
+		t.Fatalf("receive journal frame: %v", err)
 	}
-	if frame.GetAnnounce() == nil {
-		return errors.New("first ingress frame was not Announce")
+	return frame
+}
+
+func checkEntry(t *testing.T, frame *ingresspb.PushFrame, want *eventlogpb.EventEntry) {
+	t.Helper()
+	if got := frame.GetEntry(); got == nil || !proto.Equal(got, want) {
+		t.Fatalf("journal frame = %v, want entry %v", frame, want)
 	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 0}); err != nil {
-		return err
+}
+
+func (c *pushCall) expectEntries(t *testing.T, entries []*eventlogpb.EventEntry) {
+	t.Helper()
+	for _, entry := range entries {
+		checkEntry(t, c.receive(t), entry)
 	}
-	for cursor := uint64(1); cursor <= inFlightLimit; cursor++ {
-		frame, err = stream.Recv()
-		if err != nil {
-			return err
-		}
-		if entry := frame.GetEntry(); entry == nil || entry.GetCursor() != cursor {
-			return fmt.Errorf("entry %d = %v", cursor, frame.GetFrame())
-		}
+}
+
+const testIncarnation = "test-incarnation"
+
+func (c *pushCall) expectSeal(t *testing.T, cursor uint64) {
+	t.Helper()
+	frame := c.receive(t)
+	if seal := frame.GetSealed(); seal == nil || seal.GetCursor() != cursor || seal.GetIncarnationUid() != testIncarnation {
+		t.Fatalf("journal frame = %v, want seal at %d for %q", frame, cursor, testIncarnation)
 	}
-	return stream.Send(&ingresspb.Acknowledgement{Cursor: inFlightLimit + 1})
+	c.acknowledge(t, cursor, true)
+	c.finish <- nil
+}
+
+func (s ingressTestStore) checkAcknowledgement(t *testing.T, id string, cursor uint64, sealed bool) {
+	t.Helper()
+	ack, err := s.ReadAcknowledgement(id)
+	if err != nil || ack == nil || ack.Cursor != cursor || ack.Sealed != sealed {
+		t.Fatalf("stored acknowledgement = %+v, err %v, want cursor %d sealed=%t", ack, err, cursor, sealed)
+	}
 }
 
 func TestIngressRejectsAcknowledgementBeyondSentCursor(t *testing.T) {
-	source, store, _ := newTestSource(t, inFlightLimit+6)
-	service := &beyondSentIngress{result: make(chan error, 1)}
+	source, store, entries := newTestSource(t, inFlightLimit+6)
+	service := &testIngress{calls: make(chan *pushCall)}
 	client := store.connect(t, service)
 	ctx, cancel := deliveryContext(t, 8*time.Second)
 	defer cancel()
-
-	progress, err := client.pushOnce(ctx, source)
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("ack beyond sent cursor = progress %t, err %v", progress, err)
+	delivered := pushOnceAsync(ctx, client, source)
+	call := service.accept(t, ctx, uint64(len(entries)), 0)
+	call.expectEntries(t, entries[:inFlightLimit])
+	call.acknowledge(t, inFlightLimit+1, false)
+	call.finish <- nil
+	if err := await(t, ctx, delivered, "acknowledgement beyond sent cursor"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("ack beyond sent cursor = %v, want FailedPrecondition", err)
 	}
-	if err := await(t, ctx, service.result, "invalid acknowledgement protocol"); err != nil {
-		t.Fatal(err)
-	}
-	ack, err := store.ReadAcknowledgement(source.ID)
-	if err != nil || ack == nil || ack.Cursor != 0 || ack.Sealed {
-		t.Fatalf("invalid acknowledgement was persisted: ack=%+v err=%v", ack, err)
-	}
-}
-
-type windowIngress struct {
-	ingresspb.UnimplementedSessionJournalIngressServer
-	windowSize int
-	release    chan struct{}
-	windowRead chan struct{}
-	checked    chan struct{}
-	premature  chan receivedFrame
-	result     chan error
-}
-
-type receivedFrame struct {
-	frame *ingresspb.PushFrame
-	err   error
-}
-
-func (s *windowIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) (resultErr error) {
-	defer func() { s.result <- resultErr }()
-	if frame, err := stream.Recv(); err != nil || frame.GetAnnounce() == nil {
-		return errors.New("first ingress frame was not Announce")
-	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 0}); err != nil {
-		return err
-	}
-	for cursor := uint64(1); cursor <= uint64(s.windowSize); cursor++ {
-		frame, err := stream.Recv()
-		if err != nil {
-			return err
-		}
-		if entry := frame.GetEntry(); entry == nil || entry.GetCursor() != cursor {
-			return fmt.Errorf("first window cursor %d = %v", cursor, frame.GetFrame())
-		}
-	}
-	close(s.windowRead)
-	next := make(chan *ingresspb.PushFrame, 1)
-	go func() {
-		frame, err := stream.Recv()
-		if err != nil {
-			s.premature <- receivedFrame{err: err}
-			return
-		}
-		next <- frame
-	}()
-	timer := time.NewTimer(200 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case frame := <-next:
-		s.premature <- receivedFrame{frame: frame}
-		return errors.New("Environment Runtime sent a frame before the window was acknowledged")
-	case <-timer.C:
-		close(s.checked)
-	case <-stream.Context().Done():
-		return stream.Context().Err()
-	}
-	select {
-	case <-s.release:
-	case <-stream.Context().Done():
-		return stream.Context().Err()
-	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: uint64(s.windowSize)}); err != nil {
-		return err
-	}
-	frame := <-next
-	var err error
-	for cursor := uint64(s.windowSize + 1); cursor <= uint64(s.windowSize+6); cursor++ {
-		if entry := frame.GetEntry(); entry == nil || entry.GetCursor() != cursor {
-			return fmt.Errorf("second window cursor %d = %v", cursor, frame.GetFrame())
-		}
-		if cursor < uint64(s.windowSize+6) {
-			frame, err = stream.Recv()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	frame, err = stream.Recv()
-	if err != nil {
-		return err
-	}
-	seal := frame.GetSealed()
-	if seal == nil || seal.GetCursor() != uint64(s.windowSize+6) || seal.GetIncarnationUid() != "test-incarnation" {
-		return fmt.Errorf("seal frame = %v", frame.GetFrame())
-	}
-	return stream.Send(&ingresspb.Acknowledgement{Cursor: seal.GetCursor(), Sealed: true})
+	store.checkAcknowledgement(t, source.ID, 0, false)
 }
 
 func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
-	const windowSize = 1024
-	source, store, _ := newTestSource(t, windowSize+6)
-	sealCursor, err := source.Journal.Seal(context.Background(), "test-incarnation")
-	if err != nil || sealCursor != windowSize+6 {
+	const tail = inFlightLimit + 6
+	source, store, entries := newTestSource(t, tail)
+	sealCursor, err := source.Journal.Seal(t.Context(), testIncarnation)
+	if err != nil || sealCursor != tail {
 		t.Fatalf("journal seal = cursor %d, err %v", sealCursor, err)
 	}
-	service := &windowIngress{
-		windowSize: windowSize,
-		release:    make(chan struct{}),
-		windowRead: make(chan struct{}),
-		checked:    make(chan struct{}),
-		premature:  make(chan receivedFrame, 1),
-		result:     make(chan error, 1),
-	}
+	service := &testIngress{calls: make(chan *pushCall)}
 	client := store.connect(t, service)
 	ctx, cancel := deliveryContext(t, 10*time.Second)
 	defer cancel()
 	delivered := pushOnceAsync(ctx, client, source)
-	await(t, ctx, service.windowRead, "first in-flight window")
-	await(t, ctx, service.checked, "in-flight cap check")
+	call := service.accept(t, ctx, tail, 0)
+	call.expectEntries(t, entries[:inFlightLimit])
+
+	// Keep the same receive pending across the acknowledgement. An early
+	// frame violates backpressure, and a receive error must fail either way.
+	type receivedFrame struct {
+		frame *ingresspb.PushFrame
+		err   error
+	}
+	next := make(chan receivedFrame, 1)
+	joined := make(chan struct{})
+	go func() {
+		defer close(joined)
+		frame, err := call.Recv()
+		next <- receivedFrame{frame, err}
+	}()
+	defer func() { cancel(); <-joined }()
 	select {
-	case received := <-service.premature:
-		t.Fatalf("Environment Runtime did not remain behind the in-flight cap: frame=%v err=%v", received.frame, received.err)
-	default:
+	case got := <-next:
+		t.Fatalf("receive before window acknowledgement: frame=%v err=%v", got.frame, got.err)
+	case <-time.After(200 * time.Millisecond):
 	}
-	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack == nil || ack.Cursor != 0 || ack.Sealed {
-		t.Fatalf("acknowledgement before window release = %+v, err %v", ack, err)
+	store.checkAcknowledgement(t, source.ID, 0, false)
+	call.acknowledge(t, inFlightLimit, false)
+	got := await(t, ctx, next, "first entry after window acknowledgement")
+	if got.err != nil {
+		t.Fatal(got.err)
 	}
-	close(service.release)
+	checkEntry(t, got.frame, entries[inFlightLimit])
+	call.expectEntries(t, entries[inFlightLimit+1:])
+	call.expectSeal(t, tail)
 	if err := await(t, ctx, delivered, "sealed push"); err != nil {
 		t.Fatalf("push failed: %v", err)
 	}
-	if err := await(t, ctx, service.result, "window server completion"); err != nil {
-		t.Fatal(err)
-	}
-	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack == nil || ack.Cursor != sealCursor || !ack.Sealed {
-		t.Fatalf("persisted sealed acknowledgement = %+v, err %v", ack, err)
-	}
+	store.checkAcknowledgement(t, source.ID, tail, true)
 }
 
 type liveJournalIngress struct {
