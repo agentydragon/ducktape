@@ -239,5 +239,6 @@ py_library(
     deps = [
         "//agentplane/env:config",
         "//agentplane/net/peertls:config",
+        "//agentplane/testing:connect_proxy",
     ],
 )

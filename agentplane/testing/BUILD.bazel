@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 _TEST_VISIBILITY = [
     "//agentplane/app:__pkg__",
@@ -144,9 +144,33 @@ py_library(
 )
 
 py_library(
+    name = "connect_proxy",
+    srcs = ["connect_proxy.py"],
+    visibility = [
+        "//agentplane/env/e2e/testing:__pkg__",
+        "//agentplane/native/claude/x/remote_io:__pkg__",
+    ],
+)
+
+py_test(
+    name = "test_connect_proxy",
+    srcs = ["test_connect_proxy.py"],
+    deps = [
+        ":connect_proxy",
+        "//:conftest",
+        "//util:net",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "tls",
     srcs = ["tls.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/notification_service/testing:__pkg__"],
+    visibility = _TEST_VISIBILITY + [
+        "//agentplane/native/claude/x/remote_io:__pkg__",
+        "//agentplane/notification_service/testing:__pkg__",
+    ],
     deps = ["@pypi//cryptography"],
 )
 
