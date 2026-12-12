@@ -136,7 +136,13 @@ def opensBody : Node → Bool
   | .stmt (.declaration (.function_ _)) | .stmt (.declaration (.class_ _)) => true
   | _ => false
 
-def scanNode (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
+def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
+  -- An unrelated local keeps its spelling. The inner binding of a class
+  -- declaration is nested too, but the emitter respells references to it.
+  let shorthand (id : Identifier) :=
+    if id.binding == some .nested && id.binder.isSome && !ClassSelf.references self id then facts
+    else { facts with shorthand := facts.shorthand.insert id.name }
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -171,24 +177,24 @@ def scanNode (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node :
       | none => facts
     | .property p =>
       match p.shorthand, p.value with
-      | true, .identifier id => { facts with shorthand := facts.shorthand.insert id.name }
+      | true, .identifier id => shorthand id
       | _, _ => facts
-    | .patternProperty _ (.identifier id) true => { facts with shorthand := facts.shorthand.insert id.name }
-    | .patternProperty _ (.assign (.identifier id) _) true =>
-      { facts with shorthand := facts.shorthand.insert id.name }
+    | .patternProperty _ (.identifier id) true
+    | .patternProperty _ (.assign (.identifier id) _) true => shorthand id
     | .expr (.unknown _ _ ids) | .stmt (.unknown _ _ ids) =>
       { facts with unknown := ids.foldl (fun s id => s.insert id.name) facts.unknown }
     | _ => facts
   facts
 
-partial def scan (unit : Nat) (exported inBody : Bool) (facts : RenameFacts) (node : Node) : RenameFacts :=
-  node.children.foldl (scan unit exported (inBody || opensBody node))
-    (scanNode unit exported inBody facts node)
+partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
+  node.children.foldl (scan self unit exported (inBody || opensBody node))
+    (scanNode self unit exported inBody facts node)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
   nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
     let exported := node.item matches .exportNamed { declaration := some _, .. }
-    scan i exported false facts (Node.ofModuleItem node.item)
+    scan (ClassSelf.ofItem node.item) i exported false facts (Node.ofModuleItem node.item)
 
 /-- Why a rename was refused, for reports that count refusals by kind. -/
 inductive RenameRefusal.Category where
@@ -290,10 +296,11 @@ theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts 
 /-- At a body assignment `task = () => ...`, the resolved module target
 supplies the inferred name. The scan step provides the guard's premise. -/
 theorem RenameOperation.check_preserves_arrow_assignment {op : RenameOperation}
+    {self : Option ClassSelf.Binding}
     {unit : Nat} {exported : Bool} {facts : RenameFacts} {target : Identifier} {arrow : ESTree.Function}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (resolved : target.binding = some .module)
-    (accepted : op.check (scanNode unit exported true facts
+    (accepted : op.check (scanNode self unit exported true facts
       (.expr (.assign .assign (.identifier target) (.arrow arrow)))) r holds opaqueCode = .ok x) :
     (r.set x op.to).display target.name = r.display target.name := by
   apply check_preserves_body_name accepted
