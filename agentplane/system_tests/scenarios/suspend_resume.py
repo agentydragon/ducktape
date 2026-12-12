@@ -144,7 +144,13 @@ async def _wait_until_idle_suspended_without_pod(
 
 @asynccontextmanager
 async def _environment_grant(
-    cluster: Cluster, *, name: str, target: identity_pb2.EnvironmentTarget, identity_name: str, operation: str
+    cluster: Cluster,
+    *,
+    name: str,
+    target: identity_pb2.EnvironmentTarget,
+    identity_name: str,
+    operation: str,
+    create_uid: str | None = None,
 ) -> AsyncIterator[None]:
     """Grant one operation on the fixture's exact Environment to its bound Identity."""
     rules = [
@@ -154,6 +160,14 @@ async def _environment_grant(
             "environments": [{"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}],
         }
     ]
+    if create_uid is not None:
+        rules.append(
+            {
+                "type": "session_access",
+                "operations": ["create"],
+                "targetIdentity": {"name": identity_name, "uid": create_uid},
+            }
+        )
     async with PolicyObjects(cluster=cluster) as policies:
         await policies.create_set(name, rules)
         binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
@@ -369,7 +383,12 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     denied = await create()
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     async with _environment_grant(
-        cluster, name=f"{target.name}-bind", target=target, identity_name=view.identity_name, operation="bind_session"
+        cluster,
+        name=f"{target.name}-bind",
+        target=target,
+        identity_name=view.identity_name,
+        operation="bind_session",
+        create_uid=identity.uid,
     ):
         created = await create()
         assert "error" not in created, created

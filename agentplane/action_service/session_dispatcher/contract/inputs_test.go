@@ -25,7 +25,7 @@ func TestSessionInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		t.Fatalf("session actions = %v, want %v", got, want)
 	}
 	executortest.AssertProperties(t, inputs.CreateSession.Definition().InputSchema,
-		[]string{"additional_instructions", "session_id", "setup_script", "spec", "target"},
+		[]string{"additional_instructions", "execution_identity", "session_id", "setup_script", "spec", "target"},
 		[]string{"session_id", "spec", "target"})
 	executortest.AssertProperties(t, inputs.SubmitInput.Definition().InputSchema,
 		[]string{"command_id", "session_id", "text"}, []string{"command_id", "session_id", "text"})

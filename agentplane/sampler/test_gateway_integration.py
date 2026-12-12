@@ -786,12 +786,17 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             {
                 "rules": [
                     {
+                        "type": "session_access",
+                        "operations": ["create"],
+                        "targetIdentity": MessageToDict(sandbox.execution_identity),
+                    },
+                    {
                         "type": "environment",
                         "operations": ["bind_session"],
                         "environments": [
                             {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
                         ],
-                    }
+                    },
                 ]
             },
         )

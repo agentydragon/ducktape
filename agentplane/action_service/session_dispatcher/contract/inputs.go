@@ -55,7 +55,13 @@ type SessionSpec struct {
 	ReasoningEffort string  `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
 }
 
+type ExecutionIdentity struct {
+	Name string    `json:"name" jsonschema:"minLength=1"`
+	UID  uuid.UUID `json:"uid"`
+}
+
 type CreateSessionArgs struct {
+	ExecutionIdentity      *ExecutionIdentity            `json:"execution_identity,omitempty"`
 	Target                 environmentcontract.TargetRef `json:"target"`
 	SessionID              uuid.UUID                     `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
 	Spec                   SessionSpec                   `json:"spec"`
@@ -123,7 +129,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
 	if inputs.CreateSession, err = catalog.NewServiceInput[CreateSessionArgs](patternBudget, ActionCreateSession,
-		"Request a Session in one exact Environment. Caller Identity requires an Environment bound to that caller and permission to bind a Session. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the complete target, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
+		"Request a Session in one exact Environment. Caller Identity requires create on the execution Identity and bind_session on the Environment. Supply execution_identity (name and UID) to create as another Identity; otherwise it defaults to the caller. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the complete target, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
