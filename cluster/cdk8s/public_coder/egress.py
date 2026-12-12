@@ -11,11 +11,7 @@ from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
     EgressCredentialSpecForProviderTargets,
     EgressCredentialSpecForProviderTargetsMethod,
 )
-from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
-    PolicyBinding,
-    PolicyBindingSpec,
-    PolicyBindingSpecForProvider,
-)
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBinding
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
@@ -38,7 +34,8 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import Rule
+from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
+from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
 
@@ -230,21 +227,21 @@ def add_gateway_resources(
                             "/v1/action-requests",
                             "/v1/action-requests/**",
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="agentplane-workload"),
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(
+                GITHUB_CREDENTIAL, CLICKHOUSE_CREDENTIAL, AIQUOTA_CREDENTIAL, BRAVE_CREDENTIAL, MATRIX_CREDENTIAL
+            ),
         ),
     )
     PolicyBinding(
         scope,
         "binding",
         metadata=ApiObjectMetadata(name=POLICY, namespace=namespace),
-        spec=PolicyBindingSpec(
-            for_provider=PolicyBindingSpecForProvider(
-                subject=OPENCLAW.identity_subject(),
-                policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
-            )
+        spec=git_owned_policy_binding_spec(
+            subject=OPENCLAW.identity_subject(),
+            policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
         ),
     )
     NetworkPolicy(
