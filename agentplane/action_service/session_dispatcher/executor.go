@@ -37,7 +37,7 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
 	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
-		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true}
+		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	}
@@ -88,11 +88,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Text: args.Text,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Text: args.Text,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -148,11 +145,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, TurnId: args.TurnID,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), TurnId: args.TurnID,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -163,11 +157,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Model: args.Model,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Model: args.Model,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -178,11 +169,8 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		if err := checkBrokeredTarget(ctx, peers, args.Target); err != nil {
-			return nil, err
-		}
 		response, err := peers.Dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), ExpectedSandboxUid: args.Target.UID, Effort: args.Effort,
+			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Effort: args.Effort,
 		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
@@ -191,16 +179,6 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	default:
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 	}
-}
-
-// checkBrokeredTarget rechecks the exact Environment before a direct Session command. The Dispatcher
-// independently fences the write on the expected UID.
-func checkBrokeredTarget(ctx context.Context, p serviceexec.SelectedPeers, target envcontract.TargetRef) error {
-	if !p.Service {
-		return nil
-	}
-	_, err := environments.Descriptor(ctx, p, target)
-	return err
 }
 
 // sandboxIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
