@@ -343,7 +343,12 @@ or access policy. Multiagent authority decisions can use the evidence without re
 
 ### `CONTROL_STATE` — dynamic runtime control acceptance
 
-On a selected model/effort capability gap. [Runtime control contract](../docs/runtime_control.md); admission is not native effect.
+[Model and effort commands](../env/runtime/docs/session_protocol.md#commands-and-effects) already
+exist. If a caller needs to predict whether a setting can be applied promptly or must wait,
+consider an advisory capability snapshot. The answer can race the next command. Before adding
+it, show for each harness which native exchange establishes application, how to audit the
+active turn's effective model, what must survive reconnect and how a crash after admission
+can recover to effect, failure or no-op.
 
 ## Sampler reliability follow-ups
 
