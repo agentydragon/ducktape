@@ -141,12 +141,15 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	receiver := &deliveryRuntime{opened: make(chan string, 256), commands: make(chan string, 256)}
 	harnesshostpb.RegisterHarnessHostServer(server, receiver)
 	target := grpcserver.Serve(t, server)
-	senderCertificate := ca.Issue(t, peertls.SessionsURI)
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, records: records, sandbox: sandbox,
 		identity: identity, runtime: receiver,
-		catalog: &observedCatalog{Inventory: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
+		catalog: &observedCatalog{Inventory: catalog},
+		sender: &dispatcher.HarnessHostClient{
+			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
+			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+		},
 	}
 }
 

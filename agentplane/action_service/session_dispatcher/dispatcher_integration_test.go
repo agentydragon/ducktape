@@ -148,20 +148,14 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
-	transport := func(serviceURI string) *peertls.ClientTLS {
-		t.Helper()
-		leaf := ca.Issue(t, serviceURI)
-		return &peertls.ClientTLS{
-			CAFile: leaf.CAFile, ServerURI: peertls.SessionDispatcherURI,
-			CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: serviceURI,
-		}
-	}
-	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, transport(peertls.ActionsURI), workloadgrpc.ClientInterceptors{})
+	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
+	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	appConnection, err := bearer.Dial(serverAddr, "", 10*time.Second, transport(peertls.AppURI))
+	appTLS := ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI)
+	appConnection, err := bearer.Dial(serverAddr, "", 10*time.Second, appTLS)
 	if err != nil {
 		t.Fatal(err)
 	}

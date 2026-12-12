@@ -87,8 +87,10 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				sandbox := SandboxSnapshot{Name: "wire-guard", Namespace: "test", UID: "sandbox-uid"}
 				harnesshostpb.RegisterHarnessHostServer(server, &activityWireHost{version: test.version, sandbox: sandbox, t: t, central: central})
 				serverAddr := grpcserver.Serve(t, server)
-				caller := ca.Issue(t, peertls.SessionsURI)
-				client := &HarnessHostClient{Namespace: "test", Timeout: 5 * time.Second, TargetTemplate: serverAddr, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI, CertFile: caller.CertFile, KeyFile: caller.KeyFile, ClientURI: peertls.SessionsURI}}
+				client := &HarnessHostClient{
+					Namespace: "test", Timeout: 5 * time.Second, TargetTemplate: serverAddr,
+					GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SandboxControllerURI),
+				}
 				applied := 0
 				sentinel := status.Error(codes.Canceled, "test received guarded frame")
 				apply := func(*harnesshostpb.WatchSessionsResponse) error { applied++; return sentinel }

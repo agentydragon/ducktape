@@ -834,11 +834,7 @@ func delegatedEnvironmentClient(
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	actorCertificate := ca.Issue(t, peertls.ActionsURI)
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI,
-		CertFile: actorCertificate.CertFile, KeyFile: actorCertificate.KeyFile, ClientURI: peertls.ActionsURI,
-	}
+	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SandboxControllerURI)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
 		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{

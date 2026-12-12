@@ -507,23 +507,15 @@ func waitActionGroupAvailable(
 	}
 }
 
-func clientTLS(leaf peertls.Config, clientURI, serverURI string) peertls.ClientTLS {
-	return peertls.ClientTLS{
-		CAFile: leaf.CAFile, ServerURI: serverURI,
-		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: clientURI,
-	}
-}
-
 func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
 	return map[string]any{
-		"target": address, "request_timeout_s": 5, "tls": clientTLS(leaf, peertls.ActionsURI, serverURI),
+		"target": address, "request_timeout_s": 5, "tls": *transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI),
 	}
 }
 
 func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, serverURI string) *grpc.ClientConn {
 	t.Helper()
-	client := ca.Issue(t, clientURI)
-	peer := identitycache.Peer{Target: address, TLS: clientTLS(client, clientURI, serverURI)}
+	peer := identitycache.Peer{Target: address, TLS: *ca.IssueClientTLS(t, clientURI, serverURI)}
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -566,9 +558,8 @@ func startEdge(
 	})
 	docs := httptest.NewServer(pages)
 	t.Cleanup(docs.Close)
-	actionsTLS := clientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI)
 	c := config{
-		ActionsTLS: &actionsTLS,
+		ActionsTLS: transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI),
 		RPCTLS: &peertls.ServerTLSListener{
 			Listen: grpcListener.Addr().String(), CertFile: serving.CertFile, KeyFile: serving.KeyFile,
 			ClientCAFile: ca.RootFile,

@@ -285,11 +285,7 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 		{"mixed bearer cannot rescue ungranted peer", peertls.NotificationsURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
-			leaf := ca.Issue(t, attempt.uri)
-			security, err := (&peertls.ClientTLS{
-				CAFile: leaf.CAFile, ServerURI: peertls.HistoryIngressURI,
-				CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: attempt.uri,
-			}).Credentials()
+			security, err := ca.IssueClientTLS(t, attempt.uri, peertls.HistoryIngressURI).Credentials()
 			if err != nil {
 				t.Fatal(err)
 			}

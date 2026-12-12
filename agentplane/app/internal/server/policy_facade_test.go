@@ -65,9 +65,8 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
 	return appFacadesForTest(t, address, settings.Config{
-		PolicyServiceTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI, CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI},
+		PolicyServiceTLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.PolicyControllerURI),
 	}).PolicyHTTP
 }
 
