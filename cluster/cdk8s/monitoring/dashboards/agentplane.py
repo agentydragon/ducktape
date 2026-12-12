@@ -256,6 +256,32 @@ def build_dashboard() -> dashboard.Dashboard:
             "A process crash can lose an unfinished pair.",
             (f"sum by (outcome) (increase(sampler_handoff_pairs_total{{{selector}}}[5m]))", "{{outcome}}"),
         )
+    chart(
+        22,
+        "JavaScript SEND · journal transaction",
+        "s",
+        "Five-minute percentiles by operation and outcome. Covers the store transaction through commit. "
+        "Excludes frame conversion, the host write and remote execution.",
+        *[
+            (_quantile("javascript_send_journal", q, group="operation, outcome"), "{{operation}} {{outcome}} " + label)
+            for q, label in [(0.5, "p50"), (0.95, "p95")]
+        ],
+    )
+    for offset, operation in enumerate(("execute", "wait", "other")):
+        selector = f'{_JOB},operation="{operation}"'
+        chart(
+            23 + offset,
+            f"JavaScript SEND · {operation} · mean time per phase",
+            "s",
+            "Five-minute averages for successful transactions only. The phases add up to the mean transaction time. "
+            "Lock queries include reading rows. Encode includes compression. Flush includes sealing, cursor and wakeup. "
+            "Commit includes transaction teardown.",
+            (
+                f"sum by (phase) (rate(sampler_javascript_send_phase_seconds_sum{{{selector}}}[5m]))"
+                f" / sum by (phase) (rate(sampler_javascript_send_phase_seconds_count{{{selector}}}[5m]))",
+                "{{phase}}",
+            ),
+        )
     built = result.build()
     built.schema_version = 39
     return built
