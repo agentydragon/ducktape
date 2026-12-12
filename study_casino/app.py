@@ -16,10 +16,13 @@ from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocket
 from sqlalchemy.orm import Session
 
 from study_casino.action_mutations import (
+    add_session,
     blackjack_hand_id,
     debit_wager,
     mutate_blackjack_step,
     record_blackjack_hand,
+    require_prize,
+    require_session,
     session_millis,
 )
 from study_casino.actions import (
@@ -69,7 +72,7 @@ from study_casino.credit_award import (
 from study_casino.deployment import build_deployment_info
 from study_casino.events import GameEventMutation
 from study_casino.games import RNG_VERSION, is_blackjack, make_shoe, spin_roulette, spin_slots
-from study_casino.models import BalanceRow, BlackjackHandRow, PrizeLogRow, PrizeRow, SessionRow
+from study_casino.models import BalanceRow, BlackjackHandRow, PrizeLogRow, PrizeRow
 from study_casino.rng import ActionRngFactory, AuditedRandom
 from study_casino.state import AdminUsersResponse, DeploymentInfo, HealthResponse, MeResponse, StateDump
 from study_casino.stats import CasinoStats
@@ -210,9 +213,8 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     async def complete_session(body: SessionCompleteRequest, username: CurrentUser) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
             session_id = body.session_id or f"session-{uuid.uuid4()}"
-            if s.get(SessionRow, (balance.user_id, session_id)) is not None:
-                raise ActionRejectedError("session_id", "session id already exists")
             seconds = max(0, (body.ended_at_ms - body.start_time_ms - body.paused_duration_ms) // 1000)
+            add_session(s, balance, session_id, subject=body.subject, seconds=seconds, ended_at_ms=body.ended_at_ms)
             if seconds <= 0:
                 state = get_or_create_credit_state(s, balance.user_id)
                 return ActionMutation(
@@ -225,15 +227,6 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
                         streak_bonus_percent=streak_bonus_percent(state.streak_days),
                     )
                 )
-            s.add(
-                SessionRow(
-                    id=session_id,
-                    user_id=balance.user_id,
-                    subject=body.subject,
-                    seconds=seconds,
-                    ended_at_ms=body.ended_at_ms,
-                )
-            )
             # Flush so award_live_session's day-total query sees this session.
             s.flush()
             award = award_live_session(s, balance.user_id, seconds=seconds, ended_at_ms=body.ended_at_ms)
@@ -257,16 +250,8 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     async def add_past_session(body: AddPastSessionRequest, username: CurrentUser) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
             session_id = body.session_id or f"manual-{uuid.uuid4()}"
-            if s.get(SessionRow, (balance.user_id, session_id)) is not None:
-                raise ActionRejectedError("session_id", "session id already exists")
-            s.add(
-                SessionRow(
-                    id=session_id,
-                    user_id=balance.user_id,
-                    subject=body.subject,
-                    seconds=body.seconds,
-                    ended_at_ms=body.ended_at_ms,
-                )
+            add_session(
+                s, balance, session_id, subject=body.subject, seconds=body.seconds, ended_at_ms=body.ended_at_ms
             )
             # Backfilled sessions earn multiplied credits but never advance
             # streak or daily-bonus state (only live sessions qualify).
@@ -286,9 +271,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     @app.post("/actions/session/edit")
     async def edit_session(body: EditSessionRequest, username: CurrentUser) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            row = s.get(SessionRow, (balance.user_id, body.session_id))
-            if row is None:
-                raise ActionRejectedError("session", "completed session not found")
+            row = require_session(s, balance, body.session_id)
             old_millis = session_millis(row.seconds)
             if body.subject is not None:
                 row.subject = body.subject
@@ -309,9 +292,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     @app.post("/actions/session/delete")
     async def delete_session(body: DeleteSessionRequest, username: CurrentUser) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            row = s.get(SessionRow, (balance.user_id, body.session_id))
-            if row is None:
-                raise ActionRejectedError("session", "completed session not found")
+            row = require_session(s, balance, body.session_id)
             delta_millis = -session_millis(row.seconds)
             s.delete(row)
             balance.credits = max(0, balance.credits + delta_millis)
@@ -352,9 +333,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         owner = resolve_prize_owner(username, body.target_user)
 
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            row = s.get(PrizeRow, (balance.user_id, body.prize_id))
-            if row is None:
-                raise ActionRejectedError("prize", "prize not found")
+            row = require_prize(s, balance, body.prize_id)
             s.delete(row)
             return ActionMutation(
                 result=PrizeDeleteResult(prize_id=body.prize_id, user=balance.user_id),
@@ -368,9 +347,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
         owner = resolve_prize_owner(username, body.target_user)
 
         def mutate(s: Session, balance: BalanceRow, _now_ms: int) -> ActionMutation:
-            row = s.get(PrizeRow, (balance.user_id, body.prize_id))
-            if row is None:
-                raise ActionRejectedError("prize", "prize not found")
+            row = require_prize(s, balance, body.prize_id)
             previous_name = row.name
             previous_cost = row.cost
             row.name = body.name
@@ -395,9 +372,7 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
     @app.post("/actions/prize/redeem")
     async def redeem_prize(body: PrizeRedeemRequest, username: CurrentUser) -> ActionResponse:
         def mutate(s: Session, balance: BalanceRow, now_ms: int) -> ActionMutation:
-            prize = s.get(PrizeRow, (balance.user_id, body.prize_id))
-            if prize is None:
-                raise ActionRejectedError("prize", "prize not found")
+            prize = require_prize(s, balance, body.prize_id)
             cost = prize.cost
             if cost <= 0:
                 raise ActionRejectedError("prize", "prize cost must be positive")
