@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { checkDependencySplit, dependencyCases } from "./dependency_cases.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -25,27 +26,32 @@ function split(input, out, entry = "consumer.mjs", flags = [], env = process.env
   );
 }
 
-test("an unchanged dependency the model cannot lower takes part as an opaque stand-in", () => {
-  const input = copyInput("stand-in", "stand_in");
-  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", ["--lower-all"]);
-  assert.equal(refused.status, 1);
+test("full lowering rejects the BigInt dependency before publication", () => {
+  const input = copyInput("bigint", "stand_in");
+  const out = path.join(tmp, "bigint-out");
+  const refused = split(input, out, "entry.mjs", ["--lower-all"]);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
-  const outputs = [];
-  const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });
-  const original = execute(input);
-  assert.equal(original, "total 18\n");
-  for (const frontend of ["acorn", "native"]) {
-    const out = path.join(tmp, `stand-in-emitted-${frontend}`);
-    const env = { ...process.env, DEBUNDLE_LEAN_STAND_IN_FRONTEND: frontend };
-    const result = split(input, out, "entry.mjs", ["--placement-only"], env);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const verdict = JSON.parse(result.stdout);
-    assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
-    assert.equal(execute(out), original);
-    outputs.push({ verdict, files: verdict.modules.map((name) => readFileSync(path.join(out, name))) });
-  }
-  assert.deepEqual(outputs[0], outputs[1]);
+  assert.equal(existsSync(out), false);
 });
+
+for (const scenario of dependencyCases) {
+  const { fixture, flags, mode } = scenario;
+  test(`both frontends preserve the ${fixture} provider verbatim in ${mode} mode`, () => {
+    const input = copyInput(fixture, fixture);
+    const outputs = [];
+    for (const frontend of ["acorn", "native"]) {
+      const out = path.join(tmp, `${fixture}-emitted-${frontend}`);
+      const env = { ...process.env, [scenario.frontend]: frontend };
+      const result = split(input, out, "entry.mjs", flags, env);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const verdict = JSON.parse(result.stdout);
+      checkDependencySplit(scenario, input, out, verdict);
+      outputs.push({ verdict, files: verdict.modules.map((name) => readFileSync(path.join(out, name))) });
+    }
+    assert.deepEqual(outputs[0], outputs[1]);
+  });
+}
 
 test("Operations refuses direct eval in a stand-in by default and supports Acorn rollback", () => {
   const input = copyInput("stand-in-direct-eval", "stand_in");

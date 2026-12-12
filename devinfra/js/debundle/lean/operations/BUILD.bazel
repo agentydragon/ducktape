@@ -278,6 +278,10 @@ js_test(
 js_test(
     name = "static_graph_test",
     data = [
+        "dependency_cases.mjs",
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
         "fixtures/js_graph/provider.js",
@@ -289,6 +293,7 @@ js_test(
         "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations_with_node",
     ],
     entry_point = "static_graph_test.mjs",
@@ -298,9 +303,14 @@ js_test(
 js_test(
     name = "native_pipeline_test",
     data = [
+        "dependency_cases.mjs",
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "fixtures/stand_in/dependency.mjs",
         "fixtures/stand_in/entry.mjs",
         "fixtures/stand_in/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "native_pipeline_test.mjs",
