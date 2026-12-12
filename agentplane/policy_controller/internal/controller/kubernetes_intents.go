@@ -2,7 +2,6 @@ package policycontroller
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -122,7 +121,7 @@ func expireKubernetesIntents(ctx context.Context, store *identitystore.Store, sw
 							return err
 						}
 					}
-					if err := writeIntent(tx, &current, entry.object); err != nil {
+					if err := updatePolicyObject(tx, &current, entry.object); err != nil {
 						return err
 					}
 				}
@@ -192,15 +191,6 @@ func sameRecord(a, b identitystore.PolicyRecord) bool {
 	return a.UID == b.UID && a.Revision == b.Revision
 }
 
-func writeIntent(tx *identitystore.PolicyTx, record *identitystore.PolicyRecord, obj metav1.Object) error {
-	var err error
-	record.Object, err = json.Marshal(obj)
-	if err != nil {
-		return err
-	}
-	return tx.Update(record)
-}
-
 func (k kubernetesIntentWorker) finish(ctx context.Context, prior identitystore.PolicyRecord, save func(*identitystore.PolicyTx, identitystore.PolicyRecord) error) error {
 	return k.r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(prior.Kind, prior.Name)
@@ -249,7 +239,7 @@ func (k kubernetesIntentWorker) grant(ctx context.Context, record identitystore.
 	}
 	grant.Status.MissingRoles = e.missingRoles
 	return errors.Join(err, k.finish(ctx, record, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
-		return writeIntent(tx, &current, &grant)
+		return updatePolicyObject(tx, &current, &grant)
 	}))
 }
 
@@ -303,6 +293,6 @@ func (k kubernetesIntentWorker) account(ctx context.Context, record identitystor
 		return err
 	}
 	return errors.Join(err, k.finish(ctx, record, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
-		return writeIntent(tx, &current, &account)
+		return updatePolicyObject(tx, &current, &account)
 	}))
 }
