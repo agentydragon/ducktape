@@ -17,6 +17,7 @@ go_library(
         "host_status.go",
         "intents.go",
         "inventory_journal.go",
+        "journal_batch.go",
         "leases.go",
         "live_event_block.go",
         "native_context.go",
