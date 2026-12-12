@@ -312,8 +312,7 @@ func TestCodeModeActionsRunWithoutExecutorAndPersistTerminalReceipts(t *testing.
 			if err := turn.peer.Send(actionDelegateFrame(1, turn.code.ID())); err != nil {
 				t.Fatal(err)
 			}
-			response := receivePeerFrame(t, turn.peer)
-			assertActionDelegateOutcome(t, response, 1, terminal)
+			assertActionDelegateOutcome(t, turn.peer, 1, terminal)
 			assertActionReceiptEvents(t, turn.store, turn.session.ID, terminal)
 			runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 			assertActionAttribution(t, service, turn.session)
@@ -431,7 +430,7 @@ func TestCodeModeProfiledActionUsesLiveAllowlistAndRecoversSelectedProfile(t *te
 	if err := turn.peer.Send(actionDelegateFrameWithInput(30, turn.code.ID(), input)); err != nil {
 		t.Fatal(err)
 	}
-	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionDelegateOutcome(t, turn.peer, 30, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	assertActionReceiptProfile(t, turn.store, turn.session.ID, "service", pb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE)
 
@@ -456,12 +455,12 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	if err := turn.peer.SendNotification(11, turn.code.ID(), "unrelated-cell", "still running"); err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AssertDelegateResponse(t, receivePeerFrame(t, turn.peer), 11, "ok")
+	runtimetesting.ReceiveDelegateResponse(t, turn.peer, 11, "ok")
 	if count := queuedNotifications(t, turn.store, turn.session.ConversationID); count != 1 {
 		t.Fatalf("pending Action prevented durable cell notification: queued=%d", count)
 	}
 	close(service.releaseWatch)
-	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionDelegateOutcome(t, turn.peer, 10, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
@@ -472,7 +471,7 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	if err := turn.peer.Send(actionDelegateFrame(20, turn.code.ID())); err != nil {
 		t.Fatal(err)
 	}
-	assertActionDelegateOutcome(t, receivePeerFrame(t, turn.peer), 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
+	assertActionDelegateOutcome(t, turn.peer, 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	service.recoveredSubmission(t)
 	runtimetesting.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
@@ -537,14 +536,10 @@ func assertActionReceiptProfile(t *testing.T, store *sessionstore.Store, session
 	t.Fatalf("durable Action receipts do not contain profile %q", profileID)
 }
 
-func assertActionDelegateOutcome(t *testing.T, fields map[string]json.RawMessage, wantID int64, state pb.ActionState) {
+func assertActionDelegateOutcome(t *testing.T, peer *runtimetesting.CodeModePeer, wantID int64, state pb.ActionState) {
 	t.Helper()
-	var response codemode.DelegateResponse
-	if err := json.Unmarshal(runtimetesting.MarshalFields(t, fields), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Type != "delegate/response" || response.ID != wantID || response.Result.Status != "ok" ||
-		response.Result.Value == nil || response.Result.Value.Type != "tool/result" {
+	response := runtimetesting.ReceiveDelegateResponse(t, peer, wantID, "ok")
+	if response.Value == nil || response.Value.Type != "tool/result" {
 		t.Fatalf("Action delegate response=%+v, want a tool/result for id=%d", response, wantID)
 	}
 	var result struct {
@@ -554,8 +549,8 @@ func assertActionDelegateOutcome(t *testing.T, fields map[string]json.RawMessage
 			State  string `json:"state"`
 		} `json:"structuredContent"`
 	}
-	if err := json.Unmarshal(response.Result.Value.Result, &result); err != nil {
-		t.Fatalf("decode Action tool result %s: %v", response.Result.Value.Result, err)
+	if err := json.Unmarshal(response.Value.Result, &result); err != nil {
+		t.Fatalf("decode Action tool result %s: %v", response.Value.Result, err)
 	}
 	switch state {
 	case pb.ActionState_ACTION_STATE_SUCCEEDED:
