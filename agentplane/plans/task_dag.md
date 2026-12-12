@@ -217,7 +217,7 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[In review: unify Dispatcher mailbox writes]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Roll out the unified mailbox append RPC]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
@@ -360,12 +360,13 @@ failure and revocation behavior. Create implementation and rollout nodes only fo
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**In review, GitHub 2026-12-12 21:45 PST.** The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
+**Rollout.** The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
 adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
 before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
 [Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
 supported rollback images and CLIs in running Sandboxes no longer need `AppendMailboxEvent` or
-`AppendMailboxMessage`. This does not change who may send mail.
+`AppendMailboxMessage`. Roll back the clients before reverting Dispatcher support.
+This does not change who may send mail.
 
 Keep event deduplication and subscription matching separate from sender authorization,
 idempotency and quota. Check concurrent appends, duplicate events, conflicting sender keys,

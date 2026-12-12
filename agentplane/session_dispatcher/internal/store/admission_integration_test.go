@@ -224,7 +224,7 @@ func TestClosedMailboxStaysReadableButRefusesAppendsAndAcknowledgements(t *testi
 	store := mailboxFixture(t, "session-closed-mailbox")
 	service := testStoreCaller()
 	event := MailboxEvent{Provider: "github", SourceEventKey: "delivery-1", Payload: []byte(`{}`)}
-	if _, err := store.AppendMailboxEvent(ctx, "session-closed-mailbox", event, service); err != nil {
+	if _, err := store.AppendMailboxEntry(ctx, "session-closed-mailbox", event, MailboxLimits{}, service); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CloseSession(ctx, "session-closed-mailbox", service); err != nil {
@@ -234,10 +234,10 @@ func TestClosedMailboxStaysReadableButRefusesAppendsAndAcknowledgements(t *testi
 		t.Fatalf("read while closed: %+v %+v, %v", mailbox, entries, err)
 	}
 	event.SourceEventKey = "delivery-2"
-	if _, err := store.AppendMailboxEvent(ctx, "session-closed-mailbox", event, service); !errors.Is(err, ErrSessionClosed) {
+	if _, err := store.AppendMailboxEntry(ctx, "session-closed-mailbox", event, MailboxLimits{}, service); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("event while closed: %v", err)
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "session-closed-mailbox", testMailboxMessage("k", "hi"), testMailboxLimits, service); !errors.Is(err, ErrSessionClosed) {
+	if _, err := store.AppendMailboxEntry(ctx, "session-closed-mailbox", testMailboxMessage("k", "hi"), testMailboxLimits, service); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("message while closed: %v", err)
 	}
 	if _, err := store.AcknowledgeMailbox(ctx, "session-closed-mailbox", 1, service); !errors.Is(err, ErrSessionClosed) {
@@ -247,7 +247,7 @@ func TestClosedMailboxStaysReadableButRefusesAppendsAndAcknowledgements(t *testi
 	if _, err := store.ReopenSession(ctx, "session-closed-mailbox", service); err != nil {
 		t.Fatal(err)
 	}
-	if entry, err := store.AppendMailboxEvent(ctx, "session-closed-mailbox", event, service); err != nil || entry.Cursor != 2 {
+	if entry, err := store.AppendMailboxEntry(ctx, "session-closed-mailbox", event, MailboxLimits{}, service); err != nil || entry.Cursor != 2 {
 		t.Fatalf("event after reopen: %+v, %v", entry, err)
 	}
 	if mailbox, err := store.AcknowledgeMailbox(ctx, "session-closed-mailbox", 2, service); err != nil || mailbox.Acknowledged != 2 {
@@ -288,7 +288,7 @@ func TestMailboxAppendAndAcknowledgementWaitForSessionClose(t *testing.T) {
 
 	appended := make(chan error, 1)
 	go func() {
-		_, err := appender.AppendMailboxEvent(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "late"}, caller)
+		_, err := appender.AppendMailboxEntry(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "late"}, MailboxLimits{}, caller)
 		appended <- err
 	}()
 	acknowledged := make(chan error, 1)
@@ -339,7 +339,7 @@ func TestSessionCloseWaitsForMailboxAppend(t *testing.T) {
 	}
 	appended := make(chan error, 1)
 	go func() {
-		_, err := appender.AppendMailboxEvent(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "retained"}, caller)
+		_, err := appender.AppendMailboxEntry(ctx, sessionID, MailboxEvent{Provider: "github", SourceEventKey: "retained"}, MailboxLimits{}, caller)
 		appended <- err
 	}()
 	postgres.WaitForBlocker(t, ctx, store.DB, appenderPID, gatePID)

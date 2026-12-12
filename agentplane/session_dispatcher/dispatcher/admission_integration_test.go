@@ -54,7 +54,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	notifications := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.NotificationsURI))
 	ctx := t.Context()
-	event := &dispatcherpb.AppendMailboxEventRequest{SessionId: session, Event: &dispatcherpb.MailboxEvent{Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("p")}}
+	event := &dispatcherpb.AppendMailboxEntryRequest{SessionId: session, Content: &dispatcherpb.AppendMailboxEntryRequest_Event{Event: &dispatcherpb.MailboxEvent{Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("p")}}}
 
 	if _, err := notifications.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: session}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another service closes admission: %v", err)
@@ -83,7 +83,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	if got, err := notifications.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: session}); err != nil || got.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_CLOSED {
 		t.Fatalf("get closed Session: %v %v", got, err)
 	}
-	_, err = notifications.AppendMailboxEvent(ctx, event)
+	_, err = notifications.AppendMailboxEntry(ctx, event)
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("append to a closed Session: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	if err != nil || reopened.GetSession().GetStatus().GetAdmission() != dispatcherpb.SessionStatus_ADMISSION_OPEN {
 		t.Fatalf("reopen: %v %v", reopened, err)
 	}
-	if _, err := notifications.AppendMailboxEvent(ctx, event); err != nil {
+	if _, err := notifications.AppendMailboxEntry(ctx, event); err != nil {
 		t.Fatalf("append after reopen: %v", err)
 	}
 	if _, err := app.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: "test-no-such-session"}); status.Code(err) != codes.NotFound {
