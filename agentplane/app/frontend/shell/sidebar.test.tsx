@@ -221,6 +221,8 @@ async function render(
   const eventFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://test");
+    if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
+      return Promise.resolve(Response.json({ items: [] }));
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
