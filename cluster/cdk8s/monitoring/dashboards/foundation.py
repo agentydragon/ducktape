@@ -134,6 +134,25 @@ def hide_time() -> dashboard.DataTransformerConfig:
     return dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})
 
 
+def merged_table(
+    columns: Mapping[str, str], *, sort_by: str, positions: Mapping[str, int] | None = None
+) -> list[dashboard.DataTransformerConfig]:
+    """Merge instant queries, hide time and sort descending after renaming the fields."""
+    indexes = {name: i for i, name in enumerate(columns)}
+    if positions:
+        indexes.update(positions)
+    return [
+        dashboard.DataTransformerConfig(id_val="merge", options={}),
+        dashboard.DataTransformerConfig(
+            id_val="organize",
+            options={"excludeByName": {"Time": True}, "indexByName": indexes, "renameByName": columns},
+        ),
+        dashboard.DataTransformerConfig(
+            id_val="sortBy", options={"fields": {}, "sort": [{"field": columns[sort_by], "desc": True}]}
+        ),
+    ]
+
+
 def field_override(
     name: str, properties: Mapping[str, object], *, regex: bool = False
 ) -> dashboard.DashboardFieldConfigSourceOverrides:

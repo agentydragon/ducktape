@@ -6,6 +6,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     field_override,
     hide_time,
     last_value,
+    merged_table,
     mimir,
     mimir_multi_variable,
     mimir_query,
@@ -208,33 +209,18 @@ def build_dashboard() -> dashboard.Dashboard:
                 description="Ext4/XFS filesystem component estimates, free bytes, and root-only reserve by node and device. Piraeus thin-pool accounting is kept separate; per-copy Piraeus allocation estimates do not form a residual against these filesystem bytes.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=12, w=24, y=21),
-                transformations=[
-                    dashboard.DataTransformerConfig(id_val="merge", options={}),
-                    dashboard.DataTransformerConfig(
-                        id_val="organize",
-                        options={
-                            "excludeByName": {"Time": True},
-                            "indexByName": {
-                                name: index
-                                for index, name in enumerate(
-                                    ("node", "device", "mountpoint", "media", "component", "Value #A", "Value #B")
-                                )
-                            },
-                            "renameByName": {
-                                "node": "Machine",
-                                "device": "Device",
-                                "mountpoint": "Mountpoint",
-                                "media": "Media",
-                                "component": "Component",
-                                "Value #A": "Bytes",
-                                "Value #B": "Share of disk",
-                            },
-                        },
-                    ),
-                    dashboard.DataTransformerConfig(
-                        id_val="sortBy", options={"fields": {}, "sort": [{"field": "Bytes", "desc": True}]}
-                    ),
-                ],
+                transformations=merged_table(
+                    {
+                        "node": "Machine",
+                        "device": "Device",
+                        "mountpoint": "Mountpoint",
+                        "media": "Media",
+                        "component": "Component",
+                        "Value #A": "Bytes",
+                        "Value #B": "Share of disk",
+                    },
+                    sort_by="Value #A",
+                ),
                 field_config=dashboard.FieldConfigSource(
                     defaults=dashboard.FieldConfig(unit="bytes"),
                     overrides=[field_override("Share of disk", {"unit": "percentunit", "decimals": 1})],
