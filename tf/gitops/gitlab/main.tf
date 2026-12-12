@@ -434,3 +434,82 @@ resource "gitlab_project_hook" "finance" {
   tag_push_events           = false
   enable_ssl_verification   = true
 }
+
+# Seed both repositories from Forgejo before switching any consumers.
+resource "gitlab_project" "ledger_and_cpap" {
+  # checkov:skip=CKV_GLB_1:Required approvals are Premium. Both repositories accept direct writes.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the repositories private.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the original histories.
+  for_each = {
+    ledger    = gitlab_user.agentydragon.namespace_id
+    cpap-data = tonumber(gitlab_group.datasets.id)
+  }
+
+  name                            = each.key
+  namespace_id                    = each.value
+  visibility_level                = "private"
+  initialize_with_readme          = false
+  repository_access_level         = "private"
+  merge_requests_access_level     = "private"
+  builds_access_level             = "disabled"
+  container_registry_access_level = "disabled"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "gitlab_branch_protection" "ledger_and_cpap" {
+  for_each = gitlab_project.ledger_and_cpap
+
+  project          = each.value.id
+  branch           = "main"
+  allowed_to_push  = [{ access_level = each.key == "cpap-data" ? "developer" : "maintainer" }]
+  allowed_to_merge = [{ access_level = "maintainer" }]
+  allow_force_push = false
+}
+
+locals {
+  # Defer the parked Ledger exporter's credential. CPAP's dedicated analysis
+  # reader is independent of the Claude and Haku collaborator grants.
+  ledger_and_cpap_clients = {
+    ledger-gitlab-claude    = { project = "ledger", write = false }
+    ledger-gitlab-haku      = { project = "ledger", write = false }
+    cpap-data-gitlab-claude = { project = "cpap-data", write = false }
+    cpap-data-gitlab-haku   = { project = "cpap-data", write = false }
+    cpap-data-gitlab-reader = { project = "cpap-data", write = false }
+    cpap-data-gitlab-writer = { project = "cpap-data", write = true }
+  }
+}
+
+resource "gitlab_project_access_token" "ledger_and_cpap" {
+  for_each = local.ledger_and_cpap_clients
+
+  project      = gitlab_project.ledger_and_cpap[each.value.project].id
+  name         = each.key
+  access_level = each.value.write ? "developer" : "reporter"
+  scopes       = [each.value.write ? "write_repository" : "read_repository"]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+
+  depends_on = [gitlab_branch_protection.ledger_and_cpap]
+}
+
+# Keep credentials in gitlab until each consumer switches its remote.
+resource "kubernetes_secret_v1" "ledger_and_cpap" {
+  for_each = local.ledger_and_cpap_clients
+
+  metadata {
+    name      = each.key
+    namespace = "gitlab"
+  }
+
+  data = {
+    username = "oauth2"
+    password = gitlab_project_access_token.ledger_and_cpap[each.key].token
+    repo_url = gitlab_project.ledger_and_cpap[each.value.project].http_url_to_repo
+  }
+}
