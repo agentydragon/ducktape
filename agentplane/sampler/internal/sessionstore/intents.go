@@ -157,7 +157,7 @@ func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, ca
 	})
 }
 
-func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, snapshot *ProviderAttemptSnapshot, appendResult func(*Conversation) error) error {
+func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, sampling *samplingSettlement, appendResult func(*Conversation) error) error {
 	resultWire, err := marshal(result)
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			return err
 		}
 		var kind PendingIntentKind
-		if snapshot != nil {
+		if sampling != nil {
 			kind = PendingIntentSampling
 		}
 		if !pendingMatches(conversation.Pending, intentID, kind) {
@@ -182,7 +182,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if intent.ConversationID != owner.ConversationID || intent.Generation != owner.Generation {
 			return &LostOwnershipError{Reason: "intent belongs to another owner generation"}
 		}
-		if snapshot != nil && intent.Kind != IntentSampling {
+		if sampling != nil && intent.Kind != IntentSampling {
 			return protocol.ErrPrecondition
 		}
 		if intent.Kind == IntentSampling || intent.Kind == IntentCompaction {
@@ -193,7 +193,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 				return err
 			}
 		}
-		if snapshot == nil || !conversation.reuseNativeContexts(snapshot.conversation) {
+		if sampling == nil || !conversation.reuseNativeContexts(sampling.conversation) {
 			if err := loadConversationItems(ctx, tx, conversation); err != nil {
 				return err
 			}
@@ -215,7 +215,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			conversation.ContextTokens = contextTokens
 		}
 		conversation.Pending = nil
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.publishSettlement(ctx, tx, owner, conversation, session, sampling); err != nil {
 			return err
 		}
 		settled = conversation

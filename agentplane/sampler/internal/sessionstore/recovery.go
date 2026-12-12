@@ -87,6 +87,23 @@ func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation 
 	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)
 }
 
+// codeHostState reads recovery prerequisites with the conversation locked.
+func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
+	// An older generation is fenced out, so its unresolved intents and live cells can never
+	// settle on their own; a same-generation host failure likewise orphans them. A provider
+	// attempt an older generation abandoned at its drain deadline waits for this takeover.
+	var previous sql.NullString
+	var staleWork bool
+	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
+			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
+			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
+					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
+			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
+	return previous, staleWork, err
+}
+
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
 // not this runtime's, or an older owner generation left an intent or cell unresolved, it settles
 // that work under the current owner fence instead of blocking: every unresolved intent is
@@ -107,18 +124,8 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if err != nil {
 			return err
 		}
-		// An older generation is fenced out, so its unresolved intents and live cells can never
-		// settle on their own; a same-generation host failure likewise orphans them. A provider
-		// attempt an older generation abandoned at its drain deadline waits for this takeover.
-		var previous sql.NullString
-		var staleWork bool
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
-			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
-				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
-			FROM sampler_conversation WHERE id=$1`, conversation.ID, owner.Generation).Scan(&previous, &staleWork); err != nil {
+		previous, staleWork, err := codeHostState(ctx, tx, owner)
+		if err != nil {
 			return err
 		}
 		hostLost := previous.Valid && previous.String != instanceID
