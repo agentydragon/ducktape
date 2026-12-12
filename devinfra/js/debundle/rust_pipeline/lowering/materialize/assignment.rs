@@ -329,7 +329,7 @@ struct AssignmentSettlement<'a> {
 fn settle_assignment(
     settlement: &AssignmentSettlement<'_>,
     precomputed: graph::atomic_groups::DependencyGraphAndAtomicGroups,
-    bindings_catalogue: BindingCatalogue,
+    mut bindings_catalogue: BindingCatalogue,
     module_plans: &mut Vec<ModulePlan>,
     whole_statement_assignment: &mut BTreeMap<StatementId, usize>,
     generated_residual_plans: &mut BTreeSet<usize>,
@@ -351,8 +351,6 @@ fn settle_assignment(
     let initial_generated_residual_count = generated_residual_plans.len();
     let maximum_coarsening_rounds = initial_generated_residual_count.saturating_sub(1);
     let refine_coarse_residuals = coarse_residual_mode && initial_generated_residual_count > 0;
-    let mut graph_for_assignment = Some(precomputed);
-    let mut catalogue_for_assignment = Some(bindings_catalogue);
     let mut coarsening_rounds = 0usize;
     // Each pass projects the canonical constraining graph for the current complete
     // layout. Only a whole typed Pass 1 SCC made entirely from plans created by
@@ -383,13 +381,7 @@ fn settle_assignment(
         // universe. Pass-1 SCCs depend only on the ownership quotient, never
         // on an import priority or a schedule-existence query.
         let residual_sccs = if refine_coarse_residuals {
-            let precomputed = graph_for_assignment
-                .as_ref()
-                .expect("coarse assignment graph is retained for contractions");
-            let bindings = catalogue_for_assignment
-                .as_ref()
-                .expect("coarse binding catalogue is retained for contractions");
-            let local = bindings.local_view(chunk_id_interned)?;
+            let local = bindings_catalogue.local_view(chunk_id_interned)?;
             let assignment = assemble_assignment(
                 &precomputed.dependency_graph,
                 &precomputed.atomic_groups,
@@ -413,12 +405,8 @@ fn settle_assignment(
             let assignment_analysis = AssignmentAnalysis::build_with(
                 chunk_id.to_string(),
                 chunk_id_interned,
-                graph_for_assignment
-                    .take()
-                    .expect("final graph is consumed once"),
-                catalogue_for_assignment
-                    .take()
-                    .expect("final catalogue is consumed once"),
+                precomputed,
+                bindings_catalogue,
                 planned_modules,
                 assignment_chunk_renames,
                 import_priority,
@@ -434,9 +422,7 @@ fn settle_assignment(
         let old_generated_count = generated_residual_plans.len();
         contract_generated_residual_sccs(
             module_plans,
-            catalogue_for_assignment
-                .as_mut()
-                .expect("coarse binding catalogue is retained for contractions"),
+            &mut bindings_catalogue,
             whole_statement_assignment,
             generated_residual_plans,
             &residual_sccs,
