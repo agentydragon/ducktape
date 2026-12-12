@@ -67,27 +67,47 @@ type Dependencies struct {
 // the caller boundary.
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
+	environments := generatedFacade("Environment Service", dependencies.EnvironmentHTTP, routes.environmentFacade)
+	history := generatedFacade("History facade", dependencies.HistoryHTTP, routes.historyFacade)
+	policy := generatedFacade("Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade)
+	egress := generatedFacade("Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade)
+	notifications := generatedFacade("Notification Service", dependencies.NotificationHTTP, routes.appSVIDFacade)
+	actions := generatedFacade("Action facade", dependencies.ActionHTTP, routes.operatorFacade)
+	connections := generatedFacade("Connection facade", dependencies.ConnectionHTTP, routes.operatorFacade)
+
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/environments/{path...}", http.HandlerFunc(routes.environmentFacade), false)
+		server.RegisterRawRoute(method+" /upstream/environments/{path...}", environments, false)
+		server.RegisterRawRoute(method+" /upstream/actions/{path...}", actions, true)
+		server.RegisterRawRoute(method+" /upstream/connections/{path...}", connections, true)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/policy/{path...}", http.HandlerFunc(routes.policyFacade), true)
+		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
 	}
-	server.RegisterRawRoute("GET /upstream/egress/{path...}", http.HandlerFunc(routes.egressFacade), true)
-	server.RegisterRawRoute("GET /upstream/notifications/{path...}", http.HandlerFunc(routes.notificationFacade), true)
+	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
+	server.RegisterRawRoute("GET /upstream/notifications/{path...}", notifications, true)
 	server.RegisterRawRoute("GET /sandboxes/{name}/console/stream", http.HandlerFunc(routes.console), true)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
-	}
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
-		server.RegisterRawRoute(method+" /upstream/actions/{path...}", http.HandlerFunc(routes.actionFacade), true)
-		server.RegisterRawRoute(method+" /upstream/connections/{path...}", http.HandlerFunc(routes.connectionFacade), true)
-	}
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		server.RegisterRawRoute(method+" /upstream/history/{path...}", http.HandlerFunc(routes.historyFacade), false)
+		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
 	}
 	if dependencies.Electric != nil {
 		server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(routes.electric), false)
+	}
+}
+
+// The generated APIs share a path boundary. Each handler selects the caller
+// lifetime and the credentials its backend accepts.
+func generatedFacade(label string, upstream Upstream, serve func(http.ResponseWriter, *http.Request, Upstream)) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, request.PathValue("path")) {
+			httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown "+strings.TrimSuffix(label, " facade")+" facade route")
+			return
+		}
+		if upstream == nil {
+			httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, label+" is not configured")
+			return
+		}
+		serve(w, request, upstream)
 	}
 }
 
@@ -139,16 +159,8 @@ func (r *streamingRoutes) operatorLifetime(request *http.Request) (context.Conte
 
 // environmentFacade forwards the generated EnvironmentService API with the app's Pod-bound
 // identity. Browser sessions stay tied to logout; bearer callers stay tied to the request.
-func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http.Request) {
+func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
-	if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, path) {
-		httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown Environment Service facade route")
-		return
-	}
-	if r.deps.EnvironmentHTTP == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment Service is not configured")
-		return
-	}
 	lifetime := r.callerLifetime
 	if path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
 		lifetime = r.operatorLifetime
@@ -159,7 +171,7 @@ func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http
 		return
 	}
 	defer cancel()
-	forwardUpstream(w, request, ctx, r.deps.EnvironmentHTTP, "")
+	forwardUpstream(w, request, ctx, upstream, "")
 }
 
 // callerLifetime ends a browser session's stream at drain or logout, and a bearer caller's
@@ -198,29 +210,8 @@ func (r *streamingRoutes) dispatcher(w http.ResponseWriter, request *http.Reques
 	forwardUpstream(w, request, ctx, r.deps.DispatcherHTTP, "")
 }
 
-func (r *streamingRoutes) actionFacade(w http.ResponseWriter, request *http.Request) {
-	r.operatorFacade(w, request, r.deps.ActionHTTP, "Action facade")
-}
-
 // These backends admit the app's service SVID; the browser session bounds each stream.
-func (r *streamingRoutes) policyFacade(w http.ResponseWriter, request *http.Request) {
-	r.appSVIDFacade(w, request, r.deps.PolicyHTTP, "Policy Service")
-}
-
-func (r *streamingRoutes) egressFacade(w http.ResponseWriter, request *http.Request) {
-	r.appSVIDFacade(w, request, r.deps.EgressHTTP, "Egress Service")
-}
-
-func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Request, upstream Upstream, label string) {
-	path := request.PathValue("path")
-	if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, path) {
-		httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown "+label+" facade route")
-		return
-	}
-	if upstream == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, label+" is not configured")
-		return
-	}
+func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	ctx, cancel, err := r.operatorLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -230,20 +221,8 @@ func (r *streamingRoutes) appSVIDFacade(w http.ResponseWriter, request *http.Req
 	forwardUpstream(w, request, ctx, upstream, "")
 }
 
-func (r *streamingRoutes) connectionFacade(w http.ResponseWriter, request *http.Request) {
-	r.operatorFacade(w, request, r.deps.ConnectionHTTP, "Connection facade")
-}
-
-func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Request) {
+func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
-	if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, path) {
-		httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown History facade route")
-		return
-	}
-	if r.deps.HistoryHTTP == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "History facade is not configured")
-		return
-	}
 	if request.Method == http.MethodPost && strings.HasSuffix(path, "/entities") {
 		if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
 			// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
@@ -258,19 +237,10 @@ func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Req
 		return
 	}
 	defer cancel()
-	forwardUpstream(w, request, ctx, r.deps.HistoryHTTP, "")
+	forwardUpstream(w, request, ctx, upstream, "")
 }
 
-func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Upstream, label string) {
-	path := request.PathValue("path")
-	if !upstreamproxy.GeneratedFacadeRouteAllowed(request.Method, path) {
-		httpresponse.WriteDetailError(w, http.StatusNotFound, "unknown "+label+" route")
-		return
-	}
-	if upstream == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, label+" is not configured")
-		return
-	}
+func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	ctx, cancel, err := r.operatorLifetime(request)
 	if err != nil {
 		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
@@ -318,10 +288,6 @@ func writeUpstreamOpenError(w http.ResponseWriter, request *http.Request, err er
 	path := request.URL.Path
 	detail := map[string]any{"method": request.Method, "url": path, "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}
 	httpresponse.WriteJSON(w, code, map[string]any{"detail": detail})
-}
-
-func (r *streamingRoutes) notificationFacade(w http.ResponseWriter, request *http.Request) {
-	r.appSVIDFacade(w, request, r.deps.NotificationHTTP, "Notification Service")
 }
 
 func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) {

@@ -168,13 +168,13 @@ func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
 	cases := map[string]func(*streamingRoutes, http.ResponseWriter, *http.Request, chan<- struct{}){
 		"history": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			routes.deps.HistoryHTTP = &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
+			upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
 				close(entered)
 				<-ctx.Done()
 				return ctx.Err()
 			}}
 			request.SetPathValue("path", "v1/session-summaries:watch")
-			routes.historyFacade(w, request)
+			routes.historyFacade(w, request, upstream)
 		},
 		"electric": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
 			routes.deps.Electric = http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
