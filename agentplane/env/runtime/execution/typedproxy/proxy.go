@@ -16,7 +16,7 @@ import (
 )
 
 type (
-	Admit   func(context.Context, *pb.ExecutionScope, bool, func(context.Context) error) error
+	Admit   func(context.Context, *pb.ExecutionScope) error
 	session struct {
 		scope      *pb.ExecutionScope
 		ctx        context.Context
@@ -39,8 +39,6 @@ type Proxy struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	poisoned map[string]error
-	slots    map[uint64]context.CancelFunc
-	nextSlot uint64
 	opening  int
 	closed   bool
 	workers  sync.WaitGroup
@@ -51,19 +49,43 @@ func New(ctx context.Context, client pb.ExecutorClient, admit Admit) (*Proxy, er
 		return nil, errors.New("context, backend client and admission are required")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Proxy{client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}, slots: map[uint64]context.CancelFunc{}}, nil
+	return &Proxy{client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
 }
 
 func (p *Proxy) Close() error {
 	p.mu.Lock()
 	p.closed = true
 	p.cancel()
-	for _, cancel := range p.slots {
-		cancel()
-	}
 	p.mu.Unlock()
 	p.workers.Wait()
 	return nil
+}
+
+func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.ctx.Err() != nil {
+		return nil, status.Error(codes.Unavailable, "execution proxy is stopping")
+	}
+	if r.GetResumeSessionId() != "" && p.poisoned[r.GetResumeSessionId()] != nil {
+		return nil, status.Error(codes.Unavailable, "previous session handle cleanup failed")
+	}
+	prior := p.sessions[r.GetResumeSessionId()]
+	count := p.opening + len(p.sessions)
+	if prior != nil {
+		if !proto.Equal(prior.scope, r.Scope) {
+			return nil, status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
+		}
+
+		count--
+	}
+	if count >= 8 {
+		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+	}
+
+	p.opening++
+	p.workers.Add(1)
+	return prior, nil
 }
 
 func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSessionServer) error {
@@ -73,58 +95,26 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 	if r.ResumeSessionId != nil && r.GetResumeSessionId() == "" {
 		return status.Error(codes.InvalidArgument, "resume session ID cannot be empty")
 	}
-	var c context.Context
-	var cancel context.CancelFunc
-	var prior *session
-	var slot uint64
-	err := p.admit(stream.Context(), r.Scope, true, func(ctx context.Context) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if p.closed || p.ctx.Err() != nil {
-			return status.Error(codes.Unavailable, "execution proxy is stopping")
-		}
-		if r.GetResumeSessionId() != "" && p.poisoned[r.GetResumeSessionId()] != nil {
-			return status.Error(codes.Unavailable, "previous session handle cleanup failed")
-		}
-		if old := p.sessions[r.GetResumeSessionId()]; old != nil {
-			if !proto.Equal(old.scope, r.Scope) {
-				return status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
-			}
-			prior = old
-		}
-		count := p.opening + len(p.sessions)
-		if prior != nil {
-			count--
-		}
-		if count >= 8 {
-			return status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
-		}
-		c, cancel = context.WithCancel(ctx)
-		p.nextSlot++
-		slot = p.nextSlot
-		p.slots[slot] = cancel
-		p.opening++
-		p.workers.Add(1)
-		return nil
-	})
+	if err := p.admit(stream.Context(), r.Scope); err != nil {
+		return err
+	}
+	prior, err := p.reserveOpen(r)
 	if err != nil {
 		return err
 	}
 	defer p.workers.Done()
+	c, cancel := context.WithCancel(stream.Context())
 	stopRoot := context.AfterFunc(p.ctx, cancel)
 	defer stopRoot()
-	stopCaller := context.AfterFunc(stream.Context(), cancel)
-	defer stopCaller()
 	defer cancel()
 	var current *session
 	registered := false
 	defer func() {
-		p.mu.Lock()
-		delete(p.slots, slot)
 		if !registered {
+			p.mu.Lock()
 			p.opening--
+			p.mu.Unlock()
 		}
-		p.mu.Unlock()
 		if current != nil {
 			// Join admitted calls before closing their handles; a replacement waits on done.
 			cancel()
@@ -219,76 +209,81 @@ type request interface {
 	GetExecutionSessionId() string
 }
 
+type callResult[T any] struct {
+	v   *T
+	err error
+}
+
+func startCall[T any](p *Proxy, r request, fn func(context.Context) (*T, error), done chan<- callResult[T]) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.ctx.Err() != nil {
+		return status.Error(codes.Unavailable, "execution proxy is stopping")
+	}
+	s := p.sessions[r.GetExecutionSessionId()]
+	if s == nil || s.ctx.Err() != nil {
+		return status.Error(codes.FailedPrecondition, "execution session connection is closed")
+	}
+	if !proto.Equal(s.scope, r.GetScope()) {
+		return status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
+	}
+	select {
+	case s.calls <- struct{}{}:
+	default:
+		return status.Error(codes.ResourceExhausted, "execution session has too many outstanding calls")
+	}
+	var openID string
+	var openGeneration uint64
+	var openHadHandle bool
+	if open, ok := r.(*pb.OpenFileRequest); ok && open.GetHandleId() != "" {
+		openID = open.GetHandleId()
+		_, openHadHandle = s.handles[openID]
+		// Track even an uncertain outcome: the backend may have opened it.
+		s.nextHandle++
+		openGeneration = s.nextHandle
+		s.handles[openID] = openGeneration
+	}
+	var closeID string
+	var closeGeneration uint64
+	if closeRequest, ok := r.(*pb.CloseFileRequest); ok {
+		closeID = closeRequest.GetHandleId()
+		closeGeneration = s.handles[closeID]
+	}
+	s.pending.Add(1)
+	p.workers.Add(1)
+	go func() {
+		defer p.workers.Done()
+		defer s.pending.Done()
+		defer func() { <-s.calls }()
+		v, err := fn(s.ctx)
+		if response, ok := any(v).(*pb.OpenFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_REJECTED && !openHadHandle {
+			p.mu.Lock()
+			if openGeneration != 0 && s.handles[openID] == openGeneration {
+				delete(s.handles, openID)
+			}
+			p.mu.Unlock()
+		}
+		if response, ok := any(v).(*pb.CloseFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_COMPLETED {
+			p.mu.Lock()
+			if closeGeneration != 0 && s.handles[closeID] == closeGeneration {
+				delete(s.handles, closeID)
+			}
+			p.mu.Unlock()
+		}
+		done <- callResult[T]{v, err}
+	}()
+	return nil
+}
+
 func call[T any](ctx context.Context, p *Proxy, r request, fn func(context.Context) (*T, error)) (*T, error) {
 	if r.GetRequestId() == "" || len(r.GetRequestId()) > 256 || r.GetExecutionSessionId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "request ID and execution session ID required")
 	}
-	type result struct {
-		v   *T
-		err error
+	if err := p.admit(ctx, r.GetScope()); err != nil {
+		return nil, err
 	}
-	done := make(chan result, 1)
-	err := p.admit(ctx, r.GetScope(), false, func(context.Context) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if p.closed || p.ctx.Err() != nil {
-			return status.Error(codes.Unavailable, "execution proxy is stopping")
-		}
-		s := p.sessions[r.GetExecutionSessionId()]
-		if s == nil || s.ctx.Err() != nil {
-			return status.Error(codes.FailedPrecondition, "execution session connection is closed")
-		}
-		if !proto.Equal(s.scope, r.GetScope()) {
-			return status.Error(codes.PermissionDenied, "execution session belongs to a different scope")
-		}
-		select {
-		case s.calls <- struct{}{}:
-		default:
-			return status.Error(codes.ResourceExhausted, "execution session has too many outstanding calls")
-		}
-		var openID string
-		var openGeneration uint64
-		var openHadHandle bool
-		if open, ok := r.(*pb.OpenFileRequest); ok && open.GetHandleId() != "" {
-			openID = open.GetHandleId()
-			_, openHadHandle = s.handles[openID]
-			// Track even an uncertain outcome: the backend may have opened it.
-			s.nextHandle++
-			openGeneration = s.nextHandle
-			s.handles[openID] = openGeneration
-		}
-		var closeID string
-		var closeGeneration uint64
-		if closeRequest, ok := r.(*pb.CloseFileRequest); ok {
-			closeID = closeRequest.GetHandleId()
-			closeGeneration = s.handles[closeID]
-		}
-		s.pending.Add(1)
-		p.workers.Add(1)
-		go func() {
-			defer p.workers.Done()
-			defer s.pending.Done()
-			defer func() { <-s.calls }()
-			v, err := fn(s.ctx)
-			if response, ok := any(v).(*pb.OpenFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_REJECTED && !openHadHandle {
-				p.mu.Lock()
-				if openGeneration != 0 && s.handles[openID] == openGeneration {
-					delete(s.handles, openID)
-				}
-				p.mu.Unlock()
-			}
-			if response, ok := any(v).(*pb.CloseFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_COMPLETED {
-				p.mu.Lock()
-				if closeGeneration != 0 && s.handles[closeID] == closeGeneration {
-					delete(s.handles, closeID)
-				}
-				p.mu.Unlock()
-			}
-			done <- result{v, err}
-		}()
-		return nil
-	})
-	if err != nil {
+	done := make(chan callResult[T], 1)
+	if err := startCall(p, r, fn, done); err != nil {
 		return nil, err
 	}
 	select {

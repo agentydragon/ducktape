@@ -27,7 +27,8 @@ type nativeFrame struct {
 type connection struct {
 	scope         *executorpb.ExecutionScope
 	id            string
-	slotID        uint64
+	cancelSession context.CancelFunc
+	sessionDone   <-chan struct{} // closed after the reader has stopped and the session is unregistered
 	ws            *websocket.Conn
 	ctx           context.Context
 	cancel        context.CancelFunc

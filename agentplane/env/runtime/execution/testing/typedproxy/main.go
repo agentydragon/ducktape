@@ -82,8 +82,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer connection.Close()
-	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-		return accept(ctx)
+	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+		return nil
 	})
 	if err != nil {
 		log.Fatal(err)

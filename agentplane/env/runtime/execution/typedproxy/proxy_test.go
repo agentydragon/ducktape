@@ -36,8 +36,8 @@ func nativeBackend(t *testing.T) *native.Server {
 
 func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
 	t.Helper()
-	p, err := New(t.Context(), connect(t, backend), func(ctx context.Context, _ *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
-		return fn(ctx)
+	p, err := New(t.Context(), connect(t, backend), func(ctx context.Context, _ *pb.ExecutionScope) error {
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,11 +98,11 @@ func active(p *Proxy) bool {
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
 	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
-	p, err := New(context.Background(), backend, func(ctx context.Context, scope *pb.ExecutionScope, _ bool, fn func(context.Context) error) error {
+	p, err := New(context.Background(), backend, func(ctx context.Context, scope *pb.ExecutionScope) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
 		}
-		return fn(ctx)
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
