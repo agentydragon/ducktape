@@ -2116,6 +2116,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_equal_arguments",
+    srcs = ["EsmSplit/CoreJS/EqualArguments.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_open_call",
+        ":corejs_state_match",
+    ],
+)
+
+executable_test(
+    name = "corejs_equal_arguments_test",
+    src = "EqualArgumentsTest.lean",
+    module_system = True,
+    deps = [":corejs_equal_arguments"],
+)
+
+lean_proof_test(
+    name = "corejs_equal_arguments_axioms_test",
+    modules = ["EsmSplit.CoreJS.EqualArguments"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.EqualArguments.Evidence.common",
+        "CoreJS.HoistedFunctionLink.EqualArguments.Evidence.replies",
+        "CoreJS.HoistedFunctionLink.EqualArguments.arguments",
+        "CoreJS.HoistedFunctionLink.EqualArguments.reaches",
+    ],
+    deps = [":corejs_equal_arguments"],
+)
+
+lean_library(
     name = "corejs_host_dispatch",
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,

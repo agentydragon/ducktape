@@ -147,7 +147,7 @@ def terminalCall? (linked : CheckedLink source World.probe []) : Option Terminal
 private theorem pure_apply {α : Type} (v : α) (s : State w) :
     (pure v : M w α) s = .ok v s := rfl
 
-private theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
+theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
     (ready : linkedValue s env x = some v) : readVar env x s = .ok v s := by
   unfold linkedValue at ready
   cases found : env.vars.lookup x with
