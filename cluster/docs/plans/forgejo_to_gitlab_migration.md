@@ -1,6 +1,6 @@
 # Plan: move the cluster from Forgejo to GitLab
 
-The parked Augur canary moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Thrive and Ledger.
+Augur and Thrive moved to GitLab on 2026-12-12 UTC. Forgejo remains authoritative for Ledger.
 Historical issues and pull requests are out of scope. Inventory non-Git data and consumers before retiring Forgejo.
 
 ## Repositories to migrate
@@ -9,11 +9,14 @@ Historical issues and pull requests are out of scope. Inventory non-Git data and
       project for future writes. Crossplane provisioned it in #23493 and #23515. After the SSH push, a fresh GitLab
       clone passed `git fsck --full` and matched all 157,538 reachable object IDs and 1,405 commits. Both sides had
       only `main` at `eb4bd7d6661c205a92640344a6c1b5d1eb3f116b`, with no tags or LFS objects.
-      Forgejo retains the rollback copy and existing reader access. It is not a synchronized mirror.
-      Before resuming the parked scraper, switch its URL and credentials and migrate readers to GitLab.
-      To roll back, compare both tips and reconcile any new writes before resuming on Forgejo.
-- [ ] **thrive-scrape** — target private `datasets/thrive-scrape`. Preserve Claude and Haku read access and verify
-      the weekly writer can update protected `main` before switching it.
+      Deleted the Forgejo repository after rechecking all refs. Keep the old Forgejo provisioning parked.
+      Provision GitLab credentials and switch consumers before resuming the scraper.
+- [ ] **thrive-scrape** — [datasets/thrive-scrape](https://gitlab.allegedly.works/datasets/thrive-scrape)
+      matched all 2,894 reachable objects across 34 commits. Both sides had only `main` at
+      `84084f5a11a7addbccb7e163811998f61d672fa4`, with no tags or LFS objects. Flux switched the weekly
+      writer to GitLab. Both reader tokens fetched the tip and received HTTP 403 on push. The writer passed
+      a dry run. Verify a real scrape updates protected `main`, confirm the push rejection fix ships,
+      and check Forgejo retirement before removing temporary controller permissions.
 - [ ] **ledger** — determine its GitLab destination, consumers, writers, credentials and CI, then migrate and verify it.
 
 For each repository, refresh branches, tags, LFS and other relevant data; identify and test the migration method;
