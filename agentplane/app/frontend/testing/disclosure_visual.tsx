@@ -75,6 +75,37 @@ export function MessageVisual({
   return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
 }
 
+/** Consecutive reasoning bodies group through the same historyRows logic as a full thread. */
+export function ReasoningVisual({
+  width,
+  steps,
+}: {
+  width: number;
+  steps: (string | { tool: string; arguments: Record<string, string>; output?: string })[];
+}): JSX.Element {
+  const bodies = new Map<string, string>();
+  const entities = steps.map((step, index) => {
+    const cursor = index + 1;
+    const id = `test-entity-${cursor}`;
+    if (typeof step === "string") {
+      bodies.set(`${id}:text`, step);
+      return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, ThreadPayloadField.TEXT) });
+    }
+    bodies.set(`${id}:arguments`, JSON.stringify(step.arguments));
+    if (step.output !== undefined) bodies.set(`${id}:output`, step.output);
+    return testItem(
+      cursor,
+      ItemKind.TOOL_CALL,
+      { toolName: step.tool, completion: { case: "tool", value: { succeeded: true } } },
+      {
+        argumentsRef: reference(id, ThreadPayloadField.ARGUMENTS),
+        outputRef: step.output === undefined ? undefined : reference(id, ThreadPayloadField.OUTPUT),
+      }
+    );
+  });
+  return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
+}
+
 /** One mixed run with a streaming badge and a nested tool control, without a virtualized thread. */
 export function ToolRunVisual({ width }: { width: number }): JSX.Element {
   const entities = [

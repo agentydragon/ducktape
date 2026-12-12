@@ -29,7 +29,12 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _rollout_start,
     _tool_steps,
 )
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_width
+from agentplane.app.frontend.testing.visual_fixtures import (
+    DESKTOP_AND_MOBILE,
+    LINKED_REASONING,
+    MOBILE_ONLY,
+    routed_width,
+)
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Viewport
@@ -1177,10 +1182,23 @@ async def test_revised_recovery_tool_output(recovery_tools: VisualPage) -> None:
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standard_history(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_reasoning(
+        width=routed_width(viewport),
+        steps=[
+            {
+                "tool": "Read",
+                "arguments": {"path": "README.md"},
+                "output": "# test-repository\n\nRepository instructions are available.",
+            },
+            (
+                "I will compare the projected row with its source payload. **The streamed body must retain its Markdown "
+                "formatting** while the one-line preview clips what does not fit. I will verify the fetch path and "
+                "expanded content before changing behavior. "
+            )
+            * 2,
+        ],
+    )
     page = view.page
     await _open_run(page)
     reasoning = page.locator(".transcript-step-details").filter(
@@ -1191,15 +1209,26 @@ async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixtur
     assert title_size == preview_size
     await reasoning.locator(".ui-disclosure-summary").first.click()
     await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_consecutive_reasoning_group_inside_tool_run(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.consecutive_reasoning_history()
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_consecutive_reasoning_group_inside_tool_run(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    # Three empty reasoning summaries should fold into one group between the tool calls.
+    await app.mount_reasoning(
+        width=routed_width(viewport),
+        steps=[
+            {"tool": "Bash", "arguments": {"command": "agentplane actions submit sandbox/exec"}},
+            "",
+            "",
+            "",
+            {"tool": "Bash", "arguments": {"command": "agentplane actions submit kubernetes_admin/pods_log"}},
+        ],
+    )
     page = view.page
     await _open_run(page)
     steps = page.locator(".transcript-steps").first
@@ -1208,20 +1237,22 @@ async def test_consecutive_reasoning_group_inside_tool_run(view: VisualPage, app
     await expect(summary).to_have_attribute("aria-expanded", "false")
     await expect(reasoning_group.locator(".transcript-step-title")).to_have_text("Reasoning")
     await expect(reasoning_group.locator(".transcript-step-preview .ui-markdown--single-line")).to_be_attached()
-    await view.capture(target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
     await summary.click()
     await expect(summary).to_have_attribute("aria-expanded", "true")
     await expect(reasoning_group.locator(".ui-disclosure-panel .transcript-step-title")).to_have_text(
         ["Reasoning", "Reasoning", "Reasoning"]
     )
-    await view.capture(name="reasoning_items", target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(name="reasoning_items", target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -1245,39 +1276,59 @@ async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app:
 
 
 async def test_standalone_reasoning_opens_session_standalone_reasoning_open(
-    view: VisualPage, app: AgentplaneFixture
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
-    await app.standalone_reasoning(long_preview=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
     page = view.page
-    reasoning = await _open_standalone_reasoning(page)
+    reasoning = page.locator(".transcript-step-details")
+    summary = reasoning.locator(".ui-disclosure-summary")
+    await summary.click()
+    await expect(summary).to_have_attribute("aria-expanded", "true")
+    await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
     await expect(reasoning.locator('a[href="https://example.test/projection"]')).to_have_text("projection path")
-    await view.capture(target=view.page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE
-async def test_standalone_reasoning_compact_markdown_and_code_fence(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(code_fence=True)
-    await app.mount_thread(IDLE_THREAD)
-    await view.check(context="fixture ready")
+async def test_standalone_reasoning_compact_markdown_and_code_fence(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    markdown = """> Check
+
+| State | Count |
+| --- | --- |
+| Ready | 2 |
+
+- Parsed
+- Complete
+
+```python
+def greet(name: str) -> str:
+    return f"Hello, {name}!"
+```
+
+The complete result remains available when expanded."""
+    await app.mount_reasoning(width=routed_width(viewport), steps=[markdown])
     page = view.page
-    reasoning = page.locator('[data-thread-anchor="20"] .transcript-step-details')
+    reasoning = page.locator(".transcript-step-details")
     summary = reasoning.locator(".ui-disclosure-summary").first
     preview = reasoning.locator(".transcript-step-preview .ui-markdown--single-line")
     await expect(summary).to_have_attribute("aria-expanded", "false")
+    await expect(preview.locator(".ui-code-inline")).to_be_attached()
     await expect(preview).to_contain_text("> Check")
     await expect(preview).to_contain_text("State | Count ; Ready | 2")
     await expect(preview).to_contain_text("• Parsed • Complete")
     await wait_for_stable(page)
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_test_id("history-row-frame"))
 
     await summary.click()
     await expect(summary).to_have_attribute("aria-expanded", "true")
     await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
     await expect(reasoning.locator(".ui-code-block .cm-content")).to_be_attached()
     await wait_for_stable(page)
-    await view.capture(name="expanded", target=page.locator("#app"))
+    await page.mouse.move(0, 0)
+    await view.capture(name="expanded", target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE

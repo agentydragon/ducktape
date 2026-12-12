@@ -378,7 +378,7 @@ async def test_thread_view_recorder_in_sidebar_footer(view: VisualPage, app: Age
 
 
 async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     history = page.get_by_role("region", name="Thread history", exact=True)
@@ -513,7 +513,7 @@ async def test_mobile_navigation_drawer_threads_disconnected_phone(view: VisualP
 
 @MOBILE_ONLY
 async def test_mobile_drawer_covers_thread_controls(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page

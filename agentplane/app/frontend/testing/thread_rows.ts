@@ -211,11 +211,7 @@ const LONG_REASONING_BODY = Array.from(
     `Pass ${index + 1}: I compare the stored body with the event projection, check each boundary for lost formatting, and keep the complete note available as ordinary Markdown. This section is deliberately long to exercise scrolling inside one disclosure.`
 ).join("\n\n");
 
-export function standardRows(
-  threadId: string,
-  longReasoningPreview: boolean,
-  longReasoningBody: boolean
-): Record<string, unknown>[] {
+export function standardRows(threadId: string): Record<string, unknown>[] {
   const suspended = threadId === SUSPENDED_THREAD;
   const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
   if (!thread) throw new Error(`Unknown fixture Thread: ${threadId}`);
@@ -240,13 +236,7 @@ export function standardRows(
       20,
       "r-1",
       ItemKind.REASONING,
-      longReasoningBody
-        ? LONG_REASONING_BODY
-        : longReasoningPreview
-          ? "I will compare the projected row with its source payload. **The streamed body must retain its Markdown formatting** while the one-line preview clips what does not fit. I will verify the fetch path and expanded content before changing behavior. ".repeat(
-              2
-            )
-          : "I will inspect the repository structure, compare **the relevant implementation and tests**, then confirm which path preserves the existing behavior before proposing a change.",
+      "I will inspect the repository structure, compare **the relevant implementation and tests**, then confirm which path preserves the existing behavior before proposing a change.",
       { threadId }
     ),
     item(28, "m-1", ItemKind.ASSISTANT_TEXT, "I found the project files and the relevant tests.", { threadId }),
@@ -259,28 +249,6 @@ export function standardRows(
       threadId,
       complete: false,
     }),
-  ];
-  return scopeToThread(threadId, rows);
-}
-
-/** A tool run with a consecutive group of empty reasoning summaries between its calls. */
-export function consecutiveReasoningRows(threadId: string): Record<string, unknown>[] {
-  const rows = [
-    viewState(70, null),
-    item(10, "reasoning-group-tool-before", ItemKind.TOOL_CALL, null, {
-      threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: "agentplane actions submit sandbox/exec" }),
-    }),
-    item(20, "reasoning-group-empty-1", ItemKind.REASONING, "", { threadId }),
-    item(30, "reasoning-group-empty-2", ItemKind.REASONING, "", { threadId }),
-    item(40, "reasoning-group-empty-3", ItemKind.REASONING, "", { threadId }),
-    item(50, "reasoning-group-tool-after", ItemKind.TOOL_CALL, null, {
-      threadId,
-      tool: "Bash",
-      arguments: JSON.stringify({ command: "agentplane actions submit kubernetes_admin/pods_log" }),
-    }),
-    item(60, "reasoning-group-answer", ItemKind.ASSISTANT_TEXT, "The log check is complete.", { threadId }),
   ];
   return scopeToThread(threadId, rows);
 }
@@ -693,45 +661,15 @@ export function codeFenceRows(threadId: string): Record<string, unknown>[] {
   return scopeToThread(threadId, rows);
 }
 
-/** A reasoning step with no neighboring tool call, so `historyRows` never folds it into a run and
- * `EntityCard` renders it directly -- the standalone case, distinct from `standardRows`'s reasoning
- * step, which sits right after a tool call and so is always part of a run. */
-export function standaloneReasoningRows(
-  threadId: string,
-  longPreview: boolean,
-  codeFence: boolean,
-  longBody: boolean
-): Record<string, unknown>[] {
-  const reasoning = codeFence
-    ? [
-        "> Check",
-        "",
-        "| State | Count |",
-        "| --- | --- |",
-        "| Ready | 2 |",
-        "",
-        "- Parsed",
-        "- Complete",
-        "",
-        "```python",
-        "def greet(name: str) -> str:",
-        '    return f"Hello, {name}!"',
-        "```",
-        "",
-        "The complete result remains available when expanded.",
-      ].join("\n")
-    : longBody
-      ? LONG_REASONING_BODY
-      : longPreview
-        ? "The [projection path](https://example.test/projection) may explain this result. I should **verify it** before adding a retry or changing client behavior. The latest observations still disagree, so I need to compare the source payload with its projected row before changing the client."
-        : "Weighing which path to try next.";
+/** A standalone reasoning body tall enough to scroll under its sticky heading. */
+export function longStandaloneReasoningRows(threadId: string): Record<string, unknown>[] {
   const rows = [
     viewState(24, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "What should we try next?", {
       threadId,
       turnId: "turn-visual",
     }),
-    item(20, "r-solo", ItemKind.REASONING, reasoning, { threadId }),
+    item(20, "r-solo", ItemKind.REASONING, LONG_REASONING_BODY, { threadId }),
     item(24, "m-1", ItemKind.ASSISTANT_TEXT, "Let's fix the root cause.", { threadId }),
   ];
   return scopeToThread(threadId, rows);

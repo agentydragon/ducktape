@@ -5,7 +5,7 @@ the route before mounting React; subsequent interactions use ordinary Playwright
 """
 
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 from playwright.async_api import Page, expect
 
@@ -80,6 +80,7 @@ class Scene(StrEnum):
     MID_THREAD_COMMAND_HISTORY = "midThreadCommandHistory"
     MARKDOWN_CODE_FENCE = "markdownCodeFence"
     STREAMING_INTERLEAVED = "streamingInterleaved"
+    LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
     COMMAND_PROGRESS = "commandProgress"
     PENDING_COMMANDS = "pendingCommands"
@@ -94,6 +95,12 @@ class Scene(StrEnum):
     REMEMBER_SETTLED_COMMANDS = "rememberSettledCommands"
     COMPLETED_ROLLOUT = "completedRollout"
     REPORTED_ROLLOUT = "reportedRollout"
+
+
+class ToolCall(TypedDict):
+    tool: str
+    arguments: dict[str, str]
+    output: NotRequired[str]
 
 
 class AgentplaneFixture:
@@ -186,6 +193,12 @@ class AgentplaneFixture:
             "props => window.agentplaneVisual.mountMessage(props)", {"width": width, "author": author, "text": text}
         )
 
+    async def mount_reasoning(self, *, width: int, steps: list[str | ToolCall]) -> None:
+        """Render reasoning Markdown and any adjacent tool calls as one history row."""
+        await self.page.evaluate(
+            "props => window.agentplaneVisual.mountReasoning(props)", {"width": width, "steps": steps}
+        )
+
     async def mount_tool_run(self, *, width: int) -> None:
         await self.page.evaluate("width => window.agentplaneVisual.mountToolRun(width)", width)
 
@@ -237,22 +250,6 @@ class AgentplaneFixture:
 
     async def failed_turn(self, *, after_content: bool = False) -> None:
         await self.page.evaluate("after => window.agentplaneVisual.failedTurn(after)", after_content)
-
-    async def standalone_reasoning(
-        self, *, long_preview: bool = False, code_fence: bool = False, long_body: bool = False
-    ) -> None:
-        await self.page.evaluate(
-            "([preview, code, body]) => window.agentplaneVisual.standaloneReasoning(preview, code, body)",
-            [long_preview, code_fence, long_body],
-        )
-
-    async def standard_history(self, *, long_preview: bool = False, long_body: bool = False) -> None:
-        await self.page.evaluate(
-            "([preview, body]) => window.agentplaneVisual.standardHistory(preview, body)", [long_preview, long_body]
-        )
-
-    async def consecutive_reasoning_history(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.consecutiveReasoningHistory()")
 
     async def show_action_preview(
         self,

@@ -7,6 +7,12 @@ from agentplane.app.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, 
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
+LINKED_REASONING = (
+    "The [projection path](https://example.test/projection) may explain this result. I should **verify it** before "
+    "adding a retry or changing client behavior. The latest observations still disagree, so I need to compare the "
+    "source payload with its projected row before changing the client."
+)
+
 # Case ids name the published screenshots, so these keep the ids every test has used.
 DESKTOP_AND_MOBILE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 MOBILE_ONLY = pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
