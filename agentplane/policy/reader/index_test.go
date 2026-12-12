@@ -336,3 +336,37 @@ func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) 
 		})
 	}
 }
+
+func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	caller := Identity{Name: "agent", UID: "first"}
+	index.PutIdentity(auth.Identity{Name: caller.Name, UID: string(caller.UID)})
+	set := testSet("web", 1)
+	set.UID = "old"
+	index.PutPolicySet(set)
+	sibling := testSet("sibling", 1)
+	sibling.UID = "kept"
+	index.PutPolicySet(sibling)
+	index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "grant"}, Spec: policyapi.PolicyBindingSpec{
+		Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: string(caller.UID)}},
+		PolicySets: []string{"web", "sibling", "late"}, PolicySetUIDs: map[string]string{"web": "old", "sibling": "kept", "late": ""},
+	}})
+	if grants := index.Grants(caller); len(grants) != 1 || len(grants[0].Sets) != 2 {
+		t.Fatalf("initial grants: %+v", grants)
+	}
+	set.UID = "replacement"
+	index.PutPolicySet(set)
+	late := testSet("late", 1)
+	late.UID = "new"
+	index.PutPolicySet(late)
+	if grants := index.Grants(caller); len(grants) != 1 || len(grants[0].Sets) != 1 || grants[0].Sets[0].Name != "sibling" {
+		t.Fatalf("after replacement: %+v", grants)
+	}
+	if bindings := index.Bindings(caller); len(bindings) != 1 || !slices.Equal(bindings[0].Missing, []string{"web", "late"}) {
+		t.Fatalf("diagnostics: %+v", bindings)
+	}
+	index.PutIdentity(auth.Identity{Name: caller.Name, UID: "second"})
+	if len(index.Grants(Identity{Name: caller.Name, UID: "second"})) != 0 {
+		t.Fatal("replacement inherited a grant")
+	}
+}
