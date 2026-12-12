@@ -974,6 +974,28 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 	}
 }
 
+func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	host := uuid.NewString()
+	if err := store.StampCodeHostInstance(t.Context(), owner, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
+		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
+		t.Fatal("host loss must load the retained transcript before modifying it")
+	}
+}
+
 func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages} {
 		t.Run(string(api), func(t *testing.T) {

@@ -93,26 +93,25 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 	}
 	changed := false
 	err := s.transaction(ctx, "sampler.reconcile_code_host_loss", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		var previous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text FROM sampler_conversation WHERE id=$1`, conversation.ID).Scan(&previous); err != nil {
-			return err
-		}
-		hostLost := previous.Valid && previous.String != instanceID
 		// An older generation is fenced out, so its unresolved intents and live cells can never
 		// settle on their own; a same-generation host failure likewise orphans them. A provider
 		// attempt an older generation abandoned at its drain deadline waits for this takeover.
+		var previous sql.NullString
 		var staleWork bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
+		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
+			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
 				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)`, conversation.ID, owner.Generation).Scan(&staleWork); err != nil {
+					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
+			FROM sampler_conversation WHERE id=$1`, conversation.ID, owner.Generation).Scan(&previous, &staleWork); err != nil {
 			return err
 		}
+		hostLost := previous.Valid && previous.String != instanceID
 		if !hostLost && !staleWork {
 			return nil
 		}
@@ -125,6 +124,11 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// host replacement or explicit operator recovery.
 		if !hostLost && session.Blocked {
 			return nil
+		}
+		// The usual no-op probe only needs owner fencing and the stale-work checks.
+		// Materialize the retained contexts only when recovery will modify them.
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
 		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
