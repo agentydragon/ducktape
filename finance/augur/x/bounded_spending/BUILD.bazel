@@ -95,6 +95,7 @@ py_library(
         "//finance/augur/sim:quantiles",
         "//finance/augur/sim:results",
         "//finance/augur/study/trinity:replay",
+        "//finance/augur/x:payments",
         "@pypi//numpy",
     ],
 )

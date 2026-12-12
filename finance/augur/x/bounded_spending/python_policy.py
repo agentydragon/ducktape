@@ -22,7 +22,7 @@ from finance.augur.sim.observations import Decision
 from finance.augur.sim.results import ConsumptionTarget, Finished
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.world import World
-from finance.augur.x.payments import annual_consumption_cause, annual_payments
+from finance.augur.x.payments import ANNUAL_CONSUMPTION, annual_consumption_cause, annual_payments
 
 
 @dataclass(frozen=True)
@@ -258,7 +258,7 @@ def consumption(output: Finished) -> tuple[list[list[int | None]], list[list[int
             amounts[-1] = None
         for payment in summary.payments:
             receipt = payment.receipt
-            if isinstance(receipt.target, ConsumptionTarget) and receipt.target.component_id == "annual_consumption":
+            if isinstance(receipt.target, ConsumptionTarget) and receipt.target.component_id == ANNUAL_CONSUMPTION:
                 amounts[payment.month] = receipt.amount_requested
                 receipts[payment.month] = receipt.amount_paid
         requested.append(amounts)

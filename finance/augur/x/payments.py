@@ -5,6 +5,8 @@ from finance.augur.sim.books import AccountRef
 from finance.augur.sim.ids import CHECKING, AgentId
 from finance.augur.sim.observations import Claim, Observation
 
+ANNUAL_CONSUMPTION = "annual_consumption"
+
 
 def claim_payments(claims: tuple[Claim, ...]) -> list[Action]:
     """Experiment traces use zero-based request IDs and a separate cause for each payment."""
@@ -21,7 +23,7 @@ def claim_payments(claims: tuple[Claim, ...]) -> list[Action]:
 
 
 def annual_consumption_cause(month: int) -> str:
-    return f"annual_consumption_m{month}"
+    return f"{ANNUAL_CONSUMPTION}_m{month}"
 
 
 def annual_payments(observation: Observation, amount: int) -> list[Action]:
@@ -32,7 +34,7 @@ def annual_payments(observation: Observation, amount: int) -> list[Action]:
             Consume(
                 request_id=len(actions),
                 cause_id=annual_consumption_cause(observation.month),
-                component_id="annual_consumption",
+                component_id=ANNUAL_CONSUMPTION,
                 from_account=AccountRef(agent_id=observation.agent_id, account_id=CHECKING),
                 to_account=AccountRef(agent_id=AgentId("world"), account_id=CHECKING),
                 amount=amount,

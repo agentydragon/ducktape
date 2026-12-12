@@ -41,6 +41,7 @@ py_library(
         "//finance/augur/sim:quantiles",
         "//finance/augur/sim:results",
         "//finance/augur/sim:world",
+        "//finance/augur/x:payments",
         "//finance/augur/x/bounded_spending:python_policy",
         "@pypi//numpy",
     ],
