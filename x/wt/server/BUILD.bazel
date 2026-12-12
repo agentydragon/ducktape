@@ -154,6 +154,7 @@ py_library(
         ":github_client",
         "//x/wt/shared:configuration",
         "//x/wt/shared:error_handling",
+        "//x/wt/shared:protocol",
         "@pypi//pygit2",
     ],
 )
@@ -205,6 +206,7 @@ py_test(
         ":github_client",
         ":worktree_service",
         "//:conftest",
+        "//x/wt/shared:protocol",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
