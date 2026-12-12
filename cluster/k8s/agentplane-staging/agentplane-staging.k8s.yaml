@@ -522,10 +522,15 @@ spec:
       max_slot_wal_keep_size: 512MB
       pg_stat_statements.max: "5000"
       pg_stat_statements.track: top
+  primaryUpdateMethod: switchover
   probes:
     liveness:
       isolationCheck:
         enabled: false
+  resources:
+    requests:
+      cpu: 2000m
+      memory: 1536Mi
   storage:
     resizeInUseVolumes: true
     size: 96Gi

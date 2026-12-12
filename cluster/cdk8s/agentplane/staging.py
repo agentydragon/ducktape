@@ -16,6 +16,7 @@ from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPrimaryUpdateMethod
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
@@ -1091,6 +1092,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             wal_archive=True,
             profile=cluster.OVH_PIRAEUS_SSD,
             size="96Gi",
+            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
+            primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
         ),
