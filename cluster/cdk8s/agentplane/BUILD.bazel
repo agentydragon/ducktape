@@ -978,6 +978,26 @@ py_library(
     deps = ["//cluster/cdk8s/agentplane/testing:fixtures"],
 )
 
+py_library(
+    name = "mounted_settings",
+    testonly = True,
+    srcs = ["mounted_settings.py"],
+    deps = [
+        "//agentplane/action_service:settings",
+        "//agentplane/app:settings",
+        "//agentplane/egress:settings",
+        "//agentplane/environments:settings",
+        "//agentplane/history_service:settings",
+        "//agentplane/llm_ingress:settings",
+        "//agentplane/mcp_edge:settings",
+        "//agentplane/notification_service:settings",
+        "//agentplane/policy_controller:settings",
+        "//agentplane/sampler:settings",
+        "//agentplane/session_dispatcher:settings",
+        "//cluster/cdk8s/testing:manifests",
+    ],
+)
+
 # The conftest's in-memory synth needs jsii's Node runtime.
 py_test(
     name = "test_actions",
@@ -1001,6 +1021,7 @@ py_test(
         ":environment_service",
         ":history_service",
         ":mcp_edge",
+        ":mounted_settings",
         ":runner_gateway",
         ":staging",
         "//:conftest",
@@ -1027,8 +1048,8 @@ py_test(
     deps = [
         ":conftest",
         ":egress",
+        ":mounted_settings",
         "//:conftest",
-        "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/cert_manager:cluster_ca",
@@ -1088,6 +1109,7 @@ py_test(
     deps = [
         ":actions",
         ":conftest",
+        ":mounted_settings",
         ":notifications",
         ":runner_gateway",
         ":staging",
@@ -1116,6 +1138,7 @@ py_test(
         ":kubernetes_account_ref",
         ":launcher_relay",
         ":llm_ingress",
+        ":mounted_settings",
         ":notifications",
         ":platform_routes",
         ":staging",
@@ -1143,6 +1166,7 @@ py_test(
         ":history_service",
         ":llm_ingress",
         ":model_selections",
+        ":mounted_settings",
         ":policy_controller",
         ":runner_gateway",
         ":staging",
@@ -1340,11 +1364,11 @@ py_test(
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":conftest",
+        ":mounted_settings",
         ":namespaces",
         ":policy_controller",
         "//:conftest",
         "//agentplane:crd_group",
-        "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller:settings",
         "//cluster/cdk8s:agent_rbac_test_support",
@@ -1370,6 +1394,7 @@ py_test(
         ":egress",
         ":environment_sandbox",
         ":environment_service",
+        ":mounted_settings",
         ":notifications",
         ":policy_controller",
         ":runner_gateway",
@@ -1450,7 +1475,7 @@ py_test(
         ":egress",
         ":environment",
         ":environment_sandbox",
-        ":history_service",
+        ":mounted_settings",
         ":notifications",
         ":runner_gateway",
         ":runner_gateway_workload",
@@ -1827,6 +1852,7 @@ py_test(
         ":conftest",
         ":egress",
         ":kubernetes_account_ref",
+        ":mounted_settings",
         ":policy_controller",
         ":staging",
         "//:conftest",

@@ -17,7 +17,7 @@ from cdk8s import App
 
 from cluster.cdk8s import agent_namespace_rbac, agent_rbac_base, agent_shared_rbac, ducktape_flux, loki_read_proxy
 from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import egress, staging
+from cluster.cdk8s.agentplane import egress, mounted_settings, staging
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.clickhouse import installation as clickhouse_installation
 from cluster.cdk8s.haku import rbac as haku_rbac
@@ -25,7 +25,7 @@ from cluster.cdk8s.haku.charts import console_chart
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
 from cluster.cdk8s.plaid_mcp import db as plaid_db, spend as plaid_spend
 from cluster.cdk8s.public_coder import app as public_coder_app
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 pytest_plugins = ("cluster.cdk8s.agentplane.testing.fixtures",)
 
@@ -72,7 +72,7 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
 
 
 def _rendering(docs: list[dict[str, Any]]) -> Rendering:
-    presets = config_map_yaml(docs, "app-config", "config.yaml")["sandbox_presets"]
+    presets = mounted_settings.app(docs)["sandbox_presets"]
     bindings = [doc for doc in docs if doc["kind"] == "PolicyBinding"]
     assert len({doc["metadata"]["name"] for doc in bindings}) == len(bindings)
     return Rendering(

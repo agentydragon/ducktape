@@ -32,6 +32,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_sandbox,
     environment_service,
+    mounted_settings,
     notifications,
     policy_controller,
     runner_gateway,
@@ -40,14 +41,12 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.fixture(scope="module")
 def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
-    return Settings.model_validate(
-        config_map_yaml(staging_manifests, f"{sandbox_controller.NAME}-settings", "config.yaml")
-    )
+    return Settings.model_validate(mounted_settings.environments(staging_manifests))
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
@@ -202,7 +201,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = ActionSettings.model_validate(config_map_yaml(staging_manifests, "actions-settings", "settings.yaml"))
+    settings = ActionSettings.model_validate(mounted_settings.actions(staging_manifests))
     peer = settings.environment_service
     assert peer is not None
     assert peer.target == _environments_grpc_target(staging_manifests)
@@ -301,7 +300,7 @@ def test_orchestration_direct_access_does_not_need_environment_delegation() -> N
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = AppSettings.model_validate(config_map_yaml(staging_manifests, "app-config", "config.yaml"))
+    settings = AppSettings.model_validate(mounted_settings.app(staging_manifests))
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")

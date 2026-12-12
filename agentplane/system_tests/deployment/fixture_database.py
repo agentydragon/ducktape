@@ -27,16 +27,17 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from python.runfiles import Runfiles
 
+from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME, POSTGRES_USER
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.secret_ref import SecretRef
 
-NAME = "postgres"
+_BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
 SERVICE = "postgres-primary"
 PORT = 5432
 IMAGE = "git.allegedly.works/ducktape-ci/agentplane-postgres:unset"
 
+_BOOTSTRAP_CREDENTIALS = f"{_BOOTSTRAP_CONFIG}-credentials"
 _PASSWORD = "test-k3s-database-password"
-_LABELS = {"app.kubernetes.io/name": NAME}
 
 
 def password_env(database: str) -> str:
@@ -70,7 +71,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     Secret(
         db_scope,
         "bootstrap-credentials",
-        metadata=ApiObjectMetadata(name=f"{NAME}-bootstrap-credentials", namespace=namespace),
+        metadata=ApiObjectMetadata(name=_BOOTSTRAP_CREDENTIALS, namespace=namespace),
         string_data={"password": _PASSWORD},
     )
     bootstrap_statements: list[str] = []
@@ -90,17 +91,17 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     bootstrap = ConfigMap(
         db_scope,
         "bootstrap-config",
-        metadata=ApiObjectMetadata(name=f"{NAME}-bootstrap", namespace=namespace),
+        metadata=ApiObjectMetadata(name=_BOOTSTRAP_CONFIG, namespace=namespace),
         data={
             "bootstrap.sql": "\n".join(bootstrap_statements),
             "postgres_entrypoint.sh": _fixture_file("postgres_entrypoint.sh"),
         },
     )
-    labels = _LABELS
+    labels = {"app.kubernetes.io/name": POSTGRES_NAME}
     deployment = Deployment(
         db_scope,
         "deployment",
-        metadata=ApiObjectMetadata(name=NAME, namespace=namespace, labels=labels),
+        metadata=ApiObjectMetadata(name=POSTGRES_NAME, namespace=namespace, labels=labels),
         pod_metadata=ApiObjectMetadata(labels=labels),
         replicas=1,
         strategy=DeploymentStrategy.recreate(),
@@ -109,8 +110,8 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
     )
     env_variables = {
         "PGDATA": EnvValue.from_value("/var/lib/postgresql/18/docker"),
-        "POSTGRES_USER": EnvValue.from_value("fixture_admin"),
-        "POSTGRES_PASSWORD": SecretRef(namespace=namespace, name=f"{NAME}-bootstrap-credentials")
+        "POSTGRES_USER": EnvValue.from_value(POSTGRES_USER),
+        "POSTGRES_PASSWORD": SecretRef(namespace=namespace, name=_BOOTSTRAP_CREDENTIALS)
         .key("password")
         .env_value(db_scope, "postgres-bootstrap-password"),
     }
@@ -122,7 +123,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
         )
 
     container = deployment.add_container(
-        name="postgres",
+        name=POSTGRES_NAME,
         image=IMAGE,
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
         command=["/bin/bash", "/fixture/postgres_entrypoint.sh"],
