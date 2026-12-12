@@ -143,11 +143,15 @@ async def test_a_server_that_neither_starts_nor_exits_times_out_and_is_torn_down
 
 async def test_cancelling_startup_releases_the_socket() -> None:
     startup_entered = asyncio.Event()
+    stopped = asyncio.Event()
 
     async def hangs_during_startup(_scope: Scope, receive: Receive, _send: Send) -> None:
         await receive()
         startup_entered.set()
-        await asyncio.Event().wait()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
 
     with asgi.bind_http_server() as endpoint:
 
@@ -161,7 +165,25 @@ async def test_cancelling_startup_releases_the_socket() -> None:
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(serving, timeout=2)
 
+        assert stopped.is_set()
         _assert_port_can_be_rebound(HOST, endpoint.port)
+
+
+async def test_forced_shutdown_joins_a_stuck_lifespan(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped = asyncio.Event()
+
+    @asynccontextmanager
+    async def lifespan(_app: Starlette) -> AsyncIterator[None]:
+        try:
+            yield
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(asgi, "_SHUTDOWN_TIMEOUT_SECS", 0.3)
+    async with asgi.serve_app_in_loop(Starlette(lifespan=lifespan)):
+        assert not stopped.is_set()
+    assert stopped.is_set()
 
 
 async def test_thread_startup_timeout_cancels_the_app_and_joins_its_thread(monkeypatch: pytest.MonkeyPatch) -> None:

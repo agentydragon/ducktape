@@ -19,7 +19,7 @@ from concurrent.futures import Future
 from contextlib import asynccontextmanager, contextmanager
 
 import uvicorn
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from util.async_cleanup import finish_before_cancellation, wait_until_done
 from util.net import Listener, listen_tcp
@@ -80,21 +80,34 @@ class BoundHTTPServer:
     @asynccontextmanager
     async def serve_in_loop(self, app: ASGIApp) -> AsyncIterator[str]:
         """Serve the app as a task in the current event loop and yield its ready origin."""
+        lifespan: asyncio.Task[None] | None = None
+
+        async def tracked_app(scope: Scope, receive: Receive, send: Send) -> None:
+            nonlocal lifespan
+            if scope["type"] == "lifespan":
+                # Uvicorn runs lifespan in a separate task. Unlike a dedicated thread,
+                # this loop outlives the server and won't cancel a stuck lifespan for us.
+                lifespan = asyncio.current_task()
+            await app(scope, receive, send)
+
+        async def stop() -> None:
+            try:
+                if server.started and not serving.done():
+                    server.should_exit = True
+                    await asyncio.wait({serving}, timeout=_SHUTDOWN_TIMEOUT_SECS)
+                await _cancel_and_join(serving)
+            finally:
+                if lifespan is not None:
+                    await _cancel_and_join(lifespan)
+
         with self._claim() as sock:
-            server = uvicorn.Server(uvicorn.Config(app, log_config=None, log_level="warning"))
+            server = uvicorn.Server(uvicorn.Config(tracked_app, log_config=None, log_level="warning"))
             serving = asyncio.create_task(_serve_in_loop(server, sock))
             try:
                 await _wait_until_started(server, serving)
-            except BaseException:
-                await finish_before_cancellation(_cancel_in_loop(serving))
-                raise
-            try:
                 yield self.origin
             finally:
-                if not serving.done():
-                    await finish_before_cancellation(_stop_in_loop(server, serving))
-                elif not serving.cancelled():
-                    serving.result()
+                await finish_before_cancellation(stop())
 
     @contextmanager
     def serve_sync(self, app: ASGIApp) -> Generator[str]:
@@ -230,27 +243,14 @@ async def _wait_until_started(server: uvicorn.Server, serving: asyncio.Task[None
             await asyncio.sleep(_START_POLL_SECS)
 
 
-async def _stop_in_loop(server: uvicorn.Server, serving: asyncio.Task[None]) -> None:
-    server.should_exit = True
-    try:
-        await asyncio.wait_for(asyncio.shield(serving), timeout=_SHUTDOWN_TIMEOUT_SECS)
-    except TimeoutError:
-        serving.cancel()
-        try:
-            await asyncio.wait_for(asyncio.shield(serving), timeout=_FORCE_STOP_TIMEOUT_SECS)
-        except asyncio.CancelledError:
-            pass
-        except TimeoutError as exc:
-            raise RuntimeError("uvicorn server did not stop") from exc
-
-
-async def _cancel_in_loop(serving: asyncio.Task[None]) -> None:
-    serving.cancel()
-    done, _pending = await asyncio.wait((serving,), timeout=_FORCE_STOP_TIMEOUT_SECS)
-    if not done:
-        raise RuntimeError("uvicorn server did not stop after startup was cancelled")
-    if not serving.cancelled():
-        serving.exception()
+async def _cancel_and_join(task: asyncio.Task[None]) -> None:
+    if not task.done():
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=_FORCE_STOP_TIMEOUT_SECS)
+        if not done:
+            raise RuntimeError("uvicorn task did not stop")
+    if not task.cancelled():
+        task.result()
 
 
 @asynccontextmanager
