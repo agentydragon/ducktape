@@ -2786,8 +2786,10 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Decision, unscheduled; operator, 2026-11-14 UTC:** dropping Electric and doing the sync ourselves
-"might be better", "to be looked into"; it costs a separate container.
+**Decision, unscheduled.** The operator prefers a History-owned API for browser Thread sync.
+Maintaining Electric alongside History RPCs leaves two read interfaces for the same data.
+Defer [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size)
+until the browser has migrated. The representation and timing remain open.
 
 Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
