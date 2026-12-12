@@ -197,11 +197,7 @@ func runInventoryHistory(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("inventory-history takes no arguments")
 	}
-	databaseURL := os.Getenv(settingPrefix + "DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("database_url is required")
-	}
-	db, err := openDatabase(ctx, databaseURL, 2)
+	db, err := openMaintenanceDatabase(ctx)
 	if err != nil {
 		return err
 	}

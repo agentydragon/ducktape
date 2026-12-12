@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/backfill"
@@ -57,11 +56,7 @@ func runSettleHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	databaseURL := os.Getenv(settingPrefix + "DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("database_url is required")
-	}
-	db, err := openDatabase(ctx, databaseURL, 2)
+	db, err := openMaintenanceDatabase(ctx)
 	if err != nil {
 		return err
 	}

@@ -382,6 +382,17 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	}
 }
 
+func TestDatabaseOnlyMaintenanceWithoutServiceSettings(t *testing.T) {
+	t.Setenv(settingPrefix+"CONFIG_FILE", "")
+	t.Setenv(databaseURLKey, integrationDatabase.Clone(t))
+	if err := runSettleHistory(t.Context(), []string{"--all", "--dry-run"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runInventoryHistory(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCompactHistoryAllContinuesPastLockedSession(t *testing.T) {
 	dsn := integrationDatabase.Clone(t)
 	t.Setenv(settingPrefix+"DATABASE_URL", dsn)
