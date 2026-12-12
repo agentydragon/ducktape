@@ -405,19 +405,9 @@ func (e *Executor) ReconcileProcesses(ctx context.Context, timeout time.Duration
 		cancel()
 		if rpcErr != nil {
 			fence := transport.FindFailure(rpcErr, transport.FailureIncarnationFence)
-			if fence != nil && fence.Method == transport.MethodProcessRead {
-				handled := e.outcomeToolError(ctx, rpcErr)
-				var toolFailure *toolcontract.Rejection
-				if !errors.As(handled, &toolFailure) {
-					lock.Unlock()
-					return progressed, handled
-				}
-				progressed = true
-				lock.Unlock()
-				continue
-			}
 			rejected := transport.FindFailure(rpcErr, transport.FailureRejected)
-			if rejected != nil && rejected.Method == transport.MethodProcessRead {
+			if (fence != nil && fence.Method == transport.MethodProcessRead) ||
+				(rejected != nil && rejected.Method == transport.MethodProcessRead) {
 				handled := e.outcomeToolError(ctx, rpcErr)
 				var toolFailure *toolcontract.Rejection
 				if !errors.As(handled, &toolFailure) {
@@ -429,23 +419,10 @@ func (e *Executor) ReconcileProcesses(ctx context.Context, timeout time.Duration
 				continue
 			}
 			transportFailure := transport.FindFailure(rpcErr, transport.FailureTransport)
-			notDispatched := transport.FindFailure(rpcErr, transport.FailureNotDispatched)
 			if transportFailure != nil {
 				transportFailure.AfterSequence = row.AfterSequence
 			}
-			if transportFailure != nil || notDispatched != nil {
-				handled := e.outcomeToolError(ctx, rpcErr)
-				var toolOutcome *ToolOutcomeError
-				if !errors.As(handled, &toolOutcome) {
-					lock.Unlock()
-					return progressed, handled
-				}
-				lock.Unlock()
-				return true, nil
-			}
-			environment := transport.FindFailure(rpcErr, transport.FailureEnvironment)
-			fence = transport.FindFailure(rpcErr, transport.FailureIncarnationFence)
-			if environment != nil || fence != nil {
+			if transportFailure != nil || fence != nil || transport.FindFailure(rpcErr, transport.FailureNotDispatched, transport.FailureEnvironment) != nil {
 				handled := e.outcomeToolError(ctx, rpcErr)
 				var toolOutcome *ToolOutcomeError
 				if !errors.As(handled, &toolOutcome) {
