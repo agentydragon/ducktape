@@ -4,181 +4,67 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest_bazel
-from sqlalchemy import insert
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.engine import Engine
 
-from finance.plaid.db.models import (
-    AccountRow,
-    BalanceSnapshotRow,
-    HoldingCaptureAccountRow,
-    HoldingCaptureRow,
-    HoldingSnapshotRow,
-    LinkRow,
-    PlaidApiEventRow,
-    SecurityRow,
-)
 from finance.plaid.spend.portfolio_queries import select_account_balances, select_holding_batches
-
-
-def _capture(
-    connection: Connection, *, item_id: str, captured_at: datetime, accounts: dict[str, tuple[Decimal, str]]
-) -> int:
-    api_event_id = connection.execute(
-        insert(PlaidApiEventRow)
-        .values(
-            endpoint="investments/holdings/get",
-            item_id=item_id,
-            status="ok",
-            request_json={},
-            response_json={},
-            created_at=captured_at,
-        )
-        .returning(PlaidApiEventRow.id)
-    ).scalar_one()
-    capture_id = connection.execute(
-        insert(HoldingCaptureRow)
-        .values(item_id=item_id, captured_at=captured_at, api_event_id=api_event_id)
-        .returning(HoldingCaptureRow.id)
-    ).scalar_one()
-    if accounts:
-        connection.execute(
-            insert(HoldingCaptureAccountRow),
-            [
-                {
-                    "capture_id": capture_id,
-                    "account_id": account_id,
-                    "item_id": item_id,
-                    "current": current,
-                    "iso_currency_code": currency,
-                }
-                for account_id, (current, currency) in accounts.items()
-            ],
-        )
-    return capture_id
+from finance.plaid.spend.testing import portfolio_rows as rows
 
 
 def test_selectors_use_latest_item_capture_coverage_and_balances(postgres_engine: Engine) -> None:
     now = datetime(2026, 1, 2, tzinfo=UTC)
     earlier = now - timedelta(hours=1)
     with postgres_engine.begin() as connection:
-        connection.execute(
-            insert(LinkRow),
-            [
-                {
-                    "item_id": item,
-                    "institution_name": "Synthetic institution",
-                    "products_requested": [],
-                    "products_authorized": [],
-                    "products_billed": [],
-                    "status": status,
-                    "access_token_secret": "fake-secret-reference",
-                    "created_at": now,
-                    "updated_at": now,
-                }
-                for item, status in [("fake-active", "active"), ("fake-inactive", "inactive"), ("fake-empty", "active")]
-            ],
-        )
-        connection.execute(
-            insert(AccountRow),
-            [
-                {
-                    "account_id": account,
-                    "item_id": item,
-                    "name": "Synthetic account",
-                    "type": "investment",
-                    "iso_currency_code": "USD",
-                    "raw_json": {},
-                    "detached_at": detached,
-                    "updated_at": now,
-                }
-                for account, item, detached in [
-                    ("fake-selected", "fake-active", None),
-                    ("fake-no-coverage", "fake-active", None),
-                    ("fake-unselected", "fake-active", None),
-                    ("fake-detached", "fake-active", now),
-                    ("fake-inactive", "fake-inactive", None),
-                    ("fake-empty", "fake-empty", None),
-                ]
-            ],
-        )
-        connection.execute(
-            insert(BalanceSnapshotRow),
-            [
-                {
-                    "account_id": account,
-                    "item_id": item,
-                    "captured_at": captured,
-                    "current": amount,
-                    "iso_currency_code": "USD",
-                }
-                for account, item in [
-                    ("fake-selected", "fake-active"),
-                    ("fake-unselected", "fake-active"),
-                    ("fake-detached", "fake-active"),
-                    ("fake-inactive", "fake-inactive"),
-                ]
-                for captured, amount in [(earlier, 10), (now, 20), (now, 30)]
-            ],
-        )
-        connection.execute(
-            insert(SecurityRow),
-            [
-                {
-                    "security_id": security,
-                    "name": security,
-                    "ticker_symbol": ticker,
-                    "type": "equity",
-                    "raw_json": {},
-                    "updated_at": now,
-                }
-                for security, ticker in [
-                    ("fake-sold", "SOLD"),
-                    ("fake-held", "HELD"),
-                    ("fake-uncovered", "UNCOVERED"),
-                    ("fake-sold-empty", "SOLD-EMPTY"),
-                ]
-            ],
-        )
+        rows.add_link(connection, "fake-active")
+        rows.add_link(connection, "fake-inactive", status="inactive")
+        rows.add_link(connection, "fake-empty")
+        rows.add_account(connection, "fake-active", "fake-no-coverage")
+        rows.add_account(connection, "fake-empty", "fake-empty")
+        for account, item, detached in [
+            ("fake-selected", "fake-active", None),
+            ("fake-unselected", "fake-active", None),
+            ("fake-detached", "fake-active", now),
+            ("fake-inactive", "fake-inactive", None),
+        ]:
+            rows.add_account(connection, item, account, detached_at=detached)
+            for captured, amount in [(earlier, 10), (now, 20), (now, 30)]:
+                rows.add_balance(connection, item, account, captured_at=captured, current=amount)
+        for security, ticker in [
+            ("fake-sold", "SOLD"),
+            ("fake-held", "HELD"),
+            ("fake-uncovered", "UNCOVERED"),
+            ("fake-sold-empty", "SOLD-EMPTY"),
+        ]:
+            rows.add_security(connection, security, ticker=ticker)
 
-        earlier_capture_id = _capture(
+        rows.add_capture(
             connection,
-            item_id="fake-active",
+            "fake-active",
             captured_at=earlier,
-            accounts={"fake-selected": (Decimal(700), "USD"), "fake-no-coverage": (Decimal(50), "USD")},
-        )
-        latest_capture_id = _capture(
-            connection, item_id="fake-active", captured_at=now, accounts={"fake-selected": (Decimal(25), "USD")}
-        )
-        empty_previous_capture_id = _capture(
-            connection, item_id="fake-empty", captured_at=earlier, accounts={"fake-empty": (Decimal(10), "USD")}
-        )
-        empty_capture_id = _capture(
-            connection, item_id="fake-empty", captured_at=now, accounts={"fake-empty": (Decimal(0), "USD")}
-        )
-        connection.execute(
-            insert(HoldingSnapshotRow),
-            [
-                {
-                    "account_id": account,
-                    "item_id": item,
-                    "security_id": security,
-                    "capture_id": capture_id,
-                    "captured_at": captured,
-                    "institution_value": value,
-                    "iso_currency_code": "USD",
-                    "raw_json": {},
-                }
-                for account, item, security, capture_id, captured, value in [
-                    ("fake-selected", "fake-active", "fake-sold", earlier_capture_id, earlier, 30),
-                    ("fake-selected", "fake-active", "fake-held", earlier_capture_id, earlier, 30),
-                    ("fake-no-coverage", "fake-active", "fake-uncovered", earlier_capture_id, earlier, 50),
-                    # The capture header supplies observation time if a snapshot timestamp differs.
-                    ("fake-selected", "fake-active", "fake-held", latest_capture_id, earlier, 25),
-                    ("fake-empty", "fake-empty", "fake-sold-empty", empty_previous_capture_id, earlier, 10),
-                ]
+            balances={"fake-selected": 700, "fake-no-coverage": 50},
+            holdings=[
+                ("fake-selected", "fake-sold", 30),
+                ("fake-selected", "fake-held", 30),
+                ("fake-no-coverage", "fake-uncovered", 50),
             ],
         )
+        latest_capture_id = rows.add_capture(
+            connection,
+            "fake-active",
+            captured_at=now,
+            balances={"fake-selected": 25},
+            holdings=[("fake-selected", "fake-held", 25)],
+            # The header supplies observation time even if the snapshot disagrees.
+            snapshot_at=earlier,
+        )
+        rows.add_capture(
+            connection,
+            "fake-empty",
+            captured_at=earlier,
+            balances={"fake-empty": 10},
+            holdings=[("fake-empty", "fake-sold-empty", 10)],
+        )
+        empty_capture_id = rows.add_capture(connection, "fake-empty", captured_at=now, balances={"fake-empty": 0})
 
         selected = ["fake-selected", "fake-no-coverage", "fake-detached", "fake-inactive"]
         balances = connection.execute(select_account_balances(selected)).mappings().all()
@@ -222,62 +108,18 @@ def test_selectors_use_latest_item_capture_coverage_and_balances(postgres_engine
 def test_holding_balance_selector_flags_unapplied_receipt_until_a_new_capture(postgres_engine: Engine) -> None:
     now = datetime(2026, 1, 2, tzinfo=UTC)
     with postgres_engine.begin() as connection:
-        connection.execute(
-            insert(LinkRow),
-            {
-                "item_id": "fake-active",
-                "institution_name": "Synthetic institution",
-                "products_requested": [],
-                "products_authorized": [],
-                "products_billed": [],
-                "status": "active",
-                "access_token_secret": "fake-secret-reference",
-                "created_at": now,
-                "updated_at": now,
-            },
-        )
-        connection.execute(
-            insert(AccountRow),
-            {
-                "account_id": "fake-selected",
-                "item_id": "fake-active",
-                "name": "Synthetic account",
-                "type": "investment",
-                "iso_currency_code": "USD",
-                "raw_json": {},
-                "updated_at": now,
-            },
-        )
-        _capture(connection, item_id="fake-active", captured_at=now, accounts={"fake-selected": (Decimal(25), "USD")})
-        connection.execute(
-            insert(PlaidApiEventRow),
-            {
-                "endpoint": "investments/holdings/get",
-                "item_id": "fake-active",
-                "status": "ok",
-                "request_json": {},
-                "response_json": {},
-                "created_at": now + timedelta(minutes=1),
-            },
-        )
-        stale = (
-            connection.execute(select_account_balances(["fake-selected"], holding_account_ids=["fake-selected"]))
-            .mappings()
-            .one()
-        )
+        rows.add_link(connection, "fake-active")
+        rows.add_account(connection, "fake-active", "fake-selected")
+        rows.add_capture(connection, "fake-active", captured_at=now, balances={"fake-selected": 25})
+        rows.add_holdings_receipt(connection, "fake-active", created_at=now + timedelta(minutes=1))
+        statement = select_account_balances(["fake-selected"], holding_account_ids=["fake-selected"])
+        stale = connection.execute(statement).mappings().one()
         assert stale["holding_capture_has_unapplied_observations"] is True
 
-        _capture(
-            connection,
-            item_id="fake-active",
-            captured_at=now + timedelta(minutes=2),
-            accounts={"fake-selected": (Decimal(25), "USD")},
+        rows.add_capture(
+            connection, "fake-active", captured_at=now + timedelta(minutes=2), balances={"fake-selected": 25}
         )
-        fresh = (
-            connection.execute(select_account_balances(["fake-selected"], holding_account_ids=["fake-selected"]))
-            .mappings()
-            .one()
-        )
+        fresh = connection.execute(statement).mappings().one()
         assert fresh["holding_capture_has_unapplied_observations"] is False
 
 

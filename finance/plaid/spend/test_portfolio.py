@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import cast
@@ -12,20 +12,9 @@ import pytest_bazel
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finance.plaid.db.models import (
-    AccountRow,
-    BalanceSnapshotRow,
-    HoldingCaptureAccountRow,
-    HoldingCaptureRow,
-    HoldingSnapshotRow,
-    LinkRow,
-    PlaidApiEventRow,
-    SecurityRow,
-)
 from finance.plaid.spend import portfolio
 from finance.plaid.spend.plaid_valuation import (
     AccountObservation,
@@ -36,6 +25,7 @@ from finance.plaid.spend.plaid_valuation import (
 )
 from finance.plaid.spend.portfolio import CoinbaseClient, read_portfolio
 from finance.plaid.spend.portfolio_models import PortfolioPolicy
+from finance.plaid.spend.testing import portfolio_rows as rows
 
 
 def _policy(
@@ -103,138 +93,34 @@ def _holding(
 
 
 def _seed_plaid(
-    engine: Engine, *, balances: list[AccountObservation], holdings: list[HoldingObservation] | None = None
+    engine: Engine,
+    captured_at: datetime,
+    *,
+    checking: int,
+    investment: int,
+    credit: int,
+    holdings: Mapping[str, int],
+    checking_at: datetime | None = None,
+    credit_at: datetime | None = None,
 ) -> None:
-    item_id = "fake-item"
-    now = datetime.now(UTC)
-    holdings = holdings or []
-    accounts = {row.account_id: row for row in balances}
-    investment_accounts = {account_id: row for account_id, row in accounts.items() if row.account_type == "investment"}
-    securities = {row.security_id for row in holdings}
-    holding_captured_at = (
-        holdings[0].captured_at
-        if holdings
-        else next(iter(investment_accounts.values())).captured_at
-        if investment_accounts
-        else None
-    )
-    capture_id: int | None = None
-    if investment_accounts and holding_captured_at is None:
-        raise ValueError("Investment test accounts need a holding capture time.")
-
     with engine.begin() as connection:
-        connection.execute(
-            insert(LinkRow),
-            [
-                {
-                    "item_id": item_id,
-                    "institution_name": "Synthetic institution",
-                    "products_requested": [],
-                    "products_authorized": [],
-                    "products_billed": [],
-                    "status": "active",
-                    "access_token_secret": "synthetic-secret-reference",
-                    "created_at": now,
-                    "updated_at": now,
-                }
-            ],
+        rows.add_link(connection, "fake-item")
+        for account, kind, current, observed_at in [
+            ("asset-checking", "depository", checking, checking_at or captured_at),
+            ("asset-brokerage", "investment", investment, captured_at),
+            ("card-account", "credit", credit, credit_at or captured_at),
+        ]:
+            rows.add_account(connection, "fake-item", account, account_type=kind)
+            rows.add_balance(connection, "fake-item", account, captured_at=observed_at, current=current)
+        for security_id in holdings:
+            rows.add_security(connection, security_id, ticker="FAKE")
+        rows.add_capture(
+            connection,
+            "fake-item",
+            captured_at=captured_at,
+            balances={"asset-brokerage": investment},
+            holdings=[("asset-brokerage", security, value) for security, value in holdings.items()],
         )
-        if accounts:
-            connection.execute(
-                insert(AccountRow),
-                [
-                    {
-                        "account_id": account_id,
-                        "item_id": item_id,
-                        "name": "Synthetic account",
-                        "type": row.account_type,
-                        "iso_currency_code": row.account_currency,
-                        "raw_json": {},
-                        "updated_at": row.captured_at,
-                    }
-                    for account_id, row in accounts.items()
-                ],
-            )
-        if balances:
-            connection.execute(
-                insert(BalanceSnapshotRow),
-                [
-                    {
-                        "account_id": row.account_id,
-                        "item_id": item_id,
-                        "captured_at": row.captured_at,
-                        "current": row.current,
-                        "iso_currency_code": row.balance_currency,
-                    }
-                    for row in balances
-                ],
-            )
-        if securities:
-            connection.execute(
-                insert(SecurityRow),
-                [
-                    {
-                        "security_id": security_id,
-                        "name": "Synthetic security",
-                        "ticker_symbol": "FAKE",
-                        "type": "equity",
-                        "iso_currency_code": "USD",
-                        "raw_json": {},
-                        "updated_at": now,
-                    }
-                    for security_id in securities
-                ],
-            )
-        if investment_accounts:
-            api_event_id = connection.execute(
-                insert(PlaidApiEventRow)
-                .values(
-                    endpoint="investments/holdings/get",
-                    item_id=item_id,
-                    status="ok",
-                    request_json={},
-                    response_json={},
-                    created_at=now,
-                )
-                .returning(PlaidApiEventRow.id)
-            ).scalar_one()
-            capture_id = connection.execute(
-                insert(HoldingCaptureRow)
-                .values(item_id=item_id, captured_at=holding_captured_at, api_event_id=api_event_id)
-                .returning(HoldingCaptureRow.id)
-            ).scalar_one()
-            connection.execute(
-                insert(HoldingCaptureAccountRow),
-                [
-                    {
-                        "capture_id": capture_id,
-                        "account_id": account_id,
-                        "item_id": item_id,
-                        "current": row.current,
-                        "iso_currency_code": row.balance_currency,
-                    }
-                    for account_id, row in investment_accounts.items()
-                ],
-            )
-        if holdings:
-            if capture_id is None:
-                raise ValueError("Holding test rows need a covered investment account.")
-            connection.execute(
-                insert(HoldingSnapshotRow),
-                [
-                    {
-                        "account_id": row.account_id,
-                        "security_id": row.security_id,
-                        "capture_id": capture_id,
-                        "item_id": item_id,
-                        "captured_at": holding_captured_at,
-                        "institution_value": row.institution_value,
-                        "iso_currency_code": row.holding_currency,
-                        "raw_json": {},
-                    }
-                    for row in holdings
-                ],
-            )
 
 
 def _coinbase_test_key() -> str:
@@ -282,9 +168,7 @@ async def test_plaid_values_use_latest_balances_signed_liabilities_and_coherent_
         ],
     )
     _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(captured_at, checking=1000, investment=250, credit=250, capture_id=1),
-        holdings=[_holding("security-fake-1", Decimal(125), captured_at, capture_id=1, currency="USD")],
+        postgres_engine, captured_at, checking=1000, investment=250, credit=250, holdings={"security-fake-1": 125}
     )
 
     view = await read_portfolio(session_factory, policy, now=now)
@@ -308,21 +192,11 @@ async def test_holding_correction_uses_balance_from_the_same_capture(
         ]
     )
     _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(captured_at, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-fake-1", Decimal(1000), captured_at, capture_id=1, currency="USD")],
+        postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000}
     )
     newer_balance_at = captured_at + timedelta(minutes=1)
     with postgres_engine.begin() as connection:
-        connection.execute(
-            insert(BalanceSnapshotRow).values(
-                account_id="asset-brokerage",
-                item_id="fake-item",
-                captured_at=newer_balance_at,
-                current=9000,
-                iso_currency_code="USD",
-            )
-        )
+        rows.add_balance(connection, "fake-item", "asset-brokerage", captured_at=newer_balance_at, current=9000)
 
     view = await read_portfolio(session_factory, policy, now=newer_balance_at + timedelta(minutes=1))
 
@@ -340,17 +214,17 @@ async def test_correction_reconciles_with_independent_capture_times_across_accou
             {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(100)}
         ]
     )
-    balances = [
-        _balance("asset-checking", 1000, now - timedelta(minutes=5)),
-        _balance("asset-brokerage", 2000, now - timedelta(minutes=15), account_type="investment", holding_capture_id=1),
-        _balance("card-account", 0, now - timedelta(minutes=8), account_type="credit"),
-    ]
-    holdings = [
-        _holding("security-fake-1", Decimal(10), now - timedelta(minutes=15), capture_id=1, currency="USD"),
-        _holding("security-unadjusted", Decimal(1000), now - timedelta(minutes=15), capture_id=1, currency="USD"),
-    ]
+    _seed_plaid(
+        postgres_engine,
+        now - timedelta(minutes=15),
+        checking=1000,
+        investment=2000,
+        credit=0,
+        checking_at=now - timedelta(minutes=5),
+        credit_at=now - timedelta(minutes=8),
+        holdings={"security-fake-1": 10, "security-unadjusted": 1000},
+    )
 
-    _seed_plaid(postgres_engine, balances=balances, holdings=holdings)
     view = await read_portfolio(session_factory, policy, now=now)
 
     assert view.status == "ready"
@@ -454,11 +328,7 @@ async def test_corrected_holdings_that_do_not_reconcile_fail_closed(
             {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
         ]
     )
-    _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(now, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-fake-1", Decimal(100), now, capture_id=1, currency="USD")],
-    )
+    _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 100})
 
     view = await read_portfolio(session_factory, policy, now=now)
 
@@ -483,9 +353,7 @@ async def test_complete_capture_treats_missing_excluded_position_as_absent(
         ]
     )
     _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(captured_at, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-still-held", Decimal(2000), captured_at, capture_id=1, currency="USD")],
+        postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-still-held": 2000}
     )
 
     view = await read_portfolio(session_factory, policy, now=now)
@@ -506,9 +374,7 @@ async def test_complete_capture_treats_missing_corrected_position_as_absent(
         ]
     )
     _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(captured_at, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-still-held", Decimal(2000), captured_at, capture_id=1, currency="USD")],
+        postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-still-held": 2000}
     )
 
     view = await read_portfolio(session_factory, policy, now=now)
@@ -531,9 +397,7 @@ async def test_covered_empty_holding_capture_has_zero_current_holdings(
             }
         ]
     )
-    _seed_plaid(
-        postgres_engine, balances=_portfolio_balances(now, checking=1000, investment=2000, credit=0, capture_id=1)
-    )
+    _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={})
 
     view = await read_portfolio(session_factory, policy, now=now)
 
@@ -551,27 +415,11 @@ async def test_spend_does_not_fall_back_when_latest_item_capture_lacks_account_c
         ]
     )
     _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(captured_at, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-fake-1", Decimal(1000), captured_at, capture_id=1, currency="USD")],
+        postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000}
     )
     newest_at = captured_at + timedelta(minutes=1)
     with postgres_engine.begin() as connection:
-        api_event_id = connection.execute(
-            insert(PlaidApiEventRow)
-            .values(
-                endpoint="investments/holdings/get",
-                item_id="fake-item",
-                status="ok",
-                request_json={},
-                response_json={},
-                created_at=newest_at,
-            )
-            .returning(PlaidApiEventRow.id)
-        ).scalar_one()
-        connection.execute(
-            insert(HoldingCaptureRow).values(item_id="fake-item", captured_at=newest_at, api_event_id=api_event_id)
-        )
+        rows.add_capture(connection, "fake-item", captured_at=newest_at, balances={})
 
     view = await read_portfolio(session_factory, policy, now=newest_at + timedelta(minutes=1))
 
@@ -588,23 +436,9 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
             {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
         ]
     )
-    _seed_plaid(
-        postgres_engine,
-        balances=_portfolio_balances(now, checking=1000, investment=2000, credit=0, capture_id=1),
-        holdings=[_holding("security-fake-1", Decimal(1000), now, capture_id=1, currency="USD")],
-    )
+    _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000})
     with postgres_engine.begin() as connection:
-        connection.execute(
-            insert(PlaidApiEventRow),
-            {
-                "endpoint": "investments/holdings/get",
-                "item_id": "fake-item",
-                "status": "ok",
-                "request_json": {},
-                "response_json": {},
-                "created_at": now + timedelta(minutes=1),
-            },
-        )
+        rows.add_holdings_receipt(connection, "fake-item", created_at=now + timedelta(minutes=1))
 
     stale = await read_portfolio(session_factory, policy, now=now + timedelta(minutes=2))
 
@@ -613,45 +447,12 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
 
     captured_at = now + timedelta(minutes=3)
     with postgres_engine.begin() as connection:
-        api_event_id = connection.execute(
-            insert(PlaidApiEventRow)
-            .values(
-                endpoint="investments/holdings/get",
-                item_id="fake-item",
-                status="ok",
-                request_json={},
-                response_json={},
-                created_at=captured_at,
-            )
-            .returning(PlaidApiEventRow.id)
-        ).scalar_one()
-        capture_id = connection.execute(
-            insert(HoldingCaptureRow)
-            .values(item_id="fake-item", captured_at=captured_at, api_event_id=api_event_id)
-            .returning(HoldingCaptureRow.id)
-        ).scalar_one()
-        connection.execute(
-            insert(HoldingCaptureAccountRow),
-            {
-                "capture_id": capture_id,
-                "account_id": "asset-brokerage",
-                "item_id": "fake-item",
-                "current": 2000,
-                "iso_currency_code": "USD",
-            },
-        )
-        connection.execute(
-            insert(HoldingSnapshotRow),
-            {
-                "capture_id": capture_id,
-                "account_id": "asset-brokerage",
-                "item_id": "fake-item",
-                "security_id": "security-fake-1",
-                "captured_at": captured_at,
-                "institution_value": 1000,
-                "iso_currency_code": "USD",
-                "raw_json": {},
-            },
+        rows.add_capture(
+            connection,
+            "fake-item",
+            captured_at=captured_at,
+            balances={"asset-brokerage": 2000},
+            holdings=[("asset-brokerage", "security-fake-1", 1000)],
         )
 
     fresh = await read_portfolio(session_factory, policy, now=captured_at + timedelta(minutes=1))
@@ -664,9 +465,7 @@ async def test_negative_credit_balance_is_preserved_as_a_liability_credit(
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
-    _seed_plaid(
-        postgres_engine, balances=_portfolio_balances(now, checking=100, investment=0, credit=-50, capture_id=1)
-    )
+    _seed_plaid(postgres_engine, now, checking=100, investment=0, credit=-50, holdings={})
 
     view = await read_portfolio(session_factory, _policy(), now=now)
 
@@ -681,14 +480,7 @@ async def test_stale_plaid_fails_closed(
 ) -> None:
     now = datetime.now(UTC)
     stale = now - timedelta(hours=73)
-    _seed_plaid(
-        postgres_engine,
-        balances=[
-            _balance("asset-checking", 100, now),
-            _balance("asset-brokerage", 0, now, account_type="investment", holding_capture_id=1),
-            _balance("card-account", -50, stale, account_type="credit"),
-        ],
-    )
+    _seed_plaid(postgres_engine, now, checking=100, investment=0, credit=-50, credit_at=stale, holdings={})
 
     view = await read_portfolio(session_factory, _policy(), now=now)
 
