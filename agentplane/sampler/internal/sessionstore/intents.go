@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -631,20 +629,7 @@ func sameNativeContext(left, right protocol.Context) bool {
 	if err != nil {
 		return false
 	}
-	lv, err := jsonwire.DecodeJSONValue(l)
-	if err != nil {
-		return false
-	}
-	rv, err := jsonwire.DecodeJSONValue(r)
-	if err != nil {
-		return false
-	}
-	lc, err := json.Marshal(lv)
-	if err != nil {
-		return false
-	}
-	rc, err := json.Marshal(rv)
-	return err == nil && bytes.Equal(lc, rc)
+	return sameJSONValue(l, r)
 }
 
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {

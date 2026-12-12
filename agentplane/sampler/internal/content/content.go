@@ -1,13 +1,12 @@
 package content
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 )
 
 type (
@@ -56,17 +55,7 @@ func CanonicalContent(kind ContentKind, payload json.RawMessage) (StoredContent,
 	if !kind.Valid() {
 		return StoredContent{}, fmt.Errorf("unknown content kind %q", kind)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	var value any
-	err := decoder.Decode(&value)
-	if err != nil {
-		return StoredContent{}, err
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return StoredContent{}, fmt.Errorf("content contains trailing JSON")
-	}
-	canonical, err := json.Marshal(value)
+	canonical, err := jsonwire.Canonical(payload)
 	if err != nil {
 		return StoredContent{}, err
 	}
