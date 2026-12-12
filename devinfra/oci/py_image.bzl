@@ -7,6 +7,7 @@ exec's the Python interpreter, so the base image must provide /bin/bash.
 """
 
 load("@aspect_rules_py//py:defs.bzl", "py_image_layer")
+load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:providers.bzl", "PackageSymlinkInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
@@ -53,6 +54,40 @@ def py_image_env(binary_name = None, extra_env = {}):
         env["PATH"] = "{}:/usr/local/bin:/usr/bin:/bin".format(venv_bin)
     env.update(extra_env)
     return env
+
+def py_oci_image(name, binary_name, layer_name = "layers", uid = "1000", title = None, visibility = None):
+    """Package one local aspect py_binary on Debian slim, running as its layer owner.
+
+    The launcher creates the venv under the runfiles tree at startup. Keep the
+    layer owner, group and runtime user together so that directory stays writable.
+
+    Args:
+        name: Image target.
+        binary_name: Local aspect py_binary target name, without a leading colon.
+        layer_name: Target name for the Python layers.
+        uid: Numeric user and group ID as a string.
+        title: Optional OCI title.
+        visibility: Image visibility.
+    """
+    py_image_layer(
+        name = layer_name,
+        binary = ":" + binary_name,
+        group = uid,
+        owner = uid,
+    )
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"}
+    if title:
+        labels["org.opencontainers.image.title"] = title
+    oci_image(
+        name = name,
+        base = "@debian_trixie_slim_linux_amd64",
+        entrypoint = py_image_entrypoint(binary_name),
+        env = py_image_env(binary_name = binary_name),
+        labels = labels,
+        tars = [":" + layer_name],
+        user = uid + ":" + uid,
+        visibility = visibility,
+    )
 
 _PY_TOOLCHAIN_TYPE = "@bazel_tools//tools/python:toolchain_type"
 
