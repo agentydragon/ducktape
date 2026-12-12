@@ -516,8 +516,9 @@ async def test_pending_shell_preview_in_browser(
             )
 
             await details.get_by_role("switch", name="Raw").press("Space")
-            await expect(details.get_by_text("Exact arguments", exact=True)).to_be_visible()
-            lines = details.locator(".cm-line")
+            raw_arguments = details.get_by_role("region", name="Exact arguments", exact=True)
+            await expect(raw_arguments).to_be_visible()
+            lines = raw_arguments.locator(".cm-line")
             await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
             assert json.loads("\n".join(await lines.all_text_contents())) == arguments
 
