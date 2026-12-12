@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime.Operators
+public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
 
@@ -195,10 +196,8 @@ def integerViewGetter (key : String) (receiver : Val) : M W Val := do
   if key == "[Symbol.toStringTag]" then
     return view.map (fun v => .str v.kind.name) |>.getD .undef
   let some view := view | throwErr .type "typed array getter requires a typed array"
-  fun s =>
-    match W.hostRef (.property view.backing key) s.world.state with
-    | some (value, state) => .ok value.val { s with world := { s.world with state } }
-    | none => unknown s!"unsupported typed array metadata {key}" s
+  worldAnswer (W.hostRef (.property view.backing key)) (fun value => pure value.val)
+    (.model s!"unsupported typed array metadata {key}")
 
 end CoreJS
 

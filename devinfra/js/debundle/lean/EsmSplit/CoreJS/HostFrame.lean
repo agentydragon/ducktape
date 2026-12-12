@@ -348,12 +348,10 @@ private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
   cases slot with
   | none => exact reachFrame_typeError _
   | some view =>
-    apply reachFrame_hostObservation r R cells A (W.hostRef (.property view.backing key))
-      (fun value => pure value.val)
+    exact reachFrame_worldAnswer (G := G) (W := W) r R cells A
+      (W.hostRef (.property view.backing key)) (fun value => pure value.val)
       (fun value => reachFrame_pure r R cells A _ (by cases value <;> simp [SafeVal, HostValue.val, Val.nodes]))
       (.model s!"unsupported typed array metadata {key}")
-    intro s
-    split <;> rename_i h <;> simp only [h] <;> rfl
 
 private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
