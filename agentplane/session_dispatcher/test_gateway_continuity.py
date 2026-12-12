@@ -18,6 +18,7 @@ from agentplane.env.e2e.testing.fixtures import history_service, history_writer_
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
+from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
@@ -143,27 +144,6 @@ class TestGatewayContinuity:
             f"printf '%s' {shlex.quote(suffix)}"
         )
 
-        async def read_process(
-            client: executor_pb2_grpc.ExecutorStub,
-            execution_session_id: str,
-            *,
-            after_seq: int | None,
-            wait_ms: int = 100,
-        ) -> executor_pb2.ReadProcessResponse:
-            request = executor_pb2.ReadProcessRequest(
-                scope=scope,
-                execution_session_id=execution_session_id,
-                request_id=uuid4().hex,
-                process_id=process_id,
-                max_bytes=1024,
-                wait_ms=wait_ms,
-            )
-            if after_seq is not None:
-                request.after_seq = after_seq
-            return cast(
-                executor_pb2.ReadProcessResponse, await client.ReadProcess(request, metadata=metadata, timeout=5)
-            )
-
         async with (
             grpc.aio.secure_channel(
                 gateway_service.environment_service.target,
@@ -217,17 +197,9 @@ class TestGatewayContinuity:
             ):
                 with attempt:
                     assert ready.exists()
-            prefix_output = bytearray()
-            cursor: int | None = None
+            output = ProcessOutput(scope, execution_session_id, process_id)
             async with asyncio.timeout(15):
-                while bytes(prefix_output) != prefix.encode():
-                    response = await read_process(executor_a, execution_session_id, after_seq=cursor, wait_ms=500)
-                    assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                    prefix_output.extend(b"".join(chunk.data for chunk in response.chunks))
-                    cursor = response.next_seq - 1 if response.next_seq else None
-            assert bytes(prefix_output) == prefix.encode()
-            assert cursor is not None
-            prefix_cursor = cursor
+                prefix_cursor = await output.expect_prefix(executor_a, prefix.encode())
             process_identity = pid_marker.read_text().splitlines()
             assert len(process_identity) == 1
 
@@ -307,9 +279,7 @@ class TestGatewayContinuity:
                 response = cast(executor_pb2.OpenSessionResponse, await resumed.read())
                 assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
                 assert response.execution_session_id == execution_session_id
-                gap_read = await read_process(executor_b, execution_session_id, after_seq=cursor, wait_ms=100)
-                assert not gap_read.exited
-                assert not gap_read.chunks
+                await output.expect_idle(executor_b)
                 resumed.cancel()
 
             await gateway_service.environment_service.restart(while_stopped=check_environment_a_gap)
@@ -349,9 +319,7 @@ class TestGatewayContinuity:
                 assert during_gap_b.environment_runtime_boot_id == initial_a.environment_runtime_boot_id
                 await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
                 await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
-                gap_read = await read_process(executor_a, execution_session_id, after_seq=cursor, wait_ms=100)
-                assert not gap_read.exited
-                assert not gap_read.chunks
+                await output.expect_idle(executor_a)
 
             old_dispatcher_process = gateway_service.process
             await gateway_service.restart(while_stopped=check_dispatcher_gap)
@@ -359,23 +327,10 @@ class TestGatewayContinuity:
             await dispatcher.ListSessions(session_dispatcher_pb2.ListSessionsRequest(), timeout=5)
             assert not release.exists()
             release.touch()
-            suffix_output = bytearray()
-            post_recovery_reads: list[executor_pb2.ReadProcessResponse] = []
             async with asyncio.timeout(15):
-                while True:
-                    response = await read_process(executor_a, execution_session_id, after_seq=cursor, wait_ms=500)
-                    post_recovery_reads.append(response)
-                    assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                    suffix_output.extend(b"".join(chunk.data for chunk in response.chunks))
-                    cursor = response.next_seq - 1 if response.next_seq else cursor
-                    # Exit can precede the last output frame; drain the closed stream too.
-                    if response.exited and response.closed and not response.chunks:
-                        assert response.exit_code == 0
-                        break
-            assert bytes(suffix_output) == suffix.encode()
-            assert cursor is not None
-            assert cursor > prefix_cursor
-            assert all(chunk.data != prefix.encode() for response in post_recovery_reads for chunk in response.chunks)
+                assert await output.read_to_exit(executor_a) == suffix.encode()
+            assert output.cursor is not None
+            assert output.cursor > prefix_cursor
             assert pid_marker.read_text().splitlines() == process_identity
 
             fresh_process_id = uuid4().hex
@@ -401,31 +356,9 @@ class TestGatewayContinuity:
             )
             assert fresh_start.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
             assert fresh_start.process_id == fresh_process_id
-            fresh_output = bytearray()
-            fresh_cursor: int | None = None
+            fresh = ProcessOutput(scope, execution_session_id, fresh_process_id)
             async with asyncio.timeout(15):
-                while True:
-                    request = executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=execution_session_id,
-                        request_id=uuid4().hex,
-                        process_id=fresh_process_id,
-                        max_bytes=1024,
-                        wait_ms=500,
-                    )
-                    if fresh_cursor is not None:
-                        request.after_seq = fresh_cursor
-                    response = cast(
-                        executor_pb2.ReadProcessResponse,
-                        await executor_a.ReadProcess(request, metadata=metadata, timeout=5),
-                    )
-                    assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                    fresh_output.extend(b"".join(chunk.data for chunk in response.chunks))
-                    fresh_cursor = response.next_seq - 1 if response.next_seq else fresh_cursor
-                    if response.exited and response.closed and not response.chunks:
-                        assert response.exit_code == 0
-                        break
-            assert bytes(fresh_output) == b"fresh"
+                assert await fresh.read_to_exit(executor_a) == b"fresh"
             assert len(fresh_marker.read_text().splitlines()) == 1
             resumed.cancel()
 

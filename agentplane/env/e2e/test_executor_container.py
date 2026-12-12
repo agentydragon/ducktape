@@ -32,6 +32,7 @@ from agentplane.env.runtime.execution.testing.executor_companion import (
     ExecutorCompanionStatus,
     inspect_executor_companion,
 )
+from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
@@ -448,26 +449,9 @@ async def test_process_output_resume_files_and_incarnation_fence(
                 timeout=10,
             )
             assert excess.status.message == "process limit reached"
-        before = bytearray()
-        cursor: int | None = None
+        output = ProcessOutput(scope, session, process, metadata)
         async with asyncio.timeout(10):
-            while bytes(before) != b"first":
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                before.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
+            await output.expect_prefix(client, b"first")
         # Closing the gRPC stream detaches the native session; resume keeps the
         # process identity and output cursor without starting the command again.
         opened.cancel()
@@ -492,29 +476,8 @@ async def test_process_output_resume_files_and_incarnation_fence(
             timeout=10,
         )
         assert written.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        output = bytearray()
         async with asyncio.timeout(10):
-            while True:
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                output.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
-                if read.exited:
-                    assert read.exit_code == 0
-                    break
-        assert output == b"second"
+            assert await output.read_to_exit(client) == b"second"
         authored = tmp_path / "authored.txt"
         authored.write_bytes(b"retained authored file")
         handle = uuid4().hex

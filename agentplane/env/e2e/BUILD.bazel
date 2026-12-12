@@ -307,6 +307,7 @@ runtime_integration_test(
         "//agentplane/env/runtime/execution/companion/control:control_pb2",
         "//agentplane/env/runtime/execution/companion/control:control_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/env/runtime/execution/testing:process_output",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",

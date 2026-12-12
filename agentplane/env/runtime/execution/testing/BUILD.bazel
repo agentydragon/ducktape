@@ -29,3 +29,18 @@ py_library(
         "@rules_python//python/runfiles",
     ],
 )
+
+py_library(
+    name = "process_output",
+    srcs = ["process_output.py"],
+    visibility = [
+        "//agentplane/env/e2e:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
+    ],
+    deps = [
+        "//agentplane/env/runtime/execution:executor_pb2",
+        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
