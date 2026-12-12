@@ -178,9 +178,9 @@ func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subje
 	return nil
 }
 
-// invalidateMergeability fences first observations and in-flight reads whose base may have changed.
-// The saved base is authoritative only while no refresh is running; a retarget may race that read.
-func invalidateMergeability(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
+// invalidateChangedSubjects fences in-flight branch and pull-request reads affected by a GitHub event.
+// A saved PR base is authoritative only while no refresh is running; a retarget may race that read.
+func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
 	for _, subject := range ingest.Subjects {
 		switch {
 		case ingest.Event == string(githubmodel.EventPullRequest) && subject.Kind == "pull_request":
@@ -205,6 +205,13 @@ func invalidateMergeability(ctx context.Context, tx transaction.Tx, ingest Inges
 				}
 			}
 		case subject.Kind == "branch" && (ingest.Event == string(githubmodel.EventPush) || ingest.Event == string(githubmodel.EventCreate) || ingest.Event == string(githubmodel.EventDelete)):
+			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
+			// backoff; periodic repair remains responsible for webhooks that never arrive.
+			if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1, last_success_at = NULL,
+				next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
+				WHERE repository_id = $1 AND kind = 'branch' AND subject_key = $2`, subject.RepositoryID, subject.Key); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE github_subject s
 				SET generation = generation + 1, last_success_at = NULL,
 					next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL

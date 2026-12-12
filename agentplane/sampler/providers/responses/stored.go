@@ -51,7 +51,7 @@ func RestoreRecord(reader content.ContentReader, id content.ContentID) (json.Raw
 	if err := validateStoredItem(payload); err != nil {
 		return nil, err
 	}
-	return payload, nil
+	return slices.Clone(payload), nil
 }
 
 func validateStoredItem(record json.RawMessage) error {
@@ -142,7 +142,7 @@ func storeRequestProfile(
 	}
 	toolIDs := make([]content.ContentID, 0, len(toolRecords))
 	for index, tool := range toolRecords {
-		if _, err := rawObject(tool); err != nil {
+		if err := validateObject(tool); err != nil {
 			return "", fmt.Errorf("request tool %d: %w", index, err)
 		}
 		id, err := writer.PutContent(ContentOpenAITool, tool)
@@ -181,24 +181,25 @@ func RestoreRequest(reader content.ContentReader, profile content.ContentID, rec
 		if err != nil {
 			return nil, fmt.Errorf("restore request tool %d: %w", index, err)
 		}
-		if _, err := rawObject(toolPayload); err != nil {
+		if err := validateObject(toolPayload); err != nil {
 			return nil, fmt.Errorf("decode stored request tool %d: %w", index, err)
 		}
-		tools = append(tools, slices.Clone(toolPayload))
+		tools = append(tools, toolPayload)
 	}
-	input := make([]json.RawMessage, 0, len(records))
+	if records == nil {
+		records = []json.RawMessage{}
+	}
 	for index, record := range records {
-		if _, err := rawObject(record); err != nil {
+		if err := validateObject(record); err != nil {
 			return nil, fmt.Errorf("request input %d: %w", index, err)
 		}
-		input = append(input, slices.Clone(record))
 	}
 	request := Request{
 		Model: stored.Model, Instructions: instructions, Stream: stored.Stream, Store: stored.Store,
 		Include: stored.Include, PromptCacheKey: stored.PromptCacheKey, ClientMetadata: stored.ClientMetadata,
 		Reasoning: stored.Reasoning, ParallelToolCalls: stored.ParallelToolCall,
 	}
-	return json.Marshal(requestWithTools{Request: request, Input: input, Tools: tools})
+	return json.Marshal(requestWithTools{Request: request, Input: records, Tools: tools})
 }
 
 type requestWithTools struct {
@@ -230,22 +231,18 @@ func getPayload(reader content.ContentReader, id content.ContentID, kind content
 	if content.ID != id || content.Kind != kind {
 		return nil, fmt.Errorf("stored content %s has unexpected kind or identity: %w", id, protocol.ErrInvalid)
 	}
-	return slices.Clone(content.Payload), nil
+	return content.Payload, nil
 }
 
-func rawObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
+func validateObject(raw json.RawMessage) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
+		return fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
-		return nil, fmt.Errorf("decode JSON object: %w", err)
+	if err := json.Unmarshal(trimmed, &struct{}{}); err != nil {
+		return fmt.Errorf("decode JSON object: %w", err)
 	}
-	if fields == nil {
-		return nil, fmt.Errorf("expected JSON object: %w", protocol.ErrInvalid)
-	}
-	return fields, nil
+	return nil
 }
 
 // ProjectRecords renders only newly appended records. Earlier outputs establish

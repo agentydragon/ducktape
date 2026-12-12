@@ -44,9 +44,9 @@ func describeMailboxEntry(entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry
 		}}
 	case store.MailboxMessage:
 		described.Content = &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
-			MessageId:      content.ID.String(),
-			Sender:         &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
-			SenderSandbox:  content.SenderSandbox,
+			MessageId:     content.ID.String(),
+			Sender:        &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
+			SenderSandbox: content.SenderSandbox, SenderSandboxUid: content.SenderSandboxUID,
 			IdempotencyKey: content.IdempotencyKey, Body: content.Body, FromSession: content.FromSession,
 		}}
 	default:
@@ -167,7 +167,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
-		SenderSandbox: message.GetSenderSandbox(), IdempotencyKey: message.GetIdempotencyKey(),
+		SenderSandbox: message.GetSenderSandbox(), SenderSandboxUID: message.GetSenderSandboxUid(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, caller)
 }
@@ -179,7 +179,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 // Sandbox it has no grant for.
 func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if message.GetSender() != nil || message.GetSenderSandbox() != "" {
+	if message.GetSender() != nil || message.GetSenderSandbox() != "" || message.GetSenderSandboxUid() != "" {
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
@@ -198,7 +198,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
-		SenderSandbox: owner.Name, IdempotencyKey: message.GetIdempotencyKey(),
+		SenderSandbox: owner.Name, SenderSandboxUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }

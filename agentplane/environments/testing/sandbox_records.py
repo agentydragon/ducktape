@@ -49,7 +49,7 @@ class SandboxRecords:
             }
             version = await connection.fetchval(
                 """INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
-                VALUES ($1, $2, $3, $4::jsonb, nextval('sandbox_record_version')) RETURNING resource_version::text""",
+                VALUES ($1, $2, $3, $4::json, nextval('sandbox_record_version')) RETURNING resource_version::text""",
                 sandbox["metadata"]["uid"],
                 namespace,
                 name,
@@ -143,7 +143,7 @@ async def _locked(connection: asyncpg.Connection, namespace: str, name: str) -> 
 async def _update(connection: asyncpg.Connection, sandbox: dict[str, Any]) -> str:
     """Store `sandbox` over its row under the next resource version and notify the change; return that version."""
     version: str = await connection.fetchval(
-        """UPDATE sandbox_record SET object = $2::jsonb,
+        """UPDATE sandbox_record SET object = $2::json,
             resource_version = GREATEST(nextval('sandbox_record_version'), resource_version + 1)
         WHERE uid = $1 RETURNING resource_version::text""",
         sandbox["metadata"]["uid"],

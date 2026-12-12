@@ -48,7 +48,7 @@ runs the runner as its own process so a crash takes its harnesses with it. No te
 image ([`image.nix`](../images/image.nix)), which carries nixpkgs' harnesses rather than these pinned ones; its header
 says what to run after a bump.
 The App, Sessions and native-contract integration tests reuse these fixtures through
-[`runtime_fixtures.py`](../../app/testing/runtime_fixtures.py) (App), the `pytest_plugins` of
+[`runtime_fixtures.py`](../../testing/runtime_fixtures.py) (App and Runner client), the `pytest_plugins` of
 [`test_gateway_continuity.py`](../../session_dispatcher/test_gateway_continuity.py) (Sessions) and
 [`native_service_fixtures.py`](../../testing/native_service_fixtures.py) (native contracts).
 

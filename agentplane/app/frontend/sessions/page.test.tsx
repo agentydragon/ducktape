@@ -1619,6 +1619,14 @@ function selectedWorksetWatch(previous?: ServedWatch): Promise<ServedWatch> {
   });
 }
 
+it("keeps the draft picker open when History arrives", async () => {
+  const container = await render({ window: null, error: null });
+  await act(async () => button(container, "Drafts").click());
+  expect(button(container, "Drafts").getAttribute("aria-expanded")).toBe("true");
+  await rerender(container, threadState());
+  expect(button(container, "Drafts").getAttribute("aria-expanded")).toBe("true");
+});
+
 it("shows Dispatcher delivery before History materializes and keeps one watch when History arrives", async () => {
   const container = await render({ window: null, error: null });
   const watch = await selectedWorksetWatch();

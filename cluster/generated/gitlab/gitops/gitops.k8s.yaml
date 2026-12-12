@@ -60,7 +60,106 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - cpap-data-gitlab-claude
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cpap-data-gitlab-haku
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cpap-data-gitlab-reader
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cpap-data-gitlab-writer
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - finance-agent-agentplane
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - finance-agent-flux
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - finance-agent-haku
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - gitlab-proof
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - ledger-gitlab-claude
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - ledger-gitlab-haku
     resources:
       - secrets
     verbs:
@@ -129,6 +228,17 @@ metadata:
   name: opentofu-gitlab
   namespace: flux-system
 rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - finance-agent-gitlab-webhook
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
   - apiGroups:
       - ""
     resourceNames:
@@ -628,6 +738,191 @@ spec:
           username = "oauth2"
           password = gitlab_project_access_token.thrive[each.key].token
           repo_url = "https://gitlab.allegedly.works/datasets/thrive-scrape.git"
+        }
+      }
+
+      # Forgejo remains authoritative until the history and consumers move together.
+      resource "gitlab_project" "finance_agent" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. Agentplane and Haku push directly to protected main.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the finance repository private.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
+        name                            = "finance-agent"
+        namespace_id                    = gitlab_user.agentydragon.namespace_id
+        visibility_level                = "private"
+        initialize_with_readme          = false
+        repository_access_level         = "private"
+        merge_requests_access_level     = "private"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "disabled"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      resource "gitlab_branch_protection" "finance_main" {
+        project          = gitlab_project.finance_agent.id
+        branch           = "main"
+        allowed_to_push  = [{ access_level = "developer" }]
+        allowed_to_merge = [{ access_level = "maintainer" }]
+        allow_force_push = false
+      }
+
+      locals {
+        finance_clients = {
+          agentplane = { role = "developer", scope = "write_repository" }
+          haku       = { role = "developer", scope = "write_repository" }
+          flux       = { role = "reporter", scope = "read_repository" }
+        }
+      }
+
+      resource "gitlab_project_access_token" "finance" {
+        for_each = local.finance_clients
+
+        project      = gitlab_project.finance_agent.id
+        name         = "finance-agent-${each.key}"
+        access_level = each.value.role
+        scopes       = [each.value.scope]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+
+        depends_on = [gitlab_branch_protection.finance_main]
+      }
+
+      # Reflect only the read-only credential. Agentplane pulls writer credentials through ESO.
+      resource "kubernetes_secret_v1" "finance" {
+        for_each = gitlab_project_access_token.finance
+
+        metadata {
+          name      = each.value.name
+          namespace = "gitlab"
+          annotations = each.key == "flux" ? {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "ducktape-flux"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "ducktape-flux"
+          } : null
+        }
+
+        data = {
+          username = "oauth2"
+          password = each.value.token
+          repo_url = gitlab_project.finance_agent.http_url_to_repo
+        }
+      }
+
+      resource "random_password" "finance_webhook" {
+        length  = 40
+        special = false
+      }
+
+      resource "kubernetes_secret_v1" "finance_webhook" {
+        metadata {
+          name      = "finance-agent-gitlab-webhook"
+          namespace = "flux-system"
+        }
+
+        data = {
+          token = random_password.finance_webhook.result
+        }
+      }
+
+      resource "gitlab_project_hook" "finance" {
+        project                   = gitlab_project.finance_agent.id
+        url                       = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.finance_webhook.result, "finance-agent", "flux-system"]))}"
+        name                      = "Flux spending policy"
+        token                     = random_password.finance_webhook.result
+        push_events               = true
+        push_events_branch_filter = "main"
+        tag_push_events           = false
+        enable_ssl_verification   = true
+      }
+
+      # Seed both repositories from Forgejo before switching any consumers.
+      resource "gitlab_project" "ledger_and_cpap" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. Both repositories accept direct writes.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the repositories private.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve the original histories.
+        for_each = {
+          ledger    = gitlab_user.agentydragon.namespace_id
+          cpap-data = tonumber(gitlab_group.datasets.id)
+        }
+
+        name                            = each.key
+        namespace_id                    = each.value
+        visibility_level                = "private"
+        initialize_with_readme          = false
+        repository_access_level         = "private"
+        merge_requests_access_level     = "private"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "disabled"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      resource "gitlab_branch_protection" "ledger_and_cpap" {
+        for_each = gitlab_project.ledger_and_cpap
+
+        project          = each.value.id
+        branch           = "main"
+        allowed_to_push  = [{ access_level = each.key == "cpap-data" ? "developer" : "maintainer" }]
+        allowed_to_merge = [{ access_level = "maintainer" }]
+        allow_force_push = false
+      }
+
+      locals {
+        # Defer the parked Ledger exporter's credential. CPAP's dedicated analysis
+        # reader is independent of the Claude and Haku collaborator grants.
+        ledger_and_cpap_clients = {
+          ledger-gitlab-claude    = { project = "ledger", namespaces = "claude-sandbox", write = false }
+          ledger-gitlab-haku      = { project = "ledger", namespaces = "haku-sandbox", write = false }
+          cpap-data-gitlab-claude = { project = "cpap-data", namespaces = "claude-sandbox", write = false }
+          cpap-data-gitlab-haku   = { project = "cpap-data", namespaces = "haku-sandbox", write = false }
+          cpap-data-gitlab-reader = { project = "cpap-data", namespaces = "cpap-sync,claude-sandbox", write = false }
+          cpap-data-gitlab-writer = { project = "cpap-data", namespaces = "cpap-sync", write = true }
+        }
+      }
+
+      resource "gitlab_project_access_token" "ledger_and_cpap" {
+        for_each = local.ledger_and_cpap_clients
+
+        project      = gitlab_project.ledger_and_cpap[each.value.project].id
+        name         = each.key
+        access_level = each.value.write ? "developer" : "reporter"
+        scopes       = [each.value.write ? "write_repository" : "read_repository"]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+
+        depends_on = [gitlab_branch_protection.ledger_and_cpap]
+      }
+
+      # Keep the sync writer in cpap-sync. Only read credentials reach the agent sandboxes.
+      resource "kubernetes_secret_v1" "ledger_and_cpap" {
+        for_each = local.ledger_and_cpap_clients
+
+        metadata {
+          name      = each.key
+          namespace = "gitlab"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = each.value.namespaces
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = each.value.namespaces
+          }
+        }
+
+        data = {
+          username = "oauth2"
+          password = gitlab_project_access_token.ledger_and_cpap[each.key].token
+          repo_url = gitlab_project.ledger_and_cpap[each.value.project].http_url_to_repo
         }
       }
 

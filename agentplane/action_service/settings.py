@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Set
 from typing import ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from agentplane.action_service.catalog import (
     DELEGATED_CALLER_PEER_FIELD_BY_GROUP,
@@ -170,23 +170,6 @@ class Settings(BaseModel):
     )
 
     _serialize_namespaces = field_serializer("caller_service_account_namespaces", return_type=list[str])(sorted)
-
-    @field_validator("action_groups", mode="before")
-    @classmethod
-    def resolve_deployed_executor_kinds(cls, value: object) -> object:
-        """Read the same pinned ConfigMaps as the Go catalog during rollout."""
-        if not isinstance(value, dict):
-            return value
-        groups = value.copy()
-        for key in EXECUTOR_BINDING_BY_GROUP:
-            group = groups.get(key)
-            if not isinstance(group, dict):
-                continue
-            executor = group.get("executor")
-            if isinstance(executor, dict) and executor.get("kind") == "session_delegation":
-                kind = "session_dispatcher" if key == "sessions" else key
-                groups[key] = group | {"executor": executor | {"kind": kind}}
-        return groups
 
     @model_validator(mode="after")
     def action_profiles_are_configured(self) -> Self:

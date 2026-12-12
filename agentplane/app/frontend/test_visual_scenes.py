@@ -157,15 +157,6 @@ async def test_session_thread_setup(view: VisualPage, app: AgentplaneFixture) ->
     await view.capture()
 
 
-@DESKTOP_AND_MOBILE
-async def test_thread_trace_menu(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await view.capture()
-    await view.page.get_by_role("button", name="More", exact=True).click()
-    await expect(view.page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
-    await view.capture(name="thread_trace_menu")
-
-
 async def test_threads(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/")
     await view.page.wait_for_selector(

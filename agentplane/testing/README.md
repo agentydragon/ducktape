@@ -33,7 +33,8 @@ here or in the owning service's `testing/`.
 - [`sandbox_fixtures.py`](sandbox_fixtures.py): `sandbox` fixture, a recorded Sandbox + runner Pod on `api_server`
   (via `sandboxes/testing/kubernetes.py`).
 - [`native_gateway_fixtures.py`](native_gateway_fixtures.py): real Dispatcher + Environments (`gateway_service`),
-  envtest, Sandbox and PostgreSQL fixtures for native contracts (`dispatcher`, `runtime_client`, `control`).
+  envtest, Sandbox and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
+- [`runtime_fixtures.py`](runtime_fixtures.py): production Go Runtime for app and Session Dispatcher tests.
 - [`native_service_fixtures.py`](native_service_fixtures.py): production service composition without the app or an
   in-test cluster: above + Go History Service, History ingress, `start_runtime` (Runtime in a pid1 container).
 - [`scripted_model.py`](scripted_model.py): harness-neutral loopback model; tests script `Text`/`Reasoning`/`ShellCall`
@@ -136,9 +137,7 @@ Only `testing/` packages with importers outside the owning service (checked by i
   (`anthropic_sse.py`, `responses_sse.py`), request models (`requests.py`), test model names (`model.py`), Codex
   `frames.py` and `model_catalog.py`. Wrapped by `scripted_model.py` above.
 - `app/testing/`: [`client.py`](../app/testing/client.py) (Go app HTTP client, used by system tests),
-  [`models.py`](../app/testing/models.py), [`history_reads.py`](../app/testing/history_reads.py),
-  [`gateway_fixtures.py`](../app/testing/gateway_fixtures.py) and
-  [`runtime_fixtures.py`](../app/testing/runtime_fixtures.py) (also used by `session_dispatcher`).
+  [`models.py`](../app/testing/models.py), [`history_reads.py`](../app/testing/history_reads.py).
 - [`action_service/testing/`](../action_service/testing/README.md): Dex-backed OAuth MCP server image for k3s system
   tests.
 - Go:

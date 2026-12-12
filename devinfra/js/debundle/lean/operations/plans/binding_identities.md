@@ -83,5 +83,5 @@ proof that the output preserves those observations.
 
 ## Risks
 
-- Identifier rewriting inside copied callable text reparses the original source (`renamedIdentifiers`, `frontend/print.mjs`). A wrong range is refused by the reparse check, not published.
+- Lean uses resolved identifier spans to rename bindings in copied callable text (`OutputCheck.Original.renderSlice`). The output checker compares the reread callable text with the planned edits before publication.
 - An opaque unit's text changes while the world's code identity does not. The delegation premise (README § opaque units) covers the renamed text only because the binding's spelling is not exposed. The model passes cells by position.

@@ -167,9 +167,9 @@ func policySubject(subject auth.IdentityPrincipal) reader.Identity {
 	return reader.Identity{Name: subject.Identity.Name, UID: types.UID(subject.Identity.UID)}
 }
 
-// decisionSubject is the caller as history records it: by name, without an Identity's UID.
+// decisionSubject is the caller as history records it: the authenticated name and UID.
 func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
-	return decision.Identity{Name: subject.Identity.Name}
+	return decision.Identity{Name: subject.Identity.Name, UID: string(subject.Identity.UID)}
 }
 
 // podUID is the Pod the caller's credential was accepted for; empty for a standing workload, which

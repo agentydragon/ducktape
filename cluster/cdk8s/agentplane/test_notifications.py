@@ -69,6 +69,15 @@ def test_notifications_do_not_mount_service_account_tokens(staging_manifests: li
     assert account["automountServiceAccountToken"] is False
 
 
+def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
+    server = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == notifications.NAME)
+    environment = {item["name"]: item.get("value") for item in server["env"]}
+    assert environment["OTEL_METRICS_EXPORTER"] == "otlp"
+    assert environment["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] == "cumulative"
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"]
+
+
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
     settings = config_map_yaml(staging_manifests, f"{notifications.NAME}-settings", "settings.yaml")
     assert settings["operator_reader_services"] == [APP_URI]
