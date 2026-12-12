@@ -2014,6 +2014,23 @@ lean_proof_test(
     deps = [":corejs_open_call"],
 )
 
+lean_library(
+    name = "corejs_host_dispatch",
+    srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
+    module_system = True,
+    deps = [":corejs_open_call"],
+)
+
+lean_proof_test(
+    name = "corejs_host_dispatch_axioms_test",
+    modules = ["EsmSplit.CoreJS.HostDispatch"],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OpenCall.invoke_host",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.hostDispatch",
+    ],
+    deps = [":corejs_host_dispatch"],
+)
+
 lean_proof_test(
     name = "hoisted_function_link_axioms_test",
     allow_empty = True,
