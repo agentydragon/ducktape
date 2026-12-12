@@ -220,8 +220,9 @@ maintenance branch, name it `release/<component>/<release-line>`, for example
 
 [Pruning](../../.github/workflows/prune-releases.yml) runs daily. It deletes
 non-draft, non-prerelease releases whose GitHub `published_at` is over 30 days old,
-except pinned releases and the release with the newest source commit date per
-component. Deletion removes the Git tag as well as the GitHub release. Only
+except releases pinned by any devel commit's `nix/artifact-pins.json` and the
+release with the newest source commit date per component. Old commits therefore
+stay buildable, including Ducktape commits that `gaffer-private` workflows pin. Deletion removes the Git tag as well as the GitHub release. Only
 `release/<component>/sha256-<hash>` tags are managed; historical flat tags are
 left in place.
 

@@ -1,11 +1,13 @@
 """Tests for the daily release prune."""
 
+import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest_bazel
 
 from devinfra.ci.artifacts import Pin, Sources
-from devinfra.ci.prune_releases import Release, pinned_tags, releases_to_delete
+from devinfra.ci.prune_releases import Release, historical_pin_sources, pinned_tags, releases_to_delete
 
 NOW = datetime(2026, 8, 6, tzinfo=UTC)
 CUTOFF = NOW - timedelta(days=30)
@@ -33,6 +35,24 @@ def test_pinned_tags_reads_our_download_urls_and_ignores_foreign_ones():
         }
     )
     assert pinned_tags(sources) == {"release/example/sha256-b4d67e3a82d8", "release/skill-example/sha256-cccccccccccc"}
+
+
+def test_historical_pin_sources_include_superseded_pins(tmp_path: Path):
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", tmp_path, *args], check=True, capture_output=True)
+
+    git("init", "--quiet")
+    pins_path = tmp_path / "artifact-pins.json"
+    for tag in ["release%2Fexample%2Fsha256-aaaaaaaaaaaa", "release%2Fexample%2Fsha256-bbbbbbbbbbbb"]:
+        url = f"https://github.com/agentydragon/ducktape/releases/download/{tag}/example.whl"
+        pins_path.write_text(Sources(pins={"example": Pin(url=url, sha256="x")}).model_dump_json())
+        git("add", pins_path.name)
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", tag)
+
+    assert set().union(*map(pinned_tags, historical_pin_sources(pins_path))) == {
+        "release/example/sha256-aaaaaaaaaaaa",
+        "release/example/sha256-bbbbbbbbbbbb",
+    }
 
 
 def test_deletes_only_stale_releases():

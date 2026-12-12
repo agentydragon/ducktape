@@ -13,6 +13,7 @@ Expects: GH_TOKEN env var.
 """
 
 import os
+import subprocess
 import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -41,10 +42,32 @@ class Release(BaseModel, frozen=True):
     published_at: datetime | None = Field(description="When the release became public, if known")
 
 
-def pinned_tags(sources: Sources) -> set[str]:
-    """Managed tags that nix/artifact-pins.json currently fetches from.
+def historical_pin_sources(pins_path: Path) -> list[Sources]:
+    """Every committed version of the pins file in HEAD's history.
 
-    Deleting one of these 404s the nix build, so they are protected regardless of age.
+    An old commit stays buildable only while the releases it pins exist. Gaffer's
+    workflows pin a Ducktape commit and run `nix develop` on it.
+    """
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=pins_path.parent, capture_output=True, text=True, check=True).stdout
+
+    raw = git("log", "--format=", "--raw", "--no-abbrev", "HEAD", "--", pins_path.name)
+    # `--raw` lines: `:<old mode> <new mode> <old blob> <new blob> <status>\t<path>`;
+    # a deletion's new blob is all zeros.
+    blobs = {blob for line in raw.splitlines() if set(blob := line.split()[3]) != {"0"}}
+    # A blobless clone would fetch each of the ~1500 blobs in its own round trip
+    # (minutes); one fetch of all of them takes seconds.
+    if git("config", "--type=bool", "--default=false", "remote.origin.promisor").strip() == "true":
+        git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", *sorted(blobs))
+    return [Sources.model_validate_json(git("cat-file", "blob", blob)) for blob in sorted(blobs)]
+
+
+def pinned_tags(sources: Sources) -> set[str]:
+    """Managed tags that one version of nix/artifact-pins.json fetches from.
+
+    Deleting one of these 404s the nix build of every commit carrying that version, so
+    they are protected regardless of age.
     """
     prefix = f"{RELEASE_DOWNLOAD_BASE}/"
     tags = set()
@@ -62,7 +85,7 @@ def releases_to_delete(releases: list[Release], *, pinned: set[str], cutoff: dat
 
     Two protections, both load-bearing:
 
-    - **Pinned tags**, because nix fetches them by URL.
+    - **Tags pinned by any devel commit**, because nix fetches them by URL.
     - **The release with the newest source commit date for each package**, matching
       the ordering in sync_pins. A late publication of an older commit should
       not displace the release for a newer source revision.
@@ -100,7 +123,7 @@ def main() -> None:
         for tag, release in published.items()
         if tag_package(tag) is not None
     ]
-    pinned = pinned_tags(Sources.model_validate_json(sources_path().read_text()))
+    pinned = set().union(*map(pinned_tags, historical_pin_sources(sources_path())))
     stale = releases_to_delete(releases, pinned=pinned, cutoff=datetime.now(UTC) - timedelta(days=RETENTION_DAYS))
 
     by_package: dict[str, int] = defaultdict(int)
