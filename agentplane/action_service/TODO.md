@@ -8,7 +8,7 @@ After the Action Service image with per-service executors rolls out, switch the 
 settings writer to emit `environments`, `session_dispatcher` and `history`. Verify that
 every consumer and rollback image can read those settings before changing the ConfigMap.
 Once all deployed settings use the new kinds, remove the legacy `session_delegation`
-case from the Go catalog reader. The public discovery enum is a separate API contract.
+case from the Go and Python settings readers. The public discovery enum is a separate API contract.
 
 ## Provider metadata in historical Action views
 
