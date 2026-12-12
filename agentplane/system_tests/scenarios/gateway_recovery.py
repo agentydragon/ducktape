@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 import grpc
@@ -348,7 +348,7 @@ async def _stopped_runtime_proxy_process(
     """Stop the exact Runtime proxy until its Pod is terminating, then kill it without graceful cleanup."""
     metadata = pod["metadata"]
     assert isinstance(metadata, dict)
-    current = json.loads(await cluster.kubectl("get", "pod", metadata["name"], "-o", "json"))
+    current = await cluster.get_object("pod", metadata["name"])
     assert current["metadata"]["uid"] == metadata["uid"], current["metadata"]
     (container,) = [status for status in current["status"]["containerStatuses"] if status["name"] == "environments"]
     container_id = container["containerID"].removeprefix("containerd://")
@@ -364,34 +364,54 @@ async def _stopped_runtime_proxy_process(
         yield
 
 
-async def _roll_runtime_proxy_for_session(
-    cluster: Cluster,
-    deployed: CentralStack,
-    *,
-    failed_resume_after: tuple[str, int, str] | None = None,
-    kill_native_server: bool = False,
-    abrupt: bool = False,
-    crictl_command: tuple[str, ...] | None = None,
-    wait_for_read_failure: CodexModel | None = None,
-) -> tuple[float, str, str, tuple[str, str, str] | None, tuple[ModelRequest[ResponsesRequest], str, str] | None]:
-    """Replace only the disposable k3s Runtime proxy, proving an actual service outage."""
-    old_pods = json.loads(
-        await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=environments", "-o", "json")
+async def _verify_failed_resume_during_outage(
+    deployed: CentralStack, session_id: str, after_cursor: int, read_call_id: str
+) -> None:
+    failed_resume_cursor = await _wait_for_failed_proxy_resume(deployed, session_id, after_cursor, read_call_id)
+    folded_through = await _wait_for_active_history_through(deployed, session_id, failed_resume_cursor)
+    (undeclared_outputs_dir() / f"central-sampler-proxy-outage-{read_call_id}.json").write_text(
+        json.dumps(
+            {
+                "session_id": session_id,
+                "failed_resume_cursor": failed_resume_cursor,
+                "history_folded_through_while_proxy_down": folded_through,
+                "proxy_ready_endpoints": 0,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
+async def _current_pods(cluster: Cluster, component: str) -> list[dict[str, Any]]:
+    pods = json.loads(await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={component}", "-o", "json"))[
+        "items"
+    ]
+    return [pod for pod in pods if not pod["metadata"].get("deletionTimestamp")]
+
+
+async def _service_endpoints(cluster: Cluster, service: str) -> list[dict[str, Any]]:
+    slices = json.loads(
+        await cluster.kubectl("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
     )["items"]
-    (old_pod,) = [pod for pod in old_pods if not pod["metadata"].get("deletionTimestamp")]
+    return [endpoint for item in slices for endpoint in item.get("endpoints") or []]
+
+
+@asynccontextmanager
+async def _runtime_proxy_outage(
+    cluster: Cluster, *, crash_with: tuple[str, ...] | None = None
+) -> AsyncIterator[dict[str, str | float]]:
+    """Keep the disposable k3s proxy down inside the block. Complete its diagnostic fields on recovery."""
+    (old_pod,) = await _current_pods(cluster, "environments")
     old_uid = old_pod["metadata"]["uid"]
-    killed_native: tuple[str, str, str] | None = None
-    read_failure = None
-    if abrupt:
-        assert crictl_command is not None
+    diagnostics: dict[str, str | float] = {"old_gateway_uid": old_uid}
     try:
-        if abrupt:
-            assert crictl_command is not None
+        if crash_with is not None:
             (undeclared_outputs_dir() / "runtime-proxy-crash-before.json").write_text(
                 json.dumps(old_pod, indent=2) + "\n"
             )
             # SIGSTOP prevents cleanup while deletion removes this Pod from kubelet's desired set.
-            async with _stopped_runtime_proxy_process(cluster, old_pod, crictl_command):
+            async with _stopped_runtime_proxy_process(cluster, old_pod, crash_with):
                 await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
                 await cluster.kubectl(
                     "wait",
@@ -399,83 +419,34 @@ async def _roll_runtime_proxy_for_session(
                     "--for=jsonpath={.metadata.deletionTimestamp}",
                     "--timeout=15s",
                 )
-                terminating_pod = json.loads(
-                    await cluster.kubectl("get", "pod", old_pod["metadata"]["name"], "-o", "json")
-                )
+                terminating_pod = await cluster.get_object("pod", old_pod["metadata"]["name"])
                 (undeclared_outputs_dir() / "runtime-proxy-crash-terminating.json").write_text(
                     json.dumps(terminating_pod, indent=2) + "\n"
                 )
         else:
             await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
         await cluster.kubectl("wait", f"pod/{old_pod['metadata']['name']}", "--for=delete", "--timeout=45s")
-        proxy_slices = json.loads(
-            await cluster.kubectl(
-                "get", "endpointslices", "-l", "kubernetes.io/service-name=environments", "-o", "json"
-            )
-        )["items"]
-        assert not any(
-            endpoint.get("conditions", {}).get("ready", True)
-            for item in proxy_slices
-            for endpoint in item.get("endpoints") or []
-        ), "Runtime proxy Service retained a ready endpoint after its only Pod was deleted"
+        # A missing readiness flag cannot prove that routing stopped.
+        endpoints = await _service_endpoints(cluster, "environments")
+        assert not any(endpoint.get("conditions", {}).get("ready", True) for endpoint in endpoints), (
+            "Runtime proxy Service retained a ready endpoint after its only Pod was deleted"
+        )
         unavailable_started = asyncio.get_running_loop().time()
-        if failed_resume_after is not None:
-            session_id, _, read_call_id = failed_resume_after
-            failed_resume_cursor = await _wait_for_failed_proxy_resume(deployed, *failed_resume_after)
-            folded_through = await _wait_for_active_history_through(deployed, session_id, failed_resume_cursor)
-            (undeclared_outputs_dir() / f"central-sampler-proxy-outage-{read_call_id}.json").write_text(
-                json.dumps(
-                    {
-                        "session_id": session_id,
-                        "failed_resume_cursor": failed_resume_cursor,
-                        "history_folded_through_while_proxy_down": folded_through,
-                        "proxy_ready_endpoints": 0,
-                    },
-                    indent=2,
-                )
-                + "\n"
-            )
-        if kill_native_server:
-            executor_pod, executor_pod_uid = await _sandbox_executor_pod(cluster, deployed.sandbox)
-            old_process = await _exec_server_process(cluster, executor_pod, "kill")
-            killed_native = (executor_pod, executor_pod_uid, old_process)
-        if wait_for_read_failure is not None:
-            assert failed_resume_after is not None
-            session_id, initial_cursor, read_call_id = failed_resume_after
-            request = await asyncio.wait_for(wait_for_read_failure.request(), timeout=45)
-            request, read_text, visible, _ = await follow_code_mode_cell(
-                wait_for_read_failure, request, read_call_id, timeout_s=180
-            )
-            read_failure = request, read_text, visible
-            assert "Script failed" in read_failure[1], read_failure[1]
-            result_cursor = await _wait_for_cell_result_in_history(deployed, session_id, initial_cursor, read_call_id)
-            await _wait_for_active_history_through(deployed, session_id, result_cursor)
+        yield diagnostics
     finally:
         await cluster.kubectl("scale", "deployment/environments", "--replicas=1")
-        await cluster.kubectl("rollout", "status", "deployment/environments", "--timeout=120s")
-    new_pods = json.loads(
-        await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=environments", "-o", "json")
-    )["items"]
-    (new_pod,) = [pod for pod in new_pods if not pod["metadata"].get("deletionTimestamp")]
+        await cluster.wait_for_rollout("deployment/environments")
+    (new_pod,) = await _current_pods(cluster, "environments")
     new_uid = new_pod["metadata"]["uid"]
     assert new_uid != old_uid
     async with asyncio.timeout(45):
         while True:
-            slices = json.loads(
-                await cluster.kubectl(
-                    "get", "endpointslices", "-l", "kubernetes.io/service-name=environments", "-o", "json"
-                )
-            )["items"]
-            if any(
-                endpoint.get("conditions", {}).get("ready")
-                and new_pod["status"]["podIP"] in endpoint.get("addresses", [])
-                for item in slices
-                for endpoint in item.get("endpoints") or []
-            ):
-                outage_seconds = asyncio.get_running_loop().time() - unavailable_started
-                break
+            ready = await _service_endpoint_addresses(cluster, "environments", condition="ready")
+            if new_pod["status"]["podIP"] in ready:
+                diagnostics["outage_seconds"] = asyncio.get_running_loop().time() - unavailable_started
+                diagnostics["new_gateway_uid"] = new_uid
+                return
             await asyncio.sleep(0.2)
-    return (outage_seconds, old_uid, new_uid, killed_native, read_failure)
 
 
 async def _send_single_exec_cell(request: ModelRequest[ResponsesRequest], *, call_id: str, source: str) -> None:
@@ -586,17 +557,8 @@ async def gateway_roll_keeps_live_central_read_and_turn(
             source=_gateway_process_read_cell(process_handle="gateway-roll-handle", expected_output="finished\n"),
         )
         read_intent = await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id)
-        (
-            outage_seconds,
-            old_gateway_uid,
-            new_gateway_uid,
-            killed_native,
-            read_failure,
-        ) = await _roll_runtime_proxy_for_session(
-            cluster, deployed, failed_resume_after=(session_id, cursor, "read-live-process")
-        )
-        assert killed_native is None
-        assert read_failure is None
+        async with _runtime_proxy_outage(cluster) as outage:
+            await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-live-process")
 
         async def release_after_resume() -> None:
             await _wait_for_native_session(
@@ -647,12 +609,10 @@ async def gateway_roll_keeps_live_central_read_and_turn(
                     "session_id": session_id,
                     "first_command_id": first_command,
                     "second_command_id": second_command,
-                    "old_gateway_uid": old_gateway_uid,
-                    "new_gateway_uid": new_gateway_uid,
+                    **outage,
                     "original_process_id": process_id,
                     "original_native_session_id": native_session_id,
                     "in_flight_read_intent": read_intent,
-                    "outage_seconds": outage_seconds,
                     "read_output": read_text,
                     "marker_output": marker_text,
                 },
@@ -665,13 +625,9 @@ async def gateway_roll_keeps_live_central_read_and_turn(
 async def _service_endpoint_addresses(
     cluster: Cluster, service: str, *, condition: Literal["ready", "serving"]
 ) -> set[str]:
-    slices = json.loads(
-        await cluster.kubectl("get", "endpointslices", "-l", f"kubernetes.io/service-name={service}", "-o", "json")
-    )["items"]
     return {
         address
-        for item in slices
-        for endpoint in item.get("endpoints") or []
+        for endpoint in await _service_endpoints(cluster, service)
         if (endpoint.get("conditions") or {}).get(condition) is True
         for address in endpoint.get("addresses") or []
     }
@@ -691,14 +647,10 @@ async def _wait_for_service_ready_endpoints(cluster: Cluster, service: str, *, a
 
 
 async def _ready_pod_uids(cluster: Cluster, component: str) -> set[str]:
-    pods = json.loads(await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={component}", "-o", "json"))[
-        "items"
-    ]
     ready = [
         pod
-        for pod in pods
-        if not pod["metadata"].get("deletionTimestamp")
-        and any(
+        for pod in await _current_pods(cluster, component)
+        if any(
             condition.get("type") == "Ready" and condition.get("status") == "True"
             for condition in pod.get("status", {}).get("conditions", [])
         )
@@ -724,7 +676,7 @@ async def _check_deployed_history_endpoint_recovery(cluster: Cluster, deployed: 
     component_pods = {
         component: await _ready_pod_uids(cluster, component) for component in ("app", "central-sampler", "sessions")
     }
-    history_deployment = json.loads(await cluster.kubectl("get", "deployment", "history-service", "-o", "json"))
+    history_deployment = await cluster.get_object("deployment", "history-service")
     history_replicas = int(history_deployment["spec"].get("replicas", 1))
     assert history_replicas > 0, history_deployment
     try:
@@ -739,7 +691,7 @@ async def _check_deployed_history_endpoint_recovery(cluster: Cluster, deployed: 
         await _assert_central_components_unchanged(cluster, deployed, component_pods)
     finally:
         await cluster.kubectl("scale", "deployment/history-service", f"--replicas={history_replicas}")
-        await cluster.kubectl("rollout", "status", "deployment/history-service", "--timeout=120s")
+        await cluster.wait_for_rollout("deployment/history-service")
 
     await _wait_for_service_ready_endpoints(cluster, "history-service", available=True)
     async with asyncio.timeout(15):
@@ -772,7 +724,7 @@ async def deployed_history_endpoint_recovers_after_roll(
 
 
 async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:
-    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    deployment = await cluster.get_object("deployment", "actions")
     (actions,) = [
         container
         for container in deployment["spec"]["template"]["spec"]["containers"]
@@ -824,15 +776,8 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
             source=_gateway_process_read_cell(process_handle="gateway-crash-handle"),
         )
         await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-crash-process")
-        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_session(
-            cluster,
-            deployed,
-            failed_resume_after=(session_id, cursor, "read-crash-process"),
-            abrupt=True,
-            crictl_command=crictl_command,
-        )
-        assert killed_native is None
-        assert read_failure is None
+        async with _runtime_proxy_outage(cluster, crash_with=crictl_command):
+            await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-crash-process")
         request = await asyncio.wait_for(model.request(), timeout=45)
         request, read_text, visible, _ = await follow_code_mode_cell(
             model, request, "read-crash-process", timeout_s=140
@@ -924,16 +869,15 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             source=_gateway_process_read_cell(process_handle="gateway-budget-handle"),
         )
         await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-budget-process")
-        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_session(
-            cluster,
-            deployed,
-            failed_resume_after=(session_id, cursor, "read-budget-process"),
-            wait_for_read_failure=model,
-        )
-        assert killed_native is None
-        assert read_failure is not None
-        request, read_text, visible = read_failure
-        assert "Script failed" in read_text, read_text
+        async with _runtime_proxy_outage(cluster):
+            await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-budget-process")
+            request = await asyncio.wait_for(model.request(), timeout=45)
+            request, read_text, visible, _ = await follow_code_mode_cell(
+                model, request, "read-budget-process", timeout_s=180
+            )
+            assert "Script failed" in read_text, read_text
+            probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
+            await _wait_for_active_history_through(deployed, session_id, probe_cursor)
         assert "executor session resume retry budget exhausted" in visible, visible
         assert "remote effect outcome is unknown" in visible, visible
         assert "mutation was not replayed" in visible, visible
@@ -946,7 +890,6 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             # Follow this exact cell until it settles, including after it yields.
             return await follow_code_mode_cell(model, request, call_id, timeout_s=140)
 
-        probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
         request, _, probe_visible, probe_output = await read_marker(request, "probe-budget-session")
         probe_text = "\n".join(probe_output.blocks)
         if probe_text.startswith("Script failed\n") and "executor session resume retry budget exhausted" in probe_text:
@@ -1042,21 +985,10 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
         read_intent = await _wait_for_executor_dispatch_after(
             deployed, session_id, cursor, process_id, "read-expiring-process"
         )
-        (
-            outage_seconds,
-            old_gateway_uid,
-            new_gateway_uid,
-            killed_native,
-            read_failure,
-        ) = await _roll_runtime_proxy_for_session(
-            cluster,
-            deployed,
-            failed_resume_after=(session_id, cursor, "read-expiring-process"),
-            kill_native_server=True,
-        )
-        assert killed_native is not None
-        assert read_failure is None
-        executor_pod, executor_pod_uid, old_exec_server = killed_native
+        async with _runtime_proxy_outage(cluster) as outage:
+            await _verify_failed_resume_during_outage(deployed, session_id, cursor, "read-expiring-process")
+            executor_pod, executor_pod_uid = await _sandbox_executor_pod(cluster, deployed.sandbox)
+            old_exec_server = await _exec_server_process(cluster, executor_pod, "kill")
         request = await asyncio.wait_for(model.request(), timeout=45)
         request, read_text, visible, _ = await follow_code_mode_cell(
             model, request, "read-expiring-process", timeout_s=140
@@ -1106,9 +1038,7 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
             json.dumps(
                 {
                     "session_id": session_id,
-                    "old_gateway_uid": old_gateway_uid,
-                    "new_gateway_uid": new_gateway_uid,
-                    "outage_seconds": outage_seconds,
+                    **outage,
                     "executor_pod_uid": executor_pod_uid,
                     "original_process_id": process_id,
                     "original_native_session_id": original_native_session_id,
