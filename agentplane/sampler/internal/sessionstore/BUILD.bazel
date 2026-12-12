@@ -94,6 +94,7 @@ go_test(
         "integration_test.go",
         "integration_testmain_test.go",
         "lifecycle_integration_test.go",
+        "live_event_block_test.go",
         "native_context_test.go",
         "provider_attempt_snapshot_test.go",
         "provider_attempt_test.go",
