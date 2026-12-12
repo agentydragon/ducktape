@@ -68,10 +68,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	ca := transporttesting.NewCA(t)
 	upstream, upstreamExchanges := newOIDCUpstream(t)
 
-	policyDB := integrationDatabase.Clone(t)
-	policy := policyservice.NewAPIOnly(t, policyDB, externalPolicyNamespace,
-		[]string{peertls.ActionsURI, peertls.MCPEdgeURI},
-		map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+	policy := externalPolicy(t, ca)
 	identity := policy.CreateIdentityAndWait(t, "external-mcp-caller-"+uuid.NewString())
 	policy.SeedDatabasePolicySet(t, "remote-echo", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 		Type: "action_auto_approve",
@@ -82,20 +79,18 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	policy.GrantIdentityPolicy(t, identity, "remote-echo")
 
 	remote, remoteCalls := echoMCPServer(t)
-	actionDB := integrationDatabase.Clone(t)
-	actions := startActionsBinary(t, ca, policy.PeerFor(peertls.ActionsURI), actionDB, remote.URL, nil)
-	actionReaders := dialSVID(t, actions.address, ca, peertls.NotificationsURI, peertls.ActionsURI)
-	defer actionReaders.Close()
-	reader := actionpb.NewActionServiceClient(actionReaders)
-	waitActionGroupAvailable(t, actions, reader, "remote", "echo")
-
-	edgeDB := integrationDatabase.Clone(t)
-	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
-		t.Fatal(err)
-	}
-	edgeURL, rpcAddress, stopEdge := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actions.address, upstream)
-	defer stopEdge()
-	session, connectionClient, operatorToken := connectExternal(t, ca, edgeURL, rpcAddress, upstream, identity)
+	actions := startActionsBinary(t, ca, policy, "remote", "echo", func(settings map[string]any, _ peertls.Config) {
+		settings["action_groups"] = map[string]any{
+			"remote": map[string]any{
+				"title": "Remote MCP", "description": "A local remote tool fixture", "direct_tools": []string{"echo"},
+				"executor": map[string]any{
+					"kind": "mcp", "description": "A local remote MCP server",
+					"config": map[string]any{"transport": "streamable-http", "url": remote.URL, "auth": "none"},
+				},
+			},
+		}
+	})
+	session, connectionClient, operatorToken := connectExternal(t, ca, policy, actions.address, upstream, identity)
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
 	defer cancel()
 
@@ -169,7 +164,7 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	if connectionID == "" || grantID == "" {
 		t.Fatalf("no active Connection grant bound to %+v: %v", identity, connectionList.GetConnections())
 	}
-	stored, err := reader.GetActionRequest(ctx, &actionpb.GetActionRequestRequest{RequestId: requestID})
+	stored, err := actions.reader.GetActionRequest(ctx, &actionpb.GetActionRequestRequest{RequestId: requestID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,8 +179,21 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	}
 }
 
-func connectExternal(t *testing.T, ca *transporttesting.CA, edgeURL, rpcAddress string, upstream *oidcUpstream, identity auth.Identity) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
+func externalPolicy(t *testing.T, ca *transporttesting.CA) *policyservice.Fixture {
 	t.Helper()
+	return policyservice.NewAPIOnly(t, integrationDatabase.Clone(t), externalPolicyNamespace,
+		[]string{peertls.ActionsURI, peertls.MCPEdgeURI}, map[string]string{peertls.MCPEdgeURI: "connection"}, ca)
+}
+
+func connectExternal(t *testing.T, ca *transporttesting.CA, policy *policyservice.Fixture, actionAddress string,
+	upstream *oidcUpstream, identity auth.Identity,
+) (*mcp.ClientSession, connection_servicepb.ConnectionServiceClient, string) {
+	t.Helper()
+	edgeDB := integrationDatabase.Clone(t)
+	if err := migrate.Run(t.Context(), edgeDB, edgemigrations.Up); err != nil {
+		t.Fatal(err)
+	}
+	edgeURL, rpcAddress := startEdge(t, ca, policy.PeerFor(peertls.MCPEdgeURI), edgeDB, actionAddress, upstream)
 	appConn := dialSVID(t, rpcAddress, ca, peertls.AppURI, peertls.MCPEdgeURI)
 	connectionClient := connection_servicepb.NewConnectionServiceClient(appConn)
 	operatorToken, err := upstream.token(operatorSubject, operatorAudience, operatorAudience)
@@ -351,6 +359,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 type runningActions struct {
+	reader  actionpb.ActionServiceClient
 	address string
 	done    chan error
 	output  *lockedBuffer
@@ -376,7 +385,8 @@ func (b *lockedBuffer) String() string {
 }
 
 func startActionsBinary(
-	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, remoteURL string, configure func(map[string]any, peertls.Config),
+	t *testing.T, ca *transporttesting.CA, policy *policyservice.Fixture, group, action string,
+	configure func(map[string]any, peertls.Config),
 ) *runningActions {
 	t.Helper()
 	binary, err := runfiles.Rlocation(actionsBinaryRlocation)
@@ -394,6 +404,7 @@ func startActionsBinary(
 	}
 	defer file.Close()
 	serving := ca.Issue(t, peertls.ActionsURI)
+	policyPeer := policy.PeerFor(peertls.ActionsURI)
 	settingsMap := map[string]any{
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.NotificationsURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
@@ -411,19 +422,8 @@ func startActionsBinary(
 				"client_uri": policyPeer.TLS.ClientURI,
 			},
 		},
-		"action_groups": map[string]any{
-			"remote": map[string]any{
-				"title": "Remote MCP", "description": "A local remote tool fixture", "direct_tools": []string{"echo"},
-				"executor": map[string]any{
-					"kind": "mcp", "description": "A local remote MCP server",
-					"config": map[string]any{"transport": "streamable-http", "url": remoteURL, "auth": "none"},
-				},
-			},
-		},
 	}
-	if configure != nil {
-		configure(settingsMap, serving)
-	}
+	configure(settingsMap, serving)
 	settings, err := yaml.Marshal(settingsMap)
 	if err != nil {
 		t.Fatal(err)
@@ -439,7 +439,7 @@ func startActionsBinary(
 	command.Env = append(
 		command.Env,
 		"AGENTPLANE_ACTIONS_CONFIG_FILE="+configPath,
-		"AGENTPLANE_ACTIONS_DATABASE_URL="+databaseURL,
+		"AGENTPLANE_ACTIONS_DATABASE_URL="+integrationDatabase.Clone(t),
 	)
 	output := &lockedBuffer{}
 	command.Stdout, command.Stderr = output, output
@@ -461,6 +461,13 @@ func startActionsBinary(
 			<-process.done
 		}
 	})
+	process.reader = actionpb.NewActionServiceClient(dialSVID(t, process.address, ca, peertls.NotificationsURI, peertls.ActionsURI))
+	waitActionGroupAvailable(t, process, group, action)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(process.outputText())
+		}
+	})
 	return process
 }
 
@@ -477,7 +484,7 @@ func withoutEnvironment(environment []string, keys ...string) []string {
 }
 
 func waitActionGroupAvailable(
-	t *testing.T, process *runningActions, reader actionpb.ActionServiceClient, groupName, actionName string,
+	t *testing.T, process *runningActions, groupName, actionName string,
 ) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), callTimeout)
@@ -485,7 +492,7 @@ func waitActionGroupAvailable(
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		listed, err := reader.ListActionGroups(ctx, &actionpb.ListActionGroupsRequest{})
+		listed, err := process.reader.ListActionGroups(ctx, &actionpb.ListActionGroupsRequest{})
 		if err == nil {
 			for _, group := range listed.GetActionGroups() {
 				if group.GetKey() != groupName || !group.GetAvailable() {
@@ -526,7 +533,7 @@ func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, 
 func startEdge(
 	t *testing.T, ca *transporttesting.CA, policyPeer identitycache.Peer, databaseURL, actionAddress string,
 	upstream *oidcUpstream,
-) (string, string, func()) {
+) (string, string) {
 	t.Helper()
 	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -591,7 +598,7 @@ func startEdge(
 		done <- serve(ctx, c, grpcListener, httpListener)
 		close(done)
 	}()
-	stop := func() {
+	t.Cleanup(func() {
 		cancel()
 		select {
 		case <-done:
@@ -600,10 +607,9 @@ func startEdge(
 		}
 		_ = grpcListener.Close()
 		_ = httpListener.Close()
-	}
-	t.Cleanup(stop)
+	})
 	awaitHTTPReady(t, edgeURL+"/readyz", done)
-	return edgeURL, grpcListener.Addr().String(), stop
+	return edgeURL, grpcListener.Addr().String()
 }
 
 func awaitHTTPReady(t *testing.T, readyURL string, done <-chan error) {
@@ -747,6 +753,29 @@ func actionListed(page map[string]any, group, name string) bool {
 		}
 	}
 	return false
+}
+
+// Both inventory scenarios grant one rule. The profile test also needs its specific authority.
+func waitForAutoApproval(t *testing.T, ctx context.Context, session *mcp.ClientSession, profile string) {
+	t.Helper()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		view := callToolJSON(t, session, "get_action_policy", map[string]any{"include_fields": []string{"synced", "auto_approve_if"}})
+		rules, _ := view["auto_approve_if"].([]any)
+		if view["synced"] == true && len(rules) == 1 {
+			entry, _ := rules[0].(map[string]any)
+			rule, _ := entry["policy"].(map[string]any)
+			if profile == "" || rule["execution_profile_id"] == profile {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("auto-approval policy (profile %q) was not ready: %v", profile, view)
+		case <-ticker.C:
+		}
+	}
 }
 
 func callToolJSON(t *testing.T, session *mcp.ClientSession, name string, arguments map[string]any) map[string]any {
