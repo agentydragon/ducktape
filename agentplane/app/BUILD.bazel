@@ -5,7 +5,7 @@ load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//agentplane/env/e2e/testing:exec_properties.bzl", "NATIVE_RUNNER_DOCKER_ENV", "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
@@ -212,7 +212,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_bridge",
     size = "large",
     srcs = ["test_bridge.py"],
@@ -225,12 +225,8 @@ py_test(
         "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
     ],
     data = ["//agentplane/native:pinned_clis"],  # keep
-    env = NATIVE_RUNNER_DOCKER_ENV |
-          {
-              "OTEL_SDK_DISABLED": "true",
-          },
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
-    requires_docker = True,
+    env = {"OTEL_SDK_DISABLED": "true"},
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
     # slowest action about a third against two, for about a quarter more test CPU.
     shard_count = 4,
@@ -533,14 +529,11 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_history_gateway",
     size = "medium",
     srcs = ["test_history_gateway.py"],
     data = ["//agentplane/native:pinned_clis"],  # keep
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -616,14 +609,13 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_thread_routes",
     size = "medium",
     srcs = ["test_thread_routes.py"],
     data = ["//agentplane/native:pinned_clis"],  # keep
-    env = NATIVE_RUNNER_DOCKER_ENV | {"OTEL_SDK_DISABLED": "true"},
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
-    requires_docker = True,
+    env = {"OTEL_SDK_DISABLED": "true"},
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",

@@ -3,7 +3,7 @@
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:exclude test_live_provider.py
 # gazelle:exclude test_live_anthropic_provider.py
-load("//agentplane/env/e2e/testing:exec_properties.bzl", "NATIVE_RUNNER_DOCKER_ENV", "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//openai_utils/testing:testing.bzl", "live_openai_py_test")
 
@@ -200,7 +200,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_gateway_integration",
     size = "medium",
     srcs = ["test_gateway_integration.py"],
@@ -209,9 +209,6 @@ py_test(
         "//agentplane/cli/cmd:agentplane",
         "//agentplane/egress/sidecar:egress-sidecar",
     ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
     deps = [
         ":parent_actions_fixture",
         ":testing",
