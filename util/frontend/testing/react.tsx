@@ -16,8 +16,8 @@ const mounted = new Set<Mounted>();
 /** Mounts `node` in a new container on `document.body`, under a test-mode `MantineProvider`. */
 export async function mountWithMantine(node: ReactNode): Promise<Mounted> {
   const container = document.createElement("div");
-  document.body.append(container);
   const root = createRoot(container);
+  document.body.append(container);
   const rerender = (next: ReactNode): Promise<void> =>
     act(async () => root.render(<MantineProvider env="test">{next}</MantineProvider>));
   const handle: Mounted = {
@@ -25,8 +25,11 @@ export async function mountWithMantine(node: ReactNode): Promise<Mounted> {
     rerender,
     unmount: async () => {
       mounted.delete(handle);
-      await act(async () => root.unmount());
-      container.remove();
+      try {
+        await act(async () => root.unmount());
+      } finally {
+        container.remove();
+      }
     },
   };
   mounted.add(handle);

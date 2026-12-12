@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-import { MantineProvider } from "@mantine/core";
-import { act, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import type { StreamConnection } from "./stream_reader";
 import {
@@ -14,14 +13,12 @@ import {
 } from "./stream_status";
 
 const KEY = Symbol("test stream");
-const roots: ReturnType<typeof createRoot>[] = [];
 
 beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 0, 1, 17, 21, 4) }));
 
 afterEach(async () => {
-  for (const root of roots.splice(0)) await act(async () => root.unmount());
+  await cleanupMounted();
   streamRegistry.remove(KEY);
-  document.body.replaceChildren();
   vi.useRealTimers();
 });
 
@@ -66,23 +63,14 @@ it("never counts a stream that recovers within the grace, and gives its next dro
   expect(standing()).toBe("degraded");
 });
 
-function mount(element: ReactNode): HTMLDivElement {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(<MantineProvider env="test">{element}</MantineProvider>));
-  return container;
-}
-
 function Page({ connection, stalled = null }: { connection: StreamConnection; stalled?: string | null }): null {
   useStreamStatus("Actions", connection, stalled);
   return null;
 }
 
 it("shows nothing within the grace, then a spinner naming the stream, amber once it is stale", async () => {
-  const indicator = mount(<ConnectionIndicator />);
-  const page = mount(
+  const indicator = await renderWithMantine(<ConnectionIndicator />);
+  const page = await mountWithMantine(
     <Page connection={{ phase: "reconnecting", since: Date.now(), attempt: 3, lastError: "HTTP 503" }} />
   );
   expect(indicator.querySelector("[data-connection]")).toBeNull();
@@ -100,15 +88,14 @@ it("shows nothing within the grace, then a spinner naming the stream, amber once
   expect(indicator.querySelector("[data-connection]")?.getAttribute("data-connection")).toBe("stale");
 
   // The stream goes with the page that followed it.
-  const [pageRoot] = roots.splice(1, 1);
-  await act(async () => pageRoot.unmount());
+  await page.unmount();
   expect(indicator.querySelector("[data-connection]")).toBeNull();
-  expect(page.textContent).toBe("");
+  expect(page.container.textContent).toBe("");
 });
 
 it("counts a connected stream stale at once when the server says its watch is failing", async () => {
-  const indicator = mount(<ConnectionIndicator />);
-  mount(
+  const indicator = await renderWithMantine(<ConnectionIndicator />);
+  await renderWithMantine(
     <Page
       connection={{ phase: "live", since: Date.now() }}
       stalled="watch failing (pods failing since 2m ago: test-failure)"
