@@ -1,8 +1,7 @@
 //! The simulator makes one provider completion per player move.
 
-use super::state::{GameResult, GameState, LogEntry, Player};
+use super::state::{GameResult, GameState, Player};
 use super::tool_error::ToolCallError;
-use chrono::Utc;
 use rig::DynModel;
 use rig::completion::{CompletionRequest, ToolDefinition};
 use rig::message::{AssistantContent, Message, ToolChoice, ToolName};
@@ -142,11 +141,7 @@ impl Simulator {
             return Err(ToolCallError("game is already over".into()));
         }
         log::info!("Guesser: {player_message}");
-        gs.log_entries.push(LogEntry {
-            timestamp: Utc::now(),
-            player: Player::Guesser,
-            content: player_message.to_owned(),
-        });
+        gs.log(Player::Guesser, player_message);
         let action = self
             .single_turn(player_message, gs.sim_history.clone())
             .await
@@ -158,48 +153,29 @@ impl Simulator {
                 gs.turns += 1;
                 gs.game_over = true;
                 gs.result = GameResult::Correct { turns: gs.turns };
-                gs.sim_history.push(Message::assistant("correct_answer"));
-                gs.log_entries.push(LogEntry {
-                    timestamp: Utc::now(),
-                    player: Player::Simulator,
-                    content: "correct_answer".into(),
-                });
+                gs.record_reply("correct_answer");
                 log::info!("Simulator: correct_answer on turn {}", gs.turns);
                 Ok("Correct! You guessed it!".to_string())
             }
-            Some(SimAction::Answer(ref response)) => {
+            Some(SimAction::Answer(response)) => {
                 gs.turns += 1;
                 if gs.turns >= gs.turn_limit {
                     gs.game_over = true;
                 }
-                gs.sim_history.push(Message::assistant(response));
-                gs.log_entries.push(LogEntry {
-                    timestamp: Utc::now(),
-                    player: Player::Simulator,
-                    content: response.clone(),
-                });
+                gs.record_reply(&response);
                 log::info!("Simulator: {response} (turn {})", gs.turns);
-                Ok(response.clone())
+                Ok(response)
             }
-            Some(SimAction::InvalidInput(ref reason)) => {
+            Some(SimAction::InvalidInput(reason)) => {
                 gs.invalid_input_count += 1;
                 let msg = format!("Invalid input: {reason}");
-                gs.sim_history.push(Message::assistant(&msg));
-                gs.log_entries.push(LogEntry {
-                    timestamp: Utc::now(),
-                    player: Player::Simulator,
-                    content: msg.clone(),
-                });
+                gs.record_reply(&msg);
                 log::info!("Simulator: invalid_input ({reason}), turn not consumed");
                 Ok(msg)
             }
             None => {
                 gs.game_over = true;
-                gs.log_entries.push(LogEntry {
-                    timestamp: Utc::now(),
-                    player: Player::Simulator,
-                    content: "(no tool action)".into(),
-                });
+                gs.log(Player::Simulator, "(no tool action)");
                 log::warn!("Simulator produced no tool action");
                 Err(ToolCallError("simulator produced no tool action".into()))
             }

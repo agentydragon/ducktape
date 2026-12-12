@@ -1,5 +1,6 @@
 //! Transcript, run summary and per-game simulator state.
 
+use chrono::Utc;
 use rig::message::Message;
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +14,7 @@ pub enum Player {
 
 #[derive(Serialize, Deserialize)]
 pub struct LogEntry {
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: chrono::DateTime<Utc>,
     pub player: Player,
     pub content: String,
 }
@@ -49,6 +50,19 @@ pub(crate) struct GameState {
 }
 
 impl GameState {
+    pub(super) fn log(&mut self, player: Player, content: &str) {
+        self.log_entries.push(LogEntry {
+            timestamp: Utc::now(),
+            player,
+            content: content.to_owned(),
+        });
+    }
+
+    pub(super) fn record_reply(&mut self, content: &str) {
+        self.sim_history.push(Message::assistant(content));
+        self.log(Player::Simulator, content);
+    }
+
     pub(crate) fn new(turn_limit: u32) -> Self {
         Self {
             turns: 0,
