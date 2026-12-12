@@ -351,6 +351,19 @@ class ActionPresentationCases:
         await expect(pending.get_by_role("button", name="Approve", exact=True)).to_be_visible()
         await expect(pending).to_contain_text("Check the exact call before approving.")
         await _expect_live_preview(pending, example)
+        if example.key == "sessions.change_model":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(f"Use {example.arguments['model']} for future turns")
+        elif example.key == "sessions.change_reasoning_effort":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(
+                f"Set reasoning effort to {example.arguments['effort']} for future turns"
+            )
+        if example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_link = pending.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
+            await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         await expect(pending.get_by_text("Details shown as recorded data", exact=True)).to_have_count(0)
         if example.key == "gmail.threads_modify_labels":
             subject_link = pending.get_by_role("link", name="Deployment review", exact=True)
@@ -426,7 +439,10 @@ class ActionPresentationCases:
         if example.key == "home_assistant.ha_get_entity":
             await expect(receipt.get_by_role("link", name="Greenhouse fan", exact=True)).to_be_visible()
             await expect(receipt.get_by_text("fan.greenhouse", exact=True)).to_have_count(0)
-        if example.key == "sessions.list_sessions":
+        if example.key == "sessions.list_sessions" or example.key in {
+            "sessions.change_model",
+            "sessions.change_reasoning_effort",
+        }:
             session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
             await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:

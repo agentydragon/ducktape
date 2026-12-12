@@ -386,6 +386,35 @@ describe("service worker notifications", () => {
     expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
   });
 
+  it.each([
+    ["change_model", { model: "model-1" }],
+    ["change_reasoning_effort", { effort: "high" }],
+  ])("keeps unprofiled sessions/%s writes on the full review path", async (name, change) => {
+    const pending = actionRequest({
+      action: { group: "sessions", name },
+      title: "Change a Session setting",
+      description: "Apply a setting to future turns.",
+      arguments: {
+        target: { name: "review-box", namespace: "agentplane", uid: "sandbox-uid" },
+        session_id: "81000000-0000-4000-8000-000000000001",
+        command_id: "81000000-0000-4000-8000-000000000002",
+        ...change,
+      },
+    });
+    const worker = loadWorker();
+    worker.setPending([pending]);
+
+    const notice = await show(worker);
+    expect(notice.actions).toBeUndefined();
+    expect(notice.body).toBe("Open Agentplane to review the full request");
+    expect(notice.data).toEqual({ kind: "review", url: `/#/actions/${pending.id}` });
+
+    const notification = { data: notice.data, close: () => {} };
+    await dispatch(worker, "notificationclick", { action: "approve", notification });
+    expect(worker.requests.filter((request) => request.options?.method === "POST")).toHaveLength(0);
+    expect(worker.windows).toEqual([`/#/actions/${pending.id}`]);
+  });
+
   it("routes an old profile notification to full review instead of posting its stale decision", async () => {
     const pending = actionRequest({
       action: { group: "sessions", name: "change_model" },

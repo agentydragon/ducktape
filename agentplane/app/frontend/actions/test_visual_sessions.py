@@ -100,6 +100,30 @@ class TestActionPresentations(ActionPresentationCases):
             {"dispatch": {"session_id": EXAMPLE_SESSION, "state": "DELIVERY_STATE_RUNNER_ADMITTED"}},
             "Recorded by the runner",
         ),
+        ActionExample(
+            "sessions",
+            "change_model",
+            {
+                "target": EXAMPLE_ENVIRONMENT,
+                "session_id": EXAMPLE_SESSION,
+                "command_id": EXAMPLE_COMMAND,
+                "model": "gpt-5.4",
+            },
+            {"dispatch": {"session_id": EXAMPLE_SESSION, "state": "DELIVERY_STATE_QUEUED_IN_DISPATCHER"}},
+            "Queued for delivery",
+        ),
+        ActionExample(
+            "sessions",
+            "change_reasoning_effort",
+            {
+                "target": EXAMPLE_ENVIRONMENT,
+                "session_id": EXAMPLE_SESSION,
+                "command_id": EXAMPLE_COMMAND,
+                "effort": "high",
+            },
+            {"dispatch": {"session_id": EXAMPLE_SESSION, "state": "DELIVERY_STATE_QUEUED_IN_DISPATCHER"}},
+            "Queued for delivery",
+        ),
     )
 
 
