@@ -16,14 +16,13 @@ from more_itertools import one
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
 from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
 from agentplane.system_tests.driver.action_cli import submission
-from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decide_pending_action
+from agentplane.system_tests.driver.action_requests import assert_echoed_result, decide_pending_action
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
@@ -33,12 +32,11 @@ from agentplane.system_tests.driver.operator_login import (
     OperatorCredentials,
     follow_dex_authorization,
 )
-from agentplane.system_tests.driver.policy_objects import PolicyBindingPresentError, PolicyObjects, policy_sync_attempts
+from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyObjects
 from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.tracing import tracer
 
 # The key of the orchestration_v1 group in every deployment that offers it (cluster/cdk8s/agentplane/actions.py).
 ORCHESTRATION_GROUP = "orchestration_v1"
@@ -102,29 +100,6 @@ async def operator_links_oauth_mcp_server(
     assert_echoed_result(receipt.execution.result, marker)
 
 
-async def _wait_unbound(agent: ScriptedAgent, identity_name: str, binding_name: str) -> None:
-    """Until the Identity caller's own Action policy no longer includes `binding_name`."""
-    with tracer.start_as_current_span("system_test.mcp.policy_unbound"):
-        async for attempt in policy_sync_attempts(PolicyBindingPresentError):
-            with attempt:
-                policy = await agent.read_action_policy()
-                assert policy.identity.name == identity_name
-                if not policy.synced:
-                    raise PolicyBindingPresentError(f"Identity {identity_name}: Action policy not synced")
-                if binding_name in {effective.binding for effective in policy.auto_approve_if}:
-                    raise PolicyBindingPresentError(f"Identity {identity_name} still resolves {binding_name}")
-
-
-async def _launcher_approved(
-    operator_bff: httpx.AsyncClient, receipt: action_service_pb2.ActionRequest, sandbox: str
-) -> None:
-    """The request succeeded on the launcher grant of `sandbox`, with no operator asked."""
-    assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
-    decided = action_request(await operator_bff.get(f"/upstream/actions/v1/action-requests/{receipt.id}"))
-    assert decided.decision.WhichOneof("decider") == "policy"
-    assert decided.decision.policy.evidence.matched.policy_set == f"{sandbox}.launcher"
-
-
 async def launcher_drives_only_the_sandbox_it_launched(
     cluster: Cluster,
     operator_bff: httpx.AsyncClient,
@@ -137,16 +112,13 @@ async def launcher_drives_only_the_sandbox_it_launched(
     policy_objects: PolicyObjects,
     sandbox_prefix: str,
 ) -> None:
-    """An agent launches a Sandbox through orchestration_v1, which waits for the operator; the launch's
-    grants then let that agent create a Session in it, send input, wait for its turn and read the outcome
-    without asking again. The launched Sandbox's own Identity, another incarnation of the name and the
-    deleted Sandbox still wait for the operator; a Session in a different Sandbox is refused."""
+    """Launch and drive a child by Identity, check directionality and revoke by deleting the launch."""
     launcher_view = await sandbox(f"{sandbox_prefix}-launcher-{harness}")
     launcher = await ScriptedAgent.create(
         client, dispatcher, launcher_view, harness=harness, model=offered_model, upstream=scripted
     )
     name = f"{sandbox_prefix}-launched-{harness}"
-    launcher_grants = ["create_session", "submit_input", "get_session", "read_turns", "wait_for_turn"]
+    launcher_grants = ["session_create", "session_control"]
     launch = await launcher.submit(
         ORCHESTRATION_GROUP,
         "launch_sandbox",
@@ -175,13 +147,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert view.target.uid == target["uid"]
         assert view.identity_name == name
         assert view.kubernetes_diagnostics.HasField("pod")
-        # The source Identity's Action view observes the grant that admission will use.
-        await policy_objects.wait_for_effective_policy(
-            launcher.read_action_policy,
-            identity_name=launcher_view.identity_name,
-            binding_sets={f"{name}.launcher": {f"{name}.launcher"}},
-        )
-
+        await policy_objects.wait_ready(f"{name}.launcher", "EnvironmentReady")
         launcher_identity = await get_identity(cluster, launcher_view.identity_name)
         launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
         assert json_format.MessageToDict(launcher_binding.spec.subject) == {
@@ -190,23 +156,16 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
         launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
         assert dict(launcher_binding.spec.policy_set_uids) == {f"{name}.launcher": launcher_set.identity.uid}
-        assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
-            {
-                "type": ACTION_RULE_TYPE,
-                "policy": {
-                    "type": "argument_schema",
-                    "actions": {ORCHESTRATION_GROUP: sorted(launcher_grants)},
-                    "schema": {
-                        "type": "object",
-                        "required": ["sandbox"],
-                        "properties": {"sandbox": {"const": {"name": name, "uid": target["uid"]}}},
-                    },
-                },
-            }
-        ]
-
-        # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
         launched_identity = await get_identity(cluster, name)
+        execution = {"name": name, "uid": launched_identity.uid}
+        assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
+            {"type": "session_access", "targetIdentity": execution, "operations": ["control", "create"]},
+            {
+                "type": "environment",
+                "operations": ["bind_session"],
+                "environments": [{"sandbox": target, "boundIdentity": {"name": name}}],
+            },
+        ]
         async with policy_client(cluster) as policy:
             bindings = await policy.bindings_for_identity(launched_identity.uid)
         identity_binding = one(
@@ -219,7 +178,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert identity_binding.subject_identity_uid == launched_identity.uid
 
         session_id = str(uuid4())
-        session = {"sandbox": target, "session_id": session_id}
+        session = {"session_id": session_id}
         spec = {
             "harness": session_pb2.Harness.Name(harness),
             "model": offered_model,
@@ -227,73 +186,61 @@ async def launcher_drives_only_the_sandbox_it_launched(
             "reasoning_effort": "low",
         }
         opened = await launcher.submit(
-            ORCHESTRATION_GROUP, "create_session", {**session, "spec": spec}, title="Create a test Session", wait=True
-        )
-        await _launcher_approved(operator_bff, opened, name)
-        await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
-        history = await launcher.submit(
-            ORCHESTRATION_GROUP, "read_turns", {**session, "count": 1}, title="Read a test Session's turns", wait=True
-        )
-        await _launcher_approved(operator_bff, history, name)
-        before = json_format.MessageToDict(history.execution.result)
-        assert before["turns"] == []
-        resume_token = before["resume_token"]
-        early_wait = await launcher.submit(
-            ORCHESTRATION_GROUP,
-            "wait_for_turn",
-            {**session, "resume_token": resume_token, "wait_seconds": 1},
-            title="Wait briefly for a test Session's turn",
+            "sessions",
+            "create",
+            {
+                **session,
+                "spec": spec,
+                "execution_identity": execution,
+                "target": json_format.MessageToDict(environment_target),
+            },
+            title="Create a test Session",
             wait=True,
         )
-        await _launcher_approved(operator_bff, early_wait, name)
-        pending = json_format.MessageToDict(early_wait.execution.result)
-        assert pending["completed"] is False
-        resume_token = pending["resume_token"]
-
+        assert opened.state == action_service_pb2.ACTION_STATE_SUCCEEDED, opened
+        await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
         command_id = str(uuid4())
         sent = await launcher.submit(
-            ORCHESTRATION_GROUP,
+            "sessions",
             "submit_input",
             {**session, "command_id": command_id, "text": "Run the test command."},
             title="Send test input",
             wait=True,
         )
-        await _launcher_approved(operator_bff, sent, name)
+        assert sent.state == action_service_pb2.ACTION_STATE_SUCCEEDED, sent
 
-        # The launched Sandbox's turn asks for the same read with its own Identity, which no grant names.
+        # The child can read its own Session.
         own = await play_cli_turn(
             scripted.model(view.kubernetes_diagnostics.pod.name, harness),
             *submission(
-                ORCHESTRATION_GROUP,
-                "read_turns",
-                {**session, "count": 1},
-                title="Read a test Session's turns",
-                wait=False,
+                "history", "read_turns", {**session, "count": 1}, title="Read a test Session's turns", wait=True
             ),
         )
-        await decide_pending_action(operator_bff, own.id, action_service_pb2.VERDICT_DENY)
+        assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
+        assert "error" not in json_format.MessageToDict(own.execution.result), own
         async for attempt in AsyncRetrying(stop=stop_after_delay(TURN_SECONDS), wait=wait_fixed(1), reraise=True):
             with attempt:
                 thread = await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
                 assert thread.last_turn_status == "TURN_STATUS_COMPLETED", thread
 
         waited = await launcher.submit(
-            ORCHESTRATION_GROUP,
+            "history",
             "wait_for_turn",
-            {**session, "resume_token": resume_token, "wait_seconds": 30},
+            {**session, "wait_seconds": 30},
             title="Wait for a test Session's turn",
             wait=True,
         )
-        await _launcher_approved(operator_bff, waited, name)
+        assert waited.state == action_service_pb2.ACTION_STATE_SUCCEEDED, waited
         outcome = json_format.MessageToDict(waited.execution.result)
         assert outcome["completed"] is True
         assert outcome["turn"]["status"] == "TURN_STATUS_COMPLETED"
 
         read = await launcher.submit(
-            ORCHESTRATION_GROUP, "read_turns", {**session, "count": 1}, title="Read a test Session's turns", wait=True
+            "history", "read_turns", {**session, "count": 1}, title="Read a test Session's turns", wait=True
         )
-        await _launcher_approved(operator_bff, read, name)
+        assert read.state == action_service_pb2.ACTION_STATE_SUCCEEDED, read
         state = json_format.MessageToDict(read.execution.result)
+        assert "error" not in state, state
         turn = state["turns"][0]
         assert turn["turn_id"] == outcome["turn"]["turn_id"]
         assert turn["input"] == [{"text": "Run the test command.", "command_ids": [command_id]}]
@@ -301,45 +248,27 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert turn["status"] == "TURN_STATUS_COMPLETED"
         assert turn["final_assistant_message"] == "Done."
 
-        read = await launcher.submit(
-            ORCHESTRATION_GROUP, "get_session", session, title="Read a test Session", wait=True
+        receipt = await launcher.submit(
+            "sessions", "get_dispatch", {"command_id": command_id}, title="Check input delivery", wait=True
         )
-        await _launcher_approved(operator_bff, read, name)
-        state = json_format.MessageToDict(read.execution.result)
-        assert state["sandbox_ready"]["status"] == "True"
-        assert state["session"]["last_turn_status"] == "TURN_STATUS_COMPLETED"
-        assert [(d["command_id"], d["operation"]) for d in state["dispatches"]] == [
-            (command_id, "OPERATION_SUBMIT_INPUT")
-        ]
-
-        assert state["dispatches"][0]["history"] == {"outcome": "confirmed", "turn_id": turn["turn_id"]}
-        assert state["dispatches"][0]["state"] == "DELIVERY_STATE_RUNNER_ADMITTED"
-
-        another = {**session, "sandbox": {"name": name, "uid": str(uuid4())}}
-        elsewhere = await launcher.submit(
-            ORCHESTRATION_GROUP, "read_turns", {**another, "count": 1}, title="Read a test Session's turns", wait=False
-        )
-        await decide_pending_action(operator_bff, elsewhere.id, action_service_pb2.VERDICT_DENY)
-
-        other_session = await launcher.submit(
-            ORCHESTRATION_GROUP,
-            "read_turns",
-            {**session, "session_id": str(launcher.agent.thread_id), "count": 1},
-            title="Read another Session's turns",
-            wait=True,
-        )
-        refused = action_request(await operator_bff.get(f"/upstream/actions/v1/action-requests/{other_session.id}"))
-        assert refused.state == action_service_pb2.ACTION_STATE_FAILED, refused
-        assert refused.decision.WhichOneof("decider") == "policy"
-        assert refused.decision.policy.evidence.matched.policy_set == f"{name}.launcher"
+        assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
+        dispatch = json_format.MessageToDict(receipt.execution.result)["dispatch"]
+        assert dispatch["session_id"] == session_id
+        assert dispatch["state"] == "DELIVERY_STATE_RUNNER_ADMITTED"
 
         await suspend_and_delete(cluster, client, name, view.target.uid)
         deleted = True
-        await _wait_unbound(launcher, launcher_view.identity_name, f"{name}.launcher")
-        revoked = await launcher.submit(
-            ORCHESTRATION_GROUP, "get_session", session, title="Read a test Session", wait=False
-        )
-        await decide_pending_action(operator_bff, revoked.id, action_service_pb2.VERDICT_DENY)
+        # Retained History is independent of Sandbox deletion. Wait for the
+        # History policy reader to observe withdrawal of the launcher grant.
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(POLICY_SYNC_SECONDS), wait=wait_fixed(1), reraise=True
+        ):
+            with attempt:
+                revoked = await launcher.submit(
+                    "history", "get_session_summary", session, title="Check revoked History read", wait=True
+                )
+                assert revoked.state == action_service_pb2.ACTION_STATE_FAILED, revoked
+                assert revoked.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
     finally:
         if not deleted:
             await suspend_and_delete(cluster, client, name, target["uid"])

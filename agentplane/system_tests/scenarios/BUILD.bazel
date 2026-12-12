@@ -192,7 +192,6 @@ py_library(
     deps = [
         "//agentplane:crd_group",
         "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/app/testing:client",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
@@ -210,7 +209,6 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_agent",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
         "@pypi//httpx",
         "@pypi//more_itertools",
         "@pypi//protobuf",
