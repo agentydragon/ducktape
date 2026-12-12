@@ -43,7 +43,6 @@ from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session,
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
-_EXTENSION_UUID = "aiquota@allegedly.works"
 _EMPTY_FIXTURE = "empty"
 
 _TEST_DBUS_DEST = "works.allegedly.AiQuotaTest"
@@ -140,7 +139,6 @@ def session(
     with gnome_session(
         gnome_shell_test_image,
         extension_dir=extension_dir,
-        extension=_EXTENSION_UUID,
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),

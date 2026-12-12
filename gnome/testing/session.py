@@ -1,6 +1,7 @@
 """Headless GNOME session mechanics shared by extension render tests."""
 
 import ast
+import json
 import re
 import shlex
 import tempfile
@@ -212,7 +213,6 @@ def gnome_session(
     image: str,
     *,
     extension_dir: Path,
-    extension: str,
     fixture_dir: Path,
     fake_daemon_script: Path,
     screenshot_dir: Path,
@@ -231,6 +231,9 @@ def gnome_session(
     clock_dir = Runfiles.CreateOrRaise().root() / "ducktape/gnome/testing/hide_clock"
     for filename in ("metadata.json", "extension.js"):
         container.with_volume_mapping(str(clock_dir / filename), str(_EXTENSIONS_DIR / _HIDE_CLOCK / filename), "ro")
+    extension = json.loads((extension_dir / "metadata.json").read_text())["uuid"]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", extension):
+        raise ValueError(f"Invalid GNOME extension UUID: {extension!r}")
     install_dir = _EXTENSIONS_DIR / extension
     has_schemas = (extension_dir / "schemas").is_dir()
     container.with_volume_mapping(str(extension_dir), str(install_dir), "rw" if has_schemas else "ro")
