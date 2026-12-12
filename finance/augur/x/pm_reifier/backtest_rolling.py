@@ -17,20 +17,27 @@ from __future__ import annotations
 import json
 import random
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 
 import kernel
-from backtest import build_series, m_index, m_label
+from backtest import build_series
 from run_spike import CODING, RESULTS, quota
+
+from finance.augur.x.pm_reifier.evidence_series import N_HIST, common_months
+from finance.calendar_months import offset_calendar_month
 
 MODEL = "glm-4.5"
 ENDPOINT = CODING
 ORIGINS = ["2024-06", "2024-10", "2025-01", "2025-05"]  # all >= the ~2024-06 cutoff
 M = 8  # free-running rollouts per origin (the ensemble)
 H = 8  # horizons (months ahead) per rollout
-N_HIST = 24
 N_OPTIONS = 12  # smaller -> faster glm-4.5 generation (it is ~37s/call at N=20)
 TEMP = 1.0
 CONCURRENCY = 5  # keep the request rate under the coding-plan 1302 limit
+
+
+def horizon_month(origin: str, h: int) -> str:
+    return offset_calendar_month(date.fromisoformat(f"{origin}-01"), h).strftime("%Y-%m")
 
 
 def chain(args: tuple[str, int, list[tuple[str, dict[str, float]]]]) -> dict:
@@ -41,7 +48,7 @@ def chain(args: tuple[str, int, list[tuple[str, dict[str, float]]]]) -> dict:
     path: dict[int, dict[str, float]] = {}
     try:  # isolate: an API/network error past backoff truncates this chain, doesn't sink the run
         for h in range(1, H + 1):
-            next_label = m_label(m_index(origin) + h)
+            next_label = horizon_month(origin, h)
             options, _ = kernel.sample_step(
                 ENDPOINT, MODEL, history, next_label, N_OPTIONS, TEMP, f"roll_{origin}_{r}_{h}"
             )
@@ -64,19 +71,18 @@ def main() -> None:
     q0 = quota()
     print(f"quota before: weekly={q0.get('weekly_7d_pct')}%  model={MODEL}")
     vals = build_series()
-    common = sorted(set.intersection(*(set(v) for v in vals.values())), key=m_index)
-    last = m_index(common[-1])
+    common = common_months(vals)
 
     tasks = []
     realized: dict[str, dict[int, dict[str, float]]] = {}
     for o in ORIGINS:
-        hist_months = [m for m in common if m_index(m) < m_index(o)][-N_HIST:]
+        hist_months = [m for m in common if m < o][-N_HIST:]
         real_hist = [(m, {s: vals[s][m] for s in kernel.SERIES}) for m in hist_months]
-        realized[o] = {
-            h: {s: vals[s][m_label(m_index(o) + h)] for s in kernel.SERIES if m_label(m_index(o) + h) in vals[s]}
-            for h in range(1, H + 1)
-            if m_index(o) + h <= last
-        }
+        realized[o] = {}
+        for h in range(1, H + 1):
+            month = horizon_month(o, h)
+            if month <= common[-1]:
+                realized[o][h] = {s: vals[s][month] for s in kernel.SERIES if month in vals[s]}
         tasks += [(o, r, real_hist) for r in range(M)]
     print(f"{len(ORIGINS)} origins x {M} rollouts x {H} horizons = {len(tasks)} chains")
 

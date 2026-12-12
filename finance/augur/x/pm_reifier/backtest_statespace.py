@@ -25,11 +25,8 @@ import pathlib
 import statistics
 from typing import TypedDict
 
-from finance.augur.x.pm_reifier.evidence_series import monthly_levels_by_wire
+from finance.augur.x.pm_reifier.evidence_series import T0, WIRE_SOURCES, monthly_levels_by_wire, one_step_windows
 
-SERIES = ["inflation", "sp500", "crypto:BTC", "home_value:sf_ca", "rent:sf_ca"]
-T0 = "2024-06"  # same anchor as backtest.py (glm-4.5's leakage-probed cutoff)
-N_HIST = 24  # months of history shown each step (== the LLM kernel's window)
 # The comparison plot reads the results beside this script, even when launched from a subdirectory.
 if workspace := os.environ.get("BUILD_WORKSPACE_DIRECTORY"):
     RESULTS = pathlib.Path(workspace) / "finance/augur/x/pm_reifier/results"
@@ -40,15 +37,6 @@ else:
 class StepPitSummary(TypedDict):
     month: str
     pits: dict[str, float]
-
-
-def m_index(ym: str) -> int:
-    y, m = map(int, ym.split("-"))
-    return y * 12 + (m - 1)
-
-
-def m_label(idx: int) -> str:
-    return f"{idx // 12:04d}-{idx % 12 + 1:02d}"
 
 
 def _phi(z: float) -> float:
@@ -71,26 +59,17 @@ def gaussian_pit(history_levels: list[float], realized: float) -> float | None:
 def main() -> None:
     RESULTS.mkdir(exist_ok=True)
     vals = monthly_levels_by_wire()
-    common = sorted(set.intersection(*(set(v) for v in vals.values())), key=m_index)  # months with all 5 series
     steps: list[StepPitSummary] = []
-    for tgt in common:
-        ti = m_index(tgt)
-        if ti <= m_index(T0):
-            continue
-        hist_months = [m for m in common if m_index(m) < ti][-N_HIST:]
-        if len(hist_months) != N_HIST:
-            continue
+    for tgt, hist_months in one_step_windows(vals):
         pits = {}
-        for s in SERIES:
-            if tgt in vals[s]:
-                p = gaussian_pit([vals[s][m] for m in hist_months], vals[s][tgt])
-                if p is not None:
-                    pits[s] = p
+        for s in WIRE_SOURCES:
+            p = gaussian_pit([vals[s][m] for m in hist_months], vals[s][tgt])
+            if p is not None:
+                pits[s] = p
         if pits:
             steps.append({"month": tgt, "pits": pits})
 
-    steps.sort(key=lambda r: r["month"])
-    by_series: dict[str, list[float]] = {s: [] for s in SERIES}
+    by_series: dict[str, list[float]] = {s: [] for s in WIRE_SOURCES}
     for r in steps:
         for s, p in r["pits"].items():
             by_series[s].append(p)
@@ -108,7 +87,7 @@ def main() -> None:
     print(f"  mean PIT pooled: {statistics.fmean(pooled):.3f}  (0.5 = calibrated median)")
     tail = sum(1 for u in pooled if u <= 0.1 or u >= 0.9) / len(pooled)
     print(f"  tail-escape: {tail:.0%} (0.20 = calibrated)")
-    for s in SERIES:
+    for s in WIRE_SOURCES:
         print(f"  {s:18} n={len(by_series[s]):3} meanPIT={statistics.fmean(by_series[s]):.3f}")
 
 

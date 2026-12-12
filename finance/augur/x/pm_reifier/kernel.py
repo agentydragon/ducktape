@@ -16,7 +16,6 @@ import urllib.error
 
 from run_spike import _post
 
-SERIES = ["inflation", "sp500", "crypto:BTC", "home_value:sf_ca", "rent:sf_ca"]
 SERIES_DESC = {
     "inflation": "CPI index (a cumulative price level that climbs over time)",
     "sp500": "S&P 500 index level",
@@ -24,6 +23,7 @@ SERIES_DESC = {
     "home_value:sf_ca": "San Francisco home-price index",
     "rent:sf_ca": "San Francisco rent index",
 }
+SERIES = list(SERIES_DESC)
 
 
 def system_prompt(n: int) -> str:

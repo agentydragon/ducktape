@@ -19,26 +19,13 @@ import kernel
 from calibration import jsd_to_uniform
 from run_spike import CODING, RESULTS, quota
 
-from finance.augur.x.pm_reifier.evidence_series import monthly_levels_by_wire
+from finance.augur.x.pm_reifier.evidence_series import T0, monthly_levels_by_wire, one_step_windows
 
 MODEL = "glm-4.5"  # self-reported cutoff ~2024-06 (leakage-probed clean for 2024-2026)
 ENDPOINT = CODING
-T0 = "2024-06"  # anchor = the model's cutoff; everything after is leakage-free ground truth
-N_HIST = 24  # months of history shown each step
 N_OPTIONS = 24  # weighted joint options requested per step
 TEMP = 1.0
 CONCURRENCY = 4
-
-
-def m_index(ym: str) -> int:
-    y, m = map(int, ym.split("-"))
-    return y * 12 + (m - 1)
-
-
-def m_label(idx: int) -> str:
-    return f"{idx // 12:04d}-{idx % 12 + 1:02d}"
-
-
 NORMALIZE = {"inflation", "home_value:sf_ca", "rent:sf_ca"}  # rebased to 100 at T0; sp500/BTC kept as levels
 
 
@@ -54,10 +41,9 @@ def build_series() -> dict[str, dict[str, float]]:
     return out
 
 
-def step(args: tuple[int, list[tuple[str, dict[str, float]]], dict[str, float]]) -> dict:
-    """One teacher-forced step: history -> kernel options -> realized PITs. args = (target_idx, history, realized)."""
-    target_idx, history, realized = args
-    next_label = m_label(target_idx)
+def step(args: tuple[str, list[tuple[str, dict[str, float]]], dict[str, float]]) -> dict:
+    """One teacher-forced step: history -> kernel options -> realized PITs. args = (next_label, history, realized)."""
+    next_label, history, realized = args
     options, usage = kernel.sample_step(ENDPOINT, MODEL, history, next_label, N_OPTIONS, TEMP, f"bt_{next_label}")
     pits = {}
     if len(options) >= 8:
@@ -74,22 +60,15 @@ def main() -> None:
     q0 = quota()
     print(f"quota before: weekly={q0.get('weekly_7d_pct')}%  model={MODEL} anchor={T0}")
     vals = build_series()
-    common = sorted(set.intersection(*(set(v) for v in vals.values())), key=m_index)  # months with all 5 series
-    # walk targets: each month strictly after T0 that has >=1 realized series and >=N_HIST common history before it
     tasks = []
-    for tgt in common:
-        ti = m_index(tgt)
-        if ti <= m_index(T0):
-            continue
-        hist_months = [m for m in common if m_index(m) < ti][-N_HIST:]
-        realized = {s: vals[s][tgt] for s in kernel.SERIES if tgt in vals[s]}
-        if len(hist_months) == N_HIST and realized:
-            history = [(m, {s: vals[s][m] for s in kernel.SERIES}) for m in hist_months]
-            tasks.append((ti, history, realized))
-    print(f"window {m_label(tasks[0][0])}..{m_label(tasks[-1][0])}  ({len(tasks)} steps)")
+    for target, months in one_step_windows(vals):
+        history = [(m, {s: vals[s][m] for s in kernel.SERIES}) for m in months]
+        realized = {s: vals[s][target] for s in kernel.SERIES}
+        tasks.append((target, history, realized))
+    print(f"window {tasks[0][0]}..{tasks[-1][0]}  ({len(tasks)} steps)")
 
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as ex:
-        steps = sorted(ex.map(step, tasks), key=lambda r: r["month"])
+        steps = list(ex.map(step, tasks))
 
     by_series: dict[str, list[float]] = {s: [] for s in kernel.SERIES}
     for r in steps:
