@@ -272,21 +272,7 @@ func (s *Store) get(ctx context.Context, id uuid.UUID) (connection, error) {
 
 // versions is the version of every Connection.
 func (s *Store) versions(ctx context.Context) (map[uuid.UUID]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, version FROM external_connection`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	versions := map[uuid.UUID]int64{}
-	for rows.Next() {
-		var id uuid.UUID
-		var version int64
-		if err := rows.Scan(&id, &version); err != nil {
-			return nil, err
-		}
-		versions[id] = version
-	}
-	return versions, rows.Err()
+	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM external_connection`)
 }
 
 // find returns the Connections among ids, in no particular order.

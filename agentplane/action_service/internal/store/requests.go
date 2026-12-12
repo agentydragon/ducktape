@@ -575,21 +575,7 @@ func (s *Store) Versions(ctx context.Context, principal ReadPrincipal, states []
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, version FROM action_request`+where(conditions), q.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	versions := map[uuid.UUID]int64{}
-	for rows.Next() {
-		var id uuid.UUID
-		var version int64
-		if err := rows.Scan(&id, &version); err != nil {
-			return nil, err
-		}
-		versions[id] = version
-	}
-	return versions, rows.Err()
+	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM action_request`+where(conditions), q.args...)
 }
 
 // Find returns the requests among ids that the reader may see, in no particular order; the others are left out.
