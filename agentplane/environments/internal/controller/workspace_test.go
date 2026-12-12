@@ -190,7 +190,7 @@ func TestWorkspaceRestartRecoversCreationRecordAfterFailedStatusWrite(t *testing
 		t.Fatal(err)
 	}
 	issueCredential(t, r, sandboxKey)
-	allow := refuseRecordWrites(t, r, `NEW.object->'status'->'volumes' ? 'workspace'`) // The controller stops before the binding persists.
+	allow := refuseRecordWrites(t, r, `NEW.object->'status'->'volumes'->'workspace' IS NOT NULL`) // The controller stops before the binding persists.
 	if _, err := r.Reconcile(context.Background(), request); !recordstoretesting.Refused(err) {
 		t.Fatalf("error = %v, want the refused binding write", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -444,10 +445,18 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
 		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	request := &environmentpb.CreateEnvironmentRequest{Name: "uncertain", Template: "pod", Identity: "agent"}
-	created, err := access.Create(context.Background(), request)
-	if err != nil || created.GetUid() != string(rows.read(t, request.Name).UID) {
-		t.Fatalf("Create after a lost response = %#v, %v", created, err)
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: "uncertain", Template: "pod", Identity: "agent",
+		Bootstrap: "echo test\x00script", InboxTags: []string{"test\x00tag"},
+	}
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := rows.read(t, request.Name)
+	if created.GetUid() != string(stored.UID) || stored.Spec.Bootstrap != request.Bootstrap ||
+		!slices.Equal(stored.Spec.InboxTags, request.InboxTags) {
+		t.Fatalf("Create after a lost response = %#v, stored spec = %#v", created, stored.Spec)
 	}
 }
 
