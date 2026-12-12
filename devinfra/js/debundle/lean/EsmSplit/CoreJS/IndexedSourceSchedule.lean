@@ -1,10 +1,10 @@
 module
 
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PlanPlacement
-import EsmSplit.CoreJS.SparseProjectedOrder
-import EsmSplit.Split
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.PlanPlacement
+public import EsmSplit.CoreJS.SparseProjectedOrder
+public import EsmSplit.Split
 
 public section
 
