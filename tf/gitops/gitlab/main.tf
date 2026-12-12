@@ -334,3 +334,70 @@ resource "kubernetes_secret_v1" "thrive" {
     repo_url = "https://gitlab.allegedly.works/datasets/thrive-scrape.git"
   }
 }
+
+# Forgejo remains authoritative until the history and consumers move together.
+resource "gitlab_project" "finance_agent" {
+  # checkov:skip=CKV_GLB_1:Required approvals are Premium. Agentplane and Haku push directly to protected main.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the finance repository private.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. Preserve existing history.
+  name                            = "finance-agent"
+  namespace_id                    = gitlab_user.agentydragon.namespace_id
+  visibility_level                = "private"
+  initialize_with_readme          = false
+  repository_access_level         = "private"
+  merge_requests_access_level     = "private"
+  builds_access_level             = "disabled"
+  container_registry_access_level = "disabled"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "gitlab_branch_protection" "finance_main" {
+  project          = gitlab_project.finance_agent.id
+  branch           = "main"
+  allowed_to_push  = [{ access_level = "developer" }]
+  allowed_to_merge = [{ access_level = "maintainer" }]
+  allow_force_push = false
+}
+
+locals {
+  finance_clients = {
+    agentplane = { role = "developer", scope = "write_repository" }
+    haku       = { role = "developer", scope = "write_repository" }
+    flux       = { role = "reporter", scope = "read_repository" }
+  }
+}
+
+resource "gitlab_project_access_token" "finance" {
+  for_each = local.finance_clients
+
+  project      = gitlab_project.finance_agent.id
+  name         = "finance-agent-${each.key}"
+  access_level = each.value.role
+  scopes       = [each.value.scope]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+
+  depends_on = [gitlab_branch_protection.finance_main]
+}
+
+# Stage credentials here until each consumer switches its URL and credential together.
+resource "kubernetes_secret_v1" "finance" {
+  for_each = gitlab_project_access_token.finance
+
+  metadata {
+    name      = each.value.name
+    namespace = "gitlab"
+  }
+
+  data = {
+    username = "oauth2"
+    password = each.value.token
+    repo_url = gitlab_project.finance_agent.http_url_to_repo
+  }
+}
