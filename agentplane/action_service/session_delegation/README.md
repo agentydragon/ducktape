@@ -3,9 +3,9 @@
 Agent workflow: [Session delegation](../docs/agents/session_delegation.md), available with
 `agentplane actions guide session_delegation` and MCP `get_guide(name="session_delegation")`.
 
-The `session_delegation` executor calls one owning service per Action under one authority per
-execution: `environments/*` calls Environment Service, `sessions/*` calls Session Dispatcher, and
-`history/*` calls the History Service. No Action reads two services:
+The `session_delegation` executor routes reads by owning service: `environments/*` to Environment
+Service, `sessions/*` to Session Dispatcher and `history/*` to History Service. Some Session commands
+also check their target with other services. Each execution uses one authority:
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its
@@ -22,6 +22,10 @@ not found for an absent resource or one outside the selected authority's visibil
 For `sessions/create`, caller Identity must own the target Environment and hold `bind_session`.
 Service authority confirms the exact Environment and reads its named, live execution Identity from
 PolicyService. Dispatcher rechecks the Environment and Identity at Session admission in both cases.
+Under service authority, input, interrupt, model and reasoning-effort commands also confirm the
+exact Environment with Environment Service before sending its UID to Dispatcher. Cancellation
+checks the command's Session and kind with Dispatcher before requesting cancellation.
+
 Environment discovery lists native runtime choices. Obtain a central model name from the operator
 when selecting `HARNESS_CENTRAL_SAMPLER`.
 

@@ -52,8 +52,11 @@ For `environments__list`, pass the response's `next_page_token` as `page_token` 
 At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value
 under `page_token`.
 
-Session Dispatcher lists the Session records your Identity may access. History independently
-filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
+Use `sessions__list_sessions` (Action `sessions/list_sessions`) to find Dispatcher records,
+including waiting and failed Sessions. Pass `next_page_token` back as `page_token` under the same
+authority. For a known Session UUID, go straight to the exact read.
+
+History independently filters retained turns by the recorded Identity. An exact lookup can return `NOT_FOUND` for an
 absent or inaccessible target. Each service answers its own Actions, so a
 Dispatcher record and retained History can have different coverage: ask the Dispatcher with
 `sessions__get_session` and History with `history__get_session_summary`. Report which service and
@@ -218,6 +221,12 @@ the next call:
 ```json
 { "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
 ```
+
+If a page reports an `error`, its turns may be partial. A retry can repeat the unfinished turn
+because the continuation starts after the last completed turn. If the same error and cursor recur,
+stop paging. For `DataLoss`, inspect `history__read_session_events` under the same authority with
+the Session UUID, the page's `through_cursor` as the decimal string `after_cursor`, and a small
+`limit`. This reads raw events after the last covered position. Report any missing coverage.
 
 For another instruction, submit a new command UUID and wait from the cursor you already read.
 Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
