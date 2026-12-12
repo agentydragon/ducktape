@@ -1,6 +1,7 @@
 package threads
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -256,5 +257,118 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	ids, err = store.DraftThreads(ctx, scope.Issuer, scope.Subject)
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("blank draft presence=%v, err=%v", ids, err)
+	}
+}
+
+func TestCompactDraftReplay(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx := t.Context()
+	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	revision := func(n byte) uuid.UUID {
+		id := uuid.MustParse("77777777-7777-8777-8777-777700000000")
+		id[15] = n
+		return id
+	}
+	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
+		t.Helper()
+		if separated, err := store.WriteDraft(ctx, scope, base, id, text); err != nil || separated != wantSeparated {
+			t.Fatalf("write %v separated=%v, err=%v; want separated=%v", id, separated, err, wantSeparated)
+		}
+	}
+	root, gap, child, fork := revision(1), revision(2), revision(3), revision(4)
+	write(uuid.Nil, root, "starting draft", false)
+	write(root, child, "sent", false)
+	write(child, uuid.New(), "", false)
+	write(uuid.Nil, root, "starting draft", false)
+	write(root, child, "sent", false)
+	if _, err := store.WriteDraft(ctx, scope, gap, fork, "out of order"); !errors.Is(err, ErrDraftBaseUnknown) {
+		t.Fatalf("unseen base in a sequence gap: %v", err)
+	}
+	write(root, fork, "stale edit", true)
+	write(fork, uuid.New(), "", false)
+	write(root, fork, "stale edit", true)
+	write(uuid.Nil, gap, "unseen offline draft", false)
+	legacy := uuid.New()
+	write(root, legacy, "old tab edit", true)
+	write(root, uuid.New(), "", false)
+	drafts, err := store.ListDrafts(ctx, scope)
+	if err != nil || len(drafts) != 2 || drafts[0].Text != "old tab edit" || drafts[1].Text != "unseen offline draft" {
+		t.Fatalf("surviving unsent drafts=%v, err=%v", drafts, err)
+	}
+
+	// Simulate the old App binary's SQL, including its replay of the original
+	// creation. It must not be able to bypass the fence after a rolling update.
+	if _, err := db.ExecContext(ctx, `UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1`, gap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO thread_draft_revision
+		(thread_id, operator_issuer, operator_subject, revision_id, body)
+		VALUES ($1,$2,$3,$4,'resurrected') ON CONFLICT DO NOTHING`,
+		scope.ThreadID, scope.Issuer, scope.Subject, root); err == nil {
+		t.Fatal("old writer replayed a compacted revision")
+	}
+	var revisions, ranges int
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM thread_draft_revision),
+		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
+		t.Fatal(err)
+	}
+	if revisions != 1 || ranges != 1 {
+		t.Fatalf("expected the legacy draft and a single compact range, got %d revisions and %d ranges", revisions, ranges)
+	}
+	other := scope
+	other.Subject = "another operator"
+	if _, err := store.WriteDraft(ctx, other, uuid.Nil, root, "independent"); err != nil {
+		t.Fatal(err)
+	}
+	if drafts, err := store.ListDrafts(ctx, other); err != nil || len(drafts) != 1 || drafts[0].Text != "independent" {
+		t.Fatalf("other operator's draft=%v, err=%v", drafts, err)
+	}
+}
+
+func TestDraftReplayWaitingForRetirement(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	scope := NoticeScope{ThreadID: uuid.New(), Issuer: "https://issuer.example", Subject: "operator"}
+	id := uuid.MustParse("77777777-7777-8777-8777-7777ffffffff")
+	if _, err := store.WriteDraft(ctx, scope, uuid.Nil, id, "original"); err != nil {
+		t.Fatal(err)
+	}
+	retirement, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer retirement.Rollback()
+	if _, err := retirement.ExecContext(ctx, "UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	blocked := postgres.BackendPID(t, ctx, replay)
+	blocker := postgres.BackendPID(t, ctx, retirement)
+	done := make(chan error, 1)
+	go func() {
+		_, err := replay.ExecContext(ctx, `INSERT INTO thread_draft_revision
+			(thread_id, operator_issuer, operator_subject, revision_id, body)
+			VALUES ($1,$2,$3,$4,'original') ON CONFLICT DO NOTHING`,
+			scope.ThreadID, scope.Issuer, scope.Subject, id)
+		done <- err
+	}()
+	postgres.WaitForBlocker(t, ctx, db, blocked, blocker)
+	if err := retirement.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("replay accepted after the unique-index conflict disappeared")
+	}
+	if _, err := store.WriteDraft(ctx, scope, uuid.Nil, id, "original"); err != nil {
+		t.Fatal(err)
+	}
+	if drafts, err := store.ListDrafts(ctx, scope); err != nil || len(drafts) != 0 {
+		t.Fatalf("contending replay resurrected drafts=%v, err=%v", drafts, err)
 	}
 }

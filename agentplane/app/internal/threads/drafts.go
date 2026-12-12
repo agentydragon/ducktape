@@ -68,7 +68,8 @@ func (s *Store) WriteDraft(ctx context.Context, scope NoticeScope, base, revisio
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body) VALUES ($1,$2,$3,$4,$5)
+		(thread_id, operator_issuer, operator_subject, revision_id, body)
+		SELECT $1,$2,$3,$4,$5 WHERE draft_replay($1,$2,$3,$4) IS NULL
 		ON CONFLICT DO NOTHING`, scope.ThreadID, scope.Issuer, scope.Subject, revision, text)
 	if err != nil {
 		return false, err
@@ -79,8 +80,8 @@ func (s *Store) WriteDraft(ctx context.Context, scope NoticeScope, base, revisio
 	}
 	var separated bool
 	if count == 0 {
-		err = tx.QueryRowContext(ctx, `SELECT separated FROM thread_draft_revision WHERE thread_id=$1
-			AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4`,
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT separated FROM thread_draft_revision WHERE thread_id=$1
+			AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4), draft_replay($1,$2,$3,$4))`,
 			scope.ThreadID, scope.Issuer, scope.Subject, revision).Scan(&separated)
 		return separated, err
 	}
@@ -99,10 +100,10 @@ func (s *Store) WriteDraft(ctx context.Context, scope NoticeScope, base, revisio
 			// of its parent and leave both visible. The client retries in parent-first order.
 			var known bool
 			err := tx.QueryRowContext(ctx, `UPDATE thread_draft_revision SET separated=true WHERE thread_id=$1
-				AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4 AND EXISTS (
+				AND operator_issuer=$2 AND operator_subject=$3 AND revision_id=$4 AND (draft_replay($1,$2,$3,$5) IS NOT NULL OR EXISTS (
 					SELECT 1 FROM thread_draft_revision WHERE thread_id=$1 AND operator_issuer=$2
 					AND operator_subject=$3 AND revision_id=$5
-				) RETURNING separated`, scope.ThreadID, scope.Issuer, scope.Subject, revision, base).Scan(&known)
+				)) RETURNING separated`, scope.ThreadID, scope.Issuer, scope.Subject, revision, base).Scan(&known)
 			if errors.Is(err, sql.ErrNoRows) {
 				return false, ErrDraftBaseUnknown
 			}
