@@ -16,14 +16,12 @@ variable {W : World}
 def reader : Func :=
   .mk (.binding ⟨1, "read"⟩) .normal false [] [.ret (.var "value")]
 
-/-- Ordinary dispatch enters the closure and reads its captured address.
-No part of the host or the caller's store changes during the call. -/
-theorem call_reads {s : State W} {a cell : Addr} {o : Obj} {closed : Env} {v : Val}
+/-- The ordinary reader delegates to its captured binding, including
+when that binding is still in the temporal dead zone. -/
+theorem call_reader {s : State W} {a : Addr} {o : Obj} {closed : Env}
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
-    (code : o.code = some (.closure reader closed []))
-    (capture : closed.vars.lookup "value" = some cell)
-    (live : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
-    callFn (n + 4) (.obj a) .undef [] s = .ok v s := by
+    (code : o.code = some (.closure reader closed [])) (n : Nat) :
+    callFn (n + 4) (.obj a) .undef [] s = readVar closed "value" s := by
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
   have dispatch : callFn (n + 4) (.obj a) .undef [] s =
       runLocalCall (execStmts (n + 3)) reader closed .undef [] s := by
@@ -32,14 +30,23 @@ theorem call_reads {s : State W} {a cell : Addr} {o : Obj} {closed : Env} {v : V
     rfl
   rw [dispatch]
   let inner := { closed with this := Val.undef }
-  have read : readVar inner "value" s = .ok v s := by
-    simp only [readVar, inner, capture, M.bind_apply, getState, live]
-    rfl
   change (((readVar inner "value" >>= fun x => pure (Flow.ret x)) >>= fun flow =>
     match flow with
     | .normal => execStmts (n + 2) inner []
     | other => pure other) >>= Flow.functionResult) s = _
-  simp only [M.bind_apply, read]
+  change _ = readVar inner "value" s
+  cases h : readVar inner "value" s <;> simp only [M.bind_apply, h] <;> rfl
+
+/-- Ordinary dispatch enters the closure and reads its captured address.
+No part of the host or the caller's store changes during the call. -/
+theorem call_reads {s : State W} {a cell : Addr} {o : Obj} {closed : Env} {v : Val}
+    (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
+    (code : o.code = some (.closure reader closed []))
+    (capture : closed.vars.lookup "value" = some cell)
+    (live : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
+    callFn (n + 4) (.obj a) .undef [] s = .ok v s := by
+  rw [call_reader atObj ordinary code]
+  simp only [readVar, capture, M.bind_apply, getState, live]
   rfl
 
 /-- The same request interpreter and dispatch that `converse` uses. -/
