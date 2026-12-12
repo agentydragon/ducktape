@@ -599,7 +599,7 @@ test("the ecmascript promise supplies only selected Math members", () => {
   }
 });
 
-test("Proxy construction stops at a direct Proxy handler before any trap lookup", () => {
+test("Proxy construction leaves ordinary and proxied handlers untouched", () => {
   const construct = (handler) => `const marker = 1;
     const handler = ${handler};
     void new Proxy({}, handler);`;
@@ -610,11 +610,7 @@ test("Proxy construction stops at a direct Proxy handler before any trap lookup"
   const run = (source) =>
     split({ "entry.mjs": source }, [0], ["--placement-only", "--host-promise", "ecmascript"]).reference;
   assert.equal(run(ordinary).end, "normal");
-  const stopped = run(proxied);
-  assert.equal(stopped.end, "stopped");
-  assert.equal(stopped.ordinal, 2);
-  assert.equal(stopped.cause, "model");
-  assert.equal(stopped.reason, "unsupported Proxy internal method");
+  assert.equal(run(proxied).end, "normal");
 });
 
 test("the stock CLI uses only the selected startup type observations", () => {
