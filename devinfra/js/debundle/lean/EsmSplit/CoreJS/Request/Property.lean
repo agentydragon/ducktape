@@ -1198,18 +1198,6 @@ theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
   exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
     fun result _ => reachFrame_requireSetSuccess result
 
-private theorem reachFrame_setFromResult {r R cells A} (away : Away r R A) (call : Call W)
-    (framed :
-      ∀ f base v,
-        SafeVal A f →
-          SafeVal A base → SafeVal A v → ReachFrame G r R cells A (SafeVal A) (call f base [v]))
-    {a : Addr} (ha : A (.obj a)) (receiver : Val) (safeReceiver : SafeVal A receiver)
-    (k : PropertyKey) (value : Val) (safeValue : SafeVal A value) :
-    ReachFrame G r R cells A (fun _ => True) (setFromResult call a receiver k value) := by
-  unfold setFromResult
-  exact (reachFrame_ordinarySetOutcome away call framed ha receiver safeReceiver k value safeValue).bind
-    fun outcome _ => reachFrame_pure r R cells A outcome.toBool trivial
-
 private theorem reachFrame_proxyCheckSet {r R cells A} (away : Away r R A)
     {target : Addr} (ht : A (.obj target)) (key : PropertyKey) (value : Val)
     (_safeValue : SafeVal A value) :
@@ -1896,9 +1884,6 @@ theorem reachFrame_prim_defineProperty {r R cells A} (away : Away r R A) (call :
   exact
     (reachFrame_defineOwn away ha key desc hd).bind fun _ _ =>
       reachFrame_pure r R cells A _ (safe_arg safe 0)
-
-private def prototypeTarget (target a : Addr) (_ : Obj) : Option Unit :=
-  if a == target then some () else none
 
 private theorem reachFrame_walkPrototype {r R cells A} (away : Away r R A) (target : Addr)
     (parent : Option Addr) (safe : ∀ a ∈ parent, A (.obj a)) :
