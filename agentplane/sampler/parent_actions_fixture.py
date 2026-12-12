@@ -79,13 +79,13 @@ async def workload_actions(
         return actions.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri))
 
     async with AsyncExitStack() as stack:
-        with listen_tcp() as listener:
-            port = listener.port
+        bound = stack.enter_context(listen_tcp())
+        fd = bound.socket.fileno()
         db = stack.enter_context(create_temporary_database(postgres_admin_url, "parent_actions_" + uuid4().hex))
-        target = f"localhost:{port}"
+        target = f"localhost:{bound.port}"
         settings = actions.Settings(
             rpc=Listener(
-                listen_address=target,
+                listen_address=f"fd:{fd}",
                 tls=TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -116,10 +116,12 @@ async def workload_actions(
                     settings.database_url_env: render_postgresql_url(db, "postgresql", query={"sslmode": "disable"}),
                 },
                 stderr=undeclared_outputs_dir() / "parent-actions.log",
-                readiness=GrpcHealth(port, grpc.ssl_channel_credentials(ca.cert_pem)),
+                readiness=GrpcHealth(bound.port, grpc.ssl_channel_credentials(ca.cert_pem)),
                 grace_s=10,
+                pass_fds=(fd,),
             )
         )
+        bound.socket.close()
         proxy_tls = server_tls_context(*leaf("proxy", EGRESS_PROXY_URI))
         proxy_tls.load_verify_locations(cafile=str(ca_file))
         proxy_tls.verify_mode = ssl.CERT_REQUIRED

@@ -83,12 +83,6 @@ async def authorize_at_fixture_issuer(
     return redirect.params["state"], redirect.params["code"]
 
 
-def reserve_service_ports() -> tuple[int, int, int]:
-    # These two production binaries bind their own sockets.
-    with listen_tcp() as actions, listen_tcp() as edge_http, listen_tcp() as edge_rpc:
-        return actions.port, edge_http.port, edge_rpc.port
-
-
 @dataclass(frozen=True)
 class ExternalMcp:
     app: AppProcess
@@ -183,6 +177,7 @@ async def external_mcp(
             *,
             database_env: str,
             readiness: Readiness,
+            pass_fds: tuple[int, ...] = (),
         ) -> None:
             name = Path(str(binary)).name
             config = tmp_path / f"{name}.yaml"
@@ -197,19 +192,20 @@ async def external_mcp(
                     },
                     stderr=undeclared_outputs_dir() / f"external-{name}.log",
                     readiness=readiness,
+                    pass_fds=pass_fds,
                     grace_s=10,
                 )
             )
 
         operator = OperatorOidcSettings(issuer=issuer, audience=app_secrets.client_id, jwks_uri=issuer + "jwks/")
         app_url = f"http://{app_listener.host}:{app_listener.port}"
-        action_port, edge_http_port, edge_rpc_port = reserve_service_ports()
-        action_target, edge_target = f"127.0.0.1:{action_port}", f"127.0.0.1:{edge_rpc_port}"
-        edge_url = f"http://127.0.0.1:{edge_http_port}"
+        action_listener = resources.enter_context(listen_tcp())
+        action_fd = action_listener.socket.fileno()
+        action_target = f"{action_listener.host}:{action_listener.port}"
         actions_cert, actions_key = service_certificates[ACTIONS_URI]
         actions = actions_settings.Settings(
             rpc=Listener(
-                listen_address=action_target,
+                listen_address=f"fd:{action_fd}",
                 tls=TLS(cert_file=actions_cert, key_file=actions_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -238,12 +234,20 @@ async def external_mcp(
             runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
             actions,
             database_env=actions.database_url_env,
+            pass_fds=(action_fd,),
             readiness=GrpcHealth(
-                action_port,
+                action_listener.port,
                 grpc.ssl_channel_credentials(ca_file.read_bytes(), app_key.read_bytes(), app_cert.read_bytes()),
             ),
         )
 
+        action_listener.socket.close()
+
+        # MCP Edge binds its own HTTP and RPC sockets.
+        with listen_tcp() as edge_http, listen_tcp() as edge_rpc:
+            edge_http_port = edge_http.port
+            edge_target = f"{edge_rpc.host}:{edge_rpc.port}"
+            edge_url = f"http://{edge_http.host}:{edge_http.port}"
         edge_cert, edge_key = service_certificates[MCP_EDGE_URI]
         secret = tmp_path / "edge-upstream-secret"
         secret.write_text("fixture-edge-client-secret")
