@@ -49,6 +49,14 @@ def _policy(
     )
 
 
+def _correction(multiplier: object) -> dict[str, object]:
+    return {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": multiplier}
+
+
+def _exclusion(label: str) -> dict[str, object]:
+    return {"label": label, "source": "plaid", "account_id": "asset-brokerage", "security_ids": ["security-fake-1"]}
+
+
 def _balance(
     account_id: str,
     current: int,
@@ -154,19 +162,7 @@ async def test_plaid_values_use_latest_balances_signed_liabilities_and_coherent_
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(hours=1)
-    policy = _policy(
-        excluded=[
-            {
-                "label": "fund-position",
-                "source": "plaid",
-                "account_id": "asset-brokerage",
-                "security_ids": ["security-fake-1"],
-            }
-        ],
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ],
-    )
+    policy = _policy(excluded=[_exclusion("fund-position")], corrections=[_correction(Decimal(2))])
     _seed_plaid(
         postgres_engine, captured_at, checking=1000, investment=250, credit=250, holdings={"security-fake-1": 125}
     )
@@ -186,11 +182,7 @@ async def test_holding_correction_uses_balance_from_the_same_capture(
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     captured_at = datetime.now(UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     _seed_plaid(
         postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000}
     )
@@ -209,11 +201,7 @@ async def test_correction_reconciles_with_independent_capture_times_across_accou
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(100)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(100))])
     _seed_plaid(
         postgres_engine,
         now - timedelta(minutes=15),
@@ -245,23 +233,8 @@ def test_plaid_adjustments_reject_inconsistent_timestamps_within_capture(
     now = datetime(2026, 1, 2, tzinfo=UTC)
     captured_at = now - timedelta(hours=1)
     policy = _policy(
-        corrections=(
-            [{"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}]
-            if adjustment == "correction"
-            else []
-        ),
-        excluded=(
-            [
-                {
-                    "label": "fund-position",
-                    "source": "plaid",
-                    "account_id": "asset-brokerage",
-                    "security_ids": ["security-fake-1"],
-                }
-            ]
-            if adjustment == "exclusion"
-            else []
-        ),
+        corrections=[_correction(Decimal(2))] if adjustment == "correction" else [],
+        excluded=[_exclusion("fund-position")] if adjustment == "exclusion" else [],
     )
     accounts = _portfolio_balances(captured_at, checking=0, investment=200, credit=0, capture_id=1)
     holdings = [
@@ -285,16 +258,8 @@ def test_plaid_adjustments_reject_inconsistent_timestamps_within_capture(
 
 def test_plaid_adjustments_match_capture_ids_even_when_timestamps_match() -> None:
     now = datetime(2026, 1, 2, tzinfo=UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
-    accounts = [
-        _balance("asset-checking", 0, now),
-        _balance("asset-brokerage", 200, now, account_type="investment", holding_capture_id=2),
-        _balance("card-account", 0, now, account_type="credit"),
-    ]
+    policy = _policy(corrections=[_correction(Decimal(2))])
+    accounts = _portfolio_balances(now, checking=0, investment=200, credit=0, capture_id=2)
     holdings = [_holding("security-fake-1", Decimal(100), now, capture_id=1, currency="USD")]
 
     with pytest.raises(PlaidValuationError, match="latest capture"):
@@ -304,11 +269,7 @@ def test_plaid_adjustments_match_capture_ids_even_when_timestamps_match() -> Non
 @pytest.mark.parametrize(("current", "expected_ready"), [(0, True), (100, False)])
 def test_covered_empty_correction_capture_is_zero_and_still_reconciles(current: int, expected_ready: bool) -> None:
     now = datetime(2026, 1, 2, tzinfo=UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     accounts = _portfolio_balances(now, checking=0, investment=current, credit=0, capture_id=1)
 
     if expected_ready:
@@ -323,11 +284,7 @@ async def test_corrected_holdings_that_do_not_reconcile_fail_closed(
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 100})
 
     view = await read_portfolio(session_factory, policy, now=now)
@@ -342,16 +299,7 @@ async def test_complete_capture_treats_missing_excluded_position_as_absent(
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(minutes=5)
-    policy = _policy(
-        excluded=[
-            {
-                "label": "sold-position",
-                "source": "plaid",
-                "account_id": "asset-brokerage",
-                "security_ids": ["security-fake-1"],
-            }
-        ]
-    )
+    policy = _policy(excluded=[_exclusion("sold-position")])
     _seed_plaid(
         postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-still-held": 2000}
     )
@@ -368,11 +316,7 @@ async def test_complete_capture_treats_missing_corrected_position_as_absent(
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(minutes=5)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     _seed_plaid(
         postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-still-held": 2000}
     )
@@ -387,16 +331,7 @@ async def test_covered_empty_holding_capture_has_zero_current_holdings(
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
-    policy = _policy(
-        excluded=[
-            {
-                "label": "possibly-sold-position",
-                "source": "plaid",
-                "account_id": "asset-brokerage",
-                "security_ids": ["security-fake-1"],
-            }
-        ]
-    )
+    policy = _policy(excluded=[_exclusion("possibly-sold-position")])
     _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={})
 
     view = await read_portfolio(session_factory, policy, now=now)
@@ -409,11 +344,7 @@ async def test_spend_does_not_fall_back_when_latest_item_capture_lacks_account_c
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     captured_at = datetime.now(UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     _seed_plaid(
         postgres_engine, captured_at, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000}
     )
@@ -431,11 +362,7 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
     postgres_engine: Engine, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     now = datetime.now(UTC)
-    policy = _policy(
-        corrections=[
-            {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": Decimal(2)}
-        ]
-    )
+    policy = _policy(corrections=[_correction(Decimal(2))])
     _seed_plaid(postgres_engine, now, checking=1000, investment=2000, credit=0, holdings={"security-fake-1": 1000})
     with postgres_engine.begin() as connection:
         rows.add_holdings_receipt(connection, "fake-item", created_at=now + timedelta(minutes=1))
@@ -451,14 +378,14 @@ async def test_fresh_capture_supersedes_an_unapplied_holdings_receipt(
             connection,
             "fake-item",
             captured_at=captured_at,
-            balances={"asset-brokerage": 2000},
-            holdings=[("asset-brokerage", "security-fake-1", 1000)],
+            balances={"asset-brokerage": 2200},
+            holdings=[("asset-brokerage", "security-fake-1", 1100)],
         )
 
     fresh = await read_portfolio(session_factory, policy, now=captured_at + timedelta(minutes=1))
 
     assert fresh.status == "ready"
-    assert fresh.assets_minor_units == 300_000
+    assert fresh.assets_minor_units == 320_000
 
 
 async def test_negative_credit_balance_is_preserved_as_a_liability_credit(
@@ -739,11 +666,7 @@ def test_portfolio_policy_rejects_overlapping_account_and_security_selectors() -
 )
 def test_holding_value_correction_rejects_invalid_multiplier(multiplier: object) -> None:
     with pytest.raises(ValidationError):
-        _policy(
-            corrections=[
-                {"account_id": "asset-brokerage", "security_ids": ["security-fake-1"], "value_multiplier": multiplier}
-            ]
-        )
+        _policy(corrections=[_correction(multiplier)])
 
 
 def test_plaid_row_valuation_accepts_transport_numeric_strings_and_extra_metadata() -> None:
