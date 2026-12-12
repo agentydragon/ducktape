@@ -23,14 +23,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).parent
 LOGDIR = Path("/tmp/wordle_bench")
 VLLM_PORT = 8000
 MAX_STEPS = 5
-N_PROMPTS = 320  # 5 steps * 64 prompts/step (effective batch held at 64 across probes).
+PROMPTS_PER_STEP = 64
 
 
 @dataclass(frozen=True)
@@ -39,8 +39,12 @@ class Probe:
     suite: str
     mode: str
     train_args: list[str]
-    num_generations: int
-    vllm_args: list[str]
+    vllm_args: list[str] = field(default_factory=list)
+
+    @property
+    def num_generations(self) -> int:
+        # Only historical runs rely on the trainer's old default.
+        return int(_arg_value(self.train_args, "--num-generations") or 8)
 
 
 @dataclass(frozen=True)
@@ -50,199 +54,83 @@ class RunningVLLM:
     ready_gpu_memory_mib: dict[int, int]
 
 
-def _probe(
-    name: str, suite: str, mode: str, train_args: list[str], num_generations: int, vllm_args: list[str] | None = None
-) -> Probe:
+# The trainer now defaults to all_on. Pin the earlier comparison settings for reruns.
+_ISO_DEFAULTS = ["--num-generations", "8", "--gradient-checkpointing"]
+
+
+def _batch_probe(batch: int) -> Probe:
+    accum = PROMPTS_PER_STEP // batch
     return Probe(
-        name=name,
-        suite=suite,
-        mode=mode,
-        train_args=train_args,
-        num_generations=num_generations,
-        vllm_args=vllm_args or [],
+        f"bs{batch}_ga{accum}",
+        "throughput",
+        "server",
+        [*_ISO_DEFAULTS, "--batch-size", str(batch), "--grad-accum", str(accum)],
     )
 
 
-# Each probe pins num_generations=8 and gradient_checkpointing=on
-# explicitly: those were the wordle_train.py defaults when the data was
-# collected, but the script defaults have since moved to the all_on
-# config. Explicit flags here lock probes to the historical comparison
-# so re-runs give the same numbers.
-_ISO_DEFAULTS = ["--num-generations", "8", "--gradient-checkpointing"]
-
-# Probes from earlier runs keep their *.metrics.json on disk; the report at the bottom
-# scans every known probe and shows what's there. Keep the historical throughput suite
-# separate from thinking-mode probes because the vLLM context/KV-cache tradeoff changes.
-THROUGHPUT_PROBES: list[Probe] = [
-    # --- first run (measured with MAX_STEPS=10; no per-step timings) ---
-    # _probe("baseline", "throughput", "server", [], 8),
-    # _probe("num_gen_16", "throughput", "server", ["--num-generations", "16"], 16),
-    # _probe("no_grad_ckpt", "throughput", "server", ["--no-gradient-checkpointing"], 8),
-    # _probe("max_compl_512", "throughput", "server", ["--max-completion-length", "512"], 8),
-    # _probe("colocate", "throughput", "colocate", [], 8),
-    # --- second run ---
-    # bsN_gaM: pure-parallelism test, effective batch = bs*ga held at 64.
-    # bs >= 16 OOMs on 32 GB at 1024-token rollouts.
-    _probe("prefix_caching", "throughput", "server", _ISO_DEFAULTS, 8, ["--enable_prefix_caching", "True"]),
-    _probe("bs2_ga32", "throughput", "server", [*_ISO_DEFAULTS, "--batch-size", "2", "--grad-accum", "32"], 8),
-    _probe("bs4_ga16", "throughput", "server", [*_ISO_DEFAULTS, "--batch-size", "4", "--grad-accum", "16"], 8),
-    _probe("bs8_ga8", "throughput", "server", [*_ISO_DEFAULTS, "--batch-size", "8", "--grad-accum", "8"], 8),
-    # bs16_ga4 OOMs at ~29 GB on a 32 GB card with 1024-token rollouts. Real
-    # memory wall, not in-process fallout. See throughput_results.md.
-    # _probe("bs16_ga4", "throughput", "server", ["--batch-size", "16", "--grad-accum", "4"], 8),
-    # All-on (bs=8 OOM'd at 31.3 GB / 32 GB with num_gen=16 + grad_ckpt off,
-    # 50 MB short). Drop to bs=4 to fit; effective batch still = 64.
-    _probe(
+THROUGHPUT_PROBES = [
+    Probe("prefix_caching", "throughput", "server", _ISO_DEFAULTS, ["--enable_prefix_caching", "True"]),
+    _batch_probe(2),
+    _batch_probe(4),
+    _batch_probe(8),
+    # With 16 generations and checkpointing off, batch 8 ran 50 MB short on a 32 GB card.
+    Probe(
         "all_on",
         "throughput",
         "server",
         ["--batch-size", "4", "--grad-accum", "16", "--num-generations", "16", "--no-gradient-checkpointing"],
-        16,
     ),
-    # async_grpo dropped: trl.experimental.AsyncGRPOTrainer hard-codes fp32 model
-    # load and has no PEFT support (true on trl main as of 2026-05-03), so the
-    # comparison vs LoRA-bf16 baseline isn't apples-to-apples. See TODO.md.
+    # AsyncGRPOTrainer lacked PEFT and loaded fp32 on 2026-05-03. See TODO.md.
 ]
 
-THINKING_PROBES: list[Probe] = [
-    # Thinking mode needs enough completion budget for <think>...</think> plus
-    # the tool call. Start with conservative trainer micro-batches; the vLLM
-    # server-side max_model_len is the main fit/speed knob for this suite.
-    _probe(
-        "think_1024_safe",
+
+def _thinking_probe(
+    name: str, *, completion: int, context: int, gpu_memory: str | None = None, generations: int = 8
+) -> Probe:
+    """Give the trainer and vLLM the same context limit for the full thinking and tool loop."""
+    server = ["--max-model-len", str(context)]
+    if gpu_memory is not None:
+        server.extend(["--gpu-memory-utilization", gpu_memory])
+    return Probe(
+        name,
         "thinking",
         "server",
         [
             "--think",
             "--max-completion-length",
-            "1024",
+            str(completion),
             "--vllm-max-model-length",
-            "4096",
+            str(context),
             "--batch-size",
             "1",
             "--grad-accum",
-            "64",
+            str(PROMPTS_PER_STEP),
             "--num-generations",
-            "8",
+            str(generations),
             "--gradient-checkpointing",
         ],
-        8,
-        ["--max-model-len", "4096"],
-    ),
-    _probe(
-        "think_2048_safe",
-        "thinking",
-        "server",
-        [
-            "--think",
-            "--max-completion-length",
-            "2048",
-            "--vllm-max-model-length",
-            "8192",
-            "--batch-size",
-            "1",
-            "--grad-accum",
-            "64",
-            "--num-generations",
-            "8",
-            "--gradient-checkpointing",
-        ],
-        8,
-        ["--max-model-len", "8192"],
-    ),
-    _probe(
-        "think_1024_mem075",
-        "thinking",
-        "server",
-        [
-            "--think",
-            "--max-completion-length",
-            "1024",
-            "--vllm-max-model-length",
-            "4096",
-            "--batch-size",
-            "1",
-            "--grad-accum",
-            "64",
-            "--num-generations",
-            "8",
-            "--gradient-checkpointing",
-        ],
-        8,
-        ["--max-model-len", "4096", "--gpu-memory-utilization", "0.75"],
-    ),
-    _probe(
-        "think_4096_mem075",
-        "thinking",
-        "server",
-        [
-            "--think",
-            "--max-completion-length",
-            "4096",
-            "--vllm-max-model-length",
-            "8192",
-            "--batch-size",
-            "1",
-            "--grad-accum",
-            "64",
-            "--num-generations",
-            "8",
-            "--gradient-checkpointing",
-        ],
-        8,
-        ["--max-model-len", "8192", "--gpu-memory-utilization", "0.75"],
-    ),
-    _probe(
-        "think_8192_mem075",
-        "thinking",
-        "server",
-        [
-            "--think",
-            "--max-completion-length",
-            "8192",
-            "--vllm-max-model-length",
-            "16384",
-            "--batch-size",
-            "1",
-            "--grad-accum",
-            "64",
-            "--num-generations",
-            "8",
-            "--gradient-checkpointing",
-        ],
-        8,
-        ["--max-model-len", "16384", "--gpu-memory-utilization", "0.75"],
-    ),
-    _probe(
-        "think_1024_ng16",
-        "thinking",
-        "server",
-        [
-            "--think",
-            "--max-completion-length",
-            "1024",
-            "--vllm-max-model-length",
-            "4096",
-            "--batch-size",
-            "1",
-            "--grad-accum",
-            "64",
-            "--num-generations",
-            "16",
-            "--gradient-checkpointing",
-        ],
-        16,
-        ["--max-model-len", "4096"],
-    ),
+        server,
+    )
+
+
+THINKING_PROBES = [
+    _thinking_probe("think_1024_safe", completion=1024, context=4096),
+    _thinking_probe("think_2048_safe", completion=2048, context=8192),
+    _thinking_probe("think_1024_mem075", completion=1024, context=4096, gpu_memory="0.75"),
+    _thinking_probe("think_4096_mem075", completion=4096, context=8192, gpu_memory="0.75"),
+    _thinking_probe("think_8192_mem075", completion=8192, context=16384, gpu_memory="0.75"),
+    _thinking_probe("think_1024_ng16", completion=1024, context=4096, generations=16),
 ]
 
-HISTORICAL_PROBES: list[Probe] = [
-    _probe("baseline", "throughput", "server", [], 8),
-    _probe("num_gen_16", "throughput", "server", ["--num-generations", "16"], 16),
-    _probe("no_grad_ckpt", "throughput", "server", ["--no-gradient-checkpointing"], 8),
-    _probe("max_compl_512", "throughput", "server", ["--max-completion-length", "512"], 8),
-    _probe("colocate", "throughput", "colocate", [], 8),
-    _probe("bs16_ga4", "throughput", "server", ["--batch-size", "16", "--grad-accum", "4"], 8),
+# Keep historical results in reports. The first five ran for 10 steps with no per-step timings.
+HISTORICAL_PROBES = [
+    Probe("baseline", "throughput", "server", []),
+    Probe("num_gen_16", "throughput", "server", ["--num-generations", "16"]),
+    Probe("no_grad_ckpt", "throughput", "server", ["--no-gradient-checkpointing"]),
+    Probe("max_compl_512", "throughput", "server", ["--max-completion-length", "512"]),
+    Probe("colocate", "throughput", "colocate", []),
+    # Batch 16 exhausted a 32 GB card at 1024-token rollouts. See runs/throughput_bench/results.md.
+    Probe("bs16_ga4", "throughput", "server", ["--batch-size", "16", "--grad-accum", "4"]),
 ]
 
 ACTIVE_PROBES = [*THROUGHPUT_PROBES, *THINKING_PROBES]
@@ -468,7 +356,8 @@ def main() -> int:
         "--n-prompts",
         type=int,
         default=0,
-        help="Prompt rows to feed the trainer. Default: max_steps * 64, matching the historical effective batch.",
+        help=f"Prompt rows to feed the trainer. Default: max_steps * {PROMPTS_PER_STEP}, "
+        "matching the historical effective batch.",
     )
     parser.add_argument(
         "--report-only", action="store_true", help="Skip running; just rebuild the table from existing *.metrics.json"
@@ -481,7 +370,7 @@ def main() -> int:
         ACTIVE_PROBES if args.suite == "all" else [probe for probe in ACTIVE_PROBES if probe.suite == args.suite]
     )
     to_run = [probe for probe in suite_probes if selected is None or probe.name in selected]
-    n_prompts = args.n_prompts or args.max_steps * 64
+    n_prompts = args.n_prompts or args.max_steps * PROMPTS_PER_STEP
     vllm_proc: RunningVLLM | None = None
     current_vllm_args: list[str] | None = None
     if not args.report_only:
@@ -553,7 +442,11 @@ def main() -> int:
             m["last_step_log"] = _last_step_log_from_train_log(name)
         runtime = m.get("train_runtime")
         ss_step = m.get("steady_state_step_time_mean")
-        ss_compl = (64 * probe.num_generations) / ss_step if isinstance(ss_step, (int, float)) and ss_step > 0 else None
+        ss_compl = (
+            (PROMPTS_PER_STEP * probe.num_generations) / ss_step
+            if isinstance(ss_step, (int, float)) and ss_step > 0
+            else None
+        )
         raw_compl = m.get("train_samples_per_second")
         raw_compl = raw_compl * probe.num_generations if isinstance(raw_compl, (int, float)) else None
         peak = m.get("gpu_memory_peak_mib", {})
