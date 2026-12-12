@@ -36,7 +36,13 @@ def _samples() -> str:
                 value = round(value)
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    series("sampler_pending_provider_events", job, 12)
+    # A newly started sampler exports target_info before its first turn initializes the pending gauge.
+    lines.extend(
+        f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
+        for instance in ("active", "idle")
+        for timestamp in range(_START - 300, _END + 1, 30)
+    )
+    series("sampler_pending_provider_events", f'{job},instance="active"', 12)
     series("sampler_oldest_unpersisted_event_age_seconds", job, 2)
     for stage, rate in [("received", 90), ("parsed", 75), ("persisted", 60)]:
         series("sampler_provider_events_total", f'{job},stage="{stage}"', rate, counter=True)
@@ -135,6 +141,8 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")
         await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
+        exporters = page.get_by_role("region", name="Sampler exporters", exact=True)
+        await expect(exporters.get_by_text("2", exact=True)).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
         await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
