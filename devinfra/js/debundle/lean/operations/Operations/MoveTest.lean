@@ -4,6 +4,7 @@ import Operations.Move
 import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
+import Operations.DeploymentStartup
 import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.IntrinsicInitializer
@@ -207,6 +208,39 @@ private def testRetainedOpaque : IO Unit := do
       | throw (IO.userError "abrupt evaluation lost the allocated result cell")
     unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
       throw (IO.userError "the opaque throw lost its world state or ran the continuation")
+
+/-- An ordered check can compare two schedules containing the same opaque
+provider. Neither that tag nor the installed layout certifies its lowering. -/
+private def testOrderedStandIn : IO Unit := do
+  let entry := "entry.mjs"
+  let dep := "dependency.mjs"
+  let main ← IO.ofExcept (NativeJs.resolveSource
+    "import { total } from './dependency.mjs'; const scale = 3; export const result = total * scale;")
+  let file ← IO.ofExcept (GraphModule.fromAST entry main.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "const factor = 2n; export const total = Number(3n * factor);")
+  let provider ← IO.ofExcept (GraphModule.fromAST dep parsed.program)
+  let .error why := input.push provider | throw (IO.userError "lowered an unsupported BigInt")
+  unless why == "dependency.mjs: statement 0: unsupported literal" do throw (IO.userError why)
+  let summary ← IO.ofExcept (ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList)
+  let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
+  match initialized : GraphState.init [] entry preview with
+  | .error why => throw (IO.userError why)
+  | .ok state =>
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match run : applyKeepGoing step (state, #[]) [.move (extract "scale.mjs" [1])] with
+    | (_, refusal :: _) => throw (IO.userError (toString refusal))
+    | ((next, _), []) =>
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the placement did not retain ordered evidence")
+      have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
+      for p in [state.installed, next.layout.installed] do
+        let some m := p.find dep | throw (IO.userError "lost the dependency")
+        let [(_, .opaque _ _ _ _ .world)] := m.body | throw (IO.userError "expected a whole-module stand-in")
+      let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
+      let .error reason := next.checkDeploymentStartup deployment
+        | throw (IO.userError "certified startup with a stand-in")
+      unless reason == "deployment startup requires a fully lowered graph" do throw (IO.userError reason)
 
 /-- Reversing two side-effect-only imports changes startup order even when the
 linked cells, individual statements and public interface still agree. -/
@@ -633,6 +667,7 @@ def test : IO Unit := do
   testChain
   testRequestedOrder
   testRetainedOpaque
+  testOrderedStandIn
   let forwardRead := source [.decl .const "a" (.var "b"), .decl .const "b" (.num 7),
     .decl .const "result" (.var "a")]
   reject (initial [] forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
