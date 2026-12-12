@@ -278,9 +278,14 @@ func (f *fakeLiteLLM) snapshotRequests() []capturedRequest {
 	return append([]capturedRequest(nil), f.requests...)
 }
 
-func request(t *testing.T, client *http.Client, method, url, body string, headers http.Header) (*http.Response, []byte) {
+// openResponse leaves the body to tests that need to control when it is read or closed.
+func openResponse(t *testing.T, client *http.Client, method, url, body string, headers http.Header) *http.Response {
 	t.Helper()
-	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, url, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +294,12 @@ func request(t *testing.T, client *http.Client, method, url, body string, header
 	if err != nil {
 		t.Fatal(err)
 	}
+	return response
+}
+
+func request(t *testing.T, client *http.Client, method, url, body string, headers http.Header) (*http.Response, []byte) {
+	t.Helper()
+	response := openResponse(t, client, method, url, body, headers)
 	result, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if err != nil {
@@ -307,7 +318,6 @@ func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T
 	backend := newFakeLiteLLM(t)
 	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
 	body := `{"model":"chatgpt-sub/oai-responses/gpt-5.6-luna","stream":true,"metadata":{"sandbox_name":"forged"}}`
 	firstHeaders := http.Header{}
@@ -423,23 +433,16 @@ func TestMissingCertificateAndAllBearersFailBeforeBackend(t *testing.T) {
 func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 	backend, ingress, client := newIngressFixture(t)
 
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/gated-stream", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = http.Header{}
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, ingress.URL+"/gated-stream", "", http.Header{})
 	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
 		t.Fatalf("status=%d", response.StatusCode)
 	}
 	first, err := bufio.NewReader(response.Body).ReadString('\n')
+	_ = response.Body.Close()
 	if err != nil || first != "first\n" {
 		t.Fatalf("first streamed chunk = %q, err=%v", first, err)
 	}
-	_ = response.Body.Close()
 	select {
 	case <-backend.streamCancelled:
 	case <-time.After(5 * time.Second):
@@ -454,15 +457,7 @@ func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
 	headers.Set("Accept-Encoding", "gzip")
 	headers.Set("Connection", "x-drop")
 	headers.Set("x-drop", "hop-only")
-	response, err := client.Do(mustRequest(t, http.MethodPost, ingress.URL+"/compressed", headers))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	response, raw := request(t, client, http.MethodPost, ingress.URL+"/compressed", "", headers)
 	zipper, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -486,16 +481,6 @@ func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
 	if len(got) != 1 || got[0].headers.Get("x-drop") != "" {
 		t.Fatalf("hop header reached backend: %+v", got)
 	}
-}
-
-func mustRequest(t *testing.T, method, url string, headers http.Header) *http.Request {
-	t.Helper()
-	req, err := http.NewRequest(method, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = headers.Clone()
-	return req
 }
 
 // directCaller is the attribution of a subject admitted directly.
@@ -646,15 +631,7 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing.T) {
 	_, ingress, client := newIngressFixture(t)
 
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/truncated", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = http.Header{}
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, ingress.URL+"/truncated", "", http.Header{})
 	body, readErr := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if readErr == nil {
@@ -703,7 +680,6 @@ func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(
 	server := serveIngressTestHandler(t, handler)
 
 	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 	response, body := request(t, client, http.MethodPost,
 		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
@@ -762,12 +738,8 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	})
 	server := serveIngressTestHandler(t, handler)
 	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
-	response, err := client.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"prompt":"p"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, server.URL+"/v1/responses", `{"prompt":"p"}`, http.Header{"Content-Type": {"application/json"}})
 	defer response.Body.Close()
 	close(headersReceived)
 	if _, err := io.ReadAll(response.Body); err != nil {
@@ -792,7 +764,6 @@ func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(
 	server := serveIngressTestHandler(t, handler)
 
 	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 	response, body := request(t, client, http.MethodPost,
 		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
@@ -1072,14 +1043,13 @@ func TestLargeRequestBodyStreamsWithoutFullBuffering(t *testing.T) {
 	t.Cleanup(backend.Close)
 	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
 	pipeReader, pipeWriter := io.Pipe()
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/upload", pipeReader)
+	defer pipeWriter.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ingress.URL+"/upload", pipeReader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = http.Header{}
 	type result struct {
 		body []byte
 		err  error
@@ -1128,21 +1098,10 @@ func TestBodylessRequestIsForwardedWithRequestLogging(t *testing.T) {
 		LogLLMRequests: true,
 	})
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
-		req, err := http.NewRequest(method, ingress.URL+"/v1/models", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header = http.Header{}
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, err := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if err != nil || response.StatusCode != http.StatusOK || string(body) != method+" /v1/models" {
-			t.Fatalf("%s: status=%d body=%q err=%v", method, response.StatusCode, body, err)
+		response, body := request(t, client, method, ingress.URL+"/v1/models", "", http.Header{})
+		if response.StatusCode != http.StatusOK || string(body) != method+" /v1/models" {
+			t.Fatalf("%s: status=%d body=%q", method, response.StatusCode, body)
 		}
 	}
 }
@@ -1153,12 +1112,7 @@ func TestProtocolUpgradeIsNotForwardedToBackend(t *testing.T) {
 	headers := http.Header{}
 	headers.Set("Connection", "Upgrade")
 	headers.Set("Upgrade", "websocket")
-	response, err := client.Do(mustRequest(t, http.MethodGet, ingress.URL+"/v1/models", headers))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, response.Body)
-	_ = response.Body.Close()
+	response, _ := request(t, client, http.MethodGet, ingress.URL+"/v1/models", "", headers)
 	got := backend.snapshotRequests()
 	if response.StatusCode == http.StatusSwitchingProtocols || len(got) != 1 ||
 		got[0].headers.Get("Upgrade") != "" || got[0].headers.Get("Connection") != "" {

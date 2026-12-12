@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"testing"
 
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -22,18 +21,10 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 	backend := newFakeLiteLLM(t)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backend.URL)
 
-	request, err := http.NewRequest(http.MethodPost, serverURL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("x-agentplane-subject", "attacker/forged")
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
+	response, body := request(t, client, http.MethodPost, serverURL+"/v1/responses", `{"model":"test"}`, http.Header{
+		"X-Agentplane-Subject": {"attacker/forged"},
+	})
 	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(response.Body)
 		t.Fatalf("workload SVID request status = %d, body = %s", response.StatusCode, body)
 	}
 	requests := backend.snapshotRequests()
@@ -57,16 +48,9 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 	if forwarded.Get("x-agentplane-subject") != "" {
 		t.Fatalf("forwarded caller identity header = %q, want stripped", forwarded.Get("x-agentplane-subject"))
 	}
-	forgedSession, err := http.NewRequest(http.MethodPost, serverURL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	forgedSession.Header.Set("x-agentplane-session-id", "00000000-0000-4000-8000-000000000077")
-	refused, err := client.Do(forgedSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer refused.Body.Close()
+	refused, _ := request(t, client, http.MethodPost, serverURL+"/v1/responses", `{"model":"test"}`, http.Header{
+		"X-Agentplane-Session-Id": {"00000000-0000-4000-8000-000000000077"},
+	})
 	if refused.StatusCode != http.StatusForbidden || len(backend.snapshotRequests()) != 1 {
 		t.Fatalf("workload Session header status=%d, want forbidden before backend", refused.StatusCode)
 	}
@@ -79,18 +63,8 @@ func TestWorkloadListenerDoesNotFallBackToValidBearerForStaleSVID(t *testing.T) 
 
 	workload.Issue(t, "ffffffffffffffffffffffffffffffff")
 	validBearer := workloadToken(t, "llm-bearer-fallback")
-	request, err := http.NewRequest(http.MethodPost, serverURL+"/v1/responses", strings.NewReader(`{"model":"test"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+validBearer)
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
+	response, body := request(t, client, http.MethodPost, serverURL+"/v1/responses", `{"model":"test"}`, bearer(validBearer))
 	if response.StatusCode != http.StatusUnauthorized {
-		body, _ := io.ReadAll(response.Body)
 		t.Fatalf("stale SVID plus valid bearer status = %d, body = %s, want 401", response.StatusCode, body)
 	}
 	if got := len(backend.snapshotRequests()); got != 0 {
