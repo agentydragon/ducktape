@@ -1757,6 +1757,16 @@ Define bounded acceptance for actual runner control and History push/reconnect, 
 and Notifications, authorization denials and the selected proxy-unavailable/absent behavior. No runtime
 change or removal of existing policy checks is selected by this node.
 
+### `ACTION_CONTRACT_COVERAGE` — check native Actions across service and UI boundaries
+
+**Unscheduled, operator request 2026-12-11.** No prerequisites. Exercise the reviewed native Action
+catalog against the [frontend registry](../app/frontend/actions/rendering/index.tsx). Require a renderer
+or an explicit fallback for each Action. For each compact approval, cover supported and unsupported
+execution profiles and reject unknown arguments. Check that cards and desktop notifications agree on
+eligibility where both offer a decision. Compare Python and Go executor groups and required peers
+for each profile. **Exit** — automated tests flag missing coverage and identify the Action, profile
+and surface or peer requirement that diverged.
+
 ### `ACTION_SURFACES_DESIGN` — where and in what states Actions render
 
 **Decision; operator, 2026-10-13 PDT: rethink it, since it is a patchwork and possibly redundant.**
@@ -1770,7 +1780,7 @@ to offer a decision, and how tall to let the card grow. Settle which surfaces ex
 for (a glance, a quick decision, full review, a record), and which states each has, so that one
 rule decides inline approval and height and each Action type is described once.
 Whether a card offers its decision buttons is decided by the Action type's own
-`offersCardDecisionButtons(args)` for each invocation, from its content (for example a read-only call
+`offersCardDecisionButtons(args, profile)` for each invocation, from its content (for example a read-only call
 against a listed resource), not by a per-kind allowlist. The names **compact card** (the glance form in
 the sidebar and the strip), **card decision buttons** (Approve/Deny on a compact card) and **attention
 strip** (the top "Actions waiting" count) are already used in code and tests. Still to settle with the
