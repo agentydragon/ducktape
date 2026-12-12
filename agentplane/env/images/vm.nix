@@ -1,21 +1,5 @@
-# NixOS guest for the KubeVirt-backed Agentplane runner.
-#
-# The containerDisk supplies only this replaceable root filesystem. The Sandbox's state PVC reaches
-# the guest over virtiofs at /state, laid out exactly as in a runner Pod, so a Session moves between
-# kinds. The workspace disk is mounted over /state/workspaces, where Session working directories
-# live in both kinds; its claim belongs to the Sandbox and survives stop/start.
-#
-# KubeVirt's virtiofsd runs as uid/gid 107 with no capabilities: every file the guest writes on
-# /state lands as 107:107 and chown fails, so only guest root and a user whose uid and gid are both
-# 107 can write there. The runner runs as root; harness children run as that 107 user.
-#
-# Runtime configuration, launch data and egress trust arrive on read-only ConfigMap disks. Runtime
-# TLS credentials and its trust bundle arrive on read-only virtiofs mounts.
-#
-# Runtime, Execution service and the `agentplane` command are not in this closure.
-# They arrive on the read-only runtime disk (//agentplane/env/images:disk_image), a second
-# containerDisk mounted at /run/agentplane/environment, so a service release republishes that small
-# disk and not this guest. The harnesses and tools stay here.
+# Shared KubeVirt and Firecracker guest. See README.md for the mount contracts and
+# release boundaries, and ../../docs/vm_sandboxes.md for KubeVirt storage ownership.
 {
   config,
   lib,
@@ -26,50 +10,61 @@
   ...
 }:
 let
-  guestContract = builtins.fromJSON (builtins.readFile ./vm_guest_contract.json);
-  firecrackerContract = builtins.fromJSON (builtins.readFile ./firecracker_guest_contract.json);
-  stateDisk = if firecrackerGuest then firecrackerContract.disks.state else guestContract.state;
-  workspaceDisk =
-    if firecrackerGuest then firecrackerContract.disks.workspace else guestContract.disks.workspace;
-  runtimeDisk =
-    if firecrackerGuest then firecrackerContract.disks.runtime else guestContract.disks.runtime;
-  configDisk =
-    if firecrackerGuest then firecrackerContract.disks.config else guestContract.disks.config;
-  launchDisk =
-    if firecrackerGuest then firecrackerContract.disks.launch else guestContract.disks.launch;
-  trustDisk =
+  kubeVirtContract = builtins.fromJSON (builtins.readFile ./vm_guest_contract.json);
+  guestContract =
     if firecrackerGuest then
-      firecrackerContract.disks.egress_trust
+      builtins.fromJSON (builtins.readFile ./firecracker_guest_contract.json)
     else
-      guestContract.disks.egress_trust;
+      kubeVirtContract;
+  inherit (guestContract) disks;
+  # KubeVirt passes state as a virtiofs tag. Firecracker attaches a block device.
+  stateDisk = if firecrackerGuest then disks.state else guestContract.state;
   stateDir = stateDisk.mount;
-  workspaceDir = workspaceDisk.mount;
+  workspaceDir = disks.workspace.mount;
   runtimeDir = "/run/agentplane";
-  environmentDir = runtimeDisk.mount;
-  configDir = configDisk.mount;
+  environmentDir = disks.runtime.mount;
+  configDir = disks.config.mount;
   runtimeConfigFile = "${configDir}/${guestContract.files.runtime_config}";
   runtimeTLS = guestContract.environment_runtime_tls;
   runtimeTrust = guestContract.environment_runtime_trust;
-  runtimeWorkloadTrust = guestContract.environment_runtime_workload_trust;
-  # ConfigMap-backed disks carry immutable Runtime configuration, launch identity and egress trust.
-  kubeVirtSeedDisks = {
-    config = guestContract.disks.config;
-    launch = guestContract.disks.launch;
-    trust = guestContract.disks.egress_trust;
-  };
+  # Both guests prepare this directory. KubeVirt supplies the virtiofs mount.
+  runtimeWorkloadTrust = kubeVirtContract.environment_runtime_workload_trust;
+  seedDisks = [
+    disks.config
+    disks.launch
+    disks.egress_trust
+  ];
   diskDevice =
     disk: if firecrackerGuest then disk.device else "/dev/disk/by-id/virtio-${disk.serial}";
   stateDevice = if firecrackerGuest then stateDisk.device else stateDisk.volume_name;
-  workspaceDevice = workspaceDisk.device;
-  readOnlyFilesystem = disk: {
-    device = diskDevice disk;
-    fsType = disk.filesystem;
+  writableOptions = [
+    "noatime"
+    "nodev"
+    "nosuid"
+  ];
+  readOnlyOptions = [
+    "ro"
+    "nosuid"
+    "nodev"
+  ];
+  # KubeVirt leaves missing disks to the services that require their mounts.
+  kubeVirtOptions = lib.optional (!firecrackerGuest) "nofail";
+  seedMount =
+    disk:
+    lib.nameValuePair disk.mount {
+      device = diskDevice disk;
+      fsType = disk.filesystem;
+      noCheck = true;
+      options = readOnlyOptions ++ [ "noexec" ] ++ kubeVirtOptions;
+    };
+  credentialMount = volume: {
+    device = volume.volume_name;
+    fsType = volume.filesystem;
     noCheck = true;
-    options = [
-      "ro"
-      "nosuid"
-      "nodev"
+    options = readOnlyOptions ++ [
       "noexec"
+      "nofail"
+      "x-systemd.requires=systemd-tmpfiles-setup.service"
     ];
   };
   fileSystemMatches =
@@ -77,31 +72,27 @@ let
     builtins.hasAttr path config.fileSystems
     && config.fileSystems.${path}.device == device
     && config.fileSystems.${path}.fsType == fsType;
-  guestMountsMatchContract =
+  kubeVirtMountsMatchContract =
     fileSystemMatches stateDir stateDevice stateDisk.filesystem
-    && fileSystemMatches workspaceDir workspaceDevice workspaceDisk.filesystem
-    && fileSystemMatches environmentDir (diskDevice runtimeDisk) runtimeDisk.filesystem
+    && fileSystemMatches workspaceDir disks.workspace.device disks.workspace.filesystem
+    && fileSystemMatches environmentDir (diskDevice disks.runtime) disks.runtime.filesystem
     && fileSystemMatches runtimeTLS.private_mount runtimeTLS.volume_name runtimeTLS.filesystem
     && fileSystemMatches runtimeTrust.mount runtimeTrust.volume_name runtimeTrust.filesystem
     &&
       fileSystemMatches runtimeWorkloadTrust.mount runtimeWorkloadTrust.volume_name
         runtimeWorkloadTrust.filesystem
-    && lib.all (disk: fileSystemMatches disk.mount (diskDevice disk) disk.filesystem) (
-      builtins.attrValues kubeVirtSeedDisks
-    )
-    && lib.elem "d ${builtins.dirOf runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
-    && lib.elem "L+ ${runtimeTLS.runtime_path} - - - - ${runtimeTLS.private_mount}" config.systemd.tmpfiles.rules;
+    && lib.all (disk: fileSystemMatches disk.mount (diskDevice disk) disk.filesystem) seedDisks;
   firecrackerMountsMatchContract =
-    lib.all (disk: fileSystemMatches disk.mount disk.device disk.filesystem) (
-      builtins.attrValues firecrackerContract.disks
-    )
+    lib.all (disk: fileSystemMatches disk.mount disk.device disk.filesystem) (builtins.attrValues disks)
     && !(builtins.hasAttr runtimeTLS.private_mount config.fileSystems)
-    && !(builtins.hasAttr runtimeTrust.mount config.fileSystems)
-    && lib.elem "d ${builtins.dirOf runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
+    && !(builtins.hasAttr runtimeTrust.mount config.fileSystems);
+  credentialPathsMatch =
+    lib.elem "d ${builtins.dirOf runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
     && lib.elem "d ${runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
     && lib.elem "d ${runtimeTrust.mount} 0755 root root -" config.systemd.tmpfiles.rules
     && lib.elem "L+ ${runtimeTLS.runtime_path} - - - - ${runtimeTLS.private_mount}" config.systemd.tmpfiles.rules;
-  # virtiofsd's identity (above); the Go Runtime runs harnesses as this user.
+  # KubeVirt's unprivileged virtiofsd maps writes to 107:107 and cannot chown.
+  # Runtime runs as root and starts harnesses as this user so both can write /state.
   agentUser = "agent";
   agentId = 107;
 
@@ -161,8 +152,15 @@ in
 {
   assertions = [
     {
-      assertion = if firecrackerGuest then firecrackerMountsMatchContract else guestMountsMatchContract;
-      message = "Agentplane VM guest mounts and private TLS path must match vm_guest_contract.json";
+      assertion =
+        if firecrackerGuest then firecrackerMountsMatchContract else kubeVirtMountsMatchContract;
+      message = "Agentplane guest mounts must match the ${
+        if firecrackerGuest then "Firecracker" else "KubeVirt"
+      } guest contract";
+    }
+    {
+      assertion = credentialPathsMatch;
+      message = "Agentplane Runtime needs the private TLS directory, trust directory and public TLS symlink";
     }
   ];
 
@@ -213,8 +211,8 @@ in
     "fsck.mode=skip"
   ]
   ++ lib.optionals firecrackerGuest [
-    "root=${firecrackerContract.disks.root.device}"
-    "rootfstype=${firecrackerContract.disks.root.filesystem}"
+    "root=${disks.root.device}"
+    "rootfstype=${disks.root.filesystem}"
     "rootwait"
     "rw"
   ];
@@ -283,146 +281,60 @@ in
   # an SSH key just to satisfy host defaults.
   users.allowNoPasswordLogin = true;
 
-  fileSystems =
+  fileSystems = {
+    ${stateDir} = {
+      device = stateDevice;
+      fsType = stateDisk.filesystem;
+      noCheck = true;
+      options = writableOptions;
+    };
+    ${workspaceDir} = {
+      device = disks.workspace.device;
+      fsType = disks.workspace.filesystem;
+      options = writableOptions;
+    }
+    // (
+      if firecrackerGuest then
+        {
+          # The launcher prepares the ext4 workspace.
+          noCheck = true;
+        }
+      else
+        {
+          # KubeVirt may attach a blank disk.
+          autoFormat = true;
+          autoResize = false;
+        }
+    );
+    # The Runtime disk carries executables. Keep noexec on the seed and credential mounts.
+    ${environmentDir} = {
+      device = diskDevice disks.runtime;
+      fsType = disks.runtime.filesystem;
+      noCheck = true;
+      options = readOnlyOptions ++ kubeVirtOptions;
+    };
+  }
+  // builtins.listToAttrs (map seedMount seedDisks)
+  // (
     if firecrackerGuest then
       {
-        ${firecrackerContract.disks.root.mount} = {
-          device = firecrackerContract.disks.root.device;
-          fsType = firecrackerContract.disks.root.filesystem;
+        ${disks.root.mount} = {
+          device = disks.root.device;
+          fsType = disks.root.filesystem;
           noCheck = true;
           options = [ "noatime" ];
         };
-        ${stateDir} = {
-          device = stateDevice;
-          fsType = stateDisk.filesystem;
-          noCheck = true;
-          options = [
-            "noatime"
-            "nodev"
-            "nosuid"
-          ];
-        };
-        ${workspaceDir} = {
-          device = workspaceDevice;
-          fsType = workspaceDisk.filesystem;
-          noCheck = true;
-          options = [
-            "noatime"
-            "nodev"
-            "nosuid"
-          ];
-        };
-        ${environmentDir} = {
-          device = diskDevice runtimeDisk;
-          fsType = runtimeDisk.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-          ];
-        };
-        ${configDisk.mount} = readOnlyFilesystem configDisk;
-        ${launchDisk.mount} = readOnlyFilesystem launchDisk;
-        ${trustDisk.mount} = readOnlyFilesystem trustDisk;
       }
     else
       {
-        # The KubeVirt filesystem named `state` is the virtiofs tag.
-        ${stateDir} = {
-          device = stateDevice;
-          fsType = stateDisk.filesystem;
-          noCheck = true;
-          options = [
-            "noatime"
-            "nodev"
-            "nosuid"
-          ];
-        };
-        ${workspaceDir} = {
-          device = workspaceDevice;
-          fsType = workspaceDisk.filesystem;
-          options = [
-            "noatime"
-            "nodev"
-            "nosuid"
-          ];
-          autoFormat = true;
-          autoResize = false;
-        };
-        # The Runtime disk is an erofs image on the containerDisk of serial `agentplane-runner`. Unlike
-        # the seed disks below it is executable. `nofail` leaves a missing disk to the runner, which
-        # requires its mount.
-        ${environmentDir} = {
-          device = diskDevice runtimeDisk;
-          fsType = runtimeDisk.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-            "nofail"
-          ];
-        };
-        # KubeVirt Secret virtiofs mounts do not expose defaultMode, so keep the TLS key behind a
-        # root-only parent directory. The runner runs as root; harnesses run as the unprivileged agent.
-        ${runtimeTLS.private_mount} = {
-          device = runtimeTLS.volume_name;
-          fsType = runtimeTLS.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-            "noexec"
-            "nofail"
-            "x-systemd.requires=systemd-tmpfiles-setup.service"
-          ];
-        };
-        ${runtimeTrust.mount} = {
-          device = runtimeTrust.volume_name;
-          fsType = runtimeTrust.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-            "noexec"
-            "nofail"
-            "x-systemd.requires=systemd-tmpfiles-setup.service"
-          ];
-        };
-        # The workload CA alone, which verifies the Gateway's client certificate. `nofail` also
-        # covers a Sandbox Controller that does not attach it yet.
-        ${runtimeWorkloadTrust.mount} = {
-          device = runtimeWorkloadTrust.volume_name;
-          fsType = runtimeWorkloadTrust.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-            "noexec"
-            "nofail"
-            "x-systemd.requires=systemd-tmpfiles-setup.service"
-          ];
-        };
+        # KubeVirt Secret virtiofs mounts do not expose defaultMode. Keep the TLS key behind
+        # a root-only parent directory so unprivileged harnesses cannot read it.
+        ${runtimeTLS.private_mount} = credentialMount runtimeTLS;
+        ${runtimeTrust.mount} = credentialMount runtimeTrust;
+        # The workload CA verifies the Gateway's client certificate. The Controller may omit it.
+        ${runtimeWorkloadTrust.mount} = credentialMount runtimeWorkloadTrust;
       }
-      // lib.mapAttrs' (
-        _: disk:
-        lib.nameValuePair disk.mount {
-          device = diskDevice disk;
-          fsType = disk.filesystem;
-          noCheck = true;
-          options = [
-            "ro"
-            "nosuid"
-            "nodev"
-            "noexec"
-            "nofail"
-          ];
-        }
-      ) kubeVirtSeedDisks;
+  );
 
   # Ownership, the setgid mode and inherited harness access are persistent tmpfiles policy rather
   # than imperative chown/chmod/setfacl commands. The service below reapplies it after the mount.
