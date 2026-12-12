@@ -764,6 +764,19 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 	return page, err
 }
 
+// visibleLastCursor scopes the read and fixes its upper bound in the same snapshot.
+// An inaccessible Session is indistinguishable from an absent one.
+func (s *Store) visibleLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
+	var last uint64
+	predicate, scopeArgs := s.sessionPredicate("h", 2)
+	args := append([]any{sessionID}, scopeArgs...)
+	err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
+	}
+	return last, err
+}
+
 // ReadSequences reads the next retained entry at each sequence from one retained-history snapshot,
 // with at most batchSize requested sequences in each SQL query.
 func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequences []uint64, batchSize int) (SequenceReadPage, error) {
@@ -777,15 +790,10 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	}
 	var page SequenceReadPage
 	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		args := append([]any{sessionID}, scopeArgs...)
-		if err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&page.LastCursor); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-			}
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
-
 		page.Reads = make([]SequenceRead, len(sequences))
 		var retained []int64
 		var retainedIndexes []int
@@ -969,13 +977,8 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 	}
 	var page ObservationPage
 	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
-		predicate, scopeArgs := s.sessionPredicate("h", 2)
-		scopeArguments := append([]any{sessionID}, scopeArgs...)
-		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor FROM session_history h WHERE h.id = $1 AND "+predicate, scopeArguments...).Scan(&page.LastCursor)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
-		}
-		if err != nil {
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
 		}
 		lowCursor, highCursor := uint64(0), page.LastCursor

@@ -874,6 +874,14 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	if _, err := store.Append(t.Context(), sessionID, entries(1, 1)); err != nil {
 		t.Fatal(err)
 	}
+	// A successor must not learn even the committed cursor of the prior Identity's Session.
+	successorStore := store.WithReadScope(OwnedByIdentity(successor))
+	_, err = successorStore.ReadSequences(t.Context(), sessionID, []uint64{1}, 1)
+	assertError(t, err, ErrNotFound)
+	_, err = successorStore.ReadObservations(t.Context(), sessionID, nil, nil, 1)
+	assertError(t, err, ErrNotFound)
+	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true)
+	assertError(t, err, ErrNotFound)
 	attached := &sessionpb.Attached{SessionId: sessionID.String(), LastCursor: 1}
 	if err := store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached}); err != nil {
 		t.Fatal(err)
