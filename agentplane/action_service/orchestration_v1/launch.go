@@ -54,7 +54,8 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		return Launched{}, err
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: args.Name, Template: args.Template, Identity: identity.GetIdentity().GetName(), InboxTags: args.InboxTags,
+		Name: args.Name, Template: args.Template, InboxTags: args.InboxTags,
+		Identity: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(),
 		Bootstrap: args.Bootstrap, WakeOnSend: args.WakeOnSend,
 		LaunchOrigin: origin,
 	}

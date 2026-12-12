@@ -214,6 +214,15 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
 		t.Fatalf("Identity caller created on an unbound Sandbox: %v, want NotFound", err)
 	}
+	inventory.mu.Lock()
+	inventory.identityMissing = false
+	inventory.identity = ownerIdentity
+	inventory.environment.IdentityName = new(ownerIdentity.GetName())
+	inventory.environment.IdentityUid = new("earlier-identity-uid")
+	inventory.mu.Unlock()
+	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
+		t.Fatalf("same-name successor created on a Sandbox bound to its predecessor: %v, want NotFound", err)
+	}
 
 	inventory.mu.Lock()
 	inventory.identityMissing = false
@@ -222,6 +231,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: false},
 		IdentityName:  new(ownerIdentity.GetName()),
+		IdentityUid:   new(ownerIdentity.GetUid()),
 	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.FailedPrecondition {
