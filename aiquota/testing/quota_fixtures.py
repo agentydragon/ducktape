@@ -12,6 +12,14 @@ from python.runfiles import Runfiles
 from aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from aiquota.render.view_model import AllQuotasView, to_view
 
+# Scenario suffix, visible by default, count known. Each surface checks its own details UI.
+BANKED_RESET_CASES = (
+    ("ordinary", False, True),
+    ("exhausted", True, True),
+    ("pending", False, True),
+    ("unknown", False, False),
+)
+
 
 @cache
 def fixture_paths() -> Mapping[str, Path]:

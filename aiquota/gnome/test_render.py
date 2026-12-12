@@ -36,7 +36,7 @@ import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from aiquota.testing.quota_fixtures import fixture_paths, load_quota_view_fixture, meter_quota_view
+from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, load_quota_view_fixture, meter_quota_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
 from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session, string_reply, wait_until
@@ -181,10 +181,7 @@ def test_render(session: GnomeSession, fixture_name: str, capture_menu: GnomeMen
         session.close_menu()
 
 
-@pytest.mark.parametrize(
-    ("scenario", "default_visible", "known"),
-    [("ordinary", False, True), ("exhausted", True, True), ("pending", False, True), ("unknown", False, False)],
-)
+@pytest.mark.parametrize(("scenario", "default_visible", "known"), BANKED_RESET_CASES)
 def test_banked_reset_visibility(
     session: GnomeSession, capture_menu: GnomeMenuCapture, scenario: str, default_visible: bool, known: bool
 ) -> None:

@@ -18,7 +18,7 @@ from aiquota.render.format import (
     summary_hides_fraction,
 )
 from aiquota.render.view_model import to_view
-from aiquota.testing.quota_fixtures import fixture_paths, quota_fixture
+from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, quota_fixture
 
 if __name__ == "__main__":
     pytest_bazel.main()
@@ -169,10 +169,7 @@ def test_expired_reset_waits_for_new_usage_and_suppresses_forecast() -> None:
     assert "leaves" not in rendered
 
 
-@pytest.mark.parametrize(
-    ("scenario", "default_visible", "details_visible"),
-    [("ordinary", False, True), ("exhausted", True, True), ("pending", False, True), ("unknown", False, False)],
-)
+@pytest.mark.parametrize(("scenario", "default_visible", "details_visible"), BANKED_RESET_CASES)
 def test_banked_reset_visibility(scenario: str, default_visible: bool, details_visible: bool) -> None:
     quotas = quota_fixture(f"banked_resets_{scenario}")
     assert ("Banked resets: 0" in human.render(quotas, now=_NOW, tz=UTC)) == default_visible
