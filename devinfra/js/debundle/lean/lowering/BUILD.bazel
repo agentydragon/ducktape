@@ -1,6 +1,19 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
 
 js_binary(
+    name = "prefix",
+    testonly = True,
+    data = [
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+        "//devinfra/js/debundle/lean/native_js",
+        "//devinfra/js/debundle/lean/native_js:parse_module",
+    ],
+    entry_point = "prefix.mjs",
+    env = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"},
+    tags = ["manual"],
+)
+
+js_binary(
     name = "compare_footprints",
     data = [
         "statement_shape.mjs",
