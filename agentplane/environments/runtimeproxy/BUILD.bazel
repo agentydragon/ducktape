@@ -24,7 +24,6 @@ go_library(
         "//agentplane/environments/internal/sandboxreader",
         "//agentplane/environments/observedstate",
         "//agentplane/environments/reference",
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",

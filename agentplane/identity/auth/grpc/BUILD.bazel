@@ -7,7 +7,6 @@ go_library(
     srcs = ["client.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc",
     deps = [
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",

@@ -17,7 +17,6 @@ go_library(
         "//agentplane/action_service/api/contracts:linkage_service_go_proto",
         "//agentplane/configfile",
         "//agentplane/grpc/graceful",
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",

@@ -12,7 +12,6 @@ go_library(
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/environments/internal/controller",
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",

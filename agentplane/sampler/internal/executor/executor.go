@@ -13,7 +13,6 @@ import (
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
@@ -64,12 +63,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(
-			settings.DirectExecutorTarget,
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
+		connection, err = grpc.NewClient(settings.DirectExecutorTarget, observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
-		)
+		)...)
 		if err != nil {
 			return nil, nil, err
 		}
