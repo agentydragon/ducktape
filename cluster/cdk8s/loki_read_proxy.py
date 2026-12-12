@@ -59,6 +59,7 @@ NAMESPACE_ALLOWLIST = (
     "grocy-vallejo",
     "ha-mcp",
     "haku-ci",
+    "haku-gitlab-ci",
     "kube-system",
     "kyverno",
     "litellm",

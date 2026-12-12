@@ -1,0 +1,37 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "runner",
+    srcs = ["runner.py"],
+    visibility = [
+        "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/agentplane:__pkg__",
+    ],
+    deps = [
+        ":runner_config",
+        "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:helm",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:namespaces",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s/forgejo:secret_copy",
+        "//cluster/cdk8s/gitlab:app",
+        "//cluster/cdk8s/haku_ci:egress_gateway",
+        "//cluster/cdk8s/haku_ci:runner",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/public_coder:egress",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)
+
+py_library(
+    name = "runner_config",
+    srcs = ["runner_config.py"],
+    deps = [
+        "@pypi//pydantic",
+        "@pypi//tomli_w",
+    ],
+)
