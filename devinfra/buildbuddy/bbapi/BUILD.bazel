@@ -17,6 +17,7 @@ go_library(
         "cmd_tool_log.go",
         "cmd_trend.go",
         "cmd_workflow.go",
+        "download.go",
         "execution_runner.go",
         "git.go",
         "grpc.go",
