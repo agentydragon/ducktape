@@ -169,6 +169,12 @@ Deployment. Failed reads also produce a structured warning with the error type a
 error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
 current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
 
+The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
+GitHub-state advisory lock, including deadline and canceled attempts. Its only attribute is the fixed `outcome`.
+The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges and
+`agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
+counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
+
 ## GitHub App setup
 
 To enable GitHub ingestion, set `github.app_id` and any non-default provider settings in YAML
