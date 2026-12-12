@@ -71,7 +71,7 @@ func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
 }
 
 func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) {
-	store, db := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	sandbox := testSandbox("test-box", "", "test-template", "")
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
@@ -85,7 +85,7 @@ func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.ExecContext(ctx, `UPDATE sandbox_record SET object = $2,
+		if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET object = $2,
 			resource_version = nextval('sandbox_record_version') WHERE uid = $1`, desired.UID, object); err != nil {
 			t.Fatal(err)
 		}
