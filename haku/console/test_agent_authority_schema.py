@@ -7,6 +7,8 @@ schema objects, deferred constraints, triggers, and invalid rows rather than dom
 from __future__ import annotations
 
 import datetime
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -67,6 +69,17 @@ class StaticAgent:
 def db_url(empty_database_template: PostgresDatabaseTemplate, database_clones: DatabaseClones) -> str:
     """Clone the pristine schema with a sync driver for the physical migration checks."""
     return database_clones.clone(empty_database_template, drivername="postgresql+psycopg")
+
+
+@contextmanager
+def _migrated_engine(db_url: str) -> Iterator[Engine]:
+    """Apply the current schema and dispose its synchronous engine after each acceptance test."""
+    apply_migrations(db_url)
+    engine = create_engine(db_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def _now() -> datetime.datetime:
@@ -578,40 +591,27 @@ def test_fresh_baseline_matches_sqlalchemy_metadata(db_url: str) -> None:
     """Exact in both directions: every name the migrations create is mapped, and every name the ORM
     maps exists. Only the names awaiting their drop are excluded, so a column left behind by a
     half-finished expand/contract fails here rather than living on unmapped."""
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
-        with engine.connect() as conn:
-            context = MigrationContext.configure(
-                conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop}
-            )
-            assert compare_metadata(context, metadata) == []
-    finally:
-        engine.dispose()
+    with _migrated_engine(db_url) as engine, engine.connect() as conn:
+        context = MigrationContext.configure(conn, opts={"compare_type": True, "include_name": _not_awaiting_its_drop})
+        assert compare_metadata(context, metadata) == []
 
 
 def test_database_at_head_with_missing_orm_column_fails_validation(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE operators DROP COLUMN updated_at CASCADE"))
 
         with pytest.raises(ProgrammingError, match=r"operators\.updated_at"):
             apply_migrations(db_url)
-    finally:
-        engine.dispose()
 
 
 def test_database_already_at_head_is_unchanged(postgres_container: PostgresContainer, db_url: str) -> None:
-    apply_migrations(db_url)
-    database = make_url(db_url).database
-    assert database is not None
-    schema_before = dump_schema_for_migration_check(postgres_container, database)
-    (undeclared_outputs_dir() / "haku_console_schema.sql").write_text(schema_before)
-    engine = create_engine(db_url)
-    operator_id = uuid4()
-    try:
+    with _migrated_engine(db_url) as engine:
+        database = make_url(db_url).database
+        assert database is not None
+        schema_before = dump_schema_for_migration_check(postgres_container, database)
+        (undeclared_outputs_dir() / "haku_console_schema.sql").write_text(schema_before)
+        operator_id = uuid4()
         with engine.connect() as conn:
             head_version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             public_relations = conn.execute(PUBLIC_RELATION_IDENTITIES).all()
@@ -643,17 +643,11 @@ def test_database_already_at_head_is_unchanged(postgres_container: PostgresConta
                 == 1
             )
             assert conn.execute(PUBLIC_RELATION_IDENTITIES).all() == public_relations
-    finally:
-        engine.dispose()
 
 
 def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         baseline_values = _enum_values(engine)
-    finally:
-        engine.dispose()
 
     current_values = {
         "agent_status": tuple(status.value for status in AgentStatus),
@@ -668,9 +662,7 @@ def test_fresh_baseline_enum_values_match_domain_enums(db_url: str) -> None:
 
 
 def test_agent_names_are_required_globally_unique_and_owned_by_current_agent(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         # NFKC + Unicode casefold need not equal PostgreSQL lower(display_name). The database owns
         # nonempty/global uniqueness and immutability; application naming code owns normalization.
         graph = _create_oauth_graph(engine, "name-owner", display_name="Straße ⑨", display_name_key="strasse 9")
@@ -739,14 +731,10 @@ def test_agent_names_are_required_globally_unique_and_owned_by_current_agent(db_
                 ),
                 {"reservation_id": graph.reservation_id},
             )
-    finally:
-        engine.dispose()
 
 
 def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "interaction")
             other_identity = _seed_identity(conn, "interaction-attacker")
@@ -966,14 +954,10 @@ def test_interaction_phase_identity_and_exact_tuple_are_one_time(db_url: str) ->
                 .one()
             )
             assert audit_counts == {"interactions": 1, "reservations": 0}
-    finally:
-        engine.dispose()
 
 
 def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             owner = _seed_identity(conn, "grant-owner")
             attacker = _seed_identity(conn, "grant-attacker")
@@ -1047,8 +1031,6 @@ def test_grant_owner_scope_subtype_and_provenance_fail_closed(db_url: str) -> No
                 text("UPDATE identity_anchors SET operator_id = :operator_id WHERE anchor_id = :anchor_id"),
                 {"operator_id": attacker.operator_id, "anchor_id": owner.anchor_id},
             )
-    finally:
-        engine.dispose()
 
 
 def _insert_static_replacement(
@@ -1095,9 +1077,7 @@ def _insert_static_replacement(
 
 
 def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "binding")
             static_agent = _create_static_agent(conn, identity=identity, label="binding")
@@ -1219,8 +1199,6 @@ def test_binding_generation_predecessor_and_activation_are_compare_and_set(db_ur
                 ),
                 {"binding_id": generation_three, "now": _now()},
             )
-    finally:
-        engine.dispose()
 
 
 def _insert_tool_call(conn: Connection, tool_call_id: str) -> None:
@@ -1242,9 +1220,7 @@ def _insert_tool_call(conn: Connection, tool_call_id: str) -> None:
 
 
 def test_tool_call_principal_is_an_exact_immutable_union_and_events_derive_it(db_url: str) -> None:
-    apply_migrations(db_url)
-    engine = create_engine(db_url)
-    try:
+    with _migrated_engine(db_url) as engine:
         with engine.begin() as conn:
             identity = _seed_identity(conn, "principal")
             agent = _create_static_agent(conn, identity=identity, label="principal")
@@ -1319,8 +1295,6 @@ def test_tool_call_principal_is_an_exact_immutable_union_and_events_derive_it(db
                 ),
                 {"operator_id": identity.operator_id},
             )
-    finally:
-        engine.dispose()
 
 
 if __name__ == "__main__":
