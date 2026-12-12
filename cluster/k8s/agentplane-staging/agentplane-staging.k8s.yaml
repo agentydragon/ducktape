@@ -3042,6 +3042,10 @@ spec:
                   name: postgres-egress
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: OTEL_SERVICE_NAME
               value: egress
             - name: OTEL_RESOURCE_ATTRIBUTES
