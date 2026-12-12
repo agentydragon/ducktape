@@ -70,14 +70,7 @@ def cpap_data_chart(app: App) -> Chart:
         app,
         module_name="cpap-data",
         identity_name=CPAP_DATA_IDENTITY,
-        secret_accesses=(
-            (
-                "cpap-data-forgejo-secrets",
-                "forgejo",
-                ("forgejo-admin-password",),
-                ("cpap-data-git-write", "cpap-data-git-read"),
-            ),
-        ),
+        secret_accesses=(("cpap-data-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 

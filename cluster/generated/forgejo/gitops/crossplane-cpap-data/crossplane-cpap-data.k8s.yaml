@@ -49,34 +49,6 @@ rules:
       - secrets
     verbs:
       - get
-  - apiGroups:
-      - ""
-    resourceNames:
-      - cpap-data-git-write
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
-      - cpap-data-git-read
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - create
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
