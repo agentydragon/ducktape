@@ -3108,6 +3108,8 @@ const visualHarness = {
     const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === sandboxName);
     if (!sandbox) throw new Error(`Missing Sandbox fixture ${sandboxName}`);
     sandbox.identityName = identityName;
+    sandbox.identityUid =
+      identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
   },
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
