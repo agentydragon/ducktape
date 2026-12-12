@@ -59,9 +59,7 @@ def budget_ledger_chart(app: App) -> Chart:
         app,
         module_name="budget-ledger",
         identity_name=BUDGET_LEDGER_IDENTITY,
-        secret_accesses=(
-            ("budget-ledger-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ("budget-ledger-git-creds",)),
-        ),
+        secret_accesses=(("budget-ledger-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
 
 

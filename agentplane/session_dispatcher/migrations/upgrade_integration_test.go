@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -17,13 +18,7 @@ const gooseTable = "runner_gateway_dispatcher_goose_version"
 
 func TestDispatchVersionUpgradePreservesRows(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 23); err != nil {
-		t.Fatal("create pre-version schema:", err)
-	}
+	migratetest.UpTo(t, db, schema, 23)
 	insertRetainedEvidence(t, db)
 	const uid = "00000000-0000-0000-0000-000000000001"
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO dispatch
@@ -140,13 +135,7 @@ func migrationFilesThrough(t *testing.T, version int) fstest.MapFS {
 
 func TestSessionLeaseUpgradePreservesEvidence(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 21); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 21)
 	insertRetainedEvidence(t, db)
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
@@ -160,13 +149,7 @@ func TestSessionLeaseUpgradePreservesEvidence(t *testing.T) {
 
 func TestSessionWatchUpgradeBackfillsAndVersionsOldWriters(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 24); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 24)
 	insertRetainedEvidence(t, db)
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
@@ -220,13 +203,7 @@ func TestBaselineCreatesSchemaThroughWriterOverlap(t *testing.T) {
 
 func TestCutoverRemovesPreIdentityAndUnattributedRows(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 17); err != nil {
-		t.Fatal("create pre-cutover schema:", err)
-	}
+	migratetest.UpTo(t, db, schema, 17)
 	const sandboxUID = "00000000-0000-0000-0000-000000000018"
 	const executionIdentityUID = "00000000-0000-4000-8000-000000000018"
 	insertSession := func(sessionID string, identityName, identityUID any, actorKind string) {
@@ -334,7 +311,7 @@ func TestCutoverRemovesPreIdentityAndUnattributedRows(t *testing.T) {
 	insertSession("identity-attributed-session", "execution", executionIdentityUID, "identity")
 	insertDispatch("identity-attributed-command", "identity-attributed-session", "identity")
 	insertSession("effective-caller-session", "execution", executionIdentityUID, "none")
-	_, err = db.ExecContext(t.Context(), `UPDATE session
+	_, err := db.ExecContext(t.Context(), `UPDATE session
 		SET effective_caller_account_namespace='test',effective_caller_account_name='effective',effective_caller_account_uid='effective-uid'
 		WHERE session_id='effective-caller-session'`)
 	if err != nil {
@@ -489,13 +466,7 @@ func openMigrationDatabase(t *testing.T) *sql.DB {
 
 func TestSessionActivityUpgradeDoesNotRewriteRows(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 25)
 	insertRetainedEvidence(t, db)
 	var before, after int64
 	if err := db.QueryRowContext(t.Context(), "SELECT version FROM session WHERE session_id='retained-session'").Scan(&before); err != nil {
@@ -517,13 +488,7 @@ func TestSessionActivityUpgradeDoesNotRewriteRows(t *testing.T) {
 
 func TestSamplerActivityUpgradePreservesHostedLeaseAndOldWrites(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 27); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 27)
 	const uid = "00000000-0000-4000-8000-000000000028"
 	const epoch = "00000000-0000-4000-8000-000000000029"
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO sandbox_activity_watch (sandbox_uid,stream_epoch) VALUES ($1,$2)`, uid, epoch); err != nil {
@@ -564,13 +529,7 @@ func TestSamplerActivityUpgradePreservesHostedLeaseAndOldWrites(t *testing.T) {
 func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 29); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 29)
 	insertRetainedEvidence(t, db)
 	// A concurrent build creates its catalog entry before scanning the existing rows.
 	// Force an error in its scan to leave the same invalid artifact as an interrupted build.
@@ -607,13 +566,7 @@ func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
 
 func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 25)
 	insertRetainedEvidence(t, db)
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
@@ -636,13 +589,7 @@ func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
 
 func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 25); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 25)
 	insertRetainedEvidence(t, db)
 	if err := upWithEnumBackfill(t, db); err != nil {
 		t.Fatal(err)
@@ -661,13 +608,7 @@ func TestSessionAdmissionUpgradeLeavesExistingSessionsOpen(t *testing.T) {
 
 func TestHistoricalThreadMigrationReservesExistingSessionsAndFencesOldWriters(t *testing.T) {
 	db := openMigrationDatabase(t)
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 40); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 40)
 	const retained = "00000000-0000-4000-8000-000000000001"
 	const historical = "00000000-0000-4000-8000-000000000002"
 	const insertSession = `INSERT INTO session

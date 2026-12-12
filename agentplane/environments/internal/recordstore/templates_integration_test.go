@@ -22,7 +22,7 @@ func templateSpec(stateVolume string) *sandboxapi.SandboxTemplateSpec {
 }
 
 func TestTemplateWritesApplyOnlyToTheTemplateTheCallerNames(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	created, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestTemplateWritesApplyOnlyToTheTemplateTheCallerNames(t *testing.T) {
 }
 
 func TestKeyedTemplateCreateReturnsWhatItMadeAndNeverItsSuccessor(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	key := TemplateCreateKey{Caller: "spiffe://test/writer", Key: "test-key"}
 	created, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), &key)
@@ -103,7 +103,7 @@ func TestKeyedTemplateCreateReturnsWhatItMadeAndNeverItsSuccessor(t *testing.T) 
 }
 
 func TestConcurrentRetriesOfAKeyedCreateMakeOneTemplate(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	key := TemplateCreateKey{Caller: "spiffe://test/writer", Key: "test-key"}
 	const attempts = 8
 	uids := make([]uuid.UUID, attempts)
@@ -126,7 +126,7 @@ func TestConcurrentRetriesOfAKeyedCreateMakeOneTemplate(t *testing.T) {
 func TestTemplateWritesNotifyTheirName(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
 	}

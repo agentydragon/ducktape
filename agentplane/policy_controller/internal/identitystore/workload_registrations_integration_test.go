@@ -9,6 +9,7 @@ import (
 
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,7 +46,7 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 }
 
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -111,7 +112,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 }
 
 func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -159,7 +160,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 }
 
 func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
@@ -201,13 +202,7 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 func TestWorkloadRegistrationSubjectMigrationKeepsDeletionGuardDuringRoll(t *testing.T) {
 	ctx := t.Context()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 14); err != nil {
-		t.Fatal(err)
-	}
+	provider := migratetest.UpTo(t, db, schema, 14)
 	store := &Store{db: db}
 	subject, err := store.Create(ctx, "agent", "live Identity", nil)
 	if err != nil {
@@ -263,13 +258,7 @@ func TestWorkloadRegistrationSubjectMigrationKeepsDeletionGuardDuringRoll(t *tes
 func TestWorkloadRegistrationJSONCutoverRetainsDataAndAcceptsOpaqueStatus(t *testing.T) {
 	ctx := t.Context()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
-	provider, err := schema.Provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 17); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 17)
 	store := &Store{db: db}
 	subject, err := store.Create(ctx, "agent", "live Identity", nil)
 	if err != nil {

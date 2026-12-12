@@ -1,0 +1,13 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "migratetest",
+    testonly = True,
+    srcs = ["migratetest.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/postgres/migrate",
+        "@com_github_pressly_goose_v3//:goose",
+    ],
+)

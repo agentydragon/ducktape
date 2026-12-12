@@ -18,6 +18,7 @@ export function ThreadStatusIndicator({
   status,
   live = false,
   closed = false,
+  stale = false,
 }: {
   threadId?: string;
   kind: ThreadStatusKind;
@@ -25,10 +26,16 @@ export function ThreadStatusIndicator({
   status?: MailboxStatus;
   live?: boolean;
   closed?: boolean;
+  stale?: boolean;
 }): JSX.Element {
   const hasDraft = useHasDraft(threadId);
   return (
-    <span className="agentplane-thread-status-indicator" data-status={kind} aria-label={label}>
+    <span
+      className="agentplane-thread-status-indicator"
+      data-status={kind}
+      data-stale={stale || undefined}
+      aria-label={label}
+    >
       <IconWithBadges
         upperEnd={
           hasDraft && (

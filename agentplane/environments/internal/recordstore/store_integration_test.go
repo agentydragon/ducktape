@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -19,10 +18,9 @@ const (
 	thirdUID      = types.UID("00000000-0000-0000-0000-000000000003")
 )
 
-func openMigrated(t *testing.T) (*Store, *sql.DB) {
+func openMigrated(t *testing.T) *Store {
 	t.Helper()
-	url := integrationDatabase.Clone(t)
-	store, err := Open(t.Context(), url, 4)
+	store, err := Open(t.Context(), integrationDatabase.Clone(t), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +29,7 @@ func openMigrated(t *testing.T) (*Store, *sql.DB) {
 			t.Error(err)
 		}
 	})
-	return store, postgres.Open(t, url)
+	return store
 }
 
 func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {
@@ -70,5 +68,57 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
 		VALUES ($1, $2, $3, $4, $5)`, sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTemplatePinMigrationPreservesLegacyRowsAndFencesReuse(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	store := &Store{db: db}
+	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := testSandbox("test-existing", firstUID, testTemplate, "1")
+	existing.Spec.Bootstrap = "before\x00after"
+	put(t, store, existing)
+	missing := testSandbox("test-missing", secondUID, "test-absent", "2")
+	put(t, store, missing)
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, existing); got.Spec.TemplateUID != original.UID.String() || got.Spec.Bootstrap != existing.Spec.Bootstrap || got.ResourceVersion != "1" {
+		t.Fatalf("migrated Sandbox = %+v", got)
+	}
+	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateTemplate(ctx, missing.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// An overlapping replica creates without supplying the typed UID and updates the whole document.
+	overlap := testSandbox("test-overlap", thirdUID, successor.Name, "3")
+	put(t, store, overlap)
+	postgres.Exec(t, db, `UPDATE sandbox_record SET object=$2
+		WHERE uid=$1`, existing.UID, `{"spec":{"template":"test-template","running":false}}`)
+	for _, want := range []struct {
+		sandbox *sandboxapi.Sandbox
+		uid     string
+	}{{existing, original.UID.String()}, {missing, ""}, {overlap, successor.UID.String()}} {
+		if got := get(t, store, want.sandbox).Spec.TemplateUID; got != want.uid {
+			t.Errorf("template pin for %s = %q, want %q", want.sandbox.Name, got, want.uid)
+		}
 	}
 }

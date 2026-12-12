@@ -4037,21 +4037,18 @@ that the per-target nodes cite.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
-**In progress (thread "Migrate Sandbox records behind EnvironmentService", 2026-12-04).** Moving
-the record is then one service's change. Since 2026-12-04, `orchestration_v1` (#22025) and the
-Session Dispatcher (#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService, and
-neither holds Sandbox RBAC. Sandbox record access left outside Environments:
+**In progress.** Since 2026-12-04, `orchestration_v1` (#22025) and the Session Dispatcher
+(#22026, #22027, #22029) read and wake Sandboxes through EnvironmentService. The durable record
+moved to Postgres on 2026-12-05 (`SANDBOX_RECORD_DB`). As of 2026-12-12 the staging chart grants
+no Deployment, including Egress, access to the retired Sandbox CR. Only Environments receives
+the record database Secret. See the [service boundary tests](../../cluster/cdk8s/agentplane/test_service_boundaries.py).
 
-- **Session Dispatcher:** `sandboxes/api` constants only.
-- **Not record reads:** History ingress and the Dispatcher mailbox check that a credential's
-  Kubernetes owner is a Sandbox (`ENVIRONMENT_ATTACHMENT_AUTH`). The Egress Role still grants
-  Sandbox reads. KubeVirt launcher admission reads the VirtualMachine's Sandbox labels, not the
-  Sandbox.
+History ingress and the Dispatcher mailbox still check a credential's Kubernetes owner
+(`ENVIRONMENT_ATTACHMENT_AUTH`). KubeVirt launcher admission reads labels on the VirtualMachine.
+Neither operation reads a Sandbox record.
 
-Remaining slice: Bazel visibility keeping `sandboxes/api` and `environments/lifecycle` inside Environments.
-`sandboxreader` is already Go-internal to Environments (`environments/internal/sandboxreader`).
-**Exit:** nothing outside `environments/` can import the Sandbox API or readers, and no deployment
-outside Environments holds Sandbox RBAC except operator diagnostics roles.
+**Remaining exit criterion:** Bazel visibility keeps `sandboxes/api` and `environments/lifecycle`
+inside Environments. `environments/internal/sandboxreader` is already Go-internal.
 
 Bazel visibility goes last (checked 2026-12-05). Outside `environments/`, production code imports
 `sandboxes/api` for the Policy Controller's Sandbox owner references, the two owner checks under

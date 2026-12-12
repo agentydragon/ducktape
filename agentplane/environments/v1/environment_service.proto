@@ -200,6 +200,8 @@ message EnvironmentResourceSummary {
   agentplane.proto.EnvironmentTarget target = 1;
   ResourceStatus status = 2;
   repeated EnvironmentResourceWarning warnings = 3;
+  // Only a fresh sample for this resource can clear its previous pressure warning.
+  repeated string sampled_resource_ids = 4;
 }
 
 message EnvironmentResources {

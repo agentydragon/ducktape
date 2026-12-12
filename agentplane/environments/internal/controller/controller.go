@@ -485,9 +485,12 @@ func claimConflict(pvc *corev1.PersistentVolumeClaim, sandbox *sandboxapi.Sandbo
 }
 
 func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) (*recordstore.Template, *unready, error) {
-	template, err := r.Templates.Template(ctx, sandbox.Spec.Template)
+	if sandbox.Spec.TemplateUID == "" {
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Sandbox has no recorded UID for template %s", sandbox.Spec.Template)}, nil
+	}
+	template, err := r.Templates.TemplateByUID(ctx, sandbox.Spec.TemplateUID)
 	if errors.Is(err, recordstore.ErrTemplateNotFound) {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s not found", sandbox.Spec.Template)}, nil
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s (UID %s) not found", sandbox.Spec.Template, sandbox.Spec.TemplateUID)}, nil
 	}
 	if err != nil {
 		return nil, nil, err

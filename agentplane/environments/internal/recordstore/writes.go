@@ -52,16 +52,19 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
-			VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'))
-			ON CONFLICT DO NOTHING RETURNING resource_version::text`,
-			created.UID, created.Namespace, created.Name, object).Scan(&created.ResourceVersion)
+		var templateUID sql.NullString
+		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version, template_uid)
+			VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'),
+				(SELECT uid FROM environment_template WHERE name = $5 FOR KEY SHARE))
+			ON CONFLICT DO NOTHING RETURNING resource_version::text, template_uid::text`,
+			created.UID, created.Namespace, created.Name, object, created.Spec.Template).Scan(&created.ResourceVersion, &templateUID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
 		if err != nil {
 			return err
 		}
+		created.Spec.TemplateUID = templateUID.String
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
@@ -119,6 +122,7 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
+		next.Spec.TemplateUID = current.Spec.TemplateUID
 		same, err := sameRecord(next, current)
 		if err != nil {
 			return err
@@ -150,16 +154,17 @@ func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sa
 	name := client.ObjectKeyFromObject(sandbox)
 	var object []byte
 	var version string
+	var templateUID sql.NullString
 	var now time.Time
-	err := tx.QueryRowContext(ctx, `SELECT object, resource_version::text, now() FROM sandbox_record
-		WHERE namespace = $1 AND name = $2 FOR UPDATE`, name.Namespace, name.Name).Scan(&object, &version, &now)
+	err := tx.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text, now() FROM sandbox_record
+		WHERE namespace = $1 AND name = $2 FOR UPDATE`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, now, err
 	}
-	current, err := decode(object, version)
+	current, err := decode(object, version, templateUID.String)
 	if err != nil {
 		return nil, now, err
 	}

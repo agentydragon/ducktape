@@ -1184,7 +1184,7 @@ spec:
       namespace: ducktape-flux
   interval: 1h
   path: ./cluster/generated/forgejo/budget-namespace
-  prune: false
+  prune: true
   sourceRef:
     kind: ExternalArtifact
     name: budget-namespace

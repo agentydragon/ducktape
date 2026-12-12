@@ -100,6 +100,13 @@ func TestSharedHistorySurvivesReplacementAndSeparatesSubjects(t *testing.T) {
 	if err := replacement.Readable(ctx); err != nil {
 		t.Fatalf("history health read failed: %v", err)
 	}
+	// A notification can repeat an ID or refer to a row already removed by retention.
+	changed, err := replacement.ByEventIDs(ctx, []uuid.UUID{a.EventID, uuid.New(), a.EventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, changed, []decision.Record{a})
+
 	got, err := replacement.Recent(ctx, subject)
 	if err != nil {
 		t.Fatal(err)

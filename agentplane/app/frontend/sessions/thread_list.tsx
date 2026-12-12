@@ -14,7 +14,7 @@ import { displayableError } from "../transport/client";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
-import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { sandboxSummary } from "../sandboxes/sandbox_status";
@@ -28,14 +28,16 @@ import {
   archiveBlockReason,
   sessionMaterializationLabel,
   sessionActivityFresh,
-  threadStatusFromSnapshot,
+  threadDisplayStatus,
 } from "./thread_status";
 import { timestampLabel } from "./thread_presentation";
 
 function GroupStateIcon({
+  inventoryFresh,
   sandbox,
   historical,
 }: {
+  inventoryFresh: boolean;
   sandbox: EnvironmentDescriptor | null;
   historical: boolean;
 }): JSX.Element {
@@ -48,6 +50,7 @@ function GroupStateIcon({
       </Tooltip>
     );
   }
+  if (sandbox === null && !inventoryFresh) return <span aria-label="Waiting for Sandbox inventory">·</span>;
   if (sandbox === null) {
     return (
       <Tooltip label="Sandbox deleted" withArrow>
@@ -59,7 +62,9 @@ function GroupStateIcon({
       </Tooltip>
     );
   }
-  return <SandboxStatusTrigger sandbox={sandbox} className="agentplane-thread-list-state-icon" />;
+  return (
+    <SandboxStatusTrigger stale={!inventoryFresh} sandbox={sandbox} className="agentplane-thread-list-state-icon" />
+  );
 }
 
 function ThreadRow({
@@ -90,7 +95,7 @@ function ThreadRow({
   const lastEventAt = timestampLabel(summary.lastEventAt);
   const historical = thread.historical === true;
   const readonly = historical || sandbox === null;
-  const status = threadStatusFromSnapshot(thread, fresh);
+  const status = threadDisplayStatus(thread, fresh);
   const archiveBlock = archiveBlockReason(thread, fresh);
   const className = [
     "agentplane-thread-list-row",
@@ -123,6 +128,7 @@ function ThreadRow({
         threadId={threadId}
         kind={status.kind}
         label={status.label}
+        stale={status.stale}
         closed={status.closed}
         status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
@@ -163,6 +169,7 @@ function ThreadRow({
 }
 
 function ThreadGroupSection({
+  inventoryFresh,
   group,
   fresh,
   current,
@@ -173,6 +180,7 @@ function ThreadGroupSection({
   onOpen,
   onToggleArchived,
 }: {
+  inventoryFresh: boolean;
   group: ThreadGroup;
   fresh: boolean;
   current: string | null;
@@ -183,7 +191,7 @@ function ThreadGroupSection({
   onOpen: (thread: ThreadView) => void;
   onToggleArchived: (thread: ThreadView) => void;
 }): JSX.Element {
-  const deleted = !group.historical && group.sandbox === null;
+  const deleted = inventoryFresh && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
@@ -199,7 +207,7 @@ function ThreadGroupSection({
     <div>
       <div className="agentplane-thread-group-links">
         <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>
-          <GroupStateIcon sandbox={group.sandbox} historical={group.historical} />
+          <GroupStateIcon inventoryFresh={inventoryFresh} sandbox={group.sandbox} historical={group.historical} />
           {group.sandbox === null ? (
             groupLabel
           ) : (
@@ -323,6 +331,7 @@ export function ThreadList({
       )}
       {groups.map((group) => (
         <ThreadGroupSection
+          inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
           key={group.identity}
           group={group}
           fresh={fresh}

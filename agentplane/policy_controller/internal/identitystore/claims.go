@@ -145,7 +145,8 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 	var dead []SyncClaim
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		dead = nil
-		var uids, keys []string
+		var uids []uuid.UUID
+		var keys []string
 		for _, claim := range sent {
 			live, err := shareLive(ctx, tx, claim.Name, claim.UID)
 			if err != nil {
@@ -158,7 +159,7 @@ func (s *Store) SyncClaims(ctx context.Context, ownerKind string, fence time.Tim
 			if err := insertClaim(ctx, tx, claim.UID, ownerKind, claim.Key); err != nil {
 				return err
 			}
-			uids, keys = append(uids, claim.UID.String()), append(keys, claim.Key)
+			uids, keys = append(uids, claim.UID), append(keys, claim.Key)
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM identity_claim AS c WHERE c.owner_kind = $1 AND c.registered_at < $2
 			AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[], $4::text[]) AS kept(uid, key) WHERE kept.uid = c.identity_uid AND kept.key = c.claim_key)`,
