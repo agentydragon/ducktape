@@ -9,8 +9,8 @@
       "sha256": "1uQ+M8opxjwNFr1Cv+1txA3IP1SqFJtBvIeTvbUZKjw="
     },
     "bbapi": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbapi%2Fsha256-0b17b2478417/bbapi",
-      "sha256": "CxeyR4QXJM55OQdjV4voIbWh3yavk2TAPNOgwbM7eUQ="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fbbapi%2Fsha256-d923c93438ab/bbapi",
+      "sha256": "2SPJNDirXXxlLioWXh7I6dDJRHS9sA9Wxp8lCAYAG+g="
     },
     "claude-statusline": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-statusline%2Fsha256-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
