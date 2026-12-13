@@ -613,55 +613,57 @@ private theorem reachFrame_readMapEntryProperty {r R cells A} (away : Away r R A
       change ReachFrame G r R cells A (SafeVal A) (unknown "Map entry Get reaches a named binding")
       exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_readPrimitiveMapPair {r R cells A} (away : Away r R A)
+theorem reachFrame_readMapPair {r R cells A} (away : Away r R A)
     (entry : Val) (safe : SafeVal A entry) :
-    ReachFrame G r R cells A (fun pair => SafeVal A pair.2)
-      (readPrimitiveMapPair entry : M W (Primitive × Val)) := by
+    ReachFrame G r R cells A (SafeMapEntry A)
+      (readMapPair entry : M W (SetKey × Val)) := by
   cases entry with
   | obj address =>
     have addressSafe := (safeVal_obj).1 safe
-    simp [readPrimitiveMapPair]
+    simp [readMapPair]
     apply (reachFrame_readMapEntryProperty away addressSafe "0").bind
     intro key keySafe
     apply (reachFrame_readMapEntryProperty away addressSafe "1").bind
     intro value valueSafe
     split
-    · exact reachFrame_pure r R cells A _ valueSafe
+    · rename_i represented hk
+      exact reachFrame_pure r R cells A _ ⟨setKey_safe keySafe hk, valueSafe⟩
     · exact reachFrame_unknown r R cells A _ _
   | host name =>
-    unfold readPrimitiveMapPair
+    unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
   | error kind message =>
-    unfold readPrimitiveMapPair
+    unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
   | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
-    unfold readPrimitiveMapPair
+    unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
 
-private theorem mapEntries_fold_safe {A : HeapNode → Prop} (entries accumulated : List (Primitive × Val))
-    (entrySafe : ∀ entry ∈ entries, SafeVal A entry.2)
-    (accumulatedSafe : ∀ entry ∈ accumulated, SafeVal A entry.2) :
+theorem mapEntries_fold_safe {A : HeapNode → Prop} (entries accumulated : List (SetKey × Val))
+    (entrySafe : ∀ entry ∈ entries, SafeMapEntry A entry)
+    (accumulatedSafe : ∀ entry ∈ accumulated, SafeMapEntry A entry) :
     ∀ entry ∈ entries.foldl (fun map (key, value) => insertMapEntry key value map) accumulated,
-      SafeVal A entry.2 := by
+      SafeMapEntry A entry := by
   induction entries generalizing accumulated with
   | nil => exact accumulatedSafe
   | cons pair rest ih =>
     rcases pair with ⟨key, value⟩
     exact ih _ (fun entry mem => entrySafe entry (List.mem_cons_of_mem _ mem))
-      (insertMapEntry_safe key value (entrySafe (key, value) (by simp)) accumulated accumulatedSafe)
+      (insertMapEntry_safe key value (entrySafe (key, value) (by simp)).1
+        (entrySafe (key, value) (by simp)).2 accumulated accumulatedSafe)
 
-private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R A)
+theorem reachFrame_constructMap {r R cells A} (away : Away r R A)
     (mapRoot : A (.obj (collectionProto .map))) (iteratorRoot : A (.obj arrayIteratorProto))
     (allocate : ∀ o : Obj, (∀ node ∈ o.nodes, A node) →
       ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
     (iterable : Val) (safe : SafeVal A iterable) :
-    ReachFrame G r R cells A (SafeVal A) (constructPrimitiveMap iterable : M W Val) := by
-  unfold constructPrimitiveMap primitiveMapEntries
-  refine ReachFrame.bind (P := fun entries => ∀ entry ∈ entries, SafeVal A entry.2) ?_ fun entries hs => ?_
+    ReachFrame G r R cells A (SafeVal A) (constructMap iterable : M W Val) := by
+  unfold constructMap mapEntries
+  refine ReachFrame.bind (P := fun entries => ∀ entry ∈ entries, SafeMapEntry A entry) ?_ fun entries hs => ?_
   · apply reachFrame_guardCollectionInput away mapRoot
     · simp
     · exact (reachFrame_readDenseArrayWith_result away iteratorRoot _ _ _
-        (reachFrame_readPrimitiveMapPair away) iterable safe).bind fun pairs accessible =>
+        (reachFrame_readMapPair away) iterable safe).bind fun pairs accessible =>
       reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
   · refine (allocate _ ?_).bind ?_
     · intro node member
@@ -669,7 +671,9 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
         show (CollectionKind.map == CollectionKind.set) = false by decide] at member
       rcases member with rfl | ⟨key, value, mem, edge⟩
       · exact mapRoot
-      · exact hs (key, value) mem node edge
+      · rcases edge with keyEdge | valueEdge
+        · exact (hs (key, value) mem).1 node keyEdge
+        · exact (hs (key, value) mem).2 node valueEdge
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -804,7 +808,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
         (safeArgs _ (by simp))
     · exact hother
   · split
-    · exact reachFrame_constructPrimitiveMap away (collectionRoot .map) iteratorRoot allocate _
+    · exact reachFrame_constructMap away (collectionRoot .map) iteratorRoot allocate _
         (safeArgs _ (by simp))
     · exact hother
   · split

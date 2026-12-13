@@ -1618,6 +1618,36 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "corejs_map_key_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.HostFrame",
+        "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.Reachability",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations",
+    ],
+    required_theorems = [
+        "CoreJS.Obj.allNodes_eq",
+        "CoreJS.Obj.mapEntry_nodes",
+        "CoreJS.Reachable.mapEntry",
+        "CoreJS.SetKey.engineError_unrepresented",
+        "CoreJS.SetKey.object_identity",
+        "CoreJS.insertMapEntry_safe",
+        "CoreJS.mapEntries_fold_safe",
+        "CoreJS.reachFrame_constructMap",
+        "CoreJS.reachFrame_mapSet",
+        "CoreJS.reachFrame_readMap",
+        "CoreJS.reachFrame_readMapPair",
+        "CoreJS.setKey_safe",
+    ],
+    deps = [
+        ":corejs_host_frame",
+        ":corejs_invocation_frame",
+        ":corejs_reachability",
+        ":corejs_runtime_ecmascript_collections_operations",
+    ],
+)
+
 lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],

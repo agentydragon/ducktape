@@ -222,6 +222,76 @@ test("BigInt conversion throws for invalid primitives and refuses effectful or u
   }
 });
 
+test("Map lookup through an alias survives key mutation without coercion", () => {
+  const body = `
+    const key = { n: 0, toString() { throw 1; } };
+    const alias = key;
+    const value = { n: 1 };
+    const m = new Map([[key, value]]);
+    alias.n = 2;
+    if (m.get(alias) !== value || !m.has(key) || m.has({ n: 2 })) throw 2;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Map updates preserve SameValueZero and live iteration order", () => {
+  const body = `
+    const first = /same/;
+    const alias = first;
+    const other = /same/;
+    const m = new Map([[first, "old"], [other, "second"], [alias, "first"], [0/0, "nan"], [-0, "zero"]]);
+    if (m.get(alias) !== "first" || m.get(other) !== "second" || m.has(/same/)) throw 1;
+    if (m.get(0/0) !== "nan" || !m.has(0) || m.get(0) !== "zero") throw 2;
+    const values = m.values();
+    if (m.set(alias, "new") !== m || m.get(first) !== "new") throw 3;
+    m.set(0, "updated zero");
+    m.set(0/0, "updated nan");
+    const last = {};
+    m.set(last, last);
+    if (values.next().value !== "new" || values.next().value !== "second") throw 4;
+    if (values.next().value !== "updated nan" || values.next().value !== "updated zero") throw 5;
+    if (values.next().value !== last || !values.next().done) throw 6;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Map refuses unverified key identities and effectful iteration or conversion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, reason, throws] of [
+    ["new Map([[Object, 1]]);", "Map entries require represented keys"],
+    ["new Map().get(Object);", "Map.get requires a represented key"],
+    ["new Map().has(Object);", "Map.has requires a represented key"],
+    ["try { null.x; } catch (e) { new Map().set(e, 1); }", "Map.set requires a represented key"],
+    [
+      "const a = [[{}, 1]]; a[Symbol.iterator] = () => { throw 1; }; new Map(a);",
+      "expected the intrinsic Array iterator",
+      true,
+    ],
+    ["new Map([{get 0() { throw 1; }, 1: 2}]);", "Map entry Get requires an effectful accessor call", true],
+    ["new Map([{0: {}, get 1() { throw 1; }}]);", "Map entry Get requires an effectful accessor call", true],
+    [
+      "const k = { valueOf() { throw 1; } }; BigInt(new Map([[k, k]]).get(k));",
+      "BigInt requires primitive conversion",
+      true,
+    ],
+  ]) {
+    if (throws)
+      assert.throws(
+        () => runInNewContext(body),
+        (error) => error === 1
+      );
+    else runInNewContext(body);
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, reason, body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
 test("single move and one-move batch require the same startup evidence", () => {
   for (const [source, status] of [
     [exact, 0],

@@ -167,7 +167,7 @@ inductive Primitive where
   | str (s : JSString)
   deriving DecidableEq
 
-/-- Set entries preserve insertion order and the identity of heap objects. -/
+/-- Shared Set and Map keys retain modeled heap identity without coercion. -/
 inductive SetKey where
   | prim (value : Primitive)
   | obj (address : Addr)
@@ -230,8 +230,8 @@ structure Obj where
   /-- Weak keys are identity tests, never edges in Obj.nodes: no operation
   can retrieve a key from this slot. Addresses are not recycled. -/
   weakSetData : Option (List Addr) := none
-  /-- Present on Maps with represented primitive keys and modeled values. -/
-  mapData : Option (List (Primitive × Val)) := none
+  /-- Ordered Map entries; both keys and values may retain heap objects. -/
+  mapData : Option (List (SetKey × Val)) := none
   mapValueCursor : Option MapValueCursor := none
   /-- Once enumerated, record changes to the prototype, own keys or their enumerability. -/
   forInRevision : Option Nat := none

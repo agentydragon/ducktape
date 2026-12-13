@@ -57,7 +57,8 @@ private def scenario : M World.probe (List Bool) := do
   discard (setMap undefinedKey .undef .undef)
   let mutationEntries ← readMap mutation
   let mutationOrderAndCanonicalZero := match mutationEntries with
-    | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
+    | [(.prim (.str "a"), .num firstValue), (.prim (.num nanKey), .str "last NaN"),
+        (.prim (.num zeroKey), .str "last zero")] =>
       firstValue == 1 && nanKey.isNaN && zeroKey.toBits == 0
     | _ => false
   let original ← newArray [.num 1]
@@ -115,8 +116,7 @@ private def scenario : M World.probe (List Bool) := do
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
-  let key ← newArray []
-  setMap map key (.str "value")
+  setMap map (.host "opaque key") (.str "value")
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
@@ -144,18 +144,17 @@ def main : IO Unit := do
     newMap [← newArray [.str "st"]]
   let keyResult := unrepresentedMapKey state
   let constructorObjectKey : M World.probe Val := do
-    let key ← newArray []
-    newMap [← newArray [← newArray [key, .str "value"]]]
+    newMap [← newArray [← newArray [.host "opaque key", .str "value"]]]
   let hasObjectKey : M World.probe Val := do
     let map ← newMap []
-    hasMap map [← newArray []]
+    hasMap map [.host "opaque key"]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .ok true _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
   match keyResult, constructorObjectKey state with
-  | .unknown (.model "Map.set requires a represented primitive key") _,
-    .unknown (.model "Map entries require primitive keys") _ => pure ()
+  | .unknown (.model "Map.set requires a represented key") _,
+    .unknown (.model "Map entries require represented keys") _ => pure ()
   | _, _ => throw (IO.userError "Map.set and Map construction must refuse unrepresented object keys")
   match accessorPair state with
   | .unknown (.model "Map entry Get requires an effectful accessor call") _ => pure ()
@@ -164,12 +163,12 @@ def main : IO Unit := do
   | .unknown (.model "Map entry rejection may invoke the outer iterator's return method") _ => pure ()
   | _ => throw (IO.userError "Map construction must stop when primitive entry closure effects are unmodeled")
   match hasObjectKey state with
-  | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
+  | .unknown (.model "Map.has requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
   let getObjectKey : M World.probe Val := do
-    lookupMap (← newMap []) (← newArray [])
+    lookupMap (← newMap []) (.host "opaque key")
   match getObjectKey state with
-  | .unknown (.model "Map.get requires a represented primitive key") _ => pure ()
+  | .unknown (.model "Map.get requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.get must refuse unrepresented object keys locally")
   let opaqueReceiver : M World.probe Val := do
     let method ← getProp (callFn 30) (← newMap []) (.str "get")

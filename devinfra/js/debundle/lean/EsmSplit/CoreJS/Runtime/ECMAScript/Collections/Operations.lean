@@ -23,7 +23,8 @@ def canonicalCollectionKey : Primitive → Primitive
   | key => key
 
 /-- [Set.prototype.add](https://tc39.es/ecma262/#sec-set.prototype.add)
-canonicalizes -0 before storing it. Object keys are never coerced. -/
+and [Map.prototype.set](https://tc39.es/ecma262/#sec-map.prototype.set)
+canonicalize -0 before storing it. Object keys are never coerced. -/
 def SetKey.ofVal? : Val → Option SetKey
   | .obj address => some (.obj address)
   | value => value.primitive?.map fun key => .prim (canonicalCollectionKey key)
@@ -32,6 +33,14 @@ def SetKey.sameValueZero : SetKey → SetKey → Bool
   | .prim a, .prim b => a.sameValueZero b
   | .obj a, .obj b => a == b
   | _, _ => false
+
+theorem SetKey.object_identity (a b : Addr) :
+    SetKey.sameValueZero (.obj a) (.obj b) = true ↔ a = b := by
+  simp [SetKey.sameValueZero]
+
+/-- A diagnostic's kind and message cannot stand in for a JS object identity. -/
+theorem SetKey.engineError_unrepresented (kind : ErrorKind) (message : String) :
+    SetKey.ofVal? (.error kind message) = none := rfl
 
 def readSet : Val → M W (List SetKey)
   | .obj address => do
@@ -64,7 +73,7 @@ def setSize (receiver : Val) : M W Val := do
   let entries ← readSet receiver
   pure (.num (Float.ofNat entries.length))
 
-def readMap : Val → M W (List (Primitive × Val))
+def readMap : Val → M W (List (SetKey × Val))
   | .obj address => do
     let some entries := (← getNonProxyObj address).mapData | throwErr .type "incompatible Map receiver"
     pure entries
@@ -73,7 +82,7 @@ def readMap : Val → M W (List (Primitive × Val))
 
 def mapHas (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
-  let some key := key.primitive? | unknown "Map.has requires a represented primitive key"
+  let some key := SetKey.ofVal? key | unknown "Map.has requires a represented key"
   pure (.bool (entries.any (fun entry => key.sameValueZero entry.1)))
 
 /-- `Map.prototype.values` uses [CreateMapIterator](https://tc39.es/ecma262/#sec-createmapiterator)
@@ -107,14 +116,14 @@ def mapIteratorNext (receiver : Val) : M W Val := do
 
 def mapGet (receiver key : Val) : M W Val := do
   let entries ← readMap receiver
-  let some key := key.primitive? | unknown "Map.get requires a represented primitive key"
+  let some key := SetKey.ofVal? key | unknown "Map.get requires a represented key"
   return match entries.find? (fun entry => key.sameValueZero entry.1) with
     | some (_, value) => value
     | none => .undef
 
 /-- Map insertion replaces the value of an existing SameValueZero key in place. -/
-def insertMapEntry (key : Primitive) (value : α) : List (Primitive × α) → List (Primitive × α)
-  | [] => [(canonicalCollectionKey key, value)]
+def insertMapEntry (key : SetKey) (value : α) : List (SetKey × α) → List (SetKey × α)
+  | [] => [(key, value)]
   | (oldKey, oldValue) :: rest =>
     if key.sameValueZero oldKey then (oldKey, value) :: rest
     else (oldKey, oldValue) :: insertMapEntry key value rest
@@ -123,11 +132,11 @@ def mapSet (receiver key value : Val) : M W Val :=
   match receiver with
   | .obj address => do
     let entries ← readMap (.obj address)
-    match key.primitive? with
+    match SetKey.ofVal? key with
     | some k =>
       writeObj address fun o => {o with mapData := some (insertMapEntry k value entries)}
       pure (.obj address)
-    | none => unknown "Map.set requires a represented primitive key"
+    | none => unknown "Map.set requires a represented key"
   | .host name => unknown s!"cannot determine the Map brand of host value {name}"
   | _ => throwErr .type "incompatible Map receiver"
 
@@ -215,24 +224,24 @@ def readMapEntryProperty (address : Addr) (key : String) : M W Val := do
   | some (.accessor ..) => unknown "Map entry Get requires an effectful accessor call"
   | some (.named ..) => unknown "Map entry Get reaches a named binding"
 
-def readPrimitiveMapPair (entry : Val) : M W (Primitive × Val) := do
+def readMapPair (entry : Val) : M W (SetKey × Val) := do
   let address ← match entry with
     | .obj address => pure address
     | .host _ | .error .. => unknown "Map entry object identity is unsupported"
     | _ => unknown "Map entry rejection may invoke the outer iterator's return method"
   let key ← readMapEntryProperty address "0"
   let value ← readMapEntryProperty address "1"
-  let some primitive := Val.primitive? key | unknown "Map entries require primitive keys"
-  pure (primitive, value)
+  let some represented := SetKey.ofVal? key | unknown "Map entries require represented keys"
+  pure (represented, value)
 
-def primitiveMapEntries (iterable : Val) : M W (List (Primitive × Val)) :=
+def mapEntries (iterable : Val) : M W (List (SetKey × Val)) :=
   guardCollectionInput .map "set" iterable [] do
-    let entries ← readDenseArrayWith readPrimitiveMapPair (UInt32.size - 1)
+    let entries ← readDenseArrayWith readMapPair (UInt32.size - 1)
       "Map requires a dense array of pair entries" iterable
     pure (entries.foldl (init := []) fun map (key, value) => insertMapEntry key value map)
 
-def constructPrimitiveMap (iterable : Val) : M W Val := do
-  let entries ← primitiveMapEntries iterable
+def constructMap (iterable : Val) : M W Val := do
+  let entries ← mapEntries iterable
   .obj <$> alloc { collectionObject .map with mapData := some entries }
 
 /-- The native adder cannot run user code on supported keys. Other keys
