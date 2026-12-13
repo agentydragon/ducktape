@@ -1,6 +1,5 @@
 module
 
-public import Operations.CallbackStartup
 public import Operations.ScheduleReport
 public import Operations.Deployment
 public import Operations.DeploymentStartup
@@ -9,7 +8,9 @@ public import Operations.Graph
 public import Operations.GraphTrace
 public import Operations.FrameMap
 public import Operations.Move
+public import Operations.OrderedDelivery
 public import Operations.Reference
+public import Operations.RegistrationConfig
 public import Operations.Resolved
 public import Operations.SelectorCandidates
 public import Operations.SelectorCoverage
@@ -225,7 +226,7 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
-  callback : Option CallbackStartup.Config
+  callback : Option RegistrationConfig.Config
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -242,13 +243,13 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option { host : CallbackStartup.CheckedHost before // sink.callback = some host.config } := none) :
+    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
-    | some ⟨host, _⟩ => CallbackStartup.world host.config.spec host.config.propagate
+    | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
@@ -263,7 +264,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
   matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
-  registered : ∀ config, sink.callback = some config → Nonempty (CallbackStartup.Validated state config.spec)
+  registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 
@@ -276,8 +277,9 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     let ⟨matched⟩ ← check none
     return ⟨matched, by simp [h]⟩
   | some config =>
-    let v ← IO.ofExcept (CallbackStartup.validate state config.spec)
-    let ⟨matched⟩ ← check (some ⟨v.host config, h⟩)
+    let v ← IO.ofExcept (RegistrationConfig.validate state config)
+    let ⟨host, same⟩ := v.host
+    let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
     return ⟨matched, by
       intro other same
       cases Option.some.inj (same.symm.trans h)
@@ -321,11 +323,39 @@ private def checked (promises : List CoreJS.HostPromise) (emptyMap : Bool)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO (ReportedGraph guarantees × List LogRefusal) := do
-  let (state, levels, refused) ← checkLog keepGoing refusal (·.layout.strength) (·.apply · existing)
-    (← IO.ofExcept (GraphState.init promises entry input)) requests
-  let ⟨report⟩ ← state.report guarantees levels
-  return (⟨state, report⟩, refused)
+    (guarantees : ReportSink) (record : List LogRefusal → IO Unit := fun _ => pure ())
+    (expected : Option (List Nat) := none) :
+    IO { result : ReportedGraph guarantees × List LogRefusal //
+      OrderedDelivery.Accepted promises entry input requests existing keepGoing result.1.val ∧
+      (keepGoing = true → OrderedDelivery.Ran promises entry input requests existing result.2 result.1.val ∧
+        ∀ ids, expected = some ids → OrderedDelivery.Pinned requests result.2 ids) } := do
+  let start ← IO.ofExcept (show Except String { s // GraphState.init promises entry input = .ok s } from
+    match GraphState.init promises entry input with
+    | .error why => .error why
+    | .ok init => .ok ⟨init, rfl⟩)
+  if partialLog : keepGoing then
+    match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | ((state, levels), refused) =>
+      -- Save the refusal rows even when a pinned callback subsequently throws.
+      let ⟨pinned⟩ ← show IO (PLift (∀ ids, expected = some ids →
+          OrderedDelivery.Pinned requests refused ids)) from do
+        match chosen : expected with
+        | none => return ⟨by simp [chosen]⟩
+        | some ids =>
+          record refused
+          let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
+          return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
+      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      if expected.isNone then record refused
+      return ⟨(⟨state, report⟩, refused), fun h => by simp [partialLog] at h,
+        fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
+  else
+    match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    | .error why => ofLog refusal (.error why)
+    | .ok (state, levels) =>
+      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
+      return ⟨(⟨state, report⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
+        fun h => False.elim (partialLog h)⟩
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
 (the walk of `Program.evalOrder`). Linking and evaluating need host stack for this many
@@ -440,7 +470,11 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (emptyMap : Bool) (parsed : Option NativeJs.ResolvedProgram := none)
     (selection : Except String CoreJS.Program → Prop := fun _ => True)
     (selected : ∀ actual, actual = .ok checked.val.checked.program → selection actual := by
-      intros; trivial) : IO CoreJS.Program := do
+      intros; trivial)
+    (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
+      fun _ _ => True)
+    (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
+      checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO CoreJS.Program := do
   let state := checked.val
   let report := checked.property
   let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
@@ -466,14 +500,14 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     -- same decoded files, before promoting the output directory.
     let post := fun actual => state.Readback sink.placementOnly actual ∧
       (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
-        ∃ v : CallbackStartup.Validated state config.spec, v.Output actual)
+        ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual)
     let ⟨published⟩ ← stage post fun actual read => do
       let ⟨installed⟩ ← state.checkInstallation actual
       let verified := state.readback read installed report.matched
       return ⟨verified, by
         intro certified config selectedConfig _
         obtain ⟨v⟩ := report.registered config selectedConfig
-        exact ⟨v, v.readback (certified ▸ verified)⟩⟩
+        exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
       fun certified => by
         obtain ⟨_, verified, _⟩ := published
@@ -503,7 +537,7 @@ anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
-    (record : List LogRefusal → IO Unit) : IO CoreJS.Program := do
+    (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO CoreJS.Program := do
   let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
@@ -528,9 +562,20 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile
-  let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
-  record refused
+  let ⟨(graph, refused), strict, partialRun⟩ ←
+    checkedGraphLog promises name files requests existing keepGoing refusal guarantees record expected
+  if selected : expected.isSome then
+    if h : keepGoing then
+      let ids := expected.get selected
+      let ⟨ran, agreed⟩ := partialRun h
+      let pinned := agreed ids (Option.some_get selected).symm
+      return ← publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+        (delivery := RegistrationConfig.Checked.Replayed promises name files requests existing refused ids)
+        (delivered := fun {_} v {_} read => RegistrationConfig.Checked.replayed ran pinned v read)
+    else throw (IO.userError "accepted callback IDs require --keep-going")
   publishGraph guarantees graph out work maxImportDepth absentKeys emptyMap
+    (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
+    (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published strict v read)
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -889,15 +934,17 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
-  let callback ← try
+  let registration ← try
     flagged.callback.mapM fun file => do
       if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
-          flagged.placementOnly || flagged.keepGoing || args.length != 3 || args.head? == some "--spec-config" then
+          flagged.placementOnly || args.length != 3 || args.head? == some "--spec-config" then
         throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
-      IO.ofExcept (CallbackStartup.parse (← readJson file))
+      IO.ofExcept (RegistrationConfig.parseLog (← readJson file) flagged.keepGoing)
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
+  let callback := registration.map Prod.fst
+  let expected := registration.bind Prod.snd
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
     return 1
@@ -1033,13 +1080,13 @@ def main (args : List String) : IO UInt32 := do
             emptyMap
             profile := deployment.profile }
           let input ← IO.ofExcept (graph.push file)
-          let (⟨state, evidence⟩, _) ← checkedGraphLog promises module input requests [] false refusal guarantees
+          let ⟨(⟨state, evidence⟩, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees
           guarantees.recordStartup evidence.matched
           return state.checked.program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
-          record
+          record expected
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []
