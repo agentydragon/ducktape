@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 func TestProjectPreservesMeaningfulFieldsWithoutCopyingRawBody(t *testing.T) {
@@ -121,5 +123,32 @@ func TestProjectRejectsUnknownEventAndNonObject(t *testing.T) {
 		if _, err := Project(tc.event, tc.body); err == nil {
 			t.Errorf("Project(%q, %s) succeeded", tc.event, tc.body)
 		}
+	}
+}
+
+func TestProjectionFiltersNestedArrayItems(t *testing.T) {
+	for _, tc := range []struct{ event, body, want string }{
+		{
+			"status", `{"branches":[
+ {"name":"main","commit":{"private":"omit"}},
+ {"name":"dev","commit":{"sha":"abc","url":"link","private":"omit"}},
+ {"name":"release","commit":"malformed"},null,{}]}`,
+			`{"branches":[{"name":"main"},{"name":"dev","commit":{"sha":"abc","url":"link"}},{"name":"release"}]}`,
+		},
+		{
+			"check_run", `{"check_run":{"id":9007199254740993,"pull_requests":[
+ {"number":1,"head":{"unknown":"omit"}},
+ {"number":2,"head":{"ref":"dev","sha":"abc","repo":{"id":42,"full_name":"o/r","private":true}}}]}}`,
+			`{"check_run":{"id":9007199254740993,"pull_requests":[{"number":1},
+ {"number":2,"head":{"ref":"dev","sha":"abc","repo":{"id":42,"full_name":"o/r"}}}]}}`,
+		},
+	} {
+		t.Run(tc.event, func(t *testing.T) {
+			got, err := Project(tc.event, []byte(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonassert.RequireEqual(t, got, []byte(tc.want))
+		})
 	}
 }

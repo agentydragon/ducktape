@@ -6,251 +6,170 @@ import (
 	"errors"
 )
 
-type object map[string]json.RawMessage
-
-func decodeObject(raw json.RawMessage) object {
-	var value object
-	if json.Unmarshal(raw, &value) != nil || value == nil {
-		return nil
-	}
-	return value
+// A field is either copied verbatim or projected as an object or array of objects.
+// Keep leaf values as RawMessage so IDs never pass through float64.
+type fields struct {
+	values  []string
+	objects map[string]fields
+	arrays  map[string]fields
 }
 
-func selected(source object, keys ...string) json.RawMessage {
-	if source == nil {
-		return nil
-	}
-	result := make(object)
-	for _, key := range keys {
-		if value := source[key]; len(value) != 0 && string(value) != "null" {
-			result[key] = value
+func (f fields) selectFrom(source map[string]json.RawMessage, out map[string]any) {
+	for _, key := range f.values {
+		if raw := source[key]; len(raw) > 0 && string(raw) != "null" {
+			out[key] = raw
 		}
 	}
-	if len(result) == 0 {
-		return nil
+	for key, child := range f.objects {
+		if value := child.project(source[key]); len(value) > 0 {
+			out[key] = value
+		}
 	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return nil
-	}
-	return encoded
-}
-
-func selectedNested(raw json.RawMessage, keys []string, nested map[string][]string) json.RawMessage {
-	source := decodeObject(raw)
-	if source == nil {
-		return nil
-	}
-	result := make(object)
-	for _, key := range keys {
-		value := source[key]
-		if len(value) == 0 || string(value) == "null" {
+	for key, child := range f.arrays {
+		var items []json.RawMessage
+		if raw := source[key]; len(raw) == 0 || json.Unmarshal(raw, &items) != nil {
 			continue
 		}
-		if nestedKeys, ok := nested[key]; ok {
-			if projected := selectedValue(key, value, nestedKeys); projected != nil {
-				result[key] = projected
-			}
-			continue
-		}
-		result[key] = value
-	}
-	if len(result) == 0 {
-		return nil
-	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return nil
-	}
-	return encoded
-}
-
-func selectedValue(key string, raw json.RawMessage, keys []string) json.RawMessage {
-	switch key {
-	case "head", "base":
-		return selectedNested(raw, []string{"sha", "ref", "repo"}, map[string][]string{"repo": repositoryFields})
-	case "pull_requests":
-		return selectedArray(raw, []string{"number", "head"}, map[string][]string{"head": {"sha"}})
-	case "steps":
-		return selectedArray(raw, keys, nil)
-	case "labels":
-		return selectedArray(raw, []string{"name", "color", "description"}, nil)
-	case "assignees":
-		return selectedArray(raw, userFields, nil)
-	case "repo", "repository", "head_repository":
-		return selectedNested(raw, repositoryFields, nil)
-	case "user":
-		return selectedNested(raw, userFields, nil)
-	case "commit":
-		return selectedNested(raw, []string{"sha", "url"}, nil)
-	default:
-		return selectedNested(raw, keys, nil)
-	}
-}
-
-func selectedArray(raw json.RawMessage, keys []string, nested map[string][]string) json.RawMessage {
-	var values []json.RawMessage
-	if json.Unmarshal(raw, &values) != nil || values == nil {
-		return nil
-	}
-	result := make([]json.RawMessage, 0, len(values))
-	for _, value := range values {
-		projected := decodeObject(value)
-		if projected == nil {
-			continue
-		}
-		for key, nestedKeys := range nested {
-			if child := selectedValue(key, projected[key], nestedKeys); child != nil {
-				projected[key] = child
+		var result []map[string]any
+		for _, item := range items {
+			if value := child.project(item); len(value) > 0 {
+				result = append(result, value)
 			}
 		}
-		if item := selected(projected, keys...); item != nil {
-			result = append(result, item)
+		if len(result) > 0 {
+			out[key] = result
 		}
 	}
-	if len(result) == 0 {
+}
+
+func (f fields) project(raw json.RawMessage) map[string]any {
+	var source map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &source) != nil || source == nil {
 		return nil
 	}
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return nil
-	}
-	return encoded
-}
-
-func put(out object, source object, key string) {
-	if value := source[key]; len(value) != 0 && string(value) != "null" {
-		out[key] = value
-	}
-}
-
-func putObject(out, source object, key string, keys []string, nested map[string][]string) {
-	if value := selectedNested(source[key], keys, nested); value != nil {
-		out[key] = value
-	}
-}
-
-func putArray(out, source object, key string, keys []string, nested map[string][]string) {
-	if value := selectedArray(source[key], keys, nested); value != nil {
-		out[key] = value
-	}
+	out := make(map[string]any)
+	f.selectFrom(source, out)
+	return out
 }
 
 var (
-	repositoryFields  = []string{"id", "full_name"}
-	userFields        = []string{"id", "login", "type"}
-	pullRequestFields = map[string][]string{
-		"head": {"sha", "ref"}, "base": {"sha", "ref"},
-		"user": userFields, "labels": {"name", "color", "description"}, "assignees": userFields,
+	repository   = fields{values: []string{"id", "full_name"}}
+	user         = fields{values: []string{"id", "login", "type"}}
+	common       = fields{values: []string{"action"}, objects: map[string]fields{"repository": repository, "sender": user}}
+	ref          = fields{values: []string{"sha", "ref"}, objects: map[string]fields{"repo": repository}}
+	participants = map[string]fields{"labels": {values: []string{"name", "color", "description"}}, "assignees": user}
+	pullRequest  = fields{
+		values: []string{
+			"id", "number", "title", "body", "state", "locked", "merged", "merged_at", "closed_at",
+			"created_at", "updated_at", "html_url", "diff_url", "patch_url", "commits", "additions", "deletions", "changed_files",
+		},
+		objects: map[string]fields{"head": ref, "base": ref, "user": user},
+		arrays:  participants,
 	}
-	prFields = []string{
-		"id", "number", "title", "body", "state", "locked", "merged", "merged_at", "closed_at",
-		"created_at", "updated_at", "html_url", "diff_url", "patch_url", "commits", "additions", "deletions",
-		"changed_files", "head", "base", "user", "labels", "assignees",
+	issue = fields{
+		values:  []string{"id", "number", "title", "body", "state", "locked", "created_at", "updated_at", "closed_at", "html_url"},
+		objects: map[string]fields{"user": user, "pull_request": {values: []string{"url", "html_url", "diff_url", "patch_url"}}},
+		arrays:  participants,
 	}
-	issueFields = []string{
-		"id", "number", "title", "body", "state", "locked", "created_at", "updated_at", "closed_at",
-		"html_url", "user", "labels", "assignees", "pull_request",
+	comment = fields{
+		values: []string{
+			"id", "body", "html_url", "created_at", "updated_at", "author_association", "path", "line", "original_line",
+			"position", "original_position", "commit_id", "original_commit_id", "diff_hunk",
+		},
+		objects: map[string]fields{"user": user},
 	}
-	issueNested = map[string][]string{
-		"user": {"id", "login", "type"}, "labels": {"name", "color", "description"}, "assignees": userFields,
-		"pull_request": {"url", "html_url", "diff_url", "patch_url"},
+	review = fields{
+		values:  []string{"id", "body", "state", "commit_id", "submitted_at", "html_url", "author_association"},
+		objects: map[string]fields{"user": user},
 	}
-	commentFields = []string{
-		"id", "body", "html_url", "created_at", "updated_at", "author_association", "path", "line", "original_line",
-		"position", "original_position", "commit_id", "original_commit_id", "diff_hunk", "user",
+	relatedPRs = map[string]fields{"pull_requests": {values: []string{"number"}, objects: map[string]fields{"head": ref}}}
+	checkRun   = fields{
+		values: []string{
+			"id", "name", "head_sha", "status", "conclusion", "details_url", "external_id", "started_at", "completed_at",
+			"created_at", "updated_at", "html_url",
+		},
+		objects: map[string]fields{
+			"check_suite": {values: []string{"id", "head_branch", "head_sha"}},
+			"app":         {values: []string{"id", "name", "slug"}},
+			"output":      {values: []string{"title", "summary", "text"}},
+		},
+		arrays: relatedPRs,
 	}
-	userNested     = map[string][]string{"user": userFields}
-	checkRunFields = []string{
-		"id", "name", "head_sha", "status", "conclusion", "details_url", "external_id", "started_at", "completed_at",
-		"created_at", "updated_at", "html_url", "check_suite", "app", "output", "pull_requests",
+	checkSuite = fields{
+		values: []string{
+			"id", "head_branch", "head_sha", "status", "conclusion", "created_at", "updated_at",
+			"latest_check_runs_count", "check_runs_url", "url",
+		},
+		arrays: relatedPRs,
 	}
-	checkRunNested = map[string][]string{
-		"check_suite":   {"id", "head_branch", "head_sha"},
-		"app":           {"id", "name", "slug"},
-		"output":        {"title", "summary", "text"},
-		"pull_requests": {"number", "head"},
+	workflowRun = fields{
+		values: []string{
+			"id", "name", "node_id", "head_branch", "head_sha", "run_number", "run_attempt", "event", "status", "conclusion",
+			"created_at", "updated_at", "html_url", "jobs_url", "check_suite_id", "workflow_id", "display_title",
+		},
+		objects: map[string]fields{"head_repository": repository},
+		arrays:  relatedPRs,
 	}
-	checkSuiteFields = []string{
-		"id", "head_branch", "head_sha", "status", "conclusion", "created_at", "updated_at",
-		"latest_check_runs_count", "check_runs_url", "url", "pull_requests",
+	workflowJob = fields{
+		values: []string{
+			"id", "run_id", "run_url", "workflow_name", "head_branch", "head_sha", "run_attempt", "name", "status", "conclusion",
+			"started_at", "completed_at", "created_at", "check_run_url", "labels", "runner_id", "runner_name",
+			"runner_group_id", "runner_group_name",
+		},
+		arrays: map[string]fields{"steps": {values: []string{"number", "name", "status", "conclusion"}}},
 	}
-	workflowRunFields = []string{
-		"id", "name", "node_id", "head_branch", "head_sha", "run_number", "run_attempt", "event", "status", "conclusion",
-		"created_at", "updated_at", "html_url", "jobs_url", "check_suite_id", "workflow_id", "display_title",
-		"head_repository", "pull_requests",
+	author       = fields{values: []string{"name", "username"}}
+	refChange    = fields{values: []string{"ref", "ref_type"}}
+	installation = fields{
+		objects: map[string]fields{"installation": {
+			values:  []string{"id", "repository_selection"},
+			objects: map[string]fields{"account": user},
+		}},
+		arrays: map[string]fields{"repositories_added": repository, "repositories_removed": repository},
 	}
-	workflowJobFields = []string{
-		"id", "run_id", "run_url", "workflow_name", "head_branch", "head_sha", "run_attempt", "name", "status", "conclusion",
-		"started_at", "completed_at", "created_at", "steps", "check_run_url", "labels", "runner_id", "runner_name",
-		"runner_group_id", "runner_group_name",
+	events = map[string]fields{
+		"pull_request":                {objects: map[string]fields{"pull_request": pullRequest}},
+		"pull_request_review":         {objects: map[string]fields{"pull_request": pullRequest, "review": review}},
+		"pull_request_review_comment": {objects: map[string]fields{"pull_request": pullRequest, "comment": comment}},
+		"issues":                      {objects: map[string]fields{"issue": issue}},
+		"issue_comment":               {objects: map[string]fields{"issue": issue, "comment": comment}},
+		"check_run":                   {objects: map[string]fields{"check_run": checkRun}},
+		"check_suite":                 {objects: map[string]fields{"check_suite": checkSuite}},
+		"workflow_run":                {objects: map[string]fields{"workflow_run": workflowRun}},
+		"workflow_job":                {objects: map[string]fields{"workflow_job": workflowJob}},
+		"status": {
+			values: []string{"sha", "name", "context", "state", "description", "target_url", "created_at", "updated_at"},
+			arrays: map[string]fields{"branches": {
+				values:  []string{"name"},
+				objects: map[string]fields{"commit": {values: []string{"sha", "url"}}},
+			}},
+		},
+		"push": {
+			values: []string{"ref", "before", "after", "created", "deleted", "forced", "compare"},
+			objects: map[string]fields{"head_commit": {
+				values:  []string{"id", "tree_id", "distinct", "message", "timestamp", "url"},
+				objects: map[string]fields{"author": author, "committer": author},
+			}},
+		},
+		"create":                    refChange,
+		"delete":                    refChange,
+		"installation":              installation,
+		"installation_repositories": installation,
 	}
-	workflowJobNested = map[string][]string{"steps": {"number", "name", "status", "conclusion"}}
-	correlationNested = map[string][]string{"pull_requests": {"number", "head"}}
 )
 
-// Project returns the notification payload for a webhook body. It copies only documented
-// notification fields; it never duplicates the complete signed body.
+// Project returns the notification payload for a webhook body.
 func Project(event string, raw []byte) (json.RawMessage, error) {
-	body := decodeObject(raw)
-	if body == nil {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(raw, &body) != nil || body == nil {
 		return nil, errors.New("GitHub webhook body is not a JSON object")
 	}
-	out := object{}
-	put(out, body, "action")
-	putObject(out, body, "repository", repositoryFields, nil)
-	putObject(out, body, "sender", userFields, nil)
-
-	switch event {
-	case "pull_request":
-		putObject(out, body, "pull_request", prFields, pullRequestFields)
-	case "issues", "issue_comment":
-		putObject(out, body, "issue", issueFields, issueNested)
-		if event == "issue_comment" {
-			putObject(out, body, "comment", commentFields, userNested)
-		}
-	case "pull_request_review":
-		putObject(out, body, "pull_request", prFields, pullRequestFields)
-		putObject(out, body, "review", []string{"id", "body", "state", "commit_id", "submitted_at", "html_url", "author_association", "user"}, userNested)
-	case "pull_request_review_comment":
-		putObject(out, body, "pull_request", prFields, pullRequestFields)
-		putObject(out, body, "comment", commentFields, userNested)
-	case "check_run":
-		putObject(out, body, "check_run", checkRunFields, checkRunNested)
-	case "check_suite":
-		putObject(out, body, "check_suite", checkSuiteFields, correlationNested)
-	case "workflow_run":
-		putObject(out, body, "workflow_run", workflowRunFields, map[string][]string{
-			"head_repository": repositoryFields, "pull_requests": {"number", "head"},
-		})
-	case "workflow_job":
-		putObject(out, body, "workflow_job", workflowJobFields, workflowJobNested)
-	case "status":
-		for _, key := range []string{"sha", "name", "context", "state", "description", "target_url", "created_at", "updated_at"} {
-			put(out, body, key)
-		}
-		putArray(out, body, "branches", []string{"name", "commit"}, map[string][]string{"commit": {"sha", "url"}})
-	case "push":
-		for _, key := range []string{"ref", "before", "after", "created", "deleted", "forced", "compare"} {
-			put(out, body, key)
-		}
-		putObject(out, body, "head_commit", []string{"id", "tree_id", "distinct", "message", "timestamp", "url", "author", "committer"},
-			map[string][]string{"author": {"name", "username"}, "committer": {"name", "username"}})
-	case "create", "delete":
-		put(out, body, "ref")
-		put(out, body, "ref_type")
-	case "installation", "installation_repositories":
-		putObject(out, body, "installation", []string{"id", "repository_selection", "account"},
-			map[string][]string{"account": {"id", "login", "type"}})
-		putArray(out, body, "repositories_added", repositoryFields, nil)
-		putArray(out, body, "repositories_removed", repositoryFields, nil)
-	default:
+	specific, ok := events[event]
+	if !ok {
 		return nil, errors.New("unsupported GitHub webhook event")
 	}
-
-	encoded, err := json.Marshal(out)
-	if err != nil {
-		return nil, err
-	}
-	return encoded, nil
+	out := make(map[string]any)
+	common.selectFrom(body, out)
+	specific.selectFrom(body, out)
+	return json.Marshal(out)
 }
