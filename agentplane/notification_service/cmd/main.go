@@ -151,6 +151,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	var githubAPI rpc.GitHub
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
@@ -170,6 +171,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 			return err
 		}
 		githubAPI, providers["github"] = provider, provider
+		maintenance.Provider = provider
 		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
 
@@ -222,12 +224,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer unsubscribeReceipts()
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
-	if c.githubEnabled() {
-		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
-		maintenance.PRRepairInterval = c.GitHub.PRRepairInterval()
-		maintenance.AppID = c.GitHub.AppID
-	}
 	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
