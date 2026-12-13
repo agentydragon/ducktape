@@ -15,9 +15,9 @@ writeFileSync(entry, source);
 execFileSync(process.env.DISPLAY_MOVE_RUNNER, [entry, out], { stdio: "inherit" });
 
 const load = (file) => import(pathToFileURL(file).href);
-const worker = readFileSync(path.join(out, "cells.mjs"), "utf8");
-assert.match(worker, /let changed = false/);
-assert.match(worker, /function commit\(\) \{ changed = true; \}/);
+const cellsSource = readFileSync(path.join(out, "cells.mjs"), "utf8");
+assert.match(cellsSource, /let changed = false/);
+assert.match(cellsSource, /function commit\(\) \{ changed = true; \}/);
 for (const mod of [await load(entry), await load(path.join(out, "entry.mjs"))]) {
   assert.deepEqual(Object.keys(mod), ["backup", "commit", "selected"]);
   assert.equal(mod.commit.name, "commit");

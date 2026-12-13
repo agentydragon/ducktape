@@ -18,6 +18,17 @@ private def plan (source : String) (name : String) : Except String GraphState :=
   let rename : Operation := .rename ⟨"cells.mjs", name, "changed"⟩
   (applyAll (·.apply · []) initial [move, rename]).mapError (·.refusal.reason)
 
+/-- The rename guard may reject the observable name before a graph reaches
+the display checker. A different planning failure is not a valid control. -/
+private def rejectObservableRename (source : String) : Except String Unit := do
+  match plan source "commit" with
+  | .error "`commit` supplies the observable name of a function or class; cannot certify a change to `changed`" =>
+    pure ()
+  | .error why => throw s!"unexpected planning failure: {why}"
+  | .ok state =>
+    let .error "renamed declaration does not own the export" := DisplayMove.check state "selected" "commit"
+      | throw "expected display checker to refuse an observable rename"
+
 private def checked (source : String) : Except String GraphState := do
   let state ← plan source "flag"
   let evidence ← DisplayMove.check state "selected" "commit"
@@ -28,13 +39,8 @@ private def checked (source : String) : Except String GraphState := do
   let rebound ← plan (source.replace "flag as selected" "spare as selected") "flag"
   let .error "renamed declaration does not own the export" := DisplayMove.check rebound "selected" "commit"
     | throw "accepted an export redirected to an equally initialized cell"
-  let changed ← plan source "commit"
-  let .error "renamed declaration does not own the export" := DisplayMove.check changed "selected" "commit"
-    | throw "accepted an observable function rename"
-  let cls ← plan (source.replace "function commit() { flag = true; }" "class commit {}") "commit"
-  let .error "renamed declaration does not own the export" :=
-      DisplayMove.check cls "selected" "commit"
-    | throw "accepted an observable class rename"
+  rejectObservableRename source
+  rejectObservableRename (source.replace "function commit() { flag = true; }" "class commit {}")
   return state
 
 public def main (args : List String) : IO Unit := do
