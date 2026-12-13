@@ -2,10 +2,45 @@
 
 from collections.abc import Sequence
 
+from grafana_foundation_sdk.builders import prometheus
 from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import common, dashboard, statetimeline
 
-from cluster.cdk8s.monitoring.dashboards.foundation import mimir, mimir_query
+from cluster.cdk8s.monitoring.dashboards.foundation import mimir, mimir_query, stat_options
+
+
+def stat_panel(
+    panel_id: int,
+    title: str,
+    query: prometheus.Dataquery,
+    *,
+    grid_pos: dashboard.GridPos,
+    field_config: dashboard.FieldConfigSource,
+    description: str | None = None,
+    color_mode: common.BigValueColorMode = common.BigValueColorMode.BACKGROUND,
+) -> dashboard.Panel:
+    return dashboard.Panel(
+        type_val="stat",
+        id_val=panel_id,
+        targets=[query.build()],
+        title=title,
+        description=description,
+        datasource=mimir(),
+        grid_pos=grid_pos,
+        options=stat_options(color_mode),
+        field_config=field_config,
+    )
+
+
+def uptime_fields() -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit="s",
+            thresholds=dashboard.ThresholdsConfig(
+                steps=[dashboard.Threshold(color="orange"), dashboard.Threshold(value=3600, color="green")]
+            ),
+        )
+    )
 
 
 def up_down_fields(*, timeline: bool = False) -> dashboard.FieldConfigSource:
