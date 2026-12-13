@@ -3,17 +3,17 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps, useCompactPane } from "../entry";
-import { expandsForRejectedArguments, type ActionPresentation } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   EmailField,
-  emptyArguments,
+  settingsList,
   gmail,
   GmailLink,
   idArguments,
   labelName,
   systemLabels,
   useGmailSummaries,
+  type GmailRenderer,
 } from "./common";
 
 const criteria = z.strictObject({
@@ -154,21 +154,11 @@ const filtersView = defineResultPreview(filtersResult, ({ result }) => (
   </Stack>
 ));
 
-export const filterRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
-  [
-    "filters_list",
-    {
-      fallbackLabel: "List Gmail filters",
-      pane: { collapsed: null },
-      details: { arguments: { schema: emptyArguments, render: () => null }, result: filtersView },
-      compactCardExpands: expandsForRejectedArguments(emptyArguments),
-      offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
-    },
-  ],
+export const filterRenderers: readonly GmailRenderer[] = [
+  ["filters_list", settingsList(filtersView)],
   [
     "filters_get",
     {
-      fallbackLabel: "Read Gmail filter",
       pane: { collapsed: getFilterPreview, opened: getFilterPreview },
       call: defineCallPreview(idArguments, filterResult, GetFilterCall),
       details: { arguments: getFilterPreview, result: defineResultPreview(filterResult, FilterView) },
@@ -177,7 +167,6 @@ export const filterRenderers: ReadonlyMap<string, ActionPresentation> = new Map<
   [
     "filters_create",
     {
-      fallbackLabel: "Create Gmail filter",
       pane: {
         collapsed: definePreview(filterCreateArguments, ({ args }) => (
           <Text size="sm" style={{ overflowWrap: "anywhere" }}>
@@ -200,7 +189,6 @@ export const filterRenderers: ReadonlyMap<string, ActionPresentation> = new Map<
   [
     "filters_delete",
     {
-      fallbackLabel: "Delete Gmail filter",
       pane: {
         collapsed: filterDeletePreview,
         opened: filterDeletePreview,
@@ -208,4 +196,4 @@ export const filterRenderers: ReadonlyMap<string, ActionPresentation> = new Map<
       details: { arguments: filterDeletePreview, emptyResult: <Text size="sm">Filter deleted.</Text> },
     },
   ],
-]);
+];

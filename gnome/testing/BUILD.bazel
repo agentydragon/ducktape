@@ -5,6 +5,13 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 package(default_testonly = True)
 
 py_library(
+    name = "view_daemon",
+    srcs = ["view_daemon.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//dbus_fast"],
+)
+
+py_library(
     name = "fixtures",
     srcs = ["fixtures.py"],
     visibility = ["//visibility:public"],

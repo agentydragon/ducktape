@@ -27,15 +27,17 @@ func egressDiagnosticRecord(t *testing.T, name string, rules ...policyapi.Rule) 
 	return identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, Revision: 4, Object: object}
 }
 
-func TestLegacyMapsDoNotSupplyStoredReferences(t *testing.T) {
-	binding, err := bindingMessage(&policyapi.PolicyBinding{Spec: policyapi.PolicyBindingSpec{
-		PolicySets: []string{"web"}, PolicySetUIDs: map[string]string{"web": "set-uid"},
-	}})
+func TestLegacyJSONProjectionsDoNotSupplyStoredReferences(t *testing.T) {
+	var stored policyapi.PolicyBinding
+	if err := json.Unmarshal([]byte(`{"spec":{"policySets":["web"],"policySetUids":{"web":"set-uid"}}}`), &stored); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := bindingMessage(&stored)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if refs := binding.GetSpec().GetPolicySetRefs(); len(refs) != 0 {
-		t.Fatalf("watch reconstructed references from a map: %v", refs)
+		t.Fatalf("watch reconstructed references from legacy JSON: %v", refs)
 	}
 	project, err := egressDiagnostics([]identitystore.PolicyRecord{
 		egressDiagnosticRecord(t, "web", policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"example.org"}}),
@@ -45,7 +47,7 @@ func TestLegacyMapsDoNotSupplyStoredReferences(t *testing.T) {
 	}
 	project(binding)
 	if resolved := binding.GetEgressDiagnostics().GetResolvedSets(); len(resolved) != 0 {
-		t.Fatalf("map-only binding resolved: %v", resolved)
+		t.Fatalf("legacy JSON binding resolved: %v", resolved)
 	}
 	grant, err := grantRecordMessage(identitystore.PolicyRecord{
 		Kind: identitystore.Grant, Object: json.RawMessage(`{"spec":{"roleSets":["read"],"roleSetUids":{"read":"set-uid"}}}`),

@@ -5,13 +5,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"maps"
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 // golden holds the Sandbox Action roster, argument validation, and object identity contracts.
@@ -28,7 +28,7 @@ type vectors struct {
 			MaxTimeoutSeconds int               `json:"max_timeout_seconds"`
 			MaxOutputBytes    int               `json:"max_output_bytes"`
 		} `json:"binding"`
-		Actions any `json:"actions"`
+		Actions json.RawMessage `json:"actions"`
 	} `json:"roster"`
 	Arguments []struct {
 		Action string          `json:"action"`
@@ -45,15 +45,6 @@ type vectors struct {
 	} `json:"boxes"`
 }
 
-func readVectors(t *testing.T) vectors {
-	t.Helper()
-	var read vectors
-	if err := json.Unmarshal(golden, &read); err != nil {
-		t.Fatal(err)
-	}
-	return read
-}
-
 // annotations is the catalog.ToolAnnotations fixture representation.
 type annotations struct {
 	Title           *string `json:"title"`
@@ -67,7 +58,7 @@ type annotations struct {
 // checked against the existing input vectors in TestArgumentValidation rather than comparing generator shape.
 // Descriptions are prose, and are not compared.
 func TestActionRoster(t *testing.T) {
-	for name, roster := range readVectors(t).Roster {
+	for name, roster := range jsonassert.Decode[vectors](t, golden).Roster {
 		t.Run(name, func(t *testing.T) {
 			type action struct {
 				Title       *string      `json:"title"`
@@ -82,17 +73,7 @@ func TestActionRoster(t *testing.T) {
 			for key, definition := range definitions {
 				offered[key] = action{definition.Title, (*annotations)(definition.Annotations)}
 			}
-			document, err := json.Marshal(offered)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got any
-			if err := json.Unmarshal(document, &got); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, roster.Actions) {
-				t.Errorf("offers\n%s\nwant\n%v", document, roster.Actions)
-			}
+			jsonassert.SameMarshaledValue(t, "action roster", offered, roster.Actions)
 		})
 	}
 }
@@ -106,7 +87,7 @@ func TestArgumentValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := executor.Actions()
-	for _, vector := range readVectors(t).Arguments {
+	for _, vector := range jsonassert.Decode[vectors](t, golden).Arguments {
 		t.Run(vector.Action+"/"+vector.Name, func(t *testing.T) {
 			if err := decodeContractInput(t.Context(), executor, vector.Action, vector.Input); (err == nil) != vector.Valid {
 				t.Errorf("decode(%s) = %v; valid = %t", vector.Input, err, vector.Valid)
@@ -189,7 +170,7 @@ func mustJSON(t *testing.T, input json.RawMessage) any {
 
 // TestBoxIdentity pins the object name and labels used to find a caller's existing box.
 func TestBoxIdentity(t *testing.T) {
-	for _, vector := range readVectors(t).Boxes {
+	for _, vector := range jsonassert.Decode[vectors](t, golden).Boxes {
 		t.Run(vector.Name, func(t *testing.T) {
 			if got := objectName(vector.Caller, vector.Box); got != vector.ObjectName {
 				t.Errorf("objectName = %q, want %q", got, vector.ObjectName)

@@ -7,8 +7,12 @@ public import EsmSplit.CoreJS.World
 
 /-! Synchronous setup for native Promise construction, settlement and reactions.
 A world can dispatch these requests when it supplies the native Promise and
-its initial species. Fulfillment accepts primitive values. Reaction callbacks
-and thenable assimilation require Promise jobs outside this model. -/
+its initial species. For the intrinsic constructor,
+[PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve) reads a branded
+Promise's constructor before allocation. The getter can reenter or throw.
+An exact match returns the input without touching then. New fulfillment
+accepts primitive values. Thenable assimilation and reaction jobs remain
+outside this model. -/
 
 namespace CoreJS.PromiseSetup
 
@@ -17,6 +21,8 @@ inductive Pending where
   | promiseAllocate (executor : WVal)
   | promiseExecutor (promise : WVal)
   | promiseFinish (promise : WVal)
+  | resolveBrand (value : WVal)
+  | resolveConstructor (value : WVal)
   | promiseStatic (value : WVal) (reject : Bool)
   | promiseThenBrand (receiver fulfill reject : WVal)
   | promiseThenConstructor (receiver fulfill reject : WVal)
@@ -49,7 +55,7 @@ def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool
   match name, receiver, construct with
   | Promise.identity, _, false => some (.throw (.error .type "Promise constructor cannot be invoked without new"), none, s)
   | Promise.identity, .host Promise.identity, true => some (.prim .valueTypeof [arg], some (.promiseType arg), s)
-  | Promise.resolve, .host Promise.identity, false => some (.prim .allocatePromise [], some (.promiseStatic arg false), s)
+  | Promise.resolve, .host Promise.identity, false => some (.prim .isPromise [arg], some (.resolveBrand arg), s)
   | Promise.reject, .host Promise.identity, false => some (.prim .allocatePromise [], some (.promiseStatic arg true), s)
   | Promise.prototypeThen, _, false =>
     some (.prim .isPromise [receiver], some (.promiseThenBrand receiver arg (args[1]?.getD (.prim .undef))), s)
@@ -72,6 +78,15 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
     (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v),
       {s with resolvers := (resolve, v, false) :: (reject, v, true) :: s.resolvers})
+  | .resolveBrand value =>
+    match v with
+    | .prim (.bool true) => (.get value (propertyKey "constructor"), some (.resolveConstructor value), s)
+    | .prim (.bool false) => (.prim .allocatePromise [], some (.promiseStatic value false), s)
+    | _ => (.unknown "missing Promise brand classification", none, s)
+  | .resolveConstructor value =>
+    match v with
+    | .host Promise.identity => (.done value, none, s)
+    | _ => (.prim .allocatePromise [], some (.promiseStatic value false), s)
   | .promiseThenBrand receiver fulfill reject =>
     match v with
     | .prim (.bool true) => (.get receiver (propertyKey "constructor"), some (.promiseThenConstructor receiver fulfill reject), s)

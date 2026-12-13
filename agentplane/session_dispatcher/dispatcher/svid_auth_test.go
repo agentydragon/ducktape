@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"context"
 	"crypto/x509"
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -104,10 +104,7 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	probe := &svidAdmissionProbe{t: t, identity: workload.Subject}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, probe)
@@ -123,15 +120,11 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 		server.Stop()
 	})
 
-	connection, err := grpc.NewClient(
+	connection := grpcserver.NewClient(t,
 		listener.Addr().String(),
 		grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)),
 		grpc.WithNoProxy(),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
 	client := dispatcherpb.NewSessionDispatcherClient(connection)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -208,11 +201,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	validClientConn, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(validClientTLS)), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = validClientConn.Close() })
+	validClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(validClientTLS)), grpc.WithNoProxy())
 	client := dispatcherpb.NewSessionDispatcherClient(validClientConn)
 	if _, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); err != nil {
 		t.Fatalf("Sandbox SVID call = %v", err)
@@ -221,11 +210,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	noCertificateTLS := validClientTLS.Clone()
 	noCertificateTLS.Certificates = nil
 	noCertificateTLS.GetClientCertificate = nil
-	bearerConn, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(noCertificateTLS)), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bearerConn.Close() })
+	bearerConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(noCertificateTLS)), grpc.WithNoProxy())
 	bearerContext := metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+bearerToken))
 	if _, err := dispatcherpb.NewSessionDispatcherClient(bearerConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer without certificate = %v, want Unauthenticated", err)
@@ -244,11 +229,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalidClientConn, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(invalidClientTLS)), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = invalidClientConn.Close() })
+	invalidClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(invalidClientTLS)), grpc.WithNoProxy())
 	if _, err := dispatcherpb.NewSessionDispatcherClient(invalidClientConn).ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("invalid SVID without bearer = %v, want Unauthenticated", err)
 	}

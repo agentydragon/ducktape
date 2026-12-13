@@ -17,76 +17,72 @@ func (p *Provider) refreshSubject(ctx context.Context, source githubmodel.Source
 	if err != nil || lease == nil {
 		return err
 	}
-	observation, err := p.readSubject(p.budgetOperation(ctx), source, subject, base.Key.InstallationID)
+	name, err := p.state.RepositoryName(ctx, subject.RepositoryID)
 	if err != nil {
 		return p.refreshFailed(ctx, *lease, err)
 	}
-	return p.state.CompleteSubject(ctx, *lease, []githubstate.AccessFence{base}, githubstate.SubjectObservation{Revisions: observation.revisions, PullRequest: observation.pullRequest, Branch: observation.branch})
-}
-
-type subjectObservation struct {
-	revisions   []githubmodel.HeadRevision
-	pullRequest *githubmodel.PullRequestObservation
-	branch      *githubstate.BranchObservation
-}
-
-func (p *Provider) readSubject(ctx context.Context, source githubmodel.Source, subject githubstate.SubjectKey, installation int64) (subjectObservation, error) {
-	name, err := p.state.RepositoryName(ctx, subject.RepositoryID)
+	readCtx := p.budgetOperation(ctx)
+	observation, fork, err := p.readSubject(readCtx, name, source.Subject, base.Key)
 	if err != nil {
-		return subjectObservation{}, err
+		return p.refreshFailed(ctx, *lease, err)
 	}
-	here := githubmodel.Repository{ID: subject.RepositoryID, Name: name}
-	switch s := source.Subject.(type) {
+	if fork != nil {
+		if err := p.state.Grant(ctx, fork.access, fork.name); err != nil {
+			return p.refreshFailed(ctx, *lease, err)
+		}
+	}
+	if branch := observation.Branch; branch != nil && !branch.Found {
+		// A ref 404 can also mean lost access. Confirm the same repository and
+		// installation are readable before publishing a deletion.
+		currentName, err := p.readAccess(readCtx, base.Key)
+		if err != nil {
+			return p.refreshFailed(ctx, *lease, err)
+		}
+		if currentName != name {
+			return p.refreshFailed(ctx, *lease, &client.SourceChangedError{Reason: "repository name changed while checking branch"})
+		}
+	}
+	return p.state.CompleteSubject(ctx, *lease, []githubstate.AccessFence{base}, observation)
+}
+
+// readSubject checks the subject through the base installation without writing
+// shared state. Only a refresh consumes the observation and optional fork grant.
+func (p *Provider) readSubject(ctx context.Context, name string, subject githubmodel.Subject, base githubstate.AccessKey) (githubstate.SubjectObservation, *forkGrant, error) {
+	here := githubmodel.Repository{ID: base.RepositoryID, Name: name}
+	var observation githubstate.SubjectObservation
+	switch s := subject.(type) {
 	case githubmodel.PullRequestSubject:
-		pullRequest, err := p.client.PullRequest(ctx, name, int(s.Number), installation)
+		pr, err := p.client.PullRequest(ctx, name, int(s.Number), base.InstallationID)
 		if err != nil {
-			return subjectObservation{}, err
+			return observation, nil, err
 		}
-		revisions := []githubmodel.HeadRevision{{Repository: here, SHA: pullRequest.HeadSHA}}
-		// Base-repository CI may build the fork's head, so the head is associated with the fork by the identity
-		// GitHub names, never by an equal SHA. Only an installation on the fork grants access to its deliveries.
-		if fork := pullRequest.HeadRepository; fork != nil && fork.ID != subject.RepositoryID {
-			revisions = append(revisions, githubmodel.HeadRevision{Repository: *fork, SHA: pullRequest.HeadSHA})
-			access, err := p.forkAccess(ctx, *fork)
-			if err != nil {
-				return subjectObservation{}, err
-			}
-			if access != nil {
-				if err := p.state.Grant(ctx, *access, fork.Name); err != nil {
-					return subjectObservation{}, err
-				}
-			}
+		observation.PullRequest = &pr.PullRequestObservation
+		observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: pr.HeadSHA}}
+		// Base CI may build a fork's head. Associate both repositories by
+		// identity, but require a separate grant for the fork's deliveries.
+		if fork := pr.HeadRepository; fork != nil && fork.ID != base.RepositoryID {
+			observation.Revisions = append(observation.Revisions, githubmodel.HeadRevision{Repository: *fork, SHA: pr.HeadSHA})
+			grant, err := p.forkAccess(ctx, *fork)
+			return observation, grant, err
 		}
-		return subjectObservation{revisions: revisions, pullRequest: &pullRequest.PullRequestObservation}, nil
 	case githubmodel.IssueSubject:
-		return subjectObservation{}, p.client.CheckIssue(ctx, name, int(s.Number), installation)
+		return observation, nil, p.client.CheckIssue(ctx, name, int(s.Number), base.InstallationID)
 	case githubmodel.BranchSubject:
-		sha, found, err := p.client.Branch(ctx, name, s.Name, installation)
+		sha, found, err := p.client.Branch(ctx, name, s.Name, base.InstallationID)
 		if err != nil {
-			return subjectObservation{}, err
+			return observation, nil, err
 		}
-		if !found {
-			// A ref 404 can also mean that the installation lost access. Confirm the same repository and
-			// installation are still readable before publishing a deletion observation.
-			currentName, err := p.readAccess(ctx, githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: subject.RepositoryID})
-			if err != nil {
-				return subjectObservation{}, err
-			}
-			if currentName != name {
-				return subjectObservation{}, &client.SourceChangedError{Reason: "repository name changed while checking branch"}
-			}
-		}
-		observation := subjectObservation{branch: &githubstate.BranchObservation{Found: found, SHA: sha}}
+		observation.Branch = &githubstate.BranchObservation{Found: found, SHA: sha}
 		if found {
-			observation.revisions = []githubmodel.HeadRevision{{Repository: here, SHA: sha}}
+			observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: sha}}
 		}
-		return observation, nil
 	case githubmodel.CommitSubject:
-		if err := p.client.CheckCommit(ctx, name, s.SHA, installation); err != nil {
-			return subjectObservation{}, err
+		if err := p.client.CheckCommit(ctx, name, s.SHA, base.InstallationID); err != nil {
+			return observation, nil, err
 		}
-		return subjectObservation{revisions: []githubmodel.HeadRevision{{Repository: here, SHA: s.SHA}}}, nil
+		observation.Revisions = []githubmodel.HeadRevision{{Repository: here, SHA: s.SHA}}
 	default:
-		return subjectObservation{}, fmt.Errorf("unsupported GitHub subject %T", s)
+		return observation, nil, fmt.Errorf("unsupported GitHub subject %T", s)
 	}
+	return observation, nil, nil
 }

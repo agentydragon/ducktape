@@ -91,7 +91,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySets: []string{meta.Name},
+		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
 	if subject.Identity != nil {
 		binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
@@ -214,11 +214,16 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 				return err
 			}
 			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
-			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
+			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil
 		}
 	})
 	return policyError(ctx, err)
+}
+
+// Only the ordered UID-pinned references identify the granted sets, including replacements.
+func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
+	return reflect.DeepEqual(a, b)
 }

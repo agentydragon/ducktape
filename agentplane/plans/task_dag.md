@@ -217,7 +217,7 @@ flowchart LR
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[In review: unify Dispatcher mailbox writes]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
@@ -360,14 +360,16 @@ failure and revocation behavior. Create implementation and rollout nodes only fo
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Unscheduled.** `AppendInboxEvent` accepts a provider identity, source event key, matched
-subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
-identity, sender idempotency key and message body, applying sender access and per-sender quota.
-Both use the same mailbox cursor and admission transaction. After both paths are stable, merge them
-behind one `AppendInboxEntry` operation with a typed content oneof and shared mailbox fencing. Keep
-source-specific deduplication, sender idempotency and authorization as separate typed branches.
-Test concurrent appends, duplicate source events, conflicting sender keys, quota exhaustion and
-cursor continuity across restart.
+**In review, GitHub 2026-12-12 21:45 PST.** The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
+adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
+before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
+[Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
+supported rollback images and CLIs in running Sandboxes no longer need `AppendMailboxEvent` or
+`AppendMailboxMessage`. This does not change who may send mail.
+
+Keep event deduplication and subscription matching separate from sender authorization,
+idempotency and quota. Check concurrent appends, duplicate events, conflicting sender keys,
+quota exhaustion and cursor continuity across restart.
 
 **Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
 their distinct provenance or retry semantics.
@@ -1235,7 +1237,7 @@ flowchart LR
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
     CENTRAL_SAMPLER_BACKGROUND_REPLAY -->|per route| CENTRAL_SAMPLER_BACKGROUND_ROLLOUT
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Project attribution, Identity and GitHub state into typed columns]
+    AGENT_JSON_PERSISTENCE[Unscheduled: type GitHub observation comparisons and filters]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1438,23 +1440,31 @@ cell output likely needs `STRUCTURED_TOOL_OUTPUT`.
 
 ### `CENTRAL_SAMPLER_STREAM_LAG` — let the journal keep up with buffered provider events
 
-**Open staging bug, 2026-11-23; no prerequisites.** The sampler took seconds to project deltas
-already in its input buffer. Across two Responses models, median journal completion lagged provider
-completion by 47–82 seconds. See the [measurements and fix candidates](../sampler/docs/stream_latency.md).
-Interrupt polling and export checkpointing held conversation locks while stream writers waited.
-Compare narrower locks, fewer round trips and bounded batching. Exit when an identical
-buffered-stream replay and a bounded staging check show reduced wire-to-projection and terminal lag
-without regressing first-delta latency, ordered replay or rejection of a stale writer.
+**Remeasure before further optimization.** In the [November 23 measurements](../sampler/docs/stream_latency.md),
+interrupt wakeups and shorter checkpoint locks reduced the
+median Qwen wire-to-projection delay from 69.21 s to 8.55 s. After snapshot reuse and lease
+coalescing, the median from parsed DONE to sampling result was 27 ms across three calls.
+That measures a different interval and leaves today's end-to-end lag unknown.
+
+Replay the same buffered stream on the current sampler. Compare first delta, wire-to-projection
+and provider-completion-to-journal latency with a bounded staging sample. Close if the backlog
+is gone. Otherwise identify the remaining wait before changing batching or locking. Preserve
+ordered replay and rejection of stale writers.
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-The [2026-12-12 audit and cleanup checklist](json_persistence.md) accounts for 19 JSONB
-columns. Start with Dispatcher service attribution and MCP Identity pairs independently.
-Then move GitHub state comparisons and filters into typed columns. Keep webhook retention
-lower priority and leave browser login attempts together.
+**Next up** — [GitHub observation state and event filters](json_persistence.md#3-github-notifications--move-comparisons-and-filters-out-of-payloads-9).
+The [Dispatcher and MCP Edge checks](json_persistence.md) confirmed the typed storage cutovers
+on staging. Nine persisted JSONB columns remain in Notifications and one in App.
 
-**Exit:** enforce complete attribution and Identity references, preserve historical consent,
-and prove unchanged deduplication, filtering and replay across upgrades. Separately test
+- Move commit check and status comparisons and completed-only filters to typed columns.
+  Compare reruns, missing app IDs and equivalent REST and webhook observations.
+- Move PR lifecycle and review comparisons and action filters to typed columns. Cover
+  reopen, dismissal and stale reviews. Ignore edits that only change display text.
+
+**Exit:** Upgrades preserve deduplication, filtering, snapshot values and replay. Keep payloads
+for display and replay, defer webhook retention changes and leave pending browser logins together.
+Separately test
 [remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
 for lossless round trips, including escaped NUL and lone surrogates in opaque JSON.
 
@@ -3820,9 +3830,6 @@ flowchart LR
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
-    SANDBOX_LANGFUSE_IDENTITY_FILTER[In progress: filter Sandbox traces by bound Identity]
-    ACTION_POLICY_IDENTITY_SUBJECT[In progress: read an Identity's Action policy]
-    POLICY_BINDING_WATCH_UID[In progress: watch PolicyBindings by Identity UID]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
@@ -3846,7 +3853,6 @@ flowchart LR
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES -. rule for live use, Identity included .-> RECORD_COLOCATION_DESIGN
-    POLICY_DELETE_REFERENCED -. before catalog references switch .-> UID_CANONICAL_REFERENCES
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
 
@@ -3924,20 +3930,27 @@ the name references to switch, one PR each:
 - **Environment references:** [templates](https://github.com/agentydragon/ducktape/pull/23562),
   [owner claim lookup](https://github.com/agentydragon/ducktape/pull/23568),
   [acting Identity](https://github.com/agentydragon/ducktape/pull/23572) and
-  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Verified in staging
-  on 2026-12-12. All six Sandbox records had acting Identity name/UID pairs matching live
-  Identities and template UIDs matching live templates. No backfill was needed. Policy,
-  Environments, Sessions, App and Actions replicas all included the UID changes. Retire
-  legacy acting Identity recovery and the insert trigger for old template writers. Preserve
-  unresolved template references across later same-name creates.
-- **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
-  KubernetesRoleSets and the name in the policy record key. After the
-  [standing registration writer](https://github.com/agentydragon/ducktape/pull/24102) and
-  Crossplane provider roll out, verify every active standing registration has the intended
-  Identity UID and its original credential ID. Then retire name-only registration resolution.
-- **Attribution:** [egress decisions](https://github.com/agentydragon/ducktape/pull/23560)
-  and [optional mailbox sender provenance](https://github.com/agentydragon/ducktape/pull/23558).
-  The authenticated Identity identifies the sender.
+  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Earlier on 2026-12-12,
+  staging Environment schema v10 had six Sandbox records with acting Identity
+  name/UID pairs matching live Identities, template UIDs matching live templates, and no template
+  pin trigger. No backfill was needed. This verifies those staging records only; it does not
+  establish that every client, writer or supported rollback image uses direct UIDs. Keep unresolved
+  template references pinned across later same-name creates.
+- **Policy catalog:** bindings' PolicySet references, rules' EgressCredential pins, grants' RoleSet
+  references, Identity subject pins and active WorkloadRegistration subjects carry UID pins.
+  The [App](https://github.com/agentydragon/ducktape/pull/24316),
+  [direct-only writer](https://github.com/agentydragon/ducktape/pull/24317) and
+  [migration 23](https://github.com/agentydragon/ducktape/pull/24318) have merged.
+  The [staging postflight](../policy_controller/README.md#removing-stored-projections) on
+  2026-12-12 at 22:29 PST confirmed schema 23 with no legacy fields or incompatible rows
+  across 13 bindings and six grants. All pins matched, all conditions were current and true,
+  and the four standing credentials and 17 managed RoleBindings were unchanged.
+  Keep `8eb639d` as the earliest supported Policy Controller rollback image. A dual writer
+  could restore removed projections.
+- **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
+  Identity and optional Sandbox UID. The [Dispatcher](../session_dispatcher/dispatcher/mailbox.go)
+  still requires a Sandbox owner for Identity callers and the [store](../session_dispatcher/internal/store/mailbox.go)
+  requires its name. Broader admission waits for the sender privilege decision.
 - **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
   the CLI accepts names and shows the UIDs it resolved.
 
@@ -3950,24 +3963,23 @@ its own.
 
 **Removal follows each rollout (operator, 2026-12-11).** Track a cleanup for each reference
 as it moves. Roll out UID-aware readers, migrate writers and backfill only references with
-reliable evidence. Verify the deployed writers and readers have stopped relying on names.
-Then remove the former string reference fields, name-based joins and fallback lookups,
-temporary triggers and dual writes in a follow-up PR. Reserve retired protobuf field
-numbers and names. Test a fresh install and an upgrade with a same-name replacement.
-Keep display names only where a user needs them. Do not invent UIDs for historical rows.
+reliable evidence. Before making a writer direct-only or removing wire fields, verify every client
+and supported rollback image understands the UID contract. Remove stored projections only after every
+supported writer has stopped producing them. Reserve retired protobuf field numbers and names. Test a fresh
+install and an upgrade with a same-name replacement. Keep display names only where a user needs
+them. Do not invent UIDs for historical rows.
 
-- For policy [readers](https://github.com/agentydragon/ducktape/pull/23574),
-  [writers](https://github.com/agentydragon/ducktape/pull/23577) and
-  [credentials](https://github.com/agentydragon/ducktape/pull/23578), freeze target deletion
-  and name reuse through [backfill](https://github.com/agentydragon/ducktape/pull/23585).
-  Migration 20 runs at startup. Hold that release until all older policy writers have drained.
-  Retire the name-keyed UID maps and legacy name resolution
-  once callers use direct UID references. Preserve the distinction between an unresolved target
-  and an old record awaiting migration.
-- Environment templates and acting Identities need the old-writer paths retired after the
-  controller rollout. A restart must never resolve a replacement by name.
-- Move egress callers to exact Identity queries before retiring the old name filter.
-  Keep legacy decisions with unknown attribution distinguishable.
+- [Crossplane declaration types](https://github.com/agentydragon/ducktape/pull/24405) move
+  name lists and UID maps out of direct policy types. Preserve per-reference resolution, order,
+  duplicates and conflicting-pin rejection. Keep migration readers for historical rows.
+- Environment template UIDs and acting Identity UID pairs are stored by EnvironmentService.
+  The [template trigger](https://github.com/agentydragon/ducktape/pull/24236) is gone and
+  [creates and rebinds](https://github.com/agentydragon/ducktape/pull/24242) require the acting
+  Identity UID. A restart must never resolve a replacement by name.
+- The [Sandbox log](../app/frontend/egress/egress.tsx) uses `exactIdentity`.
+  [Egress filter removal](https://github.com/agentydragon/ducktape/pull/24404) migrates the
+  system-test client and retires name-only reads. Keep legacy decisions with unknown
+  attribution out of exact-UID results.
 - Remove mandatory sender Sandbox names as part of the
   [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
 
@@ -3977,20 +3989,24 @@ names remain in lookups, display copies and Git declarations.
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
 **Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
-likewise refuse or cascade or something on the deletion you quoted". Today PolicyService deletes a
-PolicySet, EgressCredential or KubernetesRoleSet without checking who names it; it refuses only an
-owned EgressCredential. Referrers keep the name. A binding grants nothing for a missing set, which
-binding diagnostics report, and grants again with no write to the binding once a set of that name
-exists. **Open decision**, no recommendation yet:
+likewise refuse or cascade or something on the deletion you quoted". PolicyService currently deletes
+a PolicySet, EgressCredential or KubernetesRoleSet without checking its referrers; it refuses only
+an owned EgressCredential. Bindings and grants now carry UID references as well as legacy name
+lists and UID maps, while credential rules carry UID pins. A UID-aware reader treats a deleted
+target as missing, and a same-name record does not satisfy that pin. Older name-based readers can
+still follow the compatibility representation. Keep deletion and name reuse paused during that
+client and rollback-image cutover. The delete policy for dangling UID references remains an open
+decision, with no recommendation yet:
 
 - **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
   same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
   a set and its binding together would converge as Crossplane retries the set's delete.
 - **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
   restore a Git-declared referrer on its next reconcile.
-- **Allow, as today:** the reference dangles. Once references hold UIDs
-  (`UID_CANONICAL_REFERENCES`), recreating the record no longer grants again; each referrer must be
-  rewritten.
+- **Allow:** the UID reference dangles. Recreating the record under the same name does not satisfy
+  the pin; each referrer must explicitly adopt the new UID. This behavior depends on the client
+  cutover above, so keep name-reuse operations paused until old readers and supported rollback
+  images are gone.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
 alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
@@ -4274,37 +4290,6 @@ rollout, check the applied app/Gateway revisions and, with disposable resources,
 running rebind cases and the credential-refused cleanup/retry path. Identity-system acceptance owns
 cutover scenarios; missing live evidence alone is not a separate gate when suitable automated
 evidence exists.
-
-### `SANDBOX_LANGFUSE_IDENTITY_FILTER` — filter Sandbox traces by Identity
-
-**In progress at the operator's request, 2026-12-12.** Use the bound Identity name and UID
-for Sandbox trace links in both the Sandbox and Thread menus. Sandboxes sharing an Identity
-share this view. Keep the Thread menu's Session link scoped to its public Session ID.
-[LLM ingress](../llm_ingress/internal/server/config.go) supplies `agentplane.identity` and
-`agentplane.identity_uid`. [LiteLLM tests](../../cluster/cdk8s/litellm/test_config.py) cover
-promotion of both fields into trace attributes.
-
-**Exit:** check both menus against the configured Langfuse fields. A same-name replacement
-must have a distinct filter. Hide the link when the exact binding is unavailable.
-
-### `POLICY_BINDING_WATCH_UID` — watch bindings for one Identity UID
-
-**In progress at the operator's request, 2026-12-12.** Replace the name selector on
-`WatchPolicyBindings` with an exact UID. Use the recorded subject UID for snapshots and
-updates. Keep the separate ServiceAccount and collection selectors. The Identity list must
-also group the collection by UID. This can ship independently of ServiceAccount retirement.
-
-**Exit:** verify that a watch cannot pick up a same-name successor's bindings, including
-after reconnect. A missing UID must never widen a single-Identity watch.
-
-### `ACTION_POLICY_IDENTITY_SUBJECT` — read an Identity's effective Action policy
-
-**In progress, 2026-12-12 (#23658 and #23660).** Let an admitted caller select an exact Identity by name and UID
-on `GetActionPolicy` and `WatchActionPolicy`. Apply the same read authority and operator-only
-diagnostics as for explicit ServiceAccount reads. Preserve omitted-subject self reads.
-Expose the effective rules in evaluation order on the Identity page and the Sandbox Identity
-tab. A replaced Identity must never inherit a stale watch. Roll Action Service before the App.
-Track removal of the ServiceAccount form under `POLICY_SUBJECTS_IDENTITY_ONLY`.
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 

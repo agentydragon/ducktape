@@ -22,6 +22,26 @@ theorem read {s : State W} {o : Obj} {value : Val} (kind : IntegerViewKind) (env
     evalExpr (n + 3) env (.get (.prim .integerViewGlobals []) (.str kind.name)) s = .ok value s := by
   exact getProp_ownData (callFn (n + 2)) record ordinary field
 
+/-- If the saved cell and the global agree when construction starts, both
+expressions pass that value as callee and new target. Argument evaluation
+may replace the global, return, or throw with its writes still visible. -/
+theorem newBeforeArguments {s : State W} {o : Obj} {value : Val} {cell : Addr}
+    (kind : IntegerViewKind) (env : Env) (n : Nat) (saved : Name) (args : List Expr)
+    (record : s.objAt integerViewGlobals = some o) (ordinary : o.proxy = none)
+    (field : o.props.lookup (.str kind.name) = some (.data value true false true))
+    (binding : env.vars.lookup saved = some cell)
+    (captured : s.cellAt cell = some ⟨some value, false⟩) :
+    let result := (evalArgs (n + 3) env args >>= constructTarget (n + 3) value value) s
+    evalExpr (n + 4) env (.new (.get (.prim .integerViewGlobals []) (.str kind.name)) args) s = result ∧
+    evalExpr (n + 4) env (.new (.var saved) args) s = result := by
+  have lexical : evalExpr (n + 3) env (.var saved) s = .ok value s := by
+    change readVar env saved s = _
+    simp only [readVar, binding, M.bind_apply, getState, captured]
+    rfl
+  constructor
+  · rw [evalExpr, M.bind_apply, read kind env n record ordinary field]
+  · rw [evalExpr, M.bind_apply, lexical]
+
 /-- In the fresh heap a bare read and the prototype's constructor link
 resolve to the same object. The name by itself cannot invoke the intrinsic. -/
 theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (kind : IntegerViewKind) :
@@ -52,6 +72,27 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
     cases kind <;> rfl
   · cases kind <;> rfl
   · cases kind <;> rfl
+
+/-- For every pair of modeled constructors, strict equality of the initial
+global reads and equality of the native dispatch handles both coincide with
+kind equality. In particular, sharing an element width cannot merge them. -/
+theorem initialIdentity (W : World) (env : Env) (regions n : Nat) (display : Display)
+    (left right : IntegerViewKind) :
+    let s := initialState W regions display
+    evalExpr (n + 4) env (.binary .strictEq
+      (.get (.prim .integerViewGlobals []) (.str left.name))
+      (.get (.prim .integerViewGlobals []) (.str right.name))) s =
+        .ok (.bool (left == right)) s ∧
+    (left.identity.handle = right.identity.handle ↔ left = right) := by
+  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions n display left
+  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions n display right
+  constructor
+  · rw [evalExpr, M.bind_apply, readLeft]
+    simp only [M.bind_apply, readRight]
+    cases left <;> cases right <;> rfl
+  · refine ⟨fun eq => ?_, congrArg (fun k : IntegerViewKind => k.identity.handle)⟩
+    rw [eq, handleRight] at handleLeft
+    exact Option.some.inj handleLeft.symm
 
 private def replace (key : String) (value : Val) (o : Obj) : Obj :=
   {o with props := setOwn o.props (.str key) (.data value true false true)}

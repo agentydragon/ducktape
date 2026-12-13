@@ -30,6 +30,80 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("a derived Error cannot be certified with the intrinsic prototype", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const body = `
+    class Alternate extends Error {}
+    Alternate.prototype.message = "alternate";
+    if (new Alternate().message !== "alternate") throw 1;
+  `;
+  runInNewContext(body);
+  const refused = run(exact + body, { flags, status: 1 });
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "Error construction requires the intrinsic Error new target");
+  assert.equal(refused.certificateStartup, undefined);
+});
+
+test("Error layout is explicit evidence, including absence, descriptors and inherited reads", () => {
+  const host = ["--host-promise", "ecmascript"];
+  const presence = `"captureStackTrace" in Error`;
+  const missing = run(exact + presence + ";", { flags: host, status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.match(missing.reason, /unclassified host in captureStackTrace/);
+  assert.equal(missing.certificateStartup, undefined);
+
+  const probes = {
+    node: `
+      const d = Object.getOwnPropertyDescriptor(Error, "captureStackTrace");
+      if (!("captureStackTrace" in Error) || typeof d.value !== "function" ||
+          d.value !== Error.captureStackTrace || !d.writable || d.enumerable || !d.configurable) throw 1;
+      if (TypeError.captureStackTrace !== d.value || Error.stackTraceLimit !== 10 || "isError" in Error) throw 2;
+      delete Error.captureStackTrace;
+      if ("captureStackTrace" in TypeError) throw 3;
+    `,
+    standard: `
+      if ("captureStackTrace" in Error || typeof Error.captureStackTrace !== "undefined" ||
+          Object.getOwnPropertyDescriptor(Error, "captureStackTrace") !== undefined) throw 4;
+      if ("stackTraceLimit" in Error || "captureStackTrace" in RangeError) throw 5;
+      Function.prototype.captureStackTrace = 17;
+      if (!("captureStackTrace" in Error) || Error.captureStackTrace !== 17) throw 6;
+    `,
+  };
+  for (const [realm, layout] of Object.entries(probes)) {
+    const probe =
+      layout +
+      `
+      const inherited = new Error();
+      const own = Error("own");
+      Error.prototype.message = "changed";
+      if (inherited.message !== "changed" || own.message !== "own") throw 7;
+    `;
+    const flags = [...host, "--reference-error-realm", realm];
+    const setup = realm === "standard" ? "delete Error.captureStackTrace; delete Error.stackTraceLimit;" : "";
+    const file = path.join(process.env.TEST_TMPDIR, `error-${realm}.mjs`);
+    writeFileSync(file, setup + exact + probe);
+    const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(native.error);
+    assert.equal(native.status, 0, native.stderr);
+    const verdict = run(exact + probe, { flags, status: 0 });
+    assert.equal(verdict.referenceErrorRealm, realm);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const mismatch = run(exact + `if ((${presence}) === ${realm === "node"}) throw 7;`, { flags, status: 1 });
+    assert.equal(mismatch.reference.end, "threw");
+    assert.equal(mismatch.certificateStartup, undefined);
+  }
+});
+
+test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
+  assert.equal(conversion.reference.end, "stopped");
+  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
+  assert.equal(conversion.certificateStartup, undefined);
+});
+
 test("single move and one-move batch require the same startup evidence", () => {
   for (const [source, status] of [
     [exact, 0],
@@ -123,6 +197,35 @@ test("RegExp split keeps edge fields, consumes runs, and respects the limit", ()
   assert.equal(rejected.reference.end, "stopped");
   assert.match(rejected.reason, /unsupported RegExp separator/);
   assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("global RegExp replacement matches individual literal code units", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const spaces = / /g;
+    if ("a  b ".replace(spaces, "|") !== "a||b|" || spaces.lastIndex !== 0) throw 1;
+    if ("😀éé".replace(/é/g, "xy") !== "😀xyxy") throw 2;
+    if ("a-b-c".replace(/-/g, "") !== "abc") throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("literal replacement rejects other match widths, syntax, substitutions and hooks", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, expected] of [
+    ['"ab".replace(/./g, "_")', "__"],
+    ['"😀".replace(/😀/g, "_")', "_"],
+    ['"ax".replace(/x/g, "[$&]")', "a[x]"],
+    ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
+  ]) {
+    assert.equal(runInNewContext(body), expected);
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
 });
 
 test("anchored RegExp captures follow ordered choices, greedy repeats and backtracking", () => {

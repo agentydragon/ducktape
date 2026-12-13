@@ -81,5 +81,16 @@ for (const name of ["some", "every"]) {
     }
   );
 }
+for (const name of ["some", "every", "map", "filter", "forEach", "reduce"]) {
+  for (const args of [[], [null], [{}]]) {
+    assert.throws(
+      () => [][name](...args),
+      (error) => {
+        native.push(error.name);
+        return error instanceof TypeError;
+      }
+    );
+  }
+}
 const model = execFileSync(process.env.ARRAY_CALLBACKS_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, native.map(String));

@@ -35,6 +35,8 @@ def main() -> None:
     parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
 
+    # A failed retry must not leave an earlier success verdict beside the output tree.
+    args.report.unlink(missing_ok=True)
     command = [str(args.operations), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")

@@ -172,12 +172,15 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
           ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
     (name : String) (this : Val) (args : List Val) (ht : SafeVal A this) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostInvoke (fun run => run) (converse n) name this args : M W Val) := by
-  unfold hostInvoke
-  split
-  · apply reachFrame_getOwnPropertyDescriptors away outside objectRoot
+  have head : SafeVal A (args.headD .undef) := by
     cases args with
     | nil => simp [SafeVal, Val.nodes]
     | cons source rest => exact ha source (by simp)
+  unfold hostInvoke
+  split
+  · exact reachFrame_getOwnPropertyDescriptors away outside objectRoot _ head
+  split
+  · exact reachFrame_objectHasOwn away _ _ head
   split
   · exact reachFrame_collectionCall r R cells A _ this args away ht ha
   simp only [getState, bind]
@@ -223,7 +226,12 @@ private theorem reachFrame_hostNew {r R cells A n}
     (name : String) (target : Val) (args : List Val) (ht : SafeVal A target) (ha : ∀ a ∈ args, SafeVal A a) :
     ReachFrame G r R cells A (SafeVal A) (hostNew (converse n) name target args : M W Val) := by
   have roots : ∀ a, some a ∈ ([] : List (Option Addr)) → A (.cell a) := by simp
-  apply (reachFrame_toW r R cells A target ht).bind
+  have safe : SafeVal A (hostNewTarget W.errorRealm name target) := by
+    unfold hostNewTarget
+    split
+    · simp [SafeVal, Val.nodes]
+    · exact ht
+  apply (reachFrame_toW r R cells A _ safe).bind
   intro receiver _
   apply (reachFrame_toWList args ha).bind
   intro argv _

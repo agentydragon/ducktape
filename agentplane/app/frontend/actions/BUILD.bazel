@@ -37,11 +37,24 @@ ts_library(
         "schemas/github/delete_file.ts",
         "schemas/github/push_files.ts",
         "schemas/github/search_pull_requests.ts",
+        "schemas/github/titles.ts",
         "schemas/github/update_pull_request.ts",
         "schemas/github/update_pull_request_branch.ts",
     ],
     tsconfig = TSCONFIG,
     deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "gmail_titles",
+    srcs = ["schemas/gmail_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "grocy_titles",
+    srcs = ["schemas/grocy_titles.ts"],
+    tsconfig = TSCONFIG,
 )
 
 ts_library(
@@ -63,10 +76,7 @@ ts_library(
 
 ts_library(
     name = "session_read_schemas",
-    srcs = [
-        "schemas/session_reads/history.ts",
-        "schemas/session_reads/sessions.ts",
-    ],
+    srcs = ["schemas/session_reads.ts"],
     tsconfig = TSCONFIG,
     deps = ["//:node_modules/zod"],
 )
@@ -367,6 +377,12 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "home_assistant_titles",
+    srcs = ["schemas/home_assistant_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "integration_preview_schemas",
     srcs = ["schemas/integration_previews.ts"],
     tsconfig = TSCONFIG,
@@ -412,6 +428,9 @@ ts_library(
     deps = [
         ":environment_read_schemas",
         ":github_action_schemas",
+        ":gmail_titles",
+        ":grocy_titles",
+        ":home_assistant_titles",
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",

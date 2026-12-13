@@ -2,6 +2,7 @@ package policycontroller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -378,18 +379,46 @@ func TestLegacyMapAloneRevokesNativeGrants(t *testing.T) {
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
 		t.Fatalf("initial natives = %v", got)
 	}
-	binding := readPolicyBinding(t, r, grantRequest.Name)
-	if err := binding.Spec.ProjectReferences(); err != nil {
+
+	var set policyapi.PolicySet
+	readStoredPolicy(t, r.Policies, "test-diagnostics", &set)
+	record, err := r.Policies.Policy(context.Background(), identitystore.Binding, grantRequest.Name)
+	if err != nil {
 		t.Fatal(err)
 	}
-	binding.Spec.PolicySetRefs = nil
-	updateStoredPolicy(t, r.Policies, binding)
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(record.Object, &object); err != nil {
+		t.Fatal(err)
+	}
+	var spec map[string]json.RawMessage
+	if err := json.Unmarshal(object["spec"], &spec); err != nil {
+		t.Fatal(err)
+	}
+	delete(spec, "policySetRefs")
+	spec["policySets"], err = json.Marshal([]string{set.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec["policySetUids"], err = json.Marshal(map[string]string{set.Name: string(set.UID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	object["spec"], err = json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyOnly, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updateStoredPolicyJSON(t, r.Policies, identitystore.Binding, grantRequest.Name, legacyOnly)
+
 	reconcileOnce(t, r)
 	if got := condition(t, r); got.Reason != policyapi.PolicySetUnavailable {
 		t.Fatalf("condition = %+v", got)
 	}
 	if got := nativeScopes(t, c); len(got) != 0 {
-		t.Fatalf("natives from legacy map = %v", got)
+		t.Fatalf("legacy map granted access: %v", got)
 	}
 }
 

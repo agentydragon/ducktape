@@ -13,7 +13,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/google/uuid"
 )
+
+const PlatformInstructions = "Fixture Agentplane platform guidance."
+
+func SessionConfig(setup string) *sessionconfig.Configuration {
+	return &sessionconfig.Configuration{
+		SessionId:   uuid.NewString(),
+		Spec:        &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
+		SetupScript: &setup,
+	}
+}
 
 // FillSessionConfigurationDefaults supplies fixture identity, executor, and placement when absent.
 func FillSessionConfigurationDefaults(request *sessionconfig.Configuration) {

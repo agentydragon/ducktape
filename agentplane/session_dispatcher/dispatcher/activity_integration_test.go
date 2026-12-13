@@ -31,7 +31,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	centralSpec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "shared-host", Uid: uid}}}}}
+	centralSpec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "shared-host", uid)
 	if _, err := createSession(store, ctx, central, "shared-host", uid, centralSpec, nil); err != nil {
 		t.Fatal(err)
 	}

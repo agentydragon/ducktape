@@ -124,6 +124,8 @@ structure ErrorInstance where
 /-- A supported initial snapshot for the host Error and DOMException constructors. -/
 inductive ErrorRealmSnapshot where
   | chromium
+  | node
+  | standard
 
 /-- **The world**: the host functions that work on primitives, without their definitions. It has a state of its own
 and one deterministic step: the host function `fn`, called with the receiver `this` and the arguments `args` in a
@@ -145,8 +147,9 @@ structure World where
   do not supply evidence about own properties. -/
   errorInstance : String → σ → Option ErrorInstance := fun _ _ => none
   /-- Snapshot a previously allocated view's in-bounds integer element.
-  This reads private bytes, without invoking JavaScript. -/
-  integerElement : String → Nat → σ → Float := fun _ _ _ => 0
+  This reads private bytes, without invoking JavaScript. Missing storage
+  or a mismatch with the heap view must return no answer. -/
+  integerElement : IntegerView → Nat → σ → Option Float := fun _ _ _ => none
   /-- Assign a primitive to a string property of a host-owned identity. -/
   hostSet : String → String → Primitive → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
@@ -175,7 +178,7 @@ structure World where
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
   /-- `%Error%` and `%DOMException%` observations name the constructors of
   the same realm, with the initial own properties and prototype links of
-  the pinned Chromium snapshot modeled below. Those objects use the CoreJS
+  the selected Error snapshot. Those objects use the CoreJS
   heap for property operations and still delegate calls and construction. -/
   errorRealm : Option ErrorRealmSnapshot := none
 

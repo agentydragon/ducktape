@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -29,8 +28,8 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-type SessionOpener interface {
-	CreateSession(context.Context, string, string, *identitypb.Identity, uuid.UUID, *sessionpb.SessionSpec, *string) (*dispatcherpb.Session, error)
+type Dispatcher interface {
+	CreateSession(context.Context, *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error)
 }
 
 type EnvironmentReader interface {
@@ -52,7 +51,7 @@ type Dependencies struct {
 	ThreadPresets    map[string]settings.ThreadPreset
 	Environments     EnvironmentReader
 	Identities       IdentityReader
-	SessionOpener    SessionOpener
+	Dispatcher       Dispatcher
 	ThreadOpener     ThreadOpener
 }
 
@@ -67,7 +66,7 @@ type Handler struct {
 	threadPresets    map[string]settings.ThreadPreset
 	environments     EnvironmentReader
 	identities       IdentityReader
-	session          SessionOpener
+	dispatcher       Dispatcher
 	thread           ThreadOpener
 }
 
@@ -75,7 +74,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
 		sandboxNamespace: dependencies.SandboxNamespace,
 		sandboxPresets:   dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
-		environments: dependencies.Environments, identities: dependencies.Identities, session: dependencies.SessionOpener,
+		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
 		thread: dependencies.ThreadOpener,
 	}
 }
@@ -106,7 +105,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		switch kind := value.GetKind().(type) {
 		case *structpb.Value_NullValue:
 		case *structpb.Value_StringValue:
-			setupScript = &kind.StringValue
+			setupScript = new(kind.StringValue)
 		default:
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
@@ -132,30 +131,42 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
-	spec, err := sessionclient.ParseSessionSpec(defaults, request.GetSpec().AsMap())
+	spec, err := parseSessionSpec(defaults, request.GetSpec())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	if setupScript != nil && utf8.RuneCountInString(*setupScript) > sessionclient.MaxSetupScriptCharacters {
+	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
+	}
+	if !matchesSandbox(request, spec.GetPlacement()) {
+		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
 	if err := h.thread.OpenThread(ctx, id); err != nil {
 		slog.ErrorContext(ctx, "create Thread metadata", "session_id", id, "error", err)
 		return nil, status.Error(codes.Unavailable, "Thread metadata is unavailable")
 	}
-	session, err := h.session.CreateSession(ctx, request.GetName(), request.GetSandboxUid(), &identitypb.Identity{
-		Name: request.GetIdentityName(), Uid: identity.GetIdentity().GetIdentity().GetUid(),
-	}, id, spec, setupScript)
+	opening := &dispatcherpb.CreateSessionRequest{
+		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
+		Identity: &identitypb.Identity{Name: request.GetIdentityName(), Uid: sandbox.GetIdentityUid()},
+	}
+	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
+	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
+	observability.End(dispatchSpan, err)
 	if err != nil {
-		var unconfirmed *sessionclient.SessionNotFoundError
-		if errors.As(err, &unconfirmed) {
-			slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id, "error", err)
-			return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
-		}
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
+	session := response.GetSession()
+	if session.GetSessionId() != id.String() || !matchesSandbox(request, session.GetPlacement()) {
+		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
+		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
+	}
 	return &apppb.CreateSessionResponse{Session: session}, nil
+}
+
+func matchesSandbox(request *apppb.CreateSessionRequest, placement *sessionpb.SessionPlacement) bool {
+	target := sessionplacement.Target(placement)
+	return target.GetName() == request.GetName() && target.GetUid() == request.GetSandboxUid()
 }
 
 func sessionRPCError(err error, operation string) error {

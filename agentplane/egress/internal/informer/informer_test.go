@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -22,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 )
 
@@ -42,10 +42,14 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	}
 	credential := create("test-cred", "test-secret")
 	create("test-cred-elsewhere", "test-elsewhere")
-	set := f.policySet("test-egress", egressRule("test-cred"), egressRule("test-cred-elsewhere"))
-	f.policy.SeedDatabasePolicySet(t, set.Name, set.Spec)
-	grant := f.policyBinding("test-grant", "test-egress")
-	f.policy.SeedDatabasePolicyBinding(t, grant.Name, grant.Spec)
+	f.policy.SeedDatabasePolicySet(t, "test-egress", policyapi.PolicySetSpec{
+		Rules: []policyapi.Rule{egressRule("test-cred"), egressRule("test-cred-elsewhere")},
+	})
+	set := f.policy.DatabasePolicySet(t, "test-egress")
+	f.policy.SeedDatabasePolicyBinding(t, "test-grant", policyapi.PolicyBindingSpec{
+		Subject:       policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name},
+		PolicySetRefs: []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}},
+	})
 	f.start()
 
 	allowed := func(substitution string) policy.Decision {
@@ -71,7 +75,7 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	}
 	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.CredentialUnavailable})
 
-	f.policy.DeleteDatabasePolicyBinding(t, grant.Name)
+	f.policy.DeleteDatabasePolicyBinding(t, "test-grant")
 	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.NoBinding})
 }
 
@@ -105,13 +109,10 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 // A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
-	set := &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-egress", UID: types.UID(testPolicySetUID("test-egress"))},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: resources.EgressRuleType, Hosts: []string{host},
-			CredentialRef: &policyapi.CredentialRef{Name: "test-cred", UID: "test-uid"},
-		}}},
-	}
+	set := policytest.Set("", "test-egress", policyapi.Rule{
+		Type: resources.EgressRuleType, Hosts: []string{host},
+		CredentialRef: &policyapi.CredentialRef{Name: "test-cred", UID: "test-uid"},
+	})
 	index.Rules.PutPolicySet(set)
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-grant"},

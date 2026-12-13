@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -137,7 +138,7 @@ type DueSubscription struct {
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
-	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
+	subscription, _, err := scanSubscription(s.db.QueryRowContext(ctx, `
 		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
 		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
@@ -175,10 +176,15 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 		updated, err = notifyIfChanged(ctx, tx, result)
 		return err
 	})
-	if err == nil && updated && kind == model.FailureProcessingError {
+	if err != nil || !updated {
+		return err
+	}
+	slog.WarnContext(ctx, "notification source retry", "subscription", source.ID,
+		"provider", source.SourceProvider, "kind", kind, "cause", message, "retry_seconds", retryAfter.Seconds())
+	if kind == model.FailureProcessingError {
 		s.recordMailboxRetry(ctx, source.SourceProvider, message)
 	}
-	return err
+	return nil
 }
 
 // SourceDeferred postpones the subscription's next attempt to until, without recording a failure.

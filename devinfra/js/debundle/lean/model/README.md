@@ -24,12 +24,16 @@ for `model:error_realm_differential_test` and
 `Uint8Array` with a fresh read after a callback replaces the global. Node and
 `corejs --ast-ecmascript` run the [same module](fixtures/writable_global/entry.mjs)
 in fresh realms. The test also checks both linked programs for an ordered
-Operations move and a refusal to hoist the fresh read ahead of the callback.
+Operations move, runs the emitted entry under Node, and checks that hoisting
+the fresh read ahead of the callback is refused. Reading the same output under
+the open-world profile must fail the CoreJS identity check.
 
 In this standalone profile, the four modeled integer typed-array names refer
 to writable data properties in a private object record. The profile assumes
 a fresh realm with no global object alias. It leaves `globalThis` unsupported.
-The Operations CLI continues to use world observations for these names.
+The Operations CLI uses world observations for these names by default.
+Its [standalone deployment](../operations/README.md#standalone-ecmascript-deployment)
+selects the same writable bindings for every module and for output readback.
 
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

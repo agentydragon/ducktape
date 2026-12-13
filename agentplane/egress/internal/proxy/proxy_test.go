@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -142,20 +143,8 @@ type lab struct {
 }
 
 var keyCredential = resources.Credential{
-	UID: testCredentialUID("key"), Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
+	UID: policytest.CredentialUID("key"), Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
 	Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
-}
-
-func testCredentialUID(name string) string { return "test-credential-" + name }
-
-func testPolicySetUID(name string) types.UID { return types.UID("test-policy-set-" + name) }
-
-func testPolicySetRefs(names []string) []policyapi.SetReference {
-	refs := make([]policyapi.SetReference, len(names))
-	for i, name := range names {
-		refs[i] = policyapi.SetReference{Name: name, UID: string(testPolicySetUID(name))}
-	}
-	return refs
 }
 
 // failWatch makes kind's list or watch fail, as an unreachable API server does.
@@ -289,14 +278,12 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 
 // allow grants runner exactly rules, replacing what it was granted.
 func (l *lab) allow(rules ...policyapi.Rule) {
-	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "egress", Namespace: policyNamespace, UID: testPolicySetUID("egress")}, Spec: policyapi.PolicySetSpec{Rules: rules},
-	})
+	l.index.Rules.PutPolicySet(policytest.Set(policyNamespace, "egress", rules...))
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
-			PolicySetRefs: testPolicySetRefs([]string{"egress"}),
+			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
 }

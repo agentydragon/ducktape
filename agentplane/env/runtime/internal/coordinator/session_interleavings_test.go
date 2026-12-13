@@ -223,11 +223,7 @@ func TestForwardedInterruptCannotAdmitAfterQuiescedBoundary(t *testing.T) {
 	}))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, r.control)
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHost{runtime: r})
-	conn, err := grpc.NewClient(grpcserver.Serve(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := grpcserver.NewClient(t, grpcserver.Serve(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	incoming, _ := metadata.FromIncomingContext(sessionCallContext(r, ctx))
 	callCtx := metadata.NewOutgoingContext(ctx, incoming.Copy())
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)

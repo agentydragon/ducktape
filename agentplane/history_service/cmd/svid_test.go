@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/x509"
-	"net"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -18,6 +17,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -68,10 +68,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	policyClient := policypb.NewPolicyServiceClient(connection)
-	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rpcListener := listenertest.Loopback(t)
 	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
 		return serve(ctx, c, rpcListener, policyClient, identities, nil)
 	})
@@ -145,11 +142,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bareConnection, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bareConnection.Close() })
+	bareConnection := grpcserver.NewClient(t, service.rpcAddress, grpc.WithTransportCredentials(noClientCertificate))
 	barePush, err := session_ingresspb.NewSessionJournalIngressClient(bareConnection).Push(
 		metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+writerToken),
 	)

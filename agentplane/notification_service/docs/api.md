@@ -118,7 +118,8 @@ remain explicit client operations. A retried notice retains its original text.
 
 ## Subscriptions, retention and quotas
 
-Entries, notices, acknowledgement and payload retention belong to the Dispatcher's Session mailbox.
+The [Dispatcher mailbox](../../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) owns
+entries, notices, acknowledgement and payload retention.
 
 Subscriptions default to seven days and can be renewed for up to 30 days at a time. Configured
 [quotas](../README.md#resource-quotas) bound the Sessions with subscriptions per Identity and active subscriptions per Session. Lowering a
@@ -145,14 +146,15 @@ remain in the mailbox. A changed identity requires explicit subscription recreat
 workload SVID. It requires a UUID `X-GitHub-Delivery`, `X-GitHub-Event`, and a signature over the
 exact request body. Successful acceptance returns HTTP 202 with `accepted: true` and `duplicate`.
 An identical retained App/delivery-ID retry returns `duplicate: true`; conflicting content under
-the same retained ID returns 409. A signed ping returns 202 without creating an activity event.
+the same retained ID returns 409. A signed ping returns 202 without storing a receipt.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
 oversized bodies return 413. A bounded queue may wait briefly for capacity before reading the body.
 Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting consumes part of the
-same deadline as reading and storing the delivery. Acceptance means
-the delivery is durably stored, not that it matched a subscription, reached a runner or was
-acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
+same deadline as reading and storing the delivery. For non-ping deliveries, 202 confirms durable
+receipt. Matching, runner delivery and acknowledgement are separate steps. If the response is
+lost, [redeliver the same ID](../README.md#http-admission-and-refusals).
+Installation lifecycle events are not
 PR activity. With asynchronous receipt processing, subscription scheduling and matching
 can follow the response. An accepted installation change already invalidates cached grants.
 Upstream signatures and installation tokens are never returned to agents.
@@ -171,15 +173,13 @@ Delivered job facts contain the accepted job/run IDs, steps, status and conclusi
 GitHub subscriptions consider accepted deliveries after their creation boundary. Catch-up,
 late PR/commit association matching and delivery-ID deduplication are bounded by the configured
 [fact retention](../README.md#github-event-retention). A receipt that expires before
-matching is no longer available for catch-up. Redelivery after expiry is accepted as new, but an
-mailbox already containing the event still deduplicates it. Delivered mailbox payload copies have
-their own 30-day lifetime.
+matching is no longer available for catch-up. After receipt cleanup, ingress accepts a redelivery
+as new. If the Session mailbox already contains the same event key, the Dispatcher still checks
+the payload against the stored entry and deduplicates an identical replay.
 
-Webhook `payload` is a normalized event-specific projection, not the signed request body. It retains the exact
-action, repository and subject/revision details, plus notification content such as original comment/review text,
-check and job identifiers, status/conclusion, steps, URLs and full SHAs. The projection is explicitly defined by
-the [GitHub notification guide](agents/github.md#follow-github-activity); arbitrary fields from the upstream body
-are omitted. The optional archive stores the authenticated webhook payload as JSONB with a separate retention
+Webhook `payload` contains the [event-specific fields](agents/github.md#follow-github-activity)
+selected by the [projection](../internal/sources/github/facts/project.go).
+The optional archive stores the authenticated webhook payload as JSONB with a separate retention
 window. Matching and rendering use the compact fact. Legacy receipts without one are retained with
 a JSON-null marker and skipped by matching; their archived payload follows the ordinary raw-body
 retention window.
@@ -190,7 +190,6 @@ branch push/create/delete, and immutable commit matching are distinct. Branch de
 following that name. CI matching uses current heads, retained PR/branch-to-SHA associations, explicit
 upstream subject references, and currently accessible installed PR forks. Empty PR arrays are supported
 by SHA correlation. A later observed association can make an earlier retained CI delivery eligible.
-Already delivered event identities remain deduplicated, including after mailbox payload expiry.
 
 Association evidence may predate the subscription, but delivered receipts must follow its creation
 boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.
@@ -198,8 +197,8 @@ Payload SHA, not mailbox order, identifies the revision involved.
 
 An active branch subscription selecting `push`, `create` or `delete` also receives an Agentplane
 `branch_head_observation` snapshot on its first successful read and when the observed current head changes.
-The service refreshes watched branches at `github.freshness_seconds` (default ten minutes), retries failures,
-and repairs idle subscriptions left by older replicas. Concurrent followers share the subject read. Each
+The service [refreshes watched heads](../README.md#github-source-work-and-mailbox-delivery),
+retries failures and repairs idle subscriptions left by older replicas. Concurrent followers share the read. Each
 snapshot's `observation:<app>:<repository>:branch_head:<version>` source key is stable across append retries;
 the per-subscription checkpoint is advanced only after an idempotent mailbox append. The payload contains
 `repository`, `branch`, nullable `headSha` and `previousHeadSha`, `observedAt`, and nullable `webhookSeen`.
@@ -214,15 +213,13 @@ rate limits, unavailability, backoff, or an unavailable Session, and retention a
 Branch CI and fixed-commit subscriptions do not get periodic CI fact repair from this feature.
 
 Active PR subscriptions periodically reconcile the current head, lifecycle and mergeability, as well as
-selected check runs, commit statuses and reviews. The service persists the next deadline and shares refreshes
-between followers of the same PR. Staging sets `github.pr_repair_interval_seconds` to ten minutes, with
-up to 20% additional delay to spread requests across PRs. Earlier settling and resource retry deadlines still
-apply. API budgets, provider backoff, and unavailability can delay repair. Subscription creation, renewal and
-webhooks can still trigger earlier work, which can reuse recent successes under `github.freshness_seconds`.
-Repair discovers current state. Recovering the history of missed webhook actions requires GitHub redelivery.
-The existing PR defaults report completed check-run facts and all commit statuses. An explicitly unfiltered
-`check_run` filter follows all observed states. Explicit `check_run:created` and `check_run:completed` filters
-select actual webhook actions only. Subscription commands and filters are unchanged.
+selected check runs, commit statuses and reviews. Followers of the same PR share refreshes.
+[Periodic repair](../README.md#periodic-pull-request-repair) can be delayed by API budgets,
+provider backoff or unavailability. Earlier triggers can reuse recent observations. Recovering
+missed webhook actions requires GitHub redelivery, even when repair finds the current state.
+PR defaults report completed check runs and all commit statuses. An unfiltered `check_run` filter
+follows all observed states. Explicit action filters such as `check_run:created` and
+`check_run:completed` select only actual webhook actions.
 
 Each generated `event.githubObservation` identifies the GitHub App, repository, event category and durable sequence
 ordered within that category; it has no webhook delivery ID. A normalized fact uses the same identity whether a
@@ -270,8 +267,9 @@ PR observations retain GitHub's lifecycle states `OPEN`, `CLOSED` (without mergi
 separately from mergeability states `MERGEABLE`, `CONFLICTING`, and `UNKNOWN`. Only open PRs generate
 mergeability notifications or schedule mergeability rechecks; terminal lifecycle states do neither.
 `UNKNOWN` gets four settling retries after 5, 15, 45 and 60 seconds. `CONFLICTING` gets three
-early rechecks after 5, 15 and 45 seconds. Exhausted results wait for a new event or explicit
-catch-up. These are successive delays, not deadlines from the first read.
+early rechecks after 5, 15 and 45 seconds. These are successive delays. When the short retries run out,
+[periodic PR repair](../README.md#periodic-pull-request-repair) continues. An invalidating
+event can trigger an earlier read.
 The attempt counter and deadline survive worker restarts. A changed observed ref/state tuple resets
 the counter; repeated invalidations of an unchanged tuple do not. Access failures and rate limits
 use the existing source-error backoff. Rechecks improve detection latency without proving negative
@@ -286,9 +284,15 @@ Subscription reads and Session watches expose `last_success_at`, `error_kind`, `
 advances `last_success_at`, which is null before the first successful processing pass.
 
 Repeated failures of one kind preserve `error_since` and update their details and observation
-time. A different kind starts a new `error_since`. Subscription `retry_at` is set for a current
-failure on an active subscription. Cancelled and expired subscriptions retain their observations
-without an active retry. A successful pass does not prove complete webhook coverage, current
+time. A different kind starts a new `error_since`. For an active GitHub subscription, check these fields.
+
+- `next_source_check_at` gives the next scheduled source pass, including normal periodic work.
+- Subscription `retry_at` gives that time only during a processing failure.
+- `github.subject.retryAt` can describe a short mergeability recheck even after a successful pass.
+  When settling ends it can clear while `next_source_check_at` still shows periodic repair.
+
+Cancelled and expired subscriptions retain observations without an active retry.
+A successful pass does not prove complete webhook coverage, current
 remote authorization or runner delivery. Observation changes do not create mailbox entries or
 acknowledge anything.
 
@@ -296,10 +300,8 @@ GitHub subscriptions additionally expose access and subject observations in `git
 `github.subject`, separately from subscription processing. Actions subscriptions return no
 GitHub status. Access observations include validation time, expiry and `currently_valid` at the
 time of the read; that is not a promise about later delivery. Observations include failure facts,
-retry and refresh-lease deadlines. `github.subject.retryAt` also gives the next refresh time while
-mergeability is pending or a negative result is being rechecked; this does not imply a failure or a pending mailbox notice. Subject refreshes
-monitor both PR head and base changes and retry pending mergeability checks. They can produce
-mergeability observations but do not recover missing webhook activity.
+retry and refresh-lease deadlines. A subject refresh monitors both PR head and base changes and
+can produce mergeability observations. A scheduled refresh alone implies no pending mailbox notice.
 
 `github.checkRuns` and `github.commitStatuses` report independent refresh states for this App, installation and
 pull request: last success, any refresh error and its observation time, the next retry, and an in-flight refresh

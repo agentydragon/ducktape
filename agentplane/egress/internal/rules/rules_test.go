@@ -5,13 +5,13 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 
 var (
 	githubCredential = resources.Credential{
-		UID:         testCredentialUID("github-pat"),
+		UID:         policytest.CredentialUID("github-pat"),
 		Name:        "github-pat",
 		Description: description,
 		Source:      resources.SecretKey{Name: "vault-entry", Key: "credential-key"},
@@ -48,27 +48,12 @@ var (
 	openRule = policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"*.example.com"}}
 )
 
-func policySet(namespace, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, UID: types.UID(testPolicySetUID(name))},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
-	}
-}
-
-func testCredentialUID(name string) string { return "test-credential-" + name }
-
-func testPolicySetUID(name string) string { return "test-policy-set-" + name }
-
 func binding(namespace string, identity auth.Identity, name string, sets ...string) *policyapi.PolicyBinding {
-	refs := make([]policyapi.SetReference, len(sets))
-	for i, set := range sets {
-		refs[i] = policyapi.SetReference{Name: set, UID: testPolicySetUID(set)}
-	}
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
-			PolicySetRefs: refs,
+			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}
 }
@@ -76,8 +61,8 @@ func binding(namespace string, identity auth.Identity, name string, sets ...stri
 func githubIndex(caller auth.Identity, namespace string) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(caller)
-	index.Rules.PutPolicySet(policySet(namespace, "github", githubRule, openRule))
-	index.Rules.PutPolicySet(policySet(namespace, "other-only", openRule))
+	index.Rules.PutPolicySet(policytest.Set(namespace, "github", githubRule, openRule))
+	index.Rules.PutPolicySet(policytest.Set(namespace, "other-only", openRule))
 	index.Rules.PutBinding(binding(namespace, caller, "b-sb", "github"))
 	index.Rules.PutBinding(binding(namespace, auth.Identity{Name: "other", UID: "test-identity-other"}, "b-other", "other-only"))
 	index.PutCredential(githubCredential)

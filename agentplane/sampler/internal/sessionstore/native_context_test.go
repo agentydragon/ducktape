@@ -131,10 +131,10 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	ctx := WithTurnCheckpoint(t.Context())
+	ctx := WithTurnCheckpoint(t.Context(), owner)
 	checkSource := func(want string) {
 		t.Helper()
-		if snapshot := turnCheckpoint(ctx).Load(); snapshot == nil || snapshot.source != want {
+		if snapshot := turnCheckpoint(ctx).snapshot.Load(); snapshot == nil || snapshot.source != want {
 			t.Fatalf("expected a %s checkpoint, got %+v", want, snapshot)
 		}
 	}
@@ -161,7 +161,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 		}
 	}
 	setPayload([]byte("unreadable"))
-	if _, err := store.Read(WithTurnCheckpoint(t.Context()), owner); err == nil {
+	if _, err := store.Read(WithTurnCheckpoint(t.Context(), owner), owner); err == nil {
 		t.Fatal("a new turn should reload the damaged record")
 	}
 	conversation, err := store.Read(ctx, owner)

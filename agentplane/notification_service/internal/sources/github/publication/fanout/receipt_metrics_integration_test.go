@@ -4,16 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func observeReceiptQueue(t *testing.T, c *Coordinator) func() map[string]float64 {
 	t.Helper()
-	reader := sdkmetric.NewManualReader()
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	provider, reader := metrics.New(t)
 	registration, err := c.RegisterReceiptMetrics(provider.Meter("test"))
 	if err != nil {
 		t.Fatal(err)
@@ -21,26 +19,20 @@ func observeReceiptQueue(t *testing.T, c *Coordinator) func() map[string]float64
 	t.Cleanup(func() { _ = registration.Unregister() })
 	return func() map[string]float64 {
 		t.Helper()
-		var metrics metricdata.ResourceMetrics
-		if err := reader.Collect(t.Context(), &metrics); err != nil {
-			t.Fatal(err)
-		}
-		got := map[string]float64{}
-		for _, scope := range metrics.ScopeMetrics {
-			for _, m := range scope.Metrics {
-				switch data := m.Data.(type) {
-				case metricdata.Gauge[int64]:
-					got[m.Name] = float64(data.DataPoints[0].Value)
-				case metricdata.Gauge[float64]:
-					got[m.Name] = data.DataPoints[0].Value
-				case metricdata.Sum[int64]:
-					got[m.Name] = float64(data.DataPoints[0].Value)
-				default:
-					t.Fatalf("unexpected %s data %T", m.Name, m.Data)
-				}
+		export := metrics.Collect(t, reader)
+		const name = queuePrefix + "publication_seconds"
+		latency, observed := export[name]
+		delete(export, name)
+		values := metrics.ScalarValues(t, export)
+		if observed {
+			points := latency.Data.(metricdata.Histogram[float64]).DataPoints
+			if latency.Unit != "s" || len(points) != 1 || points[0].Attributes.Len() != 0 {
+				t.Fatalf("unexpected publication latency histogram: %+v", latency)
 			}
+			values[name+"_count"] = float64(points[0].Count)
+			values[name+"_sum"] = points[0].Sum
 		}
-		return got
+		return values
 	}
 }
 
@@ -72,7 +64,7 @@ func TestReceiptQueueMetrics(t *testing.T) {
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '1 hour' WHERE delivery_id = $1", first.DeliveryID)
 	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '2 hours' WHERE delivery_id = $1", second.DeliveryID)
 	want[queuePrefix+"enqueued_total"] = 2
-	for i := 0; i <= 2; i++ {
+	for i, publishedHours := range []float64{0, 1, 3} {
 		got := collect()
 		age := got[queuePrefix+"oldest_seconds"]
 		if i < 2 {
@@ -82,6 +74,15 @@ func TestReceiptQueueMetrics(t *testing.T) {
 			want[queuePrefix+"oldest_seconds"] = age
 		} else {
 			want[queuePrefix+"oldest_seconds"] = 0
+		}
+		if i > 0 {
+			// Completed receipts were backdated by one and two hours. Pending work contributes nothing.
+			sum := got[queuePrefix+"publication_seconds_sum"]
+			if sum < publishedHours*3600 || sum >= (publishedHours+1)*3600 {
+				t.Fatalf("after %d publications, cumulative latency = %v seconds", i, sum)
+			}
+			want[queuePrefix+"publication_seconds_count"] = float64(i)
+			want[queuePrefix+"publication_seconds_sum"] = sum
 		}
 		want[queuePrefix+"depth"] = float64(2 - i)
 		want[queuePrefix+"applied_total"] = float64(i)

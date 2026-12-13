@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	bespb "github.com/buildbuddy-io/buildbuddy/proto/build_event_stream"
+	"github.com/spf13/cobra"
 )
 
 // Artifacts and tool logs both carry a BES File. Keep the invocation that
@@ -16,6 +17,53 @@ type buildOutput interface {
 	GetInvocationId() string
 	matchKey() string
 	downloadName(base string, repeated bool) string
+}
+
+// The two commands resolve a single match differently (including diagnostics),
+// but --all, output paths and optional patterns have the same semantics.
+func downloadCmd[T buildOutput](
+	kind, help string,
+	list func(*client, string) ([]T, error),
+	filter func([]T, string) []T,
+	resolve func([]T, string) (T, error),
+) *cobra.Command {
+	var output string
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "download <invocation-id> [name-pattern]",
+		Short: "Download matching " + kind,
+		Long:  help,
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: withClient(func(c *client, args []string) error {
+			items, err := list(c, args[0])
+			if err != nil {
+				return err
+			}
+			if all {
+				if len(args) == 2 {
+					items = filter(items, args[1])
+					if len(items) == 0 {
+						return fmt.Errorf("no %s matching %q", kind, args[1])
+					}
+				}
+				if len(items) == 0 {
+					return fmt.Errorf("no %s found", kind)
+				}
+				return downloadAll(c, items, output)
+			}
+			if len(args) < 2 {
+				return fmt.Errorf("requires a name-pattern (or use --all with no pattern)")
+			}
+			match, err := resolve(items, args[1])
+			if err != nil {
+				return err
+			}
+			return saveOutput(c, match, output)
+		}),
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "output directory for --all, or file path for single download")
+	cmd.Flags().BoolVar(&all, "all", false, "download all matching "+kind+" (default: first match only)")
+	return cmd
 }
 
 func readOutput(c *client, item buildOutput) ([]byte, error) {

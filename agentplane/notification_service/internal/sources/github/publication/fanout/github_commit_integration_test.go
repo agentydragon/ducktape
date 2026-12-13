@@ -456,6 +456,20 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 			t.Errorf("%s completion accepted a check-run lease", name)
 		}
 	}
+	// A valid grant alone does not make a repository a holder of this PR's current head.
+	unrelated := g.grant(t, g.installation+1, g.fork(1))
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	other := run
+	other.RepositoryID = unrelated.RepositoryID
+	err = g.state.CompleteCheckRuns(t.Context(), *lease, append(fences, g.validate(t, unrelated)), []githubmodel.CheckRun{run, other})
+	var deferred *githubstate.RefreshDeferredError
+	if !errors.As(err, &deferred) {
+		t.Fatalf("mixed batch error = %v, want deferred", err)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_event WHERE app_id = $1`, g.app); got != 0 {
+		t.Fatalf("mixed batch committed %d events", got)
+	}
+
 	// Each rejected transaction must leave the original lease usable. A typed completion represents a read,
 	// so an empty result is valid without a separate nil-versus-empty marker.
 	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, nil); err != nil {
@@ -467,5 +481,76 @@ func TestTypedCompletionRejectsAnotherResourceWithoutConsumingTheLease(t *testin
 	}
 	if state == nil || state.LastSuccessAt == nil {
 		t.Error("empty check-run read did not settle the original lease")
+	}
+}
+
+func TestCommitRefreshUsesTheFirstCoveredForkGrant(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "fork-grants")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	})
+	fork := g.fork(1)
+	g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: fork, SHA: commitA})
+	first := g.grant(t, g.installation+1, fork)
+	second := g.grant(t, g.installation+2, fork)
+	fences := []githubstate.AccessFence{g.validate(t, g.access()), g.validate(t, first), g.validate(t, second)}
+	key := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: sub.Subject, Event: githubmodel.EventCheckRun}
+	lease, err := g.state.Acquire(t.Context(), key)
+	if err != nil || lease == nil {
+		t.Fatalf("check-run lease = %v, %v", lease, err)
+	}
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	run.RepositoryID = fork.ID
+	if err := g.state.CompleteCheckRuns(t.Context(), *lease, fences, []githubmodel.CheckRun{run}); err != nil {
+		t.Fatal(err)
+	}
+	var installation int64
+	if err := g.db.QueryRowContext(t.Context(), `SELECT installation_id FROM github_commit_event WHERE app_id = $1 AND repository_id = $2`, g.app, fork.ID).Scan(&installation); err != nil {
+		t.Fatal(err)
+	}
+	if installation != first.InstallationID {
+		t.Errorf("stored under installation %d, read through %d", installation, first.InstallationID)
+	}
+}
+
+func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
+	g := newGitHubFixture(t)
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	status := commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	// Older current rows carry the aggregate field names. A retry must leave
+	// those rows and the original transition identities alone.
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = CASE event
+		WHEN 'check_run' THEN (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+		WHEN 'status' THEN (payload - 'context' - 'sha' - 'state') || jsonb_build_object(
+			'name', payload->'context', 'headSha', payload->'sha', 'status', payload->'state')
+		END WHERE app_id = $1`, g.app)
+	run.DetailsURL = "https://checks.example/changed"
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	retry := status
+	retry.State = githubmodel.CommitStatusFailure
+	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
+		WHERE app_id = $1 AND (payload ? 'checkAppId' OR payload ? 'headSha' AND event = 'status')`, g.app); got != 2 {
+		t.Fatalf("unchanged legacy payloads = %d, want two", got)
+	}
+
+	// A changed conclusion on the same run and a new status ID with the same
+	// outcome are both transitions. A repeated status ID never is.
+	run.Conclusion = new("failure")
+	status.ID++
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_commit_event WHERE app_id = $1", g.app); got != 4 {
+		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload = c.payload
+		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.payload->>'conclusion' = 'failure')
+			OR (c.event = 'status' AND c.payload->>'id' = '52' AND c.payload->>'state' = 'success'))`, g.app); got != 2 {
+		t.Errorf("current rows matching their new transitions = %d, want two", got)
 	}
 }

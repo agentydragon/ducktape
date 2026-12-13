@@ -43,9 +43,8 @@ go_test(
     ],
     embed = [":linkage"],
     deps = [
-        "@io_opentelemetry_go_otel//:otel",
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//attribute",
-        "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
     ],
 )

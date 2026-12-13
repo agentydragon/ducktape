@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -94,7 +95,7 @@ func TestCodeModeInputErrorsReturnOutputWithoutAHostRequest(t *testing.T) {
 }
 
 func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "existing-process", 77, false); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +192,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 			if matching != 1 {
 				t.Fatalf("result boundary records = %d, want one", matching)
 			}
-			runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+			storetest.AssertNoUnresolvedNestedIntents(t, store, owner)
 			if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +208,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 }
 
 func TestCodeModeStoreFailureIsNotModelInputError(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.DB().Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 }
 
 func TestConnectHostDoesNotReadTranscript(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,7 @@ func TestConnectHostDoesNotReadTranscript(t *testing.T) {
 }
 
 func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	atStamp := make(chan struct{})
 	allowStamp := make(chan struct{})
@@ -350,7 +351,7 @@ func openFakeSession(t *testing.T, manager *CodeModeHost, conversation string) *
 }
 
 func TestRecoveryUsesNewLogicalSessionWithoutRestartingSharedHost(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store
 	first, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -599,7 +600,7 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	nextCall := protocol.ToolInvocation{
 		Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "next-call", Input: `{"code":"text(load('retained'))"}`,
 	}
-	runtimetesting.AppendModelToolCall(t, store, owner, nextCall)
+	storetest.AppendModelToolCall(t, store, owner, nextCall)
 	result, advanceErr = advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
 		started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "next-cell"})
 		if err != nil {
@@ -811,7 +812,7 @@ func assertToolResultSucceeded(t *testing.T, store *sessionstore.Store, owner se
 
 func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*sessionstore.Store, sessionstore.Owner, *Driver, *liveHost, *CodeMode, *runtimetesting.CodeModePeer) {
 	t.Helper()
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store
 	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -833,7 +834,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 		}
 		call.Input = string(encoded)
 	}
-	runtimetesting.AppendModelToolCall(t, store, owner, call)
+	storetest.AppendModelToolCall(t, store, owner, call)
 	execEncoding := protocol.ExecEncodingJSON
 	if call.Name == "wait" {
 		execEncoding = protocol.ExecEncodingFreeform
@@ -1028,7 +1029,7 @@ func (j blockingStampJournal) StampHost(ctx context.Context, instanceID string) 
 func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testing.T) {
 	for _, phase := range []string{"execute_ack", "execute_observation", "wait_observation"} {
 		t.Run(phase, func(t *testing.T) {
-			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			manager, peers := newFakeCodeModeManagerWithBudgets(t, 2*time.Second, 20*time.Millisecond)
 			manager.store = store
 			code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -1123,7 +1124,7 @@ func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observatio
 
 func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	ctx := t.Context()
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	admitProviderCommand(t, store, owner, session.ID, "turn", false)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store

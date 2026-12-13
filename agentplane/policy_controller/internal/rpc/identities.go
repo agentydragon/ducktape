@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -210,8 +209,8 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 			Labels: map[string]string{policyapi.IdentityUIDLabel: uid},
 		},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
-			PolicySets: slices.Clone(request.GetPolicySets()),
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
+			PolicySetRefs: policyapi.RequestedSets(request.GetPolicySets()),
 		},
 	}
 	if record != nil {

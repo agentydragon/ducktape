@@ -132,7 +132,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 			return err
 		}
 	}
-	lifecycleChanged, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
+	lifecycle, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
 		subject.RepositoryID, githubmodel.PRLifecycleObservation{
 			PullRequestNumber: number, State: observation.State, HeadSHA: observation.HeadSHA,
 			BaseRef: observation.BaseRef, Action: lifecycleAction,
@@ -140,7 +140,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 	if err != nil {
 		return err
 	}
-	*changed = *changed || lifecycleChanged
+	*changed = *changed || lifecycle.changed
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
@@ -205,7 +205,7 @@ func invalidateChangedSubjects(ctx context.Context, tx transaction.Tx, ingest In
 					}
 				}
 			}
-		case subject.Kind == "branch" && (ingest.Event == string(githubmodel.EventPush) || ingest.Event == string(githubmodel.EventCreate) || ingest.Event == string(githubmodel.EventDelete)):
+		case subject.Kind == "branch" && githubmodel.EventName(ingest.Event).IsRef():
 			// Ref events also invalidate the branch's own current-head read. Preserve an existing error
 			// backoff; periodic repair remains responsible for webhooks that never arrive.
 			if _, err := tx.ExecContext(ctx, `UPDATE github_subject SET generation = generation + 1, last_success_at = NULL,

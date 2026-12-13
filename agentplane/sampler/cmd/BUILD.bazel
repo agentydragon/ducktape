@@ -38,6 +38,7 @@ go_library(
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/migrations",
+        "@io_opentelemetry_go_otel//:otel",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",

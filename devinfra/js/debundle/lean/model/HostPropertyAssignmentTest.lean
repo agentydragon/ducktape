@@ -152,8 +152,50 @@ private def checkReadReplies : IO Unit := do
       throw (IO.userError "a throwing host reply lost its state transition")
   | _ => throw (IO.userError "a throwing host reply was accepted as a value")
 
+/-- This host models a writable Object.hasOwn with a replacement
+function. A fresh read must return its handle while the saved value still
+dispatches the original intrinsic. -/
+private def writableObject : World where
+  σ := Option Nat
+  init := none
+  step := fun _ _ _ s => (.unknown "unexpected primitive call", s)
+  talk := fun _ s => (.unknown "unexpected opaque call", s)
+  hostRef := fun
+    | .binding "Object", s => some (.identity IntrinsicName.object, s)
+    | _, _ => none
+  hostGetValue := fun
+    | IntrinsicName.object, "hasOwn", s => some ((s.map WVal.handle).getD (.host Object.hasOwnHandle), s)
+    | _, _, _ => none
+  hostSetHandle := fun
+    | IntrinsicName.object, "hasOwn", handle, true, _ => some (.ret .undef, some handle)
+    | _, _, _, _, _ => none
+
+private def checkSavedHasOwn : IO Unit := do
+  let ctor := Expr.prim (.globalRef "Object") []
+  let key := Expr.str "hasOwn"
+  let replacement := Expr.func (.mk (.fixed "replacement") .normal false [] [.ret (.bool false)])
+  let args := [Expr.obj [.init (.str "x") (.num 1)], .str "x"]
+  let body := [
+    .decl .const "owns" (.get ctor key),
+    .expr (.assign (.member ctor key) replacement),
+    expect "replacement ignored" (.callMethod ctor key args) (.bool false),
+    expect "saved method lost" (.call (.var "owns") args) (.bool true)]
+  match runProgram writableObject [] 1000 (.single body) with
+  | .ok _ s =>
+    unless (show Option Nat from s.world.state).isSome do
+      throw (IO.userError "the replacement was never stored")
+  | .throw (.str label) _ => throw (IO.userError s!"Object.hasOwn check failed for {label}")
+  | .unknown reason _ => throw (IO.userError reason.message)
+  | _ => throw (IO.userError "Object.hasOwn replacement run failed")
+  for nullish in [Expr.null, .undef] do
+    let call := Expr.callMethod ctor key [nullish, .obj []]
+    match runProgram writableObject [] 1000 (.single [.expr call]) with
+    | .throw (.error .type _) _ => pure ()
+    | _ => throw (IO.userError "Object.hasOwn must throw TypeError before converting the key")
+
 def main : IO Unit := do
   checkRoundTrip
+  checkSavedHasOwn
   checkStops
   checkReplyRoutes
   checkReadReplies

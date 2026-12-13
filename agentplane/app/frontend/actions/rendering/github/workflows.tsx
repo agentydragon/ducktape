@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { JsonBlock, TextBlock } from "../../../ui/text_block";
-import type { ActionOutcome, ActionPresentation } from "../presentation";
+import type { ActionOutcome } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   account,
@@ -11,6 +11,7 @@ import {
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   pageInput,
   RepoTarget,
@@ -383,11 +384,10 @@ function JobLog({ log, repo, run }: { log: z.infer<typeof jobLog>; repo?: RepoAr
   );
 }
 
-export const workflowRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const workflowRenderers: GitHubRenderer[] = [
   [
     "actions_get",
     githubPresentation({
-      label: "Read GitHub Actions data",
       schema: getArgs,
       result: getResult,
       compact: ({ args }) => <Text size="sm">{getMethods[args.method]}</Text>,
@@ -402,7 +402,6 @@ export const workflowRenderers: ReadonlyMap<string, ActionPresentation> = new Ma
   [
     "actions_list",
     githubPresentation({
-      label: "List GitHub Actions data",
       schema: listArgs,
       result: listResult,
       compact: ({ args }) => <Text size="sm">{listMethods[args.method]}</Text>,
@@ -424,7 +423,6 @@ export const workflowRenderers: ReadonlyMap<string, ActionPresentation> = new Ma
   [
     "actions_run_trigger",
     githubPresentation({
-      label: "Change GitHub workflow run",
       schema: triggerArgs,
       result: triggerResult,
       outcome: triggerOutcome,
@@ -446,7 +444,6 @@ export const workflowRenderers: ReadonlyMap<string, ActionPresentation> = new Ma
   [
     "get_job_logs",
     githubPresentation({
-      label: "Read GitHub Actions logs",
       schema: logsArgs,
       compact: ({ args }) => <Text size="sm">{args.failed_only ? "Failed jobs only" : "Single job"}</Text>,
       request: ({ args }) => (
@@ -477,4 +474,4 @@ export const workflowRenderers: ReadonlyMap<string, ActionPresentation> = new Ma
       }),
     }),
   ],
-]);
+];

@@ -21,7 +21,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -105,26 +104,6 @@ func (f *fixture) eventually(what string, condition func() bool) {
 	eventually.Eventually(f.t, what, condition)
 }
 
-func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.rules, Name: name, UID: types.UID(testPolicySetUID(name))},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
-	}
-}
-
-func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBinding {
-	refs := make([]policyapi.SetReference, len(sets))
-	for i, set := range sets {
-		refs[i] = policyapi.SetReference{Name: set, UID: string(f.policy.DatabasePolicySet(f.t, set).UID)}
-	}
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.rules, Name: name},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: refs,
-		},
-	}
-}
-
 func (f *fixture) secret(namespace, name, value string) *corev1.Secret {
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
@@ -141,8 +120,6 @@ func credentialSpec(secret string) *policypb.EgressCredentialSpec {
 		Targets: []*policypb.EgressCredentialSpec_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
 	}
 }
-
-func testPolicySetUID(name string) string { return "test-policy-set-" + name }
 
 func egressRule(credential string) policyapi.Rule {
 	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{host}}

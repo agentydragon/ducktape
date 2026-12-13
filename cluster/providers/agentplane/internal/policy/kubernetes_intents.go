@@ -4,6 +4,7 @@ import (
 	"context"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
@@ -79,7 +80,10 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			if err := desired.ProjectReferences(); err != nil {
 				return nil, err
 			}
-			spec, err := resourceproto.Encode(desired, &resourcepb.ServiceAccountGrantSpec{})
+			names, explicit := desired.RoleSets, desired.RoleSetUIDs
+			spec, err := resourceproto.Encode(policyapi.ServiceAccountGrantSpec{
+				ServiceAccount: desired.ServiceAccount, ExpiresAt: desired.ExpiresAt,
+			}, &resourcepb.ServiceAccountGrantSpec{})
 			if err != nil {
 				return nil, err
 			}
@@ -87,11 +91,8 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			if cr.Spec.ReferencePolicies != nil {
 				roleSetPolicies = cr.Spec.ReferencePolicies.RoleSets
 			}
-			roleSetUIDs, err := resolveNamedUIDs(
-				ctx,
-				spec.GetRoleSets(),
-				previousPins(previous.GetRoleSetRefs(), previous.GetRoleSetUids()),
-				spec.GetRoleSetUids(),
+			spec.RoleSetRefs, err = resolveSetReferences(
+				ctx, names, explicit, previous != nil, previous.GetRoleSetRefs(),
 				roleSetPolicies,
 				"roleSets",
 				func(ctx context.Context, name string) (string, error) {
@@ -105,15 +106,18 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 			if err != nil {
 				return nil, err
 			}
-			spec.RoleSetUids = roleSetUIDs
-			spec.RoleSetRefs = setReferences(spec.GetRoleSets(), roleSetUIDs)
 			return spec, nil
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ServiceAccountGrantSpec], error) {
 			response, err := service.GetServiceAccountGrant(ctx, &policypb.GetServiceAccountGrantRequest{Name: name, CreateIdempotencyKey: createKey})
 			got := response.GetRecord()
+			// Compare only the ordered references, even on a server that projects both forms.
+			spec := got.GetSpec()
+			if spec != nil {
+				spec = &resourcepb.ServiceAccountGrantSpec{ServiceAccount: spec.ServiceAccount, ExpiresAt: spec.ExpiresAt, RoleSetRefs: spec.RoleSetRefs}
+			}
 			return records.Record[*resourcepb.ServiceAccountGrantSpec]{
-				Key: keyOf(got.GetIdentity()), Spec: got.GetSpec(),
+				Key: keyOf(got.GetIdentity()), Spec: spec,
 				Removing:        got.GetRemovalRequestedAt() != nil,
 				TargetCondition: kubernetesReady(got.GetConditions(), got.GetGeneration()), TargetBacked: true,
 			}, err

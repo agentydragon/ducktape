@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	fixture "github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -76,5 +77,59 @@ func TestNamedTransaction(t *testing.T) {
 	}
 	if reusedPID != pid || name != "fixture" || count != 0 {
 		t.Fatalf("after rollback: pid=%d, name=%q, rows=%d; want pid=%d, name=fixture, rows=0", reusedPID, name, count, pid)
+	}
+}
+
+func TestNamedTransactionTimingIncludesPoolWait(t *testing.T) {
+	db := fixture.Open(t, fixture.URLWithApplicationName(t, database.URL, "fixture").String())
+	db.SetMaxOpenConns(1)
+	held, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := db.Stats()
+	type result struct {
+		timing postgres.NamedTransactionTiming
+		err    error
+	}
+	done := make(chan result, 1)
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		var timing postgres.NamedTransactionTiming
+		err := postgres.NamedTransactionWithTiming(t.Context(), db, sql.TxOptions{}, "fixture.timing", func(tx *sql.Tx) error {
+			var name string
+			if err := tx.QueryRowContext(t.Context(), "SELECT current_setting('application_name')").Scan(&name); err != nil {
+				return err
+			}
+			if name != "fixture.timing" {
+				return errors.New("transaction application name was not set")
+			}
+			return nil
+		}, func(observed postgres.NamedTransactionTiming) { timing = observed })
+		done <- result{timing: timing, err: err}
+	}()
+	<-started
+	deadline := time.Now().Add(5 * time.Second)
+	for db.Stats().WaitCount == before.WaitCount && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if db.Stats().WaitCount == before.WaitCount {
+		_ = held.Rollback()
+		t.Fatal("NamedTransaction did not wait for the held connection")
+	}
+	if err := held.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	poolWait := db.Stats().WaitDuration - before.WaitDuration
+	if poolWait <= 0 || poolWait > got.timing.Begin {
+		t.Errorf("pool wait %s is not included in BeginTx timing %s", poolWait, got.timing.Begin)
+	}
+	if !got.timing.NameAttempted || got.timing.Name <= 0 {
+		t.Errorf("name timing = %+v, want the application-name query duration", got.timing)
 	}
 }

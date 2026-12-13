@@ -1,4 +1,4 @@
-"""Read-only SQL inspection of the central sampler database in blackbox tests."""
+"""Inspect the sampler database and control retry deadlines in blackbox tests."""
 
 import gzip
 import json
@@ -80,7 +80,7 @@ def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
 
 
 class Store:
-    """Read-only queries for assertions; all state changes go through the Go service."""
+    """Read-only queries for sampler assertions."""
 
     def __init__(self, engine: AsyncEngine):
         self.engine = engine
@@ -281,6 +281,36 @@ class Store:
         assert not (await self.get_session(session_id)).blocked
         return await self.intents()
 
+    async def assert_abandoned_attempts(
+        self, command_id: str, kind: str, intents: list[IntentSnapshot], *, count: int
+    ) -> list[IntentSnapshot]:
+        """One failed provider step accounts for every intent of this kind in the fixture."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id::text, effect_kind, provider_step_id, provider_attempt_no, provider_attempt_budget, "
+                        "previous_provider_intent_id::text AS previous_id, provider_retry_not_before IS NOT NULL AS scheduled "
+                        "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
+                    ),
+                    {"command_id": command_id},
+                )
+            ).all()
+        attempts = [intent for intent in intents if intent.request.get("kind") == kind]
+        assert len(rows) == len(attempts) == count
+        assert {row.id for row in rows} == {intent.id for intent in attempts}
+        assert all(intent.result is not None and intent.result["status"] == "abandoned" for intent in attempts)
+        previous_id = None
+        for number, row in enumerate(rows, start=1):
+            assert row.effect_kind == kind
+            assert row.provider_step_id == rows[0].provider_step_id
+            assert row.provider_attempt_no == number
+            assert row.provider_attempt_budget == 3
+            assert row.previous_id == previous_id
+            assert row.scheduled == (number < count)
+            previous_id = row.id
+        return attempts
+
     async def intents(self) -> list[IntentSnapshot]:
         async with self.engine.connect() as connection:
             rows = (
@@ -393,6 +423,17 @@ class Store:
                 offset += size
             assert offset == len(raw)
         return decoded
+
+
+async def expire_retry_window(store: Store, command_id: str) -> None:
+    async with store.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
+                "WHERE provider_command_id=:command_id AND provider_attempt_no=1"
+            ),
+            {"command_id": command_id},
+        )
 
 
 # The protobuf-generated stubs import google.protobuf directly.

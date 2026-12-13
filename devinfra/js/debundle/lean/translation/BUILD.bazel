@@ -43,6 +43,7 @@ _CHECKER_RUNFILES = [
 
 # The fuzzer's generator, corpora, marker renderer and their imports.
 _FUZZ_SOURCES = [
+    "checker_verdict.mjs",
     "fuzz_support.mjs",
     _SEEDED_RANDOM,
     "//devinfra/js/debundle/lean/translation/testing:ast_generator",
@@ -56,12 +57,23 @@ js_test(
     entry_point = "fuzz_support_test.mjs",
 )
 
+_MUTATION_RUNFILES = [
+    "checker_verdict.mjs",
+    "mutate.mjs",
+    ":pair",
+    _SEEDED_RANDOM,
+] + _CHECKER_RUNFILES
+
+js_test(
+    name = "mutate_test",
+    data = _MUTATION_RUNFILES,
+    entry_point = "mutate_test.mjs",
+    env = {"TRANSLATE": "$(rootpath " + _TRANSLATE + ")"},
+)
+
 js_test(
     name = "fixtures_test",
-    data = [
-        "mutate.mjs",
-        ":pair",
-    ] + _CHECKER_RUNFILES + glob(
+    data = _MUTATION_RUNFILES + glob(
         ["fixtures/**"],
         allow_empty = False,
     ),
@@ -173,6 +185,13 @@ seed_pair_tests(
     size = "medium",
     data = _CHECKER_RUNFILES + _FUZZ_SOURCES,
     entry_point = "fuzz.mjs",
+    env = {"TRANSLATE": "$(rootpath " + _TRANSLATE + ")"},
+)
+
+js_test(
+    name = "fuzz_failure_test",
+    data = _CHECKER_RUNFILES + _FUZZ_SOURCES + ["fuzz.mjs"],
+    entry_point = "fuzz_failure_test.mjs",
     env = {"TRANSLATE": "$(rootpath " + _TRANSLATE + ")"},
 )
 

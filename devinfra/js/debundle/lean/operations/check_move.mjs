@@ -13,16 +13,82 @@ export function stageMove(source, units) {
   return { entry, operation, out };
 }
 
-export function checkMove(source, units, expectedExit, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
-  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operation, out], {
-    encoding: "utf8",
-  });
+// Observe exports that a JSON namespace snapshot would omit (undefined,
+// constructors) or turn into an empty object (Set). Only for staged inputs.
+export function stageConsumer(entry, body) {
+  const consumer = path.join(path.dirname(entry), "consumer.mjs");
+  writeFileSync(consumer, 'import * as api from "./entry.mjs";\n' + body);
+  return consumer;
+}
+
+function invoke(args, status) {
+  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
+  assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, expectedExit === 0 ? "accepted" : "rejected", result.stdout);
-  assert.equal(existsSync(out), expectedExit === 0);
-  if (expectedExit === 1) assert.equal(verdict.refusal?.operation, 1, result.stdout);
+  assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
+  assert.equal(existsSync(args.at(-1)), status === 0);
   return verdict;
+}
+
+export function certifyMove(entry, operation, out) {
+  const verdict = invoke([entry, operation, out], 0);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+}
+
+export function strictRefusal(args) {
+  const verdict = invoke(args, 1);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup, undefined);
+  return verdict;
+}
+
+export function refuseMove(source, units, flags = []) {
+  const { entry, operation, out } = stageMove(source, units);
+  const verdict = strictRefusal([...flags, entry, operation, out]);
+  assert.equal(verdict.refusal?.operation, 1, verdict.reason);
+  return verdict;
+}
+
+export function refuseSchedule(source, units, flags = [], obligation) {
+  const { entry, operation, out } = stageMove(source, units);
+  return refuseStagedSchedule([...flags, entry, operation, out], obligation);
+}
+
+export function refuseStagedSchedule(args, obligation = "structural_non_local_allocation") {
+  const verdict = strictRefusal(args);
+  assert.equal(verdict.refusal?.operation, 1, verdict.reason);
+  assert.equal(verdict.refusal.scheduleFailure?.obligationCode, obligation, verdict.reason);
+  return verdict;
+}
+
+// Use the same recipe and host promises in both modes, with distinct output paths.
+export function previewAfterRefusal(args, { level, stop }) {
+  const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
+  assert.equal(strict.guarantee, level);
+  assert.equal(strict.reference.end, stop ? "stopped" : "normal");
+  if (stop) assert.equal(strict.reference.reason, "unsupported host reference " + stop);
+  if (level === "up-to-stop") {
+    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
+  } else {
+    assert.equal(level, "all-outcomes");
+    assert.match(strict.reason, /^reference startup stopped at schedule position /);
+  }
+  const verdict = invoke(["--placement-only", ...args], 0);
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.guarantee, level);
+  assert.deepEqual(verdict.guarantees, strict.guarantees);
+  assert.equal(verdict.reference.end, strict.reference.end);
+  return verdict;
+}
+
+export function previewMove(source, units, blocker, flags = []) {
+  const { entry, operation, out } = stageMove(source, units);
+  previewAfterRefusal([...flags, entry, operation, out], blocker);
+  return { entry, emitted: path.join(out, "entry.mjs") };
 }

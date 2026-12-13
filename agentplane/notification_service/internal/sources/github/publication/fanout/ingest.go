@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -79,24 +79,28 @@ func (c *Coordinator) Receive(ctx context.Context, ingest githubstate.Ingest, as
 }
 
 func (c *Coordinator) applyNext(ctx context.Context) (bool, error) {
-	var applied bool
+	var receipt *githubstate.QueuedReceipt
 	err := c.runner.RunNamed(ctx, transaction.OperationApplyReceipt, func(tx transaction.Tx) error {
-		d, err := githubstate.ApplyNextTx(ctx, tx)
-		if err != nil || d == nil {
+		var err error
+		receipt, err = githubstate.ApplyNextTx(ctx, tx)
+		if err != nil || receipt == nil {
 			return err
 		}
-		applied = true
-		return c.publication.Publish(ctx, tx, d.AppID, deliveryChanges(*d))
+		return c.publication.Publish(ctx, tx, receipt.Delivery.AppID, deliveryChanges(receipt.Delivery))
 	})
+	applied := err == nil && receipt != nil
 	if c.receiptMetrics != nil {
 		switch {
-		case err == nil && applied:
+		case applied:
+			// Observe once after commit. PostgreSQL and the worker can have slightly different clocks.
+			elapsed := max(0, time.Since(receipt.ReceivedAt).Seconds())
+			c.receiptMetrics.publication.Record(context.WithoutCancel(ctx), elapsed)
 			c.receiptMetrics.applied.Add(context.WithoutCancel(ctx), 1)
 		case err != nil && ctx.Err() == nil:
 			c.receiptMetrics.failures.Add(context.WithoutCancel(ctx), 1)
 		}
 	}
-	return applied && err == nil, err
+	return applied, err
 }
 
 // RunReceipts starts after LISTEN subscription. Startup, reconnect and coalesced
@@ -126,20 +130,23 @@ func (c *Coordinator) RunReceipts(ctx context.Context, signals <-chan struct{}) 
 }
 
 func githubEventFamily(event string) transaction.EventFamily {
-	switch githubmodel.EventName(event) {
+	name := githubmodel.EventName(event)
+	if name.IsRef() {
+		return transaction.EventFamilyPush
+	}
+	if name.IsCI() {
+		return transaction.EventFamilyCI
+	}
+	if facts.IsInstallationEvent(event) {
+		return transaction.EventFamilyOther
+	}
+	switch name {
 	case githubmodel.EventPullRequest, githubmodel.EventPullRequestReview,
 		githubmodel.EventPullRequestReviewComment, githubmodel.EventMergeabilityChanged:
 		return transaction.EventFamilyPullRequest
-	case githubmodel.EventPush, githubmodel.EventCreate, githubmodel.EventDelete:
-		return transaction.EventFamilyPush
 	case githubmodel.EventIssues:
 		return transaction.EventFamilyIssue
-	case githubmodel.EventIssueComment:
-		return transaction.EventFamilyOther
-	case githubmodel.EventCheckRun, githubmodel.EventCheckSuite, githubmodel.EventStatus,
-		githubmodel.EventWorkflowRun, githubmodel.EventWorkflowJob:
-		return transaction.EventFamilyCI
-	case "installation", "installation_repositories", "repository":
+	case githubmodel.EventIssueComment, "repository":
 		return transaction.EventFamilyOther
 	default:
 		return transaction.EventFamilyUnknown
@@ -147,96 +154,17 @@ func githubEventFamily(event string) transaction.EventFamily {
 }
 
 func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
-	changes := publication.Changes{All: ingest.Event == "installation" || ingest.Event == "installation_repositories"}
+	event := githubmodel.EventName(ingest.Event)
+	changes := publication.Changes{All: facts.IsInstallationEvent(ingest.Event)}
 	for _, key := range ingest.Subjects {
 		subject := publication.Subject(key)
 		changes.Subjects = append(changes.Subjects, subject)
-		if key.Kind == "branch" && (ingest.Event == "push" || ingest.Event == "create" || ingest.Event == "delete") {
+		if key.Kind == "branch" && event.IsRef() {
 			changes.Bases = append(changes.Bases, subject)
 		}
 	}
-	if ingest.Repository != nil && ingest.HeadSHA != nil && slices.Contains(githubmodel.CIEvents(), githubmodel.EventName(ingest.Event)) {
+	if ingest.Repository != nil && ingest.HeadSHA != nil && event.IsCI() {
 		changes.Revisions = []publication.Revision{{RepositoryID: ingest.Repository.ID, SHA: *ingest.HeadSHA}}
 	}
 	return changes
-}
-
-// CleanupPayloads changes only the optional body. Matching reads the fact and redelivery reads the digest.
-// Row locks serialize with receipt deletion and let other cleaners skip our batch without blocking ingress.
-func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
-	return c.runner.RunNamed(ctx, transaction.OperationCleanupPayloads, func(tx transaction.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			WITH expired AS (
-				SELECT position FROM github_delivery
-				WHERE received_at < $1 AND payload IS NOT NULL
-				ORDER BY received_at, position LIMIT 1000
-				FOR UPDATE SKIP LOCKED
-			)
-			UPDATE github_delivery d SET payload = NULL FROM expired e WHERE d.position = e.position`, cutoff)
-		return err
-	})
-}
-
-// Cleanup deletes bounded batches of raw receipts, generated events and obsolete commit facts
-// older than cutoff.
-// Expired transition rows are removed even if no mailbox consumed them. Mailbox entries and current pull-request
-// snapshots have independent lifetimes. The GitHub lock serializes this with ingestion and recording.
-func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
-	return c.runner.RunNamed(ctx, transaction.OperationCleanup, func(tx transaction.Tx) error {
-		if err := githubstate.Lock(ctx, tx); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM github_delivery WHERE position IN (
-				SELECT position FROM github_delivery WHERE received_at < $1
-                AND NOT EXISTS (SELECT 1 FROM github_delivery_work WHERE delivery_position = github_delivery.position)
-				ORDER BY received_at, position LIMIT 1000
-			)`, cutoff); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `
-			DELETE FROM github_mergeability_event WHERE sequence IN (
-				SELECT sequence FROM github_mergeability_event WHERE created_at < $1
-				ORDER BY created_at, sequence LIMIT 1000
-			)`, cutoff)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM github_commit_event WHERE sequence IN (
-			SELECT sequence FROM github_commit_event WHERE created_at < $1 ORDER BY created_at, sequence LIMIT 1000
-		)`, cutoff)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM github_pr_state_event WHERE sequence IN (
-			SELECT sequence FROM github_pr_state_event WHERE created_at < $1 ORDER BY created_at, sequence LIMIT 1000
-		)`, cutoff)
-		if err != nil {
-			return err
-		}
-		// A checkpoint outlives the observation it names, so one is dropped only once that observation is gone.
-		_, err = tx.ExecContext(ctx, `DELETE FROM github_subscription_observation g WHERE g.created_at < $1
-			AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
-			AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)`, cutoff)
-		if err != nil {
-			return err
-		}
-		// Old heads cease to be current snapshots once no live PR subscription follows them.
-		// Keep the active head's deduplication facts even when its checks have not changed recently.
-		_, err = tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE
-			(app_id, installation_id, repository_id, head_sha, event, entity_key) IN (
-				SELECT c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key
-				FROM github_commit_current c WHERE (c.payload->>'observedAt')::timestamptz < $1
-				AND NOT EXISTS (
-					SELECT 1 FROM subscription s JOIN github_pull_request p
-						ON p.repository_id = s.github_repository_id AND p.number::text = s.github_subject_key
-					JOIN github_subject_revision r ON r.repository_id = p.repository_id
-						AND r.kind = 'pull_request' AND r.subject_key = p.number::text
-					WHERE s.github_app_id = c.app_id AND s.github_subject_kind = 'pull_request'
-						AND NOT s.cancelled AND s.expires_at > now() AND p.head_sha = c.head_sha
-						AND r.head_repository_id = c.repository_id AND r.sha = c.head_sha)
-				ORDER BY c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key LIMIT 1000
-			)`, cutoff)
-		return err
-	})
 }

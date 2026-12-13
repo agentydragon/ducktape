@@ -24,14 +24,14 @@ func TestTheSharedStateAReconcileReadsIsReadAsItWasWritten(t *testing.T) {
 	}
 
 	var deferred *RefreshDeferredError
-	if _, err := g.state.ValidUntil(ctx, g.access()); !errors.As(err, &deferred) {
-		t.Fatalf("ValidUntil of an access never validated: error = %v, want a deferral", err)
+	if _, err := g.state.Fence(ctx, g.access()); !errors.As(err, &deferred) {
+		t.Fatalf("Fence of an access never validated: error = %v, want a deferral", err)
 	}
 	before := time.Now()
 	base := g.validate(t, g.access())
-	validUntil, err := g.state.ValidUntil(ctx, base.Key)
-	if err != nil || validUntil.Before(before.Add(testFreshness-time.Second)) || validUntil.After(time.Now().Add(testFreshness)) {
-		t.Fatalf("ValidUntil = %v, %v; want one freshness window from the validation", validUntil, err)
+	validUntil := base.ValidUntil
+	if validUntil.Before(before.Add(testFreshness-time.Second)) || validUntil.After(time.Now().Add(testFreshness)) {
+		t.Fatalf("fence expiry = %v, want one freshness window from the validation", validUntil)
 	}
 	g.refreshSubject(t, subject, base)
 	if state, err = g.state.Subject(ctx, subject); err != nil || state.LastSuccessAt == nil || state.LastSuccessAt.Before(before.Add(-time.Second)) {

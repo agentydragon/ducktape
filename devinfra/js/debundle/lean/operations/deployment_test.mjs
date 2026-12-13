@@ -437,3 +437,33 @@ test("a stock Window allocates detached images and accepts SVG sources", () => {
   assert.equal(rejected.status, 1);
   assert.match(rejected.verdict.reference.reason, /createElement requests another tag/);
 });
+
+test("host promises cannot override deployment observations, even before a probe runs", () => {
+  const worker = ["--host-promise", "typeof-undefined:Worker"];
+  const probe = 'const marker = 1; if (typeof Worker !== "undefined") throw 1; export { marker };';
+  const dead = "const marker = 1; export { marker };";
+  for (const [deployment, flags, program, reason] of [
+    [second, worker, probe, /typeof Worker/],
+    [second, ["--placement-only", ...worker], dead, /typeof Worker/],
+    [second, ["--host-promise", "window-property-undefined:devicePixelRatio"], dead, /window\.devicePixelRatio/],
+    [first, ["--host-promise", "typeof-undefined:document"], dead, /typeof document/],
+    [{ ...first, features: { windowPresence: { devicePixelRatio: false } } }, [], dead, /devicePixelRatio/],
+  ]) {
+    const { status, verdict, out } = split(deployment, flags, program);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, reason);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  const absent = { ...first, features: { workerType: "undefined", windowPresence: { Worker: false } } };
+  const checked = split(absent, worker, probe + 'if ("Worker" in window) throw 2;');
+  assert.equal(checked.status, 0, JSON.stringify(checked.verdict));
+  assert.equal(checked.verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const deployment of [first, { version: 1, profile: "window" }]) {
+    const { status, verdict } = split(deployment, worker, probe);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.ok(verdict.hostPromises.some(({ id }) => id === worker[1]));
+  }
+});

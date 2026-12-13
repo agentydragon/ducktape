@@ -165,10 +165,14 @@ js_test(
     name = "writable_global_test",
     data = [
         "fixtures/writable_global/entry.mjs",
+        "//devinfra/js/debundle/lean:operations",
         "//devinfra/js/debundle/lean/operations:writable_global_runner",
     ] + _TEST262_COMMON_DATA,
     entry_point = "writable_global_test.mjs",
-    env = _TEST262_COMMON_ENV | {"WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/lean/operations:writable_global_runner)"},
+    env = _TEST262_COMMON_ENV | {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+        "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/lean/operations:writable_global_runner)",
+    },
 )
 
 js_test(
@@ -220,10 +224,23 @@ js_test(
 )
 
 executable_test(
+    name = "promise_resolve_test",
+    src = "PromiseResolveTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+executable_test(
     name = "typed_array_metadata_state_test",
     src = "TypedArrayMetadataStateTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 test_runner(
@@ -424,7 +441,10 @@ test_runner(
     name = "inherited_typed_array_write_runner",
     src = "InheritedTypedArrayWriteTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 js_test(
@@ -775,6 +795,20 @@ js_test(
 )
 
 js_test(
+    name = "parameter_cells_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/native_js",
+    ],
+    entry_point = "parameter_cells_test.mjs",
+    env = {
+        "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    },
+)
+
+js_test(
     name = "corejs_binding_differential_test",
     size = "medium",
     args = [
@@ -852,6 +886,7 @@ executable_test(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
 

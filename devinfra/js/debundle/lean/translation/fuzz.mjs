@@ -9,7 +9,8 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { frontBundle, frontTree } from "./frontend.mjs";
+import { checkerVerdict } from "./checker_verdict.mjs";
+import { frontBundle, frontTree, UnsupportedSyntax } from "./frontend.mjs";
 import { seededRandom } from "../seeded_random.mjs";
 import { astStatistics, generateCorpusBundle, renderBundle, split } from "./fuzz_support.mjs";
 
@@ -20,12 +21,16 @@ const translate = process.env.TRANSLATE ?? path.join(here, "../.lake/build/bin/t
 const premises = { noWorldHooks: true };
 
 // `lean_binary` runs the checker in Lean's interpreter, which takes seconds a call on a busy worker: a hang is a minute.
-function run(command, args) {
+export function run(command, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), 60000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, 60000);
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
     child.on("error", (error) => {
@@ -34,6 +39,10 @@ function run(command, args) {
     });
     child.on("close", (status, signal) => {
       clearTimeout(timer);
+      if (timedOut) {
+        reject(new Error(`${command} ${args.join(" ")} timed out`));
+        return;
+      }
       if (signal) {
         reject(new Error(`${command} ${args.join(" ")} terminated by ${signal}`));
         return;
@@ -43,12 +52,13 @@ function run(command, args) {
   });
 }
 
-const behavior = ({ status, stdout, stderr }) => ({
-  status,
-  stdout,
-  error:
-    status === 0 ? "" : (stderr.match(/\b(ReferenceError|TypeError|SyntaxError|RangeError|Error)\b/) ?? ["unknown"])[1],
-});
+function behavior({ status, stdout, stderr }) {
+  if (status === 0) return { status, stdout, error: "" };
+  const error = stderr.match(/^(ReferenceError|TypeError|SyntaxError|RangeError|Error):/m)?.[1];
+  if (status !== 1 || !error || /code: '(?:E[A-Z_]+)'/.test(stderr))
+    throw new Error(`unexpected Node exit ${status}: ${stderr}`);
+  return { status, stdout, error };
+}
 const sameBehavior = (a, b) => a.status === b.status && a.stdout === b.stdout && a.error === b.error;
 
 function differsOnlyAtNameProbes(bundle, plan, reference, observed) {
@@ -59,19 +69,31 @@ function differsOnlyAtNameProbes(bundle, plan, reference, observed) {
   return probes.size > 0 && mask(reference.stdout) === mask(observed.stdout);
 }
 
-const checkerVerdicts = new Map([
-  [0, { name: "accept", output: /^PLAN SOUND$/m }],
-  [1, { name: "reject", output: /^(TRANSLATION REJECT|PLAN NOT SOUND):/m }],
-  [4, { name: "obligations", output: /^OBLIGATIONS:/m }],
-]);
+function encode(produce, file, write) {
+  let value;
+  try {
+    value = produce();
+  } catch (error) {
+    if (!(error instanceof UnsupportedSyntax)) throw error;
+    console.log(`unsupported syntax: ${error.message}`);
+    return false;
+  }
+  write(file, JSON.stringify(value));
+  return true;
+}
 
-async function main() {
-  const args = process.argv.slice(2);
+export async function fuzz(
+  args,
+  { bundleFrontend = frontBundle, treeFrontend = frontTree, write = writeFileSync, checker = translate } = {}
+) {
   const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
   const count = Number(option("count", 100));
   const seed = Number(option("seed", 1));
   const trees = Number(option("trees", 6));
   const jobs = Number(option("jobs", Math.max(1, os.cpus().length)));
+  for (const [name, n] of Object.entries({ count, trees, jobs })) {
+    if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`expected positive integer --${name}`);
+  }
   const leaks = args.includes("--leaks");
   const callbackCorpus = args.includes("--callback-corpus");
   const astCorpus = args.includes("--ast-corpus");
@@ -92,42 +114,30 @@ async function main() {
   const wrongAccepts = [];
   const assumedAccepts = [];
   const wrongRejects = [];
-  const checkerCrashes = []; // trees on which the checker ended with a signal (it ran out of stack, say)
-  let invalidBundles = 0;
+  let checkedBundles = 0;
+  let checkedTrees = 0;
   let refused = 0;
   const bump = (key) => (tally[key] = (tally[key] ?? 0) + 1);
 
-  const oneBundle = async (round) => {
+  const oneBundle = async (round, dir) => {
+    if (!emitDir) mkdirSync(dir, { recursive: true });
     const bundle = generateCorpusBundle({ seed, round, astCorpus, callbackCorpus, fullCorpus, leaks, families });
-    if (astCorpus) {
-      const stats = astStatistics(bundle);
-      astDepth = Math.max(astDepth, stats.maxDepth);
-      for (const [type, n] of Object.entries(stats.types)) astTypes[type] = (astTypes[type] ?? 0) + n;
-      for (const [feature, n] of Object.entries(stats.features)) astFeatures[feature] = (astFeatures[feature] ?? 0) + n;
-    }
     if (emitDir) {
       writeFileSync(path.join(emitDir, `bundle_${round}.mjs`), astCorpus ? bundle.source : renderBundle(bundle));
       return;
     }
-    const dir = path.join(work, `b${round}`);
-    mkdirSync(dir, { recursive: true });
     const bundleFile = path.join(dir, "bundle.mjs");
     writeFileSync(bundleFile, astCorpus ? bundle.source : renderBundle(bundle));
     const reference = behavior(await run(process.execPath, [bundleFile]));
-    if (reference.status !== 0) {
-      invalidBundles++;
-      if (invalidBundles <= 3) console.log(`generator bug: bundle ${round} fails in Node (${reference.error})`);
-      return;
-    }
+    if (reference.status !== 0) throw new Error(`generator bug: bundle fails in Node (${reference.error})`);
     const bundleJson = path.join(dir, "bundle.json");
     const premisesJson = path.join(dir, "premises.json");
     writeFileSync(premisesJson, JSON.stringify(premises));
-    try {
-      writeFileSync(bundleJson, JSON.stringify(frontBundle(bundleFile)));
-    } catch {
+    if (!encode(() => bundleFrontend(bundleFile), bundleJson, write)) {
       refused++;
       return;
     }
+    let first = true;
     for (let t = 0; t < trees; t++) {
       const tr = seededRandom(seed * 7919 + round * 131 + t);
       const place = callbackCorpus
@@ -152,41 +162,37 @@ async function main() {
                 ? "astWriteGuided"
                 : undefined,
       });
-      if (astCorpus) planTypes[plan.strategy] = (planTypes[plan.strategy] ?? 0) + 1;
       const treeDir = path.join(dir, `t${t}`, "out");
       mkdirSync(treeDir, { recursive: true });
       writeFileSync(path.join(treeDir, "package.json"), '{"type":"module"}');
       for (const [name, text] of Object.entries(plan.files)) writeFileSync(path.join(treeDir, name), text);
       const outputJson = path.join(dir, `t${t}`, "output.json");
       const certJson = path.join(dir, `t${t}`, "cert.json");
-      try {
-        writeFileSync(outputJson, JSON.stringify(frontTree(treeDir, "entry.js")));
-      } catch {
+      if (!encode(() => treeFrontend(treeDir, "entry.js"), outputJson, write)) {
         refused++;
         continue;
       }
       writeFileSync(certJson, JSON.stringify({ pairs: plan.mapping }));
-      let checked;
-      let ran;
-      try {
-        [checked, ran] = await Promise.all([
-          run(translate, [bundleJson, outputJson, certJson, "--premises", premisesJson]),
-          run(process.execPath, [path.join(treeDir, "entry.js")]),
-        ]);
-      } catch (error) {
-        // a checker that does not finish on a valid bundle is a finding about it, reported after the run, not a stop
-        if (!error.message.startsWith(`${translate} `)) throw error;
-        checkerCrashes.push({ round, tree: t, message: error.message.replace(/^.* terminated by /, "terminated by ") });
-        continue;
-      }
+      const [checked, ran] = await Promise.all([
+        run(checker, [bundleJson, outputJson, certJson, "--premises", premisesJson]),
+        run(process.execPath, [path.join(treeDir, "entry.js")]),
+      ]);
       const tree = behavior(ran);
       const same = sameBehavior(reference, tree);
-      const outcome = checkerVerdicts.get(checked.status);
-      if (!outcome?.output.test(checked.stdout))
-        throw new Error(
-          `bundle ${round} tree ${t}: unexpected translate exit ${checked.status}\n${checked.stdout}${checked.stderr}`
-        );
-      const verdict = outcome.name;
+      const verdict = checkerVerdict(checked);
+      checkedTrees++;
+      if (first) {
+        first = false;
+        checkedBundles++;
+        if (astCorpus) {
+          const stats = astStatistics(bundle);
+          astDepth = Math.max(astDepth, stats.maxDepth);
+          for (const [type, n] of Object.entries(stats.types)) astTypes[type] = (astTypes[type] ?? 0) + n;
+          for (const [feature, n] of Object.entries(stats.features))
+            astFeatures[feature] = (astFeatures[feature] ?? 0) + n;
+        }
+      }
+      if (astCorpus) planTypes[plan.strategy] = (planTypes[plan.strategy] ?? 0) + 1;
       if (astCorpus && plan.strategy === "astGuided" && !same) {
         bump("ast/guidedDifferent");
         if (bundle.guidedCallbackShape !== "direct") {
@@ -261,7 +267,17 @@ async function main() {
   let next = 0;
   await Promise.all(
     Array.from({ length: jobs }, async () => {
-      while (next < count) await oneBundle(next++);
+      while (next < count) {
+        const round = next++;
+        const dir = path.join(work, `b${round}`);
+        try {
+          await oneBundle(round, dir);
+        } catch (cause) {
+          const kept = outDir ? path.join(outDir, `failure_${seed}_${round}`) : dir;
+          if (outDir && !emitDir) cpSync(dir, kept, { recursive: true });
+          throw new Error(`seed ${seed}, bundle ${round} (${kept}): ${cause.message}`, { cause });
+        }
+      }
     })
   );
   if (emitDir) {
@@ -269,19 +285,16 @@ async function main() {
     console.log(`${count} bundles written to ${emitDir}`);
     return;
   }
-  if (args.includes("--keep") || (!outDir && (wrongAccepts.length > 0 || (astCorpus && invalidBundles > 0))))
-    console.log(`kept ${work}`);
-  else rmSync(work, { recursive: true, force: true });
-
-  if (astCorpus && invalidBundles) throw new Error(`AST generator produced ${invalidBundles} invalid bundles`);
-  if (fullCorpus && invalidBundles)
-    throw new Error(`the generator of gen/ produced ${invalidBundles} bundles that fail in Node`);
+  console.log(`checked ${checkedBundles} bundles and ${checkedTrees} trees, seed ${seed}`);
+  if (!checkedTrees) throw new Error(`no trees checked; kept ${work}`);
   if (astCorpus)
     console.log(
       "AST corpus:",
       JSON.stringify({
         seed,
         count,
+        checkedBundles,
+        checkedTrees,
         maxDepth: astDepth,
         types: astTypes,
         features: astFeatures,
@@ -298,8 +311,7 @@ async function main() {
     );
   if (callbackCorpus && (count < 1 || trees < 2))
     throw new Error("--callback-corpus needs at least one bundle and two trees");
-  if (callbackCorpus && (invalidBundles || refused))
-    throw new Error(`callback corpus incomplete: ${invalidBundles} invalid bundles; ${refused} refused trees`);
+  if (callbackCorpus && refused) throw new Error(`callback corpus incomplete: ${refused} syntax refusals`);
   if (callbackCorpus)
     console.log(
       "callback corpus:",
@@ -344,7 +356,7 @@ async function main() {
   if (astCorpus && args.includes("--require-updates") && !astTypes.UpdateExpression)
     throw new Error("AST corpus did not exercise mutable updates");
   console.log(
-    `${count} bundles x ${trees} trees, seed ${seed}${leaks ? ", with leak templates" : ""}; ${invalidBundles} invalid bundles skipped, ${refused} trees the front end refused`
+    `${count} bundles x ${trees} trees, seed ${seed}${leaks ? ", with leak templates" : ""}; ${refused} syntax refusals`
   );
   console.log("verdict       node same   node differs");
   for (const v of ["accept", "obligations", "reject"])
@@ -375,17 +387,14 @@ async function main() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8))
     console.log(`  ${k}x ${reason}`);
-  console.log(`CHECKER CRASHES: ${checkerCrashes.length}`);
-  for (const c of checkerCrashes.slice(0, 5)) console.log(`  bundle ${c.round} tree ${c.tree}: ${c.message}`);
   if (wrongAccepts.length > 0) throw new Error(`${wrongAccepts.length} wrong accepts`);
-  if (checkerCrashes.length > 0) throw new Error(`${checkerCrashes.length} crashes of the checker`);
   if (args.includes("--require-name-leak") && assumedAccepts.length === 0)
     throw new Error("no accepted rename changed a function-name probe");
   if (args.includes("--require-accepted") && cell("accept", "same") === 0)
     throw new Error("no accepted tree matched its bundle");
+  if (args.includes("--keep")) console.log(`kept ${work}`);
+  else rmSync(work, { recursive: true, force: true });
+  return { checkedBundles, checkedTrees, refused, astTypes, astFeatures, planTypes };
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) await fuzz(process.argv.slice(2));

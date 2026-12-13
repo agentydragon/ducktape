@@ -15,6 +15,24 @@ type PullRequest struct {
 	HeadRepository *githubmodel.Repository
 }
 
+// PullRequestState interprets GitHub's state and merged fields for both REST and webhooks.
+func PullRequestState(state string, merged bool) (githubmodel.PullRequestState, error) {
+	switch state {
+	case "open":
+		if merged {
+			return "", &InvalidResponseError{Reason: "open pull request is marked merged"}
+		}
+		return githubmodel.PullRequestOpen, nil
+	case "closed":
+		if merged {
+			return githubmodel.PullRequestMerged, nil
+		}
+		return githubmodel.PullRequestClosed, nil
+	default:
+		return "", &InvalidResponseError{Reason: "pull request state is invalid"}
+	}
+}
+
 // PullRequest reads a pull request as an installation.
 func (c *Client) PullRequest(ctx context.Context, repository string, number int, installationID int64) (PullRequest, error) {
 	owner, name, err := splitRepository(repository)
@@ -39,21 +57,9 @@ func (c *Client) PullRequest(ctx context.Context, repository string, number int,
 	if pullRequest.Merged == nil {
 		return PullRequest{}, &InvalidResponseError{Reason: "pull request merged state is missing"}
 	}
-	var state githubmodel.PullRequestState
-	switch *pullRequest.State {
-	case "open":
-		if *pullRequest.Merged {
-			return PullRequest{}, &InvalidResponseError{Reason: "open pull request is marked merged"}
-		}
-		state = githubmodel.PullRequestOpen
-	case "closed":
-		if *pullRequest.Merged {
-			state = githubmodel.PullRequestMerged
-		} else {
-			state = githubmodel.PullRequestClosed
-		}
-	default:
-		return PullRequest{}, &InvalidResponseError{Reason: "pull request state is invalid"}
+	state, err := PullRequestState(*pullRequest.State, *pullRequest.Merged)
+	if err != nil {
+		return PullRequest{}, err
 	}
 	base := pullRequest.GetBase()
 	head := pullRequest.GetHead()

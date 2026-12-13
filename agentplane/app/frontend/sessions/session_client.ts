@@ -2,6 +2,7 @@ import { create, fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
 import { fetchJson, HttpError } from "../transport/client";
+import { DISPATCHER_BASE, dispatcherSessionPath } from "../transport/session_dispatcher_client";
 import type { EnvironmentTarget } from "../../../proto/identity_pb";
 import { SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import { CreateSessionRequestSchema } from "../../app_service_pb";
@@ -58,7 +59,7 @@ export async function createSession(
 
 export async function getSession(sessionId: string): Promise<Session> {
   const request = create(GetSessionRequestSchema, { sessionId });
-  const body = await fetchJson(`/upstream/dispatcher/v1/sessions/${encodeURIComponent(request.sessionId)}`);
+  const body = await fetchJson(dispatcherSessionPath(request.sessionId));
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new Error("Dispatcher Session response must be a JSON object");
   }
@@ -94,7 +95,7 @@ export async function listIdentitySessions(): Promise<Session[]> {
     if (token) query.set("pageToken", token);
     const response = fromJson(
       ListSessionsResponseSchema,
-      await fetchJson(`/upstream/dispatcher/v1/sessions?${query}`, { headers: { Accept: "application/json" } })
+      await fetchJson(`${DISPATCHER_BASE}/sessions?${query}`, { headers: { Accept: "application/json" } })
     );
     sessions.push(...response.sessions);
     token = response.nextPageToken;

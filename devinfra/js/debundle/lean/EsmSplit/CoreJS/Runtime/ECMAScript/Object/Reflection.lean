@@ -145,6 +145,15 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   | .error .. => unknown "an engine error is inspected"
   | _ => pure (.bool false)
 
+/-- [Object.hasOwn](https://tc39.es/ecma262/#sec-object.hasown) performs
+`ToObject` before `ToPropertyKey`. For a non-nullish argument, boxing has
+no observable effect and the wrapper cannot escape. Reuse the prototype
+method's own descriptor check, including string indices and symbol keys.
+Effectful key conversion and active descriptor traps stop at that boundary. -/
+def objectHasOwn (receiver key : Val) : M W Val :=
+  if isNullish receiver then throwErr .type "cannot convert undefined or null to object"
+  else hasOwnProperty receiver key
+
 /-- Copy own descriptions to result entries in the order of the key snapshot. -/
 def ownDescriptorEntries (read : PropertyKey → M W (Option Property)) :
     List PropertyKey → M W (List (PropertyKey × Property))
