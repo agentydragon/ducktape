@@ -26,12 +26,15 @@ private theorem viewAfterErasing {w : World} {s t : State w} {q : Nat} {v : Val}
   rw [← erased, State.restoreErasedRow] at view
   exact view.trans (congrArg (fun state => View state v) erased)
 
-/-- The raw candidate exposes the same uncaught exceptions. The erased row
-cannot be reached from the handed objects or the thrown value. -/
-theorem CheckedInitializer.throws {current candidate : Program} {originalModules : List String} {q : Nat}
-    (extraction : CheckedInitializer current candidate originalModules q) (worlds : World → Prop) :
-    ThrowEquivalent worlds current candidate := by
-  intro w _ display v out world view
+/-- The raw candidate exposes the same uncaught values, engine errors included.
+The erased row cannot be reached from the handed objects or the thrown value. -/
+private theorem CheckedInitializer.thrown {current candidate : Program} {originalModules : List String}
+    {q : Nat} (extraction : CheckedInitializer current candidate originalModules q) (w : World)
+    (display : Display) (v : Val) (out : Array String) (world : Host w)
+    (view : HeapNode → Option (Obj ⊕ Binding)) :
+    (∃ n t, runProgram w display n current = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view) ↔
+      ∃ n t, runProgram w display n candidate = .throw v t ∧ t.out = out ∧ t.world = world ∧
+        View t v = view := by
   constructor
   · rintro ⟨n, s, run, outEq, worldEq, viewEq⟩
     obtain ⟨m, erased, _⟩ := (extraction.ends w display (.throw v s)).mp ⟨n, run, by simp⟩
@@ -53,12 +56,21 @@ theorem CheckedInitializer.throws {current candidate : Program} {originalModules
     exact ⟨n, t.put q #[] #[], sourceRun, outEq, worldEq,
       (viewAfterErasing rfl sourceAccess.2 sourceAccess.1).symm.trans viewEq⟩
 
+/-- The raw candidate exposes the same uncaught exceptions. -/
+theorem CheckedInitializer.throws {current candidate : Program} {originalModules : List String} {q : Nat}
+    (extraction : CheckedInitializer current candidate originalModules q) (worlds : World → Prop) :
+    ThrowEquivalent worlds current candidate :=
+  fun w _ display v out world view => and_congr_right fun _ => extraction.thrown w display v out world view
+
 /-- The raw candidate preserves the host's view at a model stop. The stop's
 diagnostic reason is not part of this observation. -/
-theorem CheckedInitializer.stops {current candidate : Program} {originalModules : List String} {q : Nat}
-    (extraction : CheckedInitializer current candidate originalModules q) (worlds : World → Prop) :
-    StopEquivalent worlds current candidate := by
-  intro w _ display out world view
+private theorem CheckedInitializer.unknown {current candidate : Program} {originalModules : List String}
+    {q : Nat} (extraction : CheckedInitializer current candidate originalModules q) (w : World)
+    (display : Display) (out : Array String) (world : Host w) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    (∃ n why t, runProgram w display n current = .unknown why t ∧ t.out = out ∧ t.world = world ∧
+        View t .undef = view) ↔
+      ∃ n why t, runProgram w display n candidate = .unknown why t ∧ t.out = out ∧ t.world = world ∧
+        View t .undef = view := by
   constructor
   · rintro ⟨n, why, s, run, outEq, worldEq, viewEq⟩
     obtain ⟨m, erased, _⟩ := (extraction.ends w display (.unknown why s)).mp ⟨n, run, by simp⟩
@@ -79,6 +91,16 @@ theorem CheckedInitializer.stops {current candidate : Program} {originalModules 
     rw [sourceRun] at sourceAccess
     exact ⟨n, why, t.put q #[] #[], sourceRun, outEq, worldEq,
       (viewAfterErasing rfl sourceAccess (fun _ noNode => by cases noNode)).symm.trans viewEq⟩
+
+/-- The raw candidate preserves the host's view at a stop: a model stop or an
+uncaught engine error. -/
+theorem CheckedInitializer.stops {current candidate : Program} {originalModules : List String} {q : Nat}
+    (extraction : CheckedInitializer current candidate originalModules q) (worlds : World → Prop) :
+    StopEquivalent worlds current candidate := by
+  intro w _ display out world view
+  rw [stopsWith_iff, stopsWith_iff]
+  exact or_congr (extraction.unknown w display out world view)
+    (exists_congr fun kind => exists_congr fun msg => extraction.thrown w display (.error kind msg) out world view)
 
 /-- The strongest observable guarantees available after a private initializer
 extraction applied as the last operation. Successful completion compares

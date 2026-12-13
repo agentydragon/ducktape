@@ -60,7 +60,10 @@ test("the length getter and callback propagate the original thrown object", asyn
 });
 
 test("an uncaught missing callback prevents graph publication", async () => {
-  await split("return [].every();", "", (url) => assert.rejects(import(url), TypeError), { end: "threw" });
+  await split("return [].every();", "", (url) => assert.rejects(import(url), TypeError), {
+    end: "stopped",
+    cause: "engine-error",
+  });
 });
 
 test("object length conversion remains unsupported even with an invalid callback", async () => {

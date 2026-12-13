@@ -397,7 +397,8 @@ function registration(label, spec, success) {
 for (const propagate of [false, true]) {
   const spec = { ...host, propagate };
   const verdict = registration(propagate ? "uncaught" : "caught", spec, !propagate);
-  assert.equal(verdict.reference.end, propagate ? "threw" : "normal");
+  assert.equal(verdict.reference.end, propagate ? "stopped" : "normal");
+  if (propagate) assert.equal(verdict.reference.cause, "engine-error");
   assert.deepEqual(verdict.callbackRegistration, propagate ? spec : host);
   if (propagate) assert.equal(verdict.reference.position, 4);
   // A writer toggling the live cell instead of reading its parameter

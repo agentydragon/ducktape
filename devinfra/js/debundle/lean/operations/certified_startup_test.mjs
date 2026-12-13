@@ -138,7 +138,8 @@ test("instanceof distinguishes inherited intrinsic, absent and noncallable metho
   for (const expression of ["1 instanceof {}", "1 instanceof { [Symbol.hasInstance]: 42 }"]) {
     assert.throws(() => runInNewContext(expression), { name: "TypeError" });
     const verdict = run(exact + expression + ";", { flags, status: 1 });
-    assert.equal(verdict.reference.end, "threw", verdict.reason);
+    assert.equal(verdict.reference.end, "stopped", verdict.reason);
+    assert.equal(verdict.reference.cause, "engine-error");
   }
 });
 
@@ -181,7 +182,8 @@ test("nonextensible receivers observe live inherited instance methods but cannot
     const attempt = body + `Object.defineProperty(${name}, key, { value: null });`;
     assert.throws(() => runInNewContext(attempt), { name: "TypeError" });
     const result = run(exact + attempt, { flags, status: 1 });
-    assert.equal(result.reference.end, "threw", result.reason);
+    assert.equal(result.reference.end, "stopped", result.reason);
+    assert.equal(result.reference.cause, "engine-error");
     assert.equal(result.certificateStartup, undefined);
   }
 });
@@ -213,7 +215,8 @@ test("BigInt conversion throws for invalid primitives and refuses effectful or u
   const flags = ["--host-promise", "ecmascript"];
   for (const call of ['BigInt("1.0")', "BigInt(3.5)", "BigInt(null)", "BigInt()", "new BigInt(1)"]) {
     const result = run(exact + call + ";", { flags, status: 1 });
-    assert.equal(result.reference.end, "threw", call + ": " + result.reason);
+    assert.equal(result.reference.end, "stopped", call + ": " + result.reason);
+    assert.equal(result.reference.cause, "engine-error", call);
     assert.equal(result.certificateStartup, undefined);
   }
   for (const call of ["BigInt({ valueOf() { throw 1; } })", "BigInt(2) ** BigInt(2000000)"]) {
@@ -310,6 +313,7 @@ test("single move and one-move batch require the same startup evidence", () => {
 for (const [body, end] of [
   ["typeof missingHost;", "stopped"],
   ["throw 1;", "threw"],
+  ["null.x;", "stopped"],
   ["while (true) {}", "stopped"],
 ]) {
   test(`an exact layout must finish entry execution: ${body}`, () => {

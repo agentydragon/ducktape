@@ -84,15 +84,15 @@ test("each iteration captures its own loop and body cells", () => {
 test("a closure invoked before the local declaration cannot read the outer binding", () => {
   const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  assert.equal(strictRefusal(args).reference.end, "threw");
+  assert.equal(strictRefusal(args).reference.cause, "engine-error");
 });
 
 test("a premature read sees the uninitialized local, not the moved binding", () => {
   const args = stage("const tag = 7; { tag; let tag = 1; } export { tag };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
   const verdict = strictRefusal(args);
-  assert.equal(verdict.reference.end, "threw");
-  assert.match(verdict.reason, /reference startup threw/);
+  assert.equal(verdict.reference.cause, "engine-error");
+  assert.match(verdict.reason, /uncaught engine error/);
 });
 
 test("refuse to move a block past an earlier write to the same array", () => {

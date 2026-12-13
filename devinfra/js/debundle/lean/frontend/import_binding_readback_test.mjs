@@ -28,7 +28,11 @@ function stage(name, body) {
 }
 
 for (const [name, body, startupFailure] of [
-  ["update", "seed++;", "reference startup threw at schedule position 2"],
+  [
+    "update",
+    "seed++;",
+    "reference startup stopped at schedule position 2: uncaught engine error: assignment to constant variable",
+  ],
   ["closure", "export const update = () => { seed += 2; };"],
   ["destructuring", "export const update = () => { ({ seed } = { seed: 2 }); };"],
   ["loop-target", "for (seed of [2]) {}", "reference startup stopped at schedule position 2: opaque code"],
