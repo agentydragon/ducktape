@@ -137,6 +137,7 @@ class Notifications(Construct):
                 pr_api_requests_per_hour=3600,
                 pr_api_request_burst=32,
                 wake_mode="shadow",
+                async_receipts=False,
                 webhook_concurrency=8,
                 webhook_queue_size=16,
                 webhook_queue_wait_ms=500,
