@@ -283,6 +283,24 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 	}
 }
 
+func TestLauncherBindingReplayAcrossProjectionRetirement(t *testing.T) {
+	stored := policyapi.PolicyBindingSpec{
+		Subject:       policyapi.Subject{Namespace: "agents", Name: "launcher"},
+		PolicySetRefs: []policyapi.SetReference{{Name: "target.launcher", UID: uuid.NewString()}},
+	}
+	previous := stored.DeepCopy()
+	if err := previous.ProjectReferences(); err != nil {
+		t.Fatal(err)
+	}
+	if !sameLauncherBinding(stored, *previous) || !sameLauncherBinding(*previous, stored) {
+		t.Fatal("replay depends on legacy set projections")
+	}
+	stored.PolicySetRefs[0].UID = uuid.NewString()
+	if sameLauncherBinding(stored, *previous) {
+		t.Fatal("a same-name replacement was treated as a replay")
+	}
+}
+
 func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString()}
 	f := openPolicyFixture(t, sandbox)
