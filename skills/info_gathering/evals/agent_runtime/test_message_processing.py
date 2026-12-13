@@ -18,7 +18,6 @@ from openai_utils.testing.openai_mock import NoopOpenAIClient
 from openai_utils.testing.responses import DecoratorMock
 from skills.info_gathering.evals.agent_runtime.agent import Agent
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
-from skills.info_gathering.evals.agent_runtime.testing.matchers import assert_items_include_instances
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME, EchoInput
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
 
@@ -39,9 +38,7 @@ async def test_process_message_adds_to_transcript(noop_agent) -> None:
 
 
 async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
-    """Resp1 returns reasoning, function_call, assistant; after function_call_output, messages preserves order
-    reasoning, function_call, function_call_output, assistant.
-    """
+    """Local tool results follow all output items, including text after a call."""
 
     @EchoMock.mock()
     def mock(m: EchoMock):
@@ -53,10 +50,16 @@ async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
     await agent.step()
 
     messages = agent.to_openai_messages()
-    assert_items_include_instances(messages, ReasoningItem, FunctionCallItem, FunctionCallOutputItem, AssistantMessage)
+    assert [type(item) for item in messages] == [
+        UserMessage,
+        ReasoningItem,
+        FunctionCallItem,
+        AssistantMessage,
+        FunctionCallOutputItem,
+    ]
 
 
-async def test_reasoning_threading_filters_reasoning_from_next_input(mcp_tool_provider_echo) -> None:
+async def test_reasoning_and_call_ids_survive_multiple_turns(mcp_tool_provider_echo) -> None:
     """Test that reasoning items are properly threaded with their function calls across turns."""
 
     @DecoratorMock.mock()

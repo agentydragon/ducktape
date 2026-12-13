@@ -14,10 +14,7 @@ py_library(
     name = "events",
     srcs = ["events.py"],
     visibility = ["//:__subpackages__"],
-    deps = [
-        ":tool_provider",
-        "@pypi//pydantic",
-    ],
+    deps = ["@pypi//pydantic"],
 )
 
 py_library(
@@ -70,7 +67,6 @@ py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":events",
         "//:conftest",
         "//openai_utils:model",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
@@ -86,7 +82,6 @@ py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":events",
         ":mcp_provider",
         ":tool_provider",
         "//:conftest",
@@ -94,11 +89,8 @@ py_test(
         "//openai_utils:pydantic_strict_mode",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
-        "//skills/info_gathering/evals/agent_runtime/testing:matchers",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
         "@pypi//fastmcp_slim",
-        "@pypi//more_itertools",
-        "@pypi//pyhamcrest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -115,7 +107,6 @@ py_test(
         "//openai_utils/testing:openai_mock",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
-        "//skills/info_gathering/evals/agent_runtime/testing:matchers",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:responses",
         "@pypi//pyhamcrest",

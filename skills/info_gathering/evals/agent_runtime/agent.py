@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import json
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
@@ -16,12 +15,13 @@ from openai_utils.model import (
     InputItem,
     Model,
     ReasoningItem,
+    ResponseOutItem,
     ResponsesRequest,
     SystemMessage,
     UserMessage,
 )
 from openai_utils.pydantic_strict_mode import validate_openai_strict_mode_schema
-from skills.info_gathering.evals.agent_runtime.events import AssistantText, ToolCall, ToolCallOutput
+from skills.info_gathering.evals.agent_runtime.events import AssistantText, ToolCall
 from skills.info_gathering.evals.agent_runtime.handler import BaseHandler
 from skills.info_gathering.evals.agent_runtime.tool_provider import (
     ImageContent,
@@ -36,13 +36,6 @@ from skills.info_gathering.evals.agent_runtime.tool_provider import (
 def _make_strict_function_tool(tool_name: str, description: str, input_schema: dict[str, Any]) -> FunctionToolParam:
     validate_openai_strict_mode_schema(input_schema, tool_name)
     return FunctionToolParam(name=tool_name, description=description, parameters=input_schema, strict=True)
-
-
-def _require_call_id(function_call: FunctionCallItem) -> str:
-    call_id = function_call.call_id
-    if not call_id:
-        raise RuntimeError("FunctionCallItem missing call_id")
-    return call_id
 
 
 MAX_TOOL_RESULT_BYTES = 10 * 1024 * 1024  # 10 MiB
@@ -96,23 +89,6 @@ def _tool_result_to_openai(result: ToolResult) -> str:
     return "ERROR" if is_error else ""
 
 
-def _openai_to_tool_result(output: str) -> ToolResult:
-    structured_content: ToolOutputData | None = None
-    with contextlib.suppress(json.JSONDecodeError):
-        structured_content = json.loads(output)
-    return ToolResult(content=[TextContent(text=output)], structured_content=structured_content, is_error=False)
-
-
-def _normalize_call_arguments(arguments: str | dict[str, Any] | list[Any] | None) -> str | None:
-    if arguments is None or isinstance(arguments, str):
-        return arguments
-    return pydantic_core.to_json(arguments, fallback=str).decode("utf-8")
-
-
-type Message = UserMessage | SystemMessage
-type TranscriptItem = Message | AssistantMessage | FunctionCallItem | ReasoningItem | ToolCallOutput
-
-
 def _sanitize_tool_result(result: ToolResult) -> ToolResult:
     """Strip NUL bytes from the result's text and structured content, and prepend a note counting them."""
     null_count = 0
@@ -163,156 +139,80 @@ class Agent:
         self._tool_provider = tool_provider
         self._client = client
         self._tool_choice = tool_choice
-        self._transcript: list[TranscriptItem] = []
-        self.pending_function_calls: list[FunctionCallItem] = []
+        self._transcript: list[InputItem] = []
         self._handlers = list(handlers)
 
-    def _extract_text_from_message(self, msg: AssistantMessage) -> str:
-        # TODO: Preserve content-part boundaries in handler events; joining loses them and adds newlines.
-        content = msg.content or []
-        return "\n".join(part.text for part in content)
-
-    def _notify_assistant_text(self, text: str) -> None:
-        evt = AssistantText(text=text)
-        for h in self._handlers:
-            h.on_assistant_text_event(evt)
-
-    def process_message(self, message: Message) -> None:
+    def process_message(self, message: UserMessage | SystemMessage) -> None:
         self._transcript.append(message)
 
-    async def step(self) -> None:
-        """Sample once and resolve pending tool calls."""
-        await self._run_one_phase()
-        if self.pending_function_calls:
-            await self._handle_pending_tool_calls()
-
-    async def _handle_pending_tool_calls(self) -> None:
-        function_calls: list[FunctionCallItem] = list(self.pending_function_calls)
-        calls: list[tuple[FunctionCallItem, str | None]] = [
-            (function_call, _normalize_call_arguments(function_call.arguments)) for function_call in function_calls
+    def to_openai_messages(self) -> list[InputItem]:
+        """Snapshot the transcript for a stateless Responses request."""
+        # Preserve message isolation. Pydantic deepcopy has hung under pytest-xdist -n16.
+        return [
+            type(item).model_validate_json(item.model_dump_json())
+            if isinstance(item, UserMessage | AssistantMessage | SystemMessage)
+            else item
+            for item in self._transcript
         ]
 
-        local_result_map: dict[str, ToolResult] = {
-            evt.call_id: evt.result for evt in self._transcript if isinstance(evt, ToolCallOutput)
-        }
-
-        async def _invoke(
-            function_call: FunctionCallItem, args_json: str | None, local_map: dict[str, ToolResult] = local_result_map
-        ) -> ToolResult:
-            call_id = _require_call_id(function_call)
-            # No before-tool approval gating: every call reaches the tool provider.
-            if call_id in local_map:
-                # Replay the output already recorded in the transcript for this call_id.
-                return local_map[call_id]
-
-            try:
-                parsed = json.loads(args_json) if args_json else {}
-            except json.JSONDecodeError as e:
-                return ToolResult.error(f"Invalid JSON in tool arguments: {e!s}")
-            if not isinstance(parsed, dict):
-                return ToolResult.error(f"Tool arguments must be a JSON object, got {type(parsed).__name__}")
-            args: dict[str, Any] = parsed
-            # Providers map expected failures to ToolResult.error(); unexpected exceptions propagate.
-            return await self._tool_provider.call_tool(function_call.name, args)
-
-        for function_call, args_json in calls:
-            self._emit_tool_result(function_call, await _invoke(function_call, args_json))
-        self.pending_function_calls.clear()
-
-    def to_openai_messages(self) -> list[InputItem]:
-        """Serialize the complete transcript on each stateless Responses request.
-
-        Forward SDK reasoning items unchanged and in order; never synthesize `rs_`/`fc_` IDs.
-        """
-        items: list[InputItem] = []
-        for item in self._transcript:
-            if isinstance(item, UserMessage | AssistantMessage | SystemMessage):
-                # Pydantic deepcopy hangs under pytest-xdist -n16; it works in isolation, and the cause is unknown.
-                item_type = type(item)
-                items.append(item_type.model_validate_json(item.model_dump_json()))
-                continue
-            if isinstance(item, ReasoningItem):
-                items.append(item)
-                continue
-            if isinstance(item, FunctionCallItem):
-                items.append(item)
-                continue
-            if isinstance(item, ToolCallOutput):
-                items.append(FunctionCallOutputItem(call_id=item.call_id, output=_tool_result_to_openai(item.result)))
-                continue
-            raise TypeError(f"Unsupported transcript item for OpenAI input: {type(item)}")
-        return items
-
-    async def _run_one_phase(self):
+    async def step(self) -> None:
+        """Record the complete response before running calls that still need an output."""
         tool_schemas = await self._tool_provider.list_tools()
-
         req = ResponsesRequest(
             input=self.to_openai_messages(),
-            stream=False,
             tool_choice=self._tool_choice,
             store=True,
             parallel_tool_calls=False,
             tools=[_make_strict_function_tool(t.name, t.description, t.input_schema) for t in tool_schemas],
         )
+        response = await self._client.sample(self._client.prepare(req))
+        pending = self._record_output(response.output)
+        for handler in self._handlers:
+            handler.on_response(self._client.model)
+        for call in pending:
+            result = await self._invoke(call)
+            output = _tool_result_to_openai(_sanitize_tool_result(result))
+            self._transcript.append(FunctionCallOutputItem(call_id=call.call_id, output=output))
 
-        resp = await self._client.sample(self._client.prepare(req))
-        if resp.output is not None:
-            self._process_resp_output(resp.output)
-        for h in self._handlers:
-            h.on_response(self._client.model)
+    async def _invoke(self, call: FunctionCallItem) -> ToolResult:
+        try:
+            arguments = json.loads(call.arguments) if call.arguments else {}
+        except json.JSONDecodeError as e:
+            return ToolResult.error(f"Invalid JSON in tool arguments: {e!s}")
+        if not isinstance(arguments, dict):
+            return ToolResult.error(f"Tool arguments must be a JSON object, got {type(arguments).__name__}")
+        return await self._tool_provider.call_tool(call.name, arguments)
 
-    def _process_resp_output(
-        self, resp_output: Sequence[ReasoningItem | FunctionCallItem | FunctionCallOutputItem | AssistantMessageOut]
-    ) -> None:
-        self.pending_function_calls.clear()
-        # Skip transcript items already seen by ID.
-        existing_ids: set[str] = set()
-        for evt in self._transcript:
-            if isinstance(evt, ReasoningItem | FunctionCallItem):
-                eid = evt.id
-                if isinstance(eid, str) and eid:
-                    existing_ids.add(eid)
-        handled_call_ids = {evt.call_id for evt in self._transcript if isinstance(evt, ToolCallOutput)}
-        for item in resp_output:
-            iid = item.id if isinstance(item, ReasoningItem | FunctionCallItem) else None
-            if isinstance(iid, str) and iid in existing_ids:
+    def _record_output(self, items: Sequence[ResponseOutItem]) -> list[FunctionCallItem]:
+        seen_ids = {
+            item.id for item in self._transcript if isinstance(item, ReasoningItem | FunctionCallItem) and item.id
+        }
+        answered = {item.call_id for item in self._transcript if isinstance(item, FunctionCallOutputItem)}
+        calls: list[FunctionCallItem] = []
+        for item in items:
+            if isinstance(item, ReasoningItem | FunctionCallItem) and item.id in seen_ids:
                 continue
-            if isinstance(item, ReasoningItem):
-                self._transcript.append(item)
-
-            elif isinstance(item, AssistantMessageOut):
-                assistant_msg = item.to_input_item()
-                self._transcript.append(assistant_msg)
-                self._notify_assistant_text(self._extract_text_from_message(assistant_msg))
-
-            elif isinstance(item, FunctionCallOutputItem):
-                if item.output is None:
-                    raise ValueError("FunctionCallOutputItem.output is None")
-                result = _openai_to_tool_result(item.output)
-                original_call_id = item.call_id
-                if not isinstance(original_call_id, str) or not original_call_id:
-                    raise ValueError(f"FunctionCallOutputItem has invalid call_id: {original_call_id!r}")
-                tool_output = ToolCallOutput(call_id=original_call_id, result=result)
-                handled_call_ids.add(original_call_id)
-                self._transcript.append(tool_output)
-                if self.pending_function_calls:
-                    self.pending_function_calls = [
-                        fc for fc in self.pending_function_calls if fc.call_id != original_call_id
-                    ]
-
+            if isinstance(item, AssistantMessageOut):
+                self._transcript.append(item.to_input_item())
+                # TODO: Preserve part boundaries in handler events. Empty parts still contribute newlines.
+                text = AssistantText(text="\n".join(part.text for part in item.content))
+                for handler in self._handlers:
+                    handler.on_assistant_text_event(text)
             elif isinstance(item, FunctionCallItem):
-                call_id = _require_call_id(item)
+                if not item.call_id:
+                    raise RuntimeError("FunctionCallItem missing call_id")
                 self._transcript.append(item)
-                for h in self._handlers:
-                    h.on_tool_call_event(ToolCall(name=item.name, args_json=item.arguments, call_id=call_id))
-                if call_id in handled_call_ids:
-                    continue
-                self.pending_function_calls.append(item)
+                calls.append(item)
+                for handler in self._handlers:
+                    handler.on_tool_call_event(ToolCall(name=item.name, args_json=item.arguments, call_id=item.call_id))
+            elif isinstance(item, FunctionCallOutputItem):
+                if not item.call_id:
+                    raise ValueError(f"FunctionCallOutputItem has invalid call_id: {item.call_id!r}")
+                _check_size(item.output)
+                self._transcript.append(item)
+                answered.add(item.call_id)
             else:
-                raise TypeError(f"Unsupported Responses output item: {type(item)}")
+                self._transcript.append(item)
 
-    def _emit_tool_result(self, function_call: FunctionCallItem, result: ToolResult) -> None:
-        call_id = _require_call_id(function_call)
-        sanitized = _sanitize_tool_result(result)
-        event = ToolCallOutput(call_id=call_id, result=sanitized)
-        self._transcript.append(event)
+        # A response can supply the output before or after the corresponding call.
+        return [call for call in calls if call.call_id not in answered]

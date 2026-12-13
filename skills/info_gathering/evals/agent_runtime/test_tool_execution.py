@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Literal
 
@@ -10,17 +11,13 @@ import pytest_bazel
 from fastmcp import FastMCP
 from fastmcp.client import Client
 from fastmcp.exceptions import ToolError
-from hamcrest import assert_that, contains_string, has_entries
-from more_itertools import one
 
-from openai_utils.model import FunctionCallItem, UserMessage
+from openai_utils.model import FunctionCallItem, FunctionCallOutputItem, ResponseOutItem, UserMessage
 from openai_utils.pydantic_strict_mode import OpenAIStrictModeBaseModel
-from openai_utils.testing.responses import DecoratorMock, PlayGen
+from openai_utils.testing.responses import DecoratorMock, PlayGen, raw_tool_roundtrip
 from skills.info_gathering.evals.agent_runtime.agent import Agent, _make_strict_function_tool, _sanitize_tool_result
-from skills.info_gathering.evals.agent_runtime.events import ToolCallOutput
 from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
-from skills.info_gathering.evals.agent_runtime.testing.matchers import assert_function_call_output_structured
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME
 from skills.info_gathering.evals.agent_runtime.tool_provider import ImageContent, TextContent, ToolResult
 
@@ -66,114 +63,71 @@ def validation_server() -> ValidationServer:
 
 
 async def test_tool_error_continues_turn(validation_server) -> None:
-    """Test that a tool validation error doesn't abort the turn.
-
-    The agent should:
-    1. Call the tool with wrong mime type (text/plain)
-    2. Get a validation error
-    3. Continue to the next phase
-    4. Retry with correct mime type (text/markdown)
-    5. Successfully complete
-    """
-
     @DecoratorMock.mock()
     def mock(m: DecoratorMock):
         yield
-        # First attempt with wrong mime type
-        yield m.tool_call("send_message", SendMessageInput(mime="text/plain", content="Hello"))
-        # After error, agent retries with correct mime type
-        yield m.tool_call("send_message", SendMessageInput(mime="text/markdown", content="Hello"))
+        error = yield from raw_tool_roundtrip(
+            m.tool_call("send_message", SendMessageInput(mime="text/plain", content="Hello"))
+        )
+        assert error.startswith("ERROR\n")
+        assert "text/markdown" in error
+        reply = yield from raw_tool_roundtrip(
+            m.tool_call("send_message", SendMessageInput(mime="text/markdown", content="Hello"))
+        )
+        assert json.loads(reply) == {"ok": True, "message": "Hello"}
         yield m.assistant_text("Successfully sent message")
 
     async with Client(validation_server) as client:
         capture = TextCaptureHandler()
         agent = Agent(tool_provider=MCPToolProvider(client), client=mock, handlers=[capture], tool_choice="required")
         agent.process_message(UserMessage.text("send message"))
-        result = await run_until_text(agent, capture)
-
-    # Verify the sequence of events
-    tool_calls = [evt for evt in agent._transcript if isinstance(evt, FunctionCallItem)]
-    outputs = [evt for evt in agent._transcript if isinstance(evt, ToolCallOutput)]
-
-    assert len(tool_calls) == 2, f"Expected 2 tool calls, got {len(tool_calls)}"
-
-    # First call should fail with validation error
-    first_output = outputs[0]
-    assert first_output.result.is_error is True
-    error_block = one(first_output.result.content)
-    assert isinstance(error_block, TextContent)
-    error_content = error_block.text
-    assert_that(error_content, contains_string("text/markdown"))
-
-    # Second call should succeed
-    second_output = outputs[1]
-    assert second_output.result.is_error is False
-    assert_function_call_output_structured([second_output], has_entries(ok=True))
-
-    assert_that(result, contains_string("Successfully sent message"))
+        assert await run_until_text(agent, capture) == "Successfully sent message"
 
 
-async def _run_malformed_json_test(mcp_tool_provider_echo, *first_turn_calls: FunctionCallItem) -> tuple[str, list]:
-    """Run tool calls and capture the agent's response and events."""
-
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [('{"text": "unterminated string', "Invalid JSON"), ('["not", "an", "object"]', "must be a JSON object")],
+)
+async def test_bad_arguments_do_not_block_other_calls(mcp_tool_provider_echo, arguments: str, error: str) -> None:
     @DecoratorMock.mock()
     def client(m: DecoratorMock) -> PlayGen:
-        first_request = yield None
-        assert len(first_request.input) == 1
-        retry = yield list(first_turn_calls)
-        assert len(retry.input) > 1
-        yield m.assistant_text("I received an error")
+        yield None
+        retry = yield [
+            FunctionCallItem(name=ECHO_TOOL_NAME, arguments=arguments, call_id="bad"),
+            m.tool_call(ECHO_TOOL_NAME, {"text": "good call"}, call_id="good"),
+        ]
+        outputs = [item for item in retry.input if isinstance(item, FunctionCallOutputItem)]
+        assert [item.call_id for item in outputs] == ["bad", "good"]
+        assert outputs[0].output.startswith("ERROR\n")
+        assert error in outputs[0].output
+        assert json.loads(outputs[1].output) == {"echo": "good call"}
+        yield m.assistant_text("done")
 
     capture = TextCaptureHandler()
     agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="required")
     agent.process_message(UserMessage.text("use echo"))
-
-    res = await run_until_text(agent, capture)
-    events = agent._transcript
-    return res, events
+    assert await run_until_text(agent, capture) == "done"
 
 
-@pytest.mark.parametrize(
-    "arguments", ['{"text": "unterminated string', '["not", "an", "object"]'], ids=["malformed-json", "non-object-json"]
-)
-async def test_invalid_tool_argument_json(mcp_tool_provider_echo, arguments) -> None:
-    call = FunctionCallItem(type="function_call", name=ECHO_TOOL_NAME, arguments=arguments, call_id="test:1")
-    text, events = await _run_malformed_json_test(mcp_tool_provider_echo, call)
+@pytest.mark.parametrize("output_first", [False, True])
+async def test_supplied_output_prevents_execution_and_survives_replay(
+    mcp_tool_provider_echo, output_first: bool
+) -> None:
+    @DecoratorMock.mock()
+    def client(m: DecoratorMock) -> PlayGen:
+        yield None
+        call = m.tool_call(ECHO_TOOL_NAME, {"text": "do not run"}, call_id="supplied")
+        output = FunctionCallOutputItem(call_id=call.call_id, output='{"echo": "already answered"}')
+        first: list[ResponseOutItem] = [output, call] if output_first else [call, output]
+        followup = yield first
+        assert followup.input == first
+        replay = yield call
+        assert replay.input == [*first, call]
+        yield m.assistant_text("done")
 
-    assert text == "I received an error"
-
-    tool_outputs = [evt for evt in events if isinstance(evt, ToolCallOutput)]
-    assert len(tool_outputs) == 1
-
-    tool_result = tool_outputs[0].result
-    assert tool_result.is_error
-    assert isinstance(one(tool_result.content), TextContent)
-
-
-async def test_malformed_json_multiple_tool_calls(mcp_tool_provider_echo) -> None:
-    """A malformed call does not prevent another call in the same response."""
-    text, events = await _run_malformed_json_test(
-        mcp_tool_provider_echo,
-        FunctionCallItem(
-            type="function_call", name=ECHO_TOOL_NAME, arguments='{"text": "good call"}', call_id="test:1"
-        ),
-        FunctionCallItem(type="function_call", name=ECHO_TOOL_NAME, arguments='{"text": "bad', call_id="test:2"),
-    )
-
-    # Agent should complete successfully
-    assert text
-
-    # Check that we got two tool results: one success, one error
-    tool_outputs = [evt for evt in events if isinstance(evt, ToolCallOutput)]
-    assert len(tool_outputs) == 2
-
-    # One should be error, one should be success
-    results = [out.result for out in tool_outputs]
-    error_count = sum(1 for r in results if r.is_error)
-    success_count = sum(1 for r in results if not r.is_error)
-
-    assert error_count == 1
-    assert success_count == 1
+    capture = TextCaptureHandler()
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="auto")
+    assert await run_until_text(agent, capture) == "done"
 
 
 def test_no_nulls_unchanged():
