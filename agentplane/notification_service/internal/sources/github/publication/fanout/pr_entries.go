@@ -7,26 +7,16 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/google/uuid"
 )
 
-func (c *Coordinator) readPRState(ctx context.Context, tx transaction.Tx,
-	subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence,
-) (page, error) {
-	if subject.Kind != "pull_request" {
-		return page{}, nil
-	}
-	var after int64
-	source, err := githubSourceOf(ctx, tx, subscriptionID, "github_pr_state_after_sequence", &after)
-	if err != nil {
-		return page{}, err
-	}
+func (r *Recording) readPRState(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64) (page, error) {
+	subscriptionID, subject, fences := r.SubscriptionID, r.Subject, r.Fences
 	var args githubfilters.Args
-	selected := args.PRStateClause("e", source.Source)
+	selected := args.PRStateClause("e", source)
 	if selected == "" || len(fences) == 0 {
 		return page{}, nil
 	}
-	result, err := c.readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_pr_state_subscription_snapshot")
+	result, err := readObservationSnapshots(ctx, tx, subscriptionID, fences, "github_pr_state_subscription_snapshot")
 	if err != nil {
 		return page{}, err
 	}

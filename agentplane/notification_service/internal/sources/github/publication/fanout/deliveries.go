@@ -293,7 +293,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		if err != nil || !allowed.current {
 			return err
 		}
-		pending, err = c.readPending(ctx, tx, recording)
+		pending, err = recording.readPending(ctx, tx)
 		return err
 	}); err != nil {
 		return err
@@ -393,31 +393,4 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 		}
 	}
 	return err
-}
-
-// readPending reads what the subscription is owed besides its webhook deliveries: current-state snapshots and
-// transitions of commit and pull request state, and mergeability changes. It writes nothing.
-func (c *Coordinator) readPending(ctx context.Context, tx transaction.Tx, recording Recording) (page, error) {
-	var pending page
-	for _, read := range []func() (page, error){
-		func() (page, error) {
-			return c.readBranchHead(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readMergeability(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readCommitObservations(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-		func() (page, error) {
-			return c.readPRState(ctx, tx, recording.SubscriptionID, recording.Subject, recording.Fences)
-		},
-	} {
-		next, err := read()
-		if err != nil {
-			return page{}, err
-		}
-		pending.add(next)
-	}
-	return pending, nil
 }

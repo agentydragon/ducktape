@@ -16,10 +16,59 @@ import (
 	"github.com/google/uuid"
 )
 
+// readPending reads the stored filters and all source boundaries once under
+// the subscription lock. Each source has its own page and checkpoint.
+func (r *Recording) readPending(ctx context.Context, tx transaction.Tx) (page, error) {
+	if r.Subject.Kind != "branch" && r.Subject.Kind != "pull_request" {
+		return page{}, nil
+	}
+	var creation []byte
+	var provider, key string
+	var mergeAfter, commitAfter, prAfter int64
+	var initialized bool
+	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key,
+		github_mergeability_after_sequence, github_mergeability_initialized,
+		github_commit_after_sequence, github_pr_state_after_sequence
+		FROM subscription WHERE id = $1`, r.SubscriptionID).Scan(
+		&creation, &provider, &key, &mergeAfter, &initialized, &commitAfter, &prAfter); err != nil {
+		return page{}, err
+	}
+	body, err := sourceadapter.DecodeStoredSubscriptionCreation(r.SubscriptionID, creation, provider, key)
+	if err != nil {
+		return page{}, err
+	}
+	source, ok := body.Source.(sourceadapter.GitHubSource)
+	if !ok {
+		return page{}, fmt.Errorf("subscription %s is not a GitHub subscription", r.SubscriptionID)
+	}
+	if r.Subject.Kind == "branch" {
+		if !source.BranchHeadObservationsSelected() {
+			return page{}, nil
+		}
+		return r.readBranchHead(ctx, tx)
+	}
+
+	pending, err := r.readMergeability(ctx, tx, source.Source, mergeAfter, initialized)
+	if err != nil {
+		return page{}, err
+	}
+	commits, err := r.readCommitObservations(ctx, tx, source.Source, commitAfter)
+	if err != nil {
+		return page{}, err
+	}
+	pending.add(commits)
+	pr, err := r.readPRState(ctx, tx, source.Source, prAfter)
+	if err != nil {
+		return page{}, err
+	}
+	pending.add(pr)
+	return pending, nil
+}
+
 // readObservationSnapshots reads a page of the subscription's pending snapshots. table is a literal snapshot
 // table name at each call site. Consuming the page deletes the snapshots and records them as given, in the
 // checkpoint transaction. A full page leaves transition replay for the next attempt, even without a lookahead row.
-func (c *Coordinator) readObservationSnapshots(ctx context.Context, tx transaction.Tx,
+func readObservationSnapshots(ctx context.Context, tx transaction.Tx,
 	subscriptionID uuid.UUID, fences []githubstate.AccessFence, table string,
 ) (page, error) {
 	if len(fences) == 0 {
@@ -75,27 +124,6 @@ func notRecorded(args *githubfilters.Args, subscriptionID uuid.UUID) string {
 	return `NOT EXISTS (SELECT 1 FROM github_subscription_observation given
 			WHERE given.subscription_id = ` + args.Add(subscriptionID) + `
 				AND given.event = e.event AND given.sequence = e.sequence)`
-}
-
-// githubSourceOf reads the GitHub source a subscription was created with, and into dests the further columns of its
-// row that the caller names.
-func githubSourceOf(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, columns string, dests ...any) (sourceadapter.GitHubSource, error) {
-	var creationProto []byte
-	var sourceProvider, idempotencyKey string
-	if err := tx.QueryRowContext(ctx, `SELECT creation_proto, source_provider, idempotency_key, `+columns+`
-		FROM subscription WHERE id = $1`, subscriptionID).
-		Scan(append([]any{&creationProto, &sourceProvider, &idempotencyKey}, dests...)...); err != nil {
-		return sourceadapter.GitHubSource{}, err
-	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscriptionID, creationProto, sourceProvider, idempotencyKey)
-	if err != nil {
-		return sourceadapter.GitHubSource{}, err
-	}
-	source, ok := body.Source.(sourceadapter.GitHubSource)
-	if !ok {
-		return sourceadapter.GitHubSource{}, fmt.Errorf("subscription %s is not a GitHub subscription", subscriptionID)
-	}
-	return source, nil
 }
 
 // withTransitions fills the space left after the snapshots and records each transition on checkpoint.
