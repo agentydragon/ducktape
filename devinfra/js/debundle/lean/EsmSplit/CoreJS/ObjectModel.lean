@@ -214,6 +214,14 @@ structure MapValueCursor where
   index : Nat := 0
   deriving DecidableEq
 
+/-- The [[GeneratorContext]] of a generator object suspended at its start (`Invocation.suspended`): the call
+that made it. Its parameters are plain identifiers, so binding them can wait for the first resumption. -/
+structure SuspendedStart where
+  callee : Addr
+  this : Val
+  args : List Val
+  deriving DecidableEq
+
 /-- Which exotic behavior or internal slots an object has. One object has at most one; a function's `code` is
 independent of it. -/
 inductive ObjKind where
@@ -231,6 +239,8 @@ inductive ObjKind where
   | weakSet (members : List Addr)
   | mapValueCursor (cursor : MapValueCursor)
   | proxy (slots : ProxySlots)
+  /-- A generator object suspended at its start. -/
+  | generator (start : SuspendedStart)
   deriving DecidableEq
 
 structure Obj where
@@ -280,6 +290,10 @@ structure Obj where
   | .proxy slots => some slots
   | _ => none
 
+@[simp] def ObjKind.generator? : ObjKind → Option SuspendedStart
+  | .generator start => some start
+  | _ => none
+
 /-! Slot views of `Obj.kind`. They are reducible, so a structure update that keeps `kind` keeps them by `rfl`. -/
 
 abbrev Obj.array (o : Obj) : Bool := o.kind.array?
@@ -290,6 +304,7 @@ abbrev Obj.weakSetData (o : Obj) : Option (List Addr) := o.kind.weakSetData?
 abbrev Obj.mapData (o : Obj) : Option (List (SetKey × Val)) := o.kind.mapData?
 abbrev Obj.mapValueCursor (o : Obj) : Option MapValueCursor := o.kind.mapValueCursor?
 abbrev Obj.proxy (o : Obj) : Option ProxySlots := o.kind.proxy?
+abbrev Obj.generator (o : Obj) : Option SuspendedStart := o.kind.generator?
 
 inductive IntegrityLevel where
   | sealed

@@ -1,7 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.AuthenticatedSource
 public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
 
 public section
@@ -33,7 +34,9 @@ def main (args : List String) : IO Unit := do
   let [input] := args | throw (IO.userError "expected one source path")
   let source ← IO.FS.readFile input
   let ast := (← loadModule input).program
-  let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
+  let decoded ← IO.ofExcept
+    (LinkedInput.decodeSingletonSourceNodes nodes "entry.mjs" (profile := .worldReferences))
   match runProgram World.probe [] 256 decoded.program with
   | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
   | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress

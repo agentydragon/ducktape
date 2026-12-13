@@ -141,6 +141,23 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : D
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
 
+/-- GeneratorStart (ECMA-262 § 27.5.3.1) for `Invocation.suspended`: the generator object inherits from the
+callee's current `prototype` (OrdinaryCreateFromConstructor, § 10.1.13). A generator function's `prototype` is
+a nonconfigurable data property, so reading it runs no code. When it holds no object, JavaScript falls back to
+%GeneratorPrototype%; the model stops there. -/
+def startGenerator (callee : Addr) (this : Val) (args : List Val) : M W Val := do
+  let f ← getNonProxyObj callee
+  match f.props.lookup (.str "prototype") with
+  | some (.data (.obj proto) ..) =>
+    pure (.obj (← alloc { proto := some proto, props := [], kind := .generator ⟨callee, this, args⟩ }))
+  | _ => unknown "a generator function's prototype is not a modeled object"
+
+/-- Whether `this` is a program generator object, which `%GeneratorPrototype%.next`, `return` and `throw`
+would resume. -/
+def State.programGenerator (s : State W) : Val → Bool
+  | .obj a => (s.objAt a).any (·.generator.isSome)
+  | _ => false
+
 /-- Ordinary call expressions keep callee and argument evaluation in order. -/
 abbrev directExprCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
     (callee : m Val) (args : m (List Val)) : m Val := do
@@ -606,7 +623,9 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     sync (op.run this args)
   else do
     let state ← sync getState
-    if hostAnswers state name this args then sync (hostCall name this args)
+    if state.programGenerator this && IntrinsicName.resumesGenerator name then
+      sync (unknown "resuming a generator requires suspension semantics")
+    else if hostAnswers state name this args then sync (hostCall name this args)
     else
       opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
@@ -647,9 +666,11 @@ def dispatchCallWithDeferred {m : Type → Type} [Monad m] (sync : {α : Type} �
         sync (throwErr .type "class constructor cannot be invoked without 'new'")
       else
         match f.opaqueBody with
-        | some (_, _, _, some reason) =>
+        | some (_, _, _, .refused reason) =>
           deferred f closed this args reason
-        | some (code, part, free, none) =>
+        | some (_, _, _, .suspended) =>
+          sync (startGenerator a this args)
+        | some (code, part, free, .world) =>
           opaqueBody code (free.map (closed.vars.lookup ·))
               (.run code part (← sync (toW callee))
                 (← sync (toW (if f.kind.isArrow then closed.this else this)))
@@ -854,10 +875,16 @@ def evalExpr : Nat → Env → Expr → M W Val
         pure v
     | .update t inc pre => do
       let r ← evalTarget n env t
-      let old ← lift (toNumber (← getRef (callFn n) env r))
-      let new := if inc then old + 1.0 else old - 1.0
-      putRef (callFn n) env r (.num new)
-      pure (.num (if pre then new else old))
+      match ← getRef (callFn n) env r with
+      | .bigint old =>
+        let new := if inc then old + 1 else old - 1
+        putRef (callFn n) env r (.bigint new)
+        pure (.bigint (if pre then new else old))
+      | value =>
+        let old ← lift (toNumber value)
+        let new := if inc then old + 1.0 else old - 1.0
+        putRef (callFn n) env r (.num new)
+        pure (.num (if pre then new else old))
     | .call f args => directExprCall (callFn n) (evalExpr n env f) (evalArgs n env args)
     | .callMethod o k args => do
       let base ← evalExpr n env o
@@ -1121,9 +1148,11 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
             evalFields n { closed with this := .obj this } this fields
             let result ←
               match f.opaqueBody with
-              | some (_, _, _, some reason) =>
+              | some (_, _, _, .refused reason) =>
                 unknown s!"deferred function {f.name}: {reason}"
-              | some (code, part, free, none) =>
+              | some (_, _, _, .suspended) =>
+                unknown "model: a generator is not a constructor"
+              | some (code, part, free, .world) =>
                 converse n code (free.map (closed.vars.lookup ·))
                     (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
               | none =>

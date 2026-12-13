@@ -27,6 +27,17 @@ for (const [name, operations, modules] of [
   });
 }
 
+test("a loop redeclaring a var stays with that var while a constant it reads moves", () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "loop-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "split");
+  writeFileSync(entry, "var i = 5; const n = 2; for (var i = 0; i < n; i++) {} export { i };");
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1] }]));
+  certify(entry, ops, out);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+});
+
 for (const [name, source, units, reason] of [
   [
     "writer moved away from the loop's var",
@@ -45,12 +56,6 @@ for (const [name, source, units, reason] of [
     "var total = 0; const n = 3; for (var i = 0; i < n; i++) { total += i; } export { total, i };",
     [0],
     /assignment to imported binding total/,
-  ],
-  [
-    "loop redeclaring a var declared by another unit",
-    "var i = 5; const n = 2; for (var i = 0; i < n; i++) {} export { i };",
-    [1],
-    /placement, linkage or scope/,
   ],
   [
     "reader of a retained loop's var moved into a module the entry imports",

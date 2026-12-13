@@ -883,6 +883,41 @@ export const cases = [
     `,
   },
   {
+    name: "exponentiation gives the values the specification fixes and exact integer powers",
+    end: "normal",
+    source: `
+      console.log(2 ** 10, (-2) ** 3, 2 ** -0, NaN ** 0, 1 ** Infinity, (-1) ** -Infinity, (-8) ** 0.5);
+      console.log(0 ** -1, (-0) ** -3, (-0) ** 3, (-0) ** 2, Infinity ** -2, (-Infinity) ** 3, 0.5 ** Infinity);
+      let x = 3;
+      x **= 2;
+      console.log(x, 3 ** 33);
+    `,
+  },
+  {
+    name: "BigInt arithmetic, comparison and mixing",
+    end: "normal",
+    source: `
+      console.log(10n ** 20n, 7n / 2n, -7n / 2n, -7n % 2n, 5n & -3n, -5n | 2n, 5n ^ -1n, 1n << 70n, -9n >> 2n, -(3n), ~5n);
+      console.log(1n < 2, 2n > 1.5, 1n == 1, 1n == "1", 0n == "", 2n < "3", 3n < "x", 1n + "x", typeof 1n, 0n ? 1 : 2);
+      let b = 5n;
+      b++;
+      console.log(b, b--, b, -b);
+      let mixed = "no";
+      try {
+        1n + 1;
+      } catch (e) {
+        mixed = "yes";
+      }
+      let zero = "no";
+      try {
+        1n / 0n;
+      } catch (e) {
+        zero = "yes";
+      }
+      console.log(mixed, zero);
+    `,
+  },
+  {
     name: "String converts a symbol to its descriptive string",
     source: `
       let caught = "no";
@@ -1285,6 +1320,57 @@ export const cases = [
       console.log(generator.name, typeof generator, Object.getPrototypeOf(generator) === Object.getPrototypeOf(function* () {}));
     `,
     end: "normal",
+  },
+  {
+    name: "a generator call binds plain parameters and suspends at the start; resuming it stops",
+    source: `
+      let calls = 0;
+      function* g(a, b) { calls++; yield a; }
+      g.prototype.tag = "mine";
+      const it = g(1, 2);
+      console.log(typeof it, calls, Object.getPrototypeOf(it) === g.prototype, it.tag);
+      console.log("before next");
+      it.next();
+      console.log("after next");
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 7,
+      detail: "resuming a generator requires suspension semantics",
+      left: 0,
+      out: ["object 0 true mine", "before next"],
+    },
+  },
+  {
+    name: "generator methods make distinct suspended generators and are not constructors",
+    source: `
+      function* g(x) {}
+      try { new g(); } catch (e) { console.log("not a constructor"); }
+      const o = { *m(y) { yield y; } };
+      const a = o.m(1), b = o.m(2);
+      console.log(a !== b, Object.getPrototypeOf(a) === o.m.prototype);
+      console.log(Object.getPrototypeOf(o.m.prototype) === Object.getPrototypeOf(g.prototype));
+      class C { static *s(z) {} }
+      console.log(Object.getPrototypeOf(C.s(0)) === C.s.prototype);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a generator whose parameter default runs code stops at the call",
+    source: `
+      let seen = 0;
+      function* d(x = seen++) { yield x; }
+      console.log("before");
+      d();
+      console.log(seen);
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 4,
+      detail: "deferred function d: generator parameter binding runs code",
+      left: 0,
+      out: ["before"],
+    },
   },
   {
     // Node 22 has its own `nodejs.dispose` symbols; the model stops at their reads there.
