@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
@@ -73,9 +74,10 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		return checkInterrupt(ctx, tx, owner)
 	})
 	var workingSet *contentdb.WorkingSet
+	var reads contentdb.WorkingSetReads
 	if err == nil {
 		if checkpoint != nil {
-			workingSet = reader.TakeWorkingSet()
+			workingSet, reads = reader.TakeWorkingSet()
 		}
 		err = ctx.Err()
 	}
@@ -84,6 +86,7 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	}
 	if checkpoint != nil {
 		checkpoint.providerContent.Store(workingSet)
+		samplermetrics.ProviderRenderCache(ctx, reads.Reused, reads.Fetched, reads.HadPrevious, workingSet == nil)
 	}
 	return id, body, nil
 }
