@@ -10,7 +10,21 @@ const pins = [
   ["right", "b", "second"],
 ];
 
-async function run(label, source, members = pins, flags = []) {
+function pin([owner, name, alias]) {
+  return [
+    owner,
+    `members:
+  - name: ${alias}
+    selector: {binding: {name: ${name}, kind: variable_declarator}}
+`,
+  ];
+}
+
+function run(label, source, members = pins, flags = []) {
+  return runSpec(label, source, members.map(pin), flags);
+}
+
+async function runSpec(label, source, members, flags, options = []) {
   const root = path.join(process.env.TEST_TMPDIR, label);
   const modules = path.join(root, "modules");
   const config = path.join(root, "config.yaml");
@@ -28,25 +42,64 @@ unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [${members.map(([owner]) => owner).join(", ")}]}
 `
   );
-  for (const [owner, name, alias] of members) {
-    writeFileSync(
-      path.join(modules, "library", owner + ".yaml"),
-      `members:
-  - name: ${alias}
-    selector: {binding: {name: ${name}, kind: variable_declarator}}
-`
-    );
+  for (const [owner, spec] of members) {
+    writeFileSync(path.join(modules, "library", owner + ".yaml"), spec);
   }
   // Every control, including the rejected inputs, is a runnable ES module.
   const original = await import(pathToFileURL(entry));
   assert.deepEqual({ ...original }, { result: 14 });
   const args = ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs"];
-  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args, entry, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args, ...options, entry, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.mode, "certified-startup");
   return { entry, out, status: result.status, verdict };
+}
+
+const structural = `source_matches:
+  - match: 'const first = 5;'
+    bindings: [first]
+`;
+
+for (const scenario of ["publish", "exclude", "refuse"]) {
+  test(`structural and direct owners: ${scenario}`, async () => {
+    const refusal = scenario === "refuse";
+    const left = structural + (refusal ? "imports: [{module: missing}]\n" : "");
+    const { status, verdict, out } = await runSpec(
+      scenario,
+      "const a = 5; const b = 9; export const result = a + b;",
+      [["left", left], pin(pins[1])],
+      refusal ? ["--keep-going"] : [],
+      scenario === "exclude" ? ["--exclude", "main::left"] : []
+    );
+    assert.equal(status, refusal ? 2 : 0, JSON.stringify(verdict));
+    assert.equal(verdict.status, refusal ? "partial" : "accepted");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const published = scenario === "publish";
+    assert.deepEqual(
+      verdict.moves.map(({ owner, units }) => [owner, units]),
+      published
+        ? [
+            ["left", [0]],
+            ["right", [1]],
+          ]
+        : [["right", [1]]]
+    );
+    if (refusal) {
+      assert.deepEqual(
+        verdict.refused.map(({ request }) => [request.owner, request.units, request.members]),
+        [["left", [0], { 0: { a: "first" } }]]
+      );
+    } else {
+      assert.equal(verdict.refused, undefined);
+    }
+    const read = async (name) => ({ ...(await import(pathToFileURL(path.join(out, name)))) });
+    assert.deepEqual(await read("main.mjs"), { result: 14 });
+    assert.deepEqual(await read("main/right.mjs"), { second: 9 });
+    if (published) assert.deepEqual(await read("main/left.mjs"), { first: 5 });
+    else assert.equal(existsSync(path.join(out, "main/left.mjs")), false);
+  });
 }
 
 for (const [label, declarations, ordinals] of [

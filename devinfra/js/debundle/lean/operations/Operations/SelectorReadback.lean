@@ -50,6 +50,14 @@ def Selection.push (run : Selection initial existing true) (step : Step) :
       simp only [operations, Array.toList_push, List.map_append, List.map_cons, List.map_nil, ite_true] at prior ⊢
       exact applyAll_snoc prior accepted⟩
 
+theorem Selection.push_steps {run next : Selection initial existing true} {step : Step}
+    (ok : run.push step = .ok next) : next.steps.toList = run.steps.toList ++ [step] := by
+  unfold Selection.push at ok
+  split at ok
+  · contradiction
+  · cases ok
+    simp
+
 abbrev Facts := GraphModule → RenameFacts
 
 def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :
