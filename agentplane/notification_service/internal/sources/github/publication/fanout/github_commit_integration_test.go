@@ -514,3 +514,43 @@ func TestCommitRefreshUsesTheFirstCoveredForkGrant(t *testing.T) {
 		t.Errorf("stored under installation %d, read through %d", installation, first.InstallationID)
 	}
 }
+
+func TestCommitObservationsContinueFromLegacyCurrentPayloads(t *testing.T) {
+	g := newGitHubFixture(t)
+	run := checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+	status := commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	// Older current rows carry the aggregate field names. A retry must leave
+	// those rows and the original transition identities alone.
+	postgres.Exec(t, g.db, `UPDATE github_commit_current SET payload = CASE event
+		WHEN 'check_run' THEN (payload - 'appId') || jsonb_build_object('checkAppId', payload->'appId')
+		WHEN 'status' THEN (payload - 'context' - 'sha' - 'state') || jsonb_build_object(
+			'name', payload->'context', 'headSha', payload->'sha', 'status', payload->'state')
+		END WHERE app_id = $1`, g.app)
+	run.DetailsURL = "https://checks.example/changed"
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	retry := status
+	retry.State = githubmodel.CommitStatusFailure
+	g.ingest(t, normalizedCommitStatusDelivery(g, retry))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current
+		WHERE app_id = $1 AND (payload ? 'checkAppId' OR payload ? 'headSha' AND event = 'status')`, g.app); got != 2 {
+		t.Fatalf("unchanged legacy payloads = %d, want two", got)
+	}
+
+	// A changed conclusion on the same run and a new status ID with the same
+	// outcome are both transitions. A repeated status ID never is.
+	run.Conclusion = new("failure")
+	status.ID++
+	g.ingest(t, normalizedCheckRunDelivery(g, run))
+	g.ingest(t, normalizedCommitStatusDelivery(g, status))
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_commit_event WHERE app_id = $1", g.app); got != 4 {
+		t.Errorf("commit events = %d, want two initial facts and two transitions", got)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_commit_current c
+		JOIN github_commit_event e ON e.sequence = c.last_sequence AND e.payload = c.payload
+		WHERE c.app_id = $1 AND ((c.event = 'check_run' AND c.payload->>'conclusion' = 'failure')
+			OR (c.event = 'status' AND c.payload->>'id' = '52' AND c.payload->>'state' = 'success'))`, g.app); got != 2 {
+		t.Errorf("current rows matching their new transitions = %d, want two", got)
+	}
+}
