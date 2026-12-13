@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast
 
 import httpx
@@ -15,6 +15,7 @@ from litellm.utils import custom_llm_setup
 
 from tana.litellm_proxy.config import TANA_PROVIDER, TanaProxyConfig, TanaProxyError
 from tana.litellm_proxy.credentials import (
+    FreshTokens,
     read_refresh_token_from_config,
     refresh_id_token_once,
     refresh_id_token_once_sync,
@@ -69,6 +70,13 @@ class _CredentialAwareChatClient(Protocol):
     ) -> AsyncIterator[GenericStreamingChunk]: ...
 
 
+@dataclass(frozen=True, repr=False)
+class _CachedToken:
+    refresh_token: str | None
+    id_token: str
+    expires_at: float
+
+
 class TanaProxyClient:
     def __init__(
         self,
@@ -84,10 +92,34 @@ class TanaProxyClient:
         self._sync_http_client = sync_http_client
         self._refresh_token_reader = refresh_token_reader
         self._now = now
-        self._id_token: str | None = None
-        self._id_token_expires_at = 0.0
-        self._id_token_refresh_token: str | None = None
-        self._refresh_token: str | None = self._cfg.refresh_token
+        self._cached_token: _CachedToken | None = None
+
+    def _cached_id_token(self, key: str | None) -> str | None:
+        cached = self._cached_token
+        if cached is not None and cached.refresh_token == key and self._now() < cached.expires_at - 60:
+            return cached.id_token
+        return None
+
+    def _remember_token(self, key: str | None, fresh: FreshTokens) -> str:
+        # Keep the original credential as the key. None means reread the configured source on refresh.
+        self._cached_token = _CachedToken(key, fresh.id_token, self._now() + fresh.expires_in)
+        return fresh.id_token
+
+    async def _id_token_for_request(self, http: httpx.AsyncClient, refresh_token: str | None) -> str:
+        key = refresh_token or self._cfg.refresh_token
+        if (cached := self._cached_id_token(key)) is not None:
+            return cached
+        token = key or self._refresh_token_reader(self._cfg)
+        fresh = await refresh_id_token_once(http, self._cfg.firebase_api_key, token)
+        return self._remember_token(key, fresh)
+
+    def _id_token_for_request_sync(self, http: httpx.Client, refresh_token: str | None) -> str:
+        key = refresh_token or self._cfg.refresh_token
+        if (cached := self._cached_id_token(key)) is not None:
+            return cached
+        token = key or self._refresh_token_reader(self._cfg)
+        fresh = refresh_id_token_once_sync(http, self._cfg.firebase_api_key, token)
+        return self._remember_token(key, fresh)
 
     async def chat_completion(
         self,
@@ -125,22 +157,6 @@ class TanaProxyClient:
         )
         raise_for_status(response, endpoint, model)
         return parse_tana_response(response)
-
-    async def _id_token_for_request(self, http: httpx.AsyncClient, refresh_token: str | None = None) -> str:
-        cache_key = refresh_token or self._refresh_token
-        if (
-            self._id_token is not None
-            and self._id_token_refresh_token == cache_key
-            and self._now() < self._id_token_expires_at - 60
-        ):
-            return self._id_token
-
-        token_to_exchange = cache_key or self._refresh_token_reader(self._cfg)
-        fresh = await refresh_id_token_once(http, self._cfg.firebase_api_key, token_to_exchange)
-        self._id_token = fresh.id_token
-        self._id_token_expires_at = self._now() + fresh.expires_in
-        self._id_token_refresh_token = cache_key
-        return fresh.id_token
 
     def stream_completion(
         self,
@@ -247,22 +263,6 @@ class TanaProxyClient:
             }
         url = f"{self._cfg.functions_base_url.rstrip('/')}/{endpoint}"
         return url, endpoint, body
-
-    def _id_token_for_request_sync(self, http: httpx.Client, refresh_token: str | None = None) -> str:
-        cache_key = refresh_token or self._refresh_token
-        if (
-            self._id_token is not None
-            and self._id_token_refresh_token == cache_key
-            and self._now() < self._id_token_expires_at - 60
-        ):
-            return self._id_token
-
-        token_to_exchange = cache_key or self._refresh_token_reader(self._cfg)
-        fresh = refresh_id_token_once_sync(http, self._cfg.firebase_api_key, token_to_exchange)
-        self._id_token = fresh.id_token
-        self._id_token_expires_at = self._now() + fresh.expires_in
-        self._id_token_refresh_token = cache_key
-        return fresh.id_token
 
 
 class TanaLiteLLM(CustomLLM):

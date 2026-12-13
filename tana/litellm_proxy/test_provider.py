@@ -535,6 +535,46 @@ async def test_client_refreshes_id_token_from_original_refresh_token_source(
     assert refresh_tokens_seen == expected_refresh_tokens
 
 
+async def test_chat_and_streams_share_tokens_only_for_the_same_caller_until_refresh() -> None:
+    now = 1000.0
+    exchanged: list[str] = []
+    authorizations: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "securetoken.googleapis.com":
+            exchanged.append(parse_qs(request.content.decode())["refresh_token"][0])
+            return httpx.Response(
+                200, json={"id_token": f"id-{len(exchanged)}", "refresh_token": "rotated", "expires_in": "120"}
+            )
+        authorizations.append(request.headers["authorization"])
+        if json.loads(request.content)["isStreaming"]:
+            assert request.headers["accept"] == "text/event-stream, application/json"
+            return httpx.Response(200, text='data: {"type":"finish","finishReason":"stop"}\n')
+        assert request.headers["accept"] == "application/json"
+        return httpx.Response(200, json={"text": "ok"})
+
+    messages = [{"role": "user", "content": "hello"}]
+    with httpx.Client(transport=httpx.MockTransport(handle)) as sync_http:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            client = TanaProxyClient(
+                TanaProxyConfig(refresh_token="default"), http_client=http, sync_http_client=sync_http, now=lambda: now
+            )
+            await client.chat_completion("claude-test", messages)
+            now += 59
+            assert list(client.stream_completion("claude-test", messages))
+            # A 120-second token must refresh exactly 60 seconds before expiry.
+            now += 1
+            assert [chunk async for chunk in client.astream_completion("claude-test", messages)]
+            assert list(client.stream_completion("claude-test", messages, refresh_token="other"))
+            await client.chat_completion("claude-test", messages, refresh_token="other")
+            await client.chat_completion("claude-test", messages)
+            assert not http.is_closed
+            assert not sync_http.is_closed
+
+    assert exchanged == ["default", "default", "other", "default"]
+    assert authorizations == ["Bearer id-1", "Bearer id-1", "Bearer id-2", "Bearer id-3", "Bearer id-3", "Bearer id-4"]
+
+
 _DEMO_FACT_TOOL = {
     "type": "function",
     "function": {
