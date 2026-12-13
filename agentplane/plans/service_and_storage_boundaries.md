@@ -522,7 +522,7 @@ is shared by both paths and does not establish ownership.
 native ServiceAccount and used an exclusive controller reference for the generated credential
 and PolicySet. At expiry it withdrew that pair in the database before retrying native cleanup.
 If temporary accounts return, use the common ownership model and preserve that ordering.
-Before rollout check for ad hoc declarations and pending cleanup. Migration 23 refuses
+Before rollout check for ad hoc declarations and pending cleanup. Migration 24 refuses
 to proceed with managed accounts still in PolicyService. Drain them with the old worker first.
 
 PolicyService stores `ServiceAccountGrant` and `KubernetesRoleSet` intent in PostgreSQL.
