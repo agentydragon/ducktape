@@ -1,0 +1,26 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "witness",
+    srcs = ["QueuedReaction/Witness.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_job_observation"],
+)
+
+lean_proof_test(
+    name = "witness_axioms_test",
+    modules = ["QueuedReaction.Witness"],
+    required_theorems = [
+        "QueuedReaction.suspends",
+        "QueuedReaction.saved_read",
+        "QueuedReaction.retained_cell",
+        "QueuedReaction.stale_capture",
+        "QueuedReaction.changed_exit",
+        "QueuedReaction.abrupt",
+        "QueuedReaction.other_exits",
+        "QueuedReaction.reorder",
+    ],
+    deps = [":witness"],
+)
