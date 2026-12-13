@@ -116,6 +116,21 @@ test("startup uses the current method and receiver, including after replacement"
   assert.equal(move(method, deployment, 1).verdict.reference.end, "threw");
 });
 
+test("restoring the builtin cannot validate a temporary JavaScript receiver", async () => {
+  const file = input(`
+    const inspect = Function.prototype.toString;
+    const saved = Object.prototype.hasOwnProperty;
+    Object.prototype.hasOwnProperty = function hasOwnProperty() { return 17; };
+    const current = Object.prototype.hasOwnProperty;
+    Object.prototype.hasOwnProperty = saved;
+    export const same = inspect.call(current) === inspect.call(saved);
+  `);
+  const observed = await entryGraph(file, { observe: nativeSource });
+  assert.equal(observed.api.same, false);
+  assert.deepEqual(observed.observations.deployment, deployment);
+  assert.equal(move(file, deployment, 1).verdict.reference.reason, unsupported);
+});
+
 test("realm validation never invokes a new getter or replaced source method", async () => {
   const getter = input(`
     Object.defineProperty(Object.prototype, "hasOwnProperty", { get() { throw new Error("getter called"); } });

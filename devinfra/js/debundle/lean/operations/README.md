@@ -1949,8 +1949,9 @@ is a change of presentation, and it is not refused because a name might be read
 [named rename fixture](fixtures/rename_named/) renames a function, a class, an
 arrow and an assigned function; its consumer sees the new `name`s. A
 function's source text shows the new spelling, like a rewritten `import()`
-specifier; CoreJS ends a run that calls `Function.prototype.toString` as
-`unknown`, outside the guarantee. A refusal names the operation. The check
+specifier. Calling `Function.prototype.toString` on a program function stops
+CoreJS with `unknown`, even with [pinned builtin observations](#pinned-node-function-source).
+A refusal names the operation. The check
 refuses a binding when:
 
 - it is not a module-scope declaration of the module, such as an import or a
