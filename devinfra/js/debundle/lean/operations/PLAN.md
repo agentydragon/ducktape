@@ -57,9 +57,10 @@ returns, never calls back or leaves promised properties intact.
 
 **Check pending work on both throw paths.** [#24460](https://github.com/agentydragon/ducktape/pull/24460)
 includes queued jobs in normal final states. The [observers](../EsmSplit/CoreJS/ThrowEquivalent.lean)
-require an empty queue for a user throw or engine-error stop. Recheck the
+require an empty queue for a user throw or engine-error stop.
+[#24499](https://github.com/agentydragon/ducktape/pull/24499) rechecks the
 [E3 countermodels](../../docs/acceptance_gaps.md#review-candidates-and-diagnostics)
-with that premise. Next, compare queued jobs in FIFO order and include
+with that premise for synchronous throws. Next, compare queued jobs in FIFO order and include
 the heap they retain in `View`. Test both exits by changing only a cell
 reachable through a queued reaction. Running reactions needs a separate proof.
 
