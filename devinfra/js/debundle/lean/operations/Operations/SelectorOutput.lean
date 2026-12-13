@@ -371,19 +371,47 @@ def resolveOutput (input : ChunkProgram) : Except String Selector.Export.Output 
     (settledEntities settled) (settledInfos settled) (settledResults settled)
   return { outcomes, placement := ← exportPlacement settled }
 
+/-- Target identity before the resolver assigns a source unit. Anonymous
+statement claims have neither a local binding nor a readable export. -/
+structure MatchTarget where
+  owner : String
+  selectorIndex : Nat
+  names : Option (String × String)
+  deriving DecidableEq
+
+structure Matched where
+  target : MatchTarget
+  ordinal : Nat
+  binding : Option String
+
+/-- Read decisions directly, independently of the placement table. The
+caller compares this ordered projection to the original source_matches. -/
+private def matchesOf (settled : SettledChunk) : List Matched := Id.run do
+  let mut rows := #[]
+  for (candidate, result) in settled.candidates.entities.zip settled.sourceResults do
+    let id := candidate.identity
+    let decisions := Selector.Resolution.decisions candidate.entity result
+    for (target, decision) in id.targets.zip decisions do
+      if let .resolved place _ := decision then
+        let names := target.binding.map (·, target.exportName)
+        rows := rows.push (⟨⟨id.canonicalModulePath, id.selectorIndex, names⟩,
+          place.unit.toNat, place.binding⟩ : Matched)
+  return rows.toList
+
 /-- Resolve placement while retaining selector outcomes for the Operations
 rejection boundary. The ordinary placement APIs project this back to the
 existing reason string. -/
 def resolveChunkWithDiagnostics (input : ChunkProgram) :
-    Except SelectorRefusal EsmSplit.Approaches.Operations.Resolved.Placement := do
+    Except SelectorRefusal (EsmSplit.Approaches.Operations.Resolved.Placement × List Matched) := do
   let settled ← (settleChunk input).mapError fun reason => { reason }
   rejectDuplicateBindingClaims settled |>.mapError fun reason => { reason }
-  return EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector (← exportPlacementWithDiagnostics settled)
+  let placement ← exportPlacementWithDiagnostics settled
+  return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement, matchesOf settled)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :
     Except String EsmSplit.Approaches.Operations.Resolved.Placement :=
-  (resolveChunkWithDiagnostics input).mapError (·.reason)
+  ((resolveChunkWithDiagnostics input).map Prod.fst).mapError (·.reason)
 
 end EsmSplit.Approaches.Operations.SelectorOutput
 

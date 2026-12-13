@@ -2,6 +2,7 @@ module
 
 import Operations.GraphTrace
 import Operations.Reference
+import Operations.SelectorCoverage
 import Operations.SelectorReadback
 import Operations.SelectorResolution
 import Operations.SelectorOutput
@@ -22,17 +23,71 @@ private def member (path binding readable : String) : SelectorCandidates.ModuleS
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
-    Except String (GraphInput × ChunkPlacement) := do
+    Except String (GraphInput × ChunkPlacement × List SelectorOutput.Matched) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
-  let placement ← SelectorOutput.resolveChunk
-    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }
-  return (input, ⟨"main", entry, placement⟩)
+  let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
+    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
+  return (input, ⟨"main", entry, placement⟩, hits)
+
+private def omissions : IO Unit := do
+  let structural : SelectorCandidates.ModuleSpec := {
+    path := "left"
+    spec := { sourceMatches := #[{ matchSource := "const first = 5;", kind := .bindings ⟨.local "first", #[]⟩ }] }
+  }
+  let direct := member "right" "b" "second"
+  let modules := #[structural, direct]
+  let source := "const a = 5; const b = 9; export const result = a + b;"
+  let (input, chunk, hits) ← IO.ofExcept (resolve source modules)
+  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let all := (← IO.ofExcept (Resolved.steps input [chunk] [] [])).flatMap (·.moves)
+  -- Build an independently valid subset. Neither the accepted rows nor
+  -- the graph tells us whether the caller authorized this exclusion.
+  for omitted in ["left", "right"] do
+    let exclude : List ChunkOwner := [⟨"main", omitted⟩]
+    let steps ← IO.ofExcept (Resolved.steps input [chunk] [] exclude)
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let _ ← IO.ofExcept (check [chunk] run.moves (operations false steps) run.state)
+    unless run.moves.length == 1 && SelectorResolution.retained [checked] run.moves do
+      throw (IO.userError "expected one valid surviving move")
+    let verify := fun skipped attempted =>
+      SelectorCoverage.check [checked] skipped attempted run (SelectorCoverage.noneRefused run)
+    let _ ← IO.ofExcept (verify exclude run.moves)
+    if (verify [] run.moves).isOk || (verify [] all).isOk || (verify exclude all).isOk then
+      throw (IO.userError s!"accepted lost or excluded attempt for {omitted}")
+  -- Force a real refusal, but on a different declaration under the
+  -- requested owner's key. A key-only partition would accept this.
+  let [first, second] := all | throw (IO.userError "expected two requests")
+  let start := empty initial []
+  let noMoves := fun skipped =>
+    SelectorCoverage.check [checked] skipped [] start (SelectorCoverage.noneRefused start)
+  let _ ← IO.ofExcept (noMoves [⟨"main", "left"⟩, ⟨"main", "right"⟩])
+  if (noMoves []).isOk then throw (IO.userError "empty run without exclusions passed")
+  let wrong := { first with operation := { first.operation with units := [99] } }
+  let bad : Step := ⟨[wrong], []⟩
+  let [remaining] ← IO.ofExcept (Resolved.steps input [chunk] [] [⟨"main", first.owner⟩]) |
+    throw (IO.userError "expected one surviving step")
+  match rejected : start.push bad with
+  | .ok _ => throw (IO.userError "expected invalid ordinal to fail")
+  | .error _ =>
+    let failed := (SelectorCoverage.noneRefused start).record rejected
+    match accepted : start.push remaining with
+    | .error why => throw (IO.userError why.reason)
+    | .ok kept =>
+      unless kept.moves.map (·.owner) == [second.owner] do throw (IO.userError "wrong survivor")
+      if (SelectorCoverage.check [checked] [] all kept (failed.advance accepted)).isOk then
+        throw (IO.userError "refusal on a different selection excused a required owner")
+  let (_, partialChunk, _) ← IO.ofExcept (resolve source #[direct])
+  if (SelectorResolution.certify input modules partialChunk hits).isOk then
+    throw (IO.userError "lost structural owner while retaining the direct pin")
+  if (SelectorResolution.certify input modules partialChunk []).isOk then
+    throw (IO.userError "lost structural owner and its resolver evidence")
 
 private def controls : IO Unit := do
-  let (input, chunk) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
+  let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
@@ -56,9 +111,8 @@ private def controls : IO Unit := do
   let attempts ← IO.ofExcept (Resolved.steps input [retry] [] [])
   if (execute initial [] false attempts).isOk then
     throw (IO.userError "missing provider should refuse the batch")
-  let attempt (step : Step) (known : Option Refusal) :
+  let attempt (step : Step) :
       StateT (Selection initial [] true) (Except String) (Option Refusal) := do
-    if known.isSome then return known
     match (← get).push step with
     | .error why => return some why
     | .ok next => set next; return none
@@ -121,14 +175,14 @@ private def renamedOwners : IO Unit := do
   let root := System.FilePath.mk tmp
   let source := "const a = 7; const b = 7; export const result = a + b;"
   let pins := #[member "left" "a" "first", member "right" "b" "second"]
-  let (input, expected) ← IO.ofExcept (resolve source pins)
-  let (_, swapped) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
-  let checked ← IO.ofExcept (SelectorResolution.certify input pins expected)
+  let (input, expected, hits) ← IO.ofExcept (resolve source pins)
+  let (_, swapped, _) ← IO.ofExcept (resolve source #[member "left" "b" "first", member "right" "a" "second"])
+  let checked ← IO.ofExcept (SelectorResolution.certify input pins expected hits)
   let stale := { expected with placement := { expected.placement with ownership :=
     { expected.placement.ownership with units := #[⟨1, some "left"⟩, ⟨0, some "right"⟩, ⟨2, none⟩] } } }
-  let (_, alias) ← IO.ofExcept (resolve source #[member "left" "a" "second", member "right" "b" "first"])
+  let (_, alias, _) ← IO.ofExcept (resolve source #[member "left" "a" "second", member "right" "b" "first"])
   for bad in [swapped, stale, alias] do
-    let .error reason := SelectorResolution.certify input pins bad |
+    let .error reason := SelectorResolution.certify input pins bad hits |
       throw (IO.userError "a different resolution passed against fixed authored pins")
     unless reason == "main::left: binding a has stale resolved ownership or alias at source ordinal 0" do
       throw (IO.userError reason)
@@ -162,6 +216,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.omissions
   EsmSplit.Approaches.Operations.controls
   EsmSplit.Approaches.Operations.renamedOwners
   EsmSplit.Approaches.Operations.nested

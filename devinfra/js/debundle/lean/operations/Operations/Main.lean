@@ -12,6 +12,7 @@ public import Operations.Move
 public import Operations.Reference
 public import Operations.Resolved
 public import Operations.SelectorCandidates
+public import Operations.SelectorCoverage
 public import Operations.SelectorOutput
 public import Operations.SelectorReadback
 public import Operations.SelectorResolution
@@ -581,7 +582,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
   let publish {mode : Bool} {claims : Resolved.RenameClaims}
       (run : SelectorReadback.Selection init existing mode)
+      (failed : SelectorCoverage.Refusals run)
       (names : SelectorReadback.Names run.state facts claims) (levels : List (Nat × Level)) := do
+    let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
       (SelectorReadback.operations mode run.steps.toList) names.state)
     let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
@@ -589,8 +592,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let ⟨matched⟩ ← names.state.report guarantees levels
     publishGraph guarantees ⟨names.state, matched⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
-      (SelectorResolution.Published authored run names)
-      (fun _ read => SelectorResolution.published initResult.property run names agree kept read)
+      (fun actual => SelectorCoverage.Covers authored excluded resolved run failed ∧
+        SelectorResolution.Published authored run names actual)
+      (fun _ read => ⟨covered, SelectorResolution.published initResult.property run names agree kept read⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
@@ -614,45 +618,44 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
     -- An atomic refusal discards the entire rename batch, including any valid prefix.
     renamed.set names.kept.toList
-    return ← publish run names (numberLevels (acceptedNumbers found.size []) found)
+    return ← publish run (SelectorCoverage.noneRefused run) names (numberLevels (acceptedNumbers found.size []) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
-  let step (step : Resolved.Step) (known : Option Refusal) :
-      StateT (SelectorReadback.Selection init existing true × KeepGoingReport × Array (ChunkOwner × String))
-        (Except String) (Option Refusal) := do
-    let (run, report, owners) ← get
+  let Progress := Σ run : SelectorReadback.Selection init existing true,
+    SelectorCoverage.Refusals run × KeepGoingReport × Array (ChunkOwner × String)
+  let step (step : Resolved.Step) : StateT Progress (Except String) (Option Refusal) := do
+    let ⟨run, failed, report, owners⟩ ← get
     let number := report.accepted.length + report.refused.length + 1
-    let result : Except Refusal (SelectorReadback.Selection init existing true) := match known with
-      | some refusal => .error refusal
-      | none => run.push step
-    match result with
+    match outcome : run.push step with
     | .ok next =>
-      set (next,
+      set (σ := Progress) ⟨next, failed.advance outcome,
         { report with accepted := report.accepted ++ [number]
-                      levels := report.levels ++ [(number, next.state.layout.strength, step.operation.moveOps)] }, owners)
+                      levels := report.levels ++ [(number, next.state.layout.strength, step.operation.moveOps)] }, owners⟩
       return none
     | .error raw =>
       let why := step.hint (← explain owners.toList raw)
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
       if pairs.length > 1 then
-        set (run, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners)
+        set (σ := Progress) ⟨run, failed, { report with cycleSteps := report.cycleSteps ++ [(pairs, why.reason)] }, owners⟩
         return some raw
       -- The owner's import-cycle step was refused first: a note on its final refusal.
       let note := (report.cycleSteps.find? fun (members, _) => pairs.all members.contains).map fun (_, reason) =>
         ("cycleStepRefusal", Json.str reason)
       let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson)] ++
         why.fields ++ note.toList)
-      set (run, { report with refused := report.refused ++ [refused] },
-        owners ++ (pairs.map (·, why.reason)).toArray)
+      set (σ := Progress) ⟨run, failed.record outcome, { report with refused := report.refused ++ [refused] },
+        owners ++ (pairs.map (·, why.reason)).toArray⟩
       return some raw
-  let sequential : IO (Σ mode, SelectorReadback.Selection init existing mode × KeepGoingReport) := do
-    let ((), (run, checked, _)) ← IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run
-      (SelectorReadback.empty init existing, {}, #[]))
-    pure ⟨true, run, checked⟩
-  let ⟨_, run, checked⟩ ← if sequentialMode then sequential else
+  let sequential : IO (Σ mode, Σ run : SelectorReadback.Selection init existing mode,
+      SelectorCoverage.Refusals run × KeepGoingReport) := do
+    let start := SelectorReadback.empty init existing
+    let ((), ⟨run, failed, checked, _⟩) ← IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run
+      ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
+    pure ⟨true, run, failed, checked⟩
+  let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps)) with
     | .ok (run, _) =>
       let accepted := (List.range resolved.length).map (· + 1)
-      pure ⟨false, run,
+      pure ⟨false, run, SelectorCoverage.noneRefused run,
         { accepted, levels := (accepted.zip resolved).map fun (n, move) => (n, run.state.layout.strength, [move.operation]) }⟩
     | .error refused => do
       batchRefusal.set (some refused)
@@ -675,7 +678,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   moves.set accepted
   renamed.set names.kept.toList
   report.set checked
-  publish run names checked.levels
+  publish run failed names checked.levels
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
@@ -724,12 +727,12 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       importOrder := priority
       chunkImports
     }
-    let resolved ← match SelectorOutput.resolveChunkWithDiagnostics input with
+    let (resolved, matched) ← match SelectorOutput.resolveChunkWithDiagnostics input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved })
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
     chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans moves renamed report refusal batchRefusal guarantees

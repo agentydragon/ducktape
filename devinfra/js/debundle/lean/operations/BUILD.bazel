@@ -1676,7 +1676,7 @@ lean_library(
     srcs = ["Operations/SelectorResolution.lean"],
     module_system = True,
     deps = [
-        ":operations_selector_candidates",
+        ":operations_selector_output",
         ":operations_selector_readback",
     ],
 )
@@ -1686,11 +1686,34 @@ lean_proof_test(
     modules = ["Operations.SelectorResolution"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SelectorResolution.Checked.binding",
+        "EsmSplit.Approaches.Operations.SelectorResolution.Checked.matched",
         "EsmSplit.Approaches.Operations.SelectorResolution.certify",
         "EsmSplit.Approaches.Operations.SelectorResolution.published",
         "EsmSplit.Approaches.Operations.SelectorResolution.Published.selected",
     ],
     deps = [":operations_selector_resolution"],
+)
+
+lean_library(
+    name = "operations_selector_coverage",
+    testonly = False,
+    srcs = ["Operations/SelectorCoverage.lean"],
+    module_system = True,
+    deps = [":operations_selector_resolution"],
+)
+
+lean_proof_test(
+    name = "selector_coverage_axioms_test",
+    modules = ["Operations.SelectorCoverage"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SelectorCoverage.check",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.required",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.strict",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Covers.skipped",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.record",
+        "EsmSplit.Approaches.Operations.SelectorCoverage.Refusals.advance",
+    ],
+    deps = [":operations_selector_coverage"],
 )
 
 lean_library(
@@ -1782,6 +1805,7 @@ lean_library(
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
+        ":operations_selector_coverage",
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",
@@ -1817,6 +1841,7 @@ executable_test(
     deps = [
         ":operations_graph_trace",
         ":operations_reference",
+        ":operations_selector_coverage",
         ":operations_selector_output",
         ":operations_selector_readback",
         ":operations_selector_resolution",

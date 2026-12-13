@@ -1,6 +1,6 @@
 module
 
-public import Operations.SelectorCandidates
+public import Operations.SelectorOutput
 public import Operations.SelectorReadback
 
 public section
@@ -47,20 +47,50 @@ def atRow (chunk : ChunkPlacement) (index : Std.HashMap String (List Nat)) (pin 
   | [i] => row chunk i == some (i, some pin.owner) && (names chunk i).contains (pin.binding, pin.readable)
   | _ => false
 
+open SelectorOutput
+
+/-- Count targets, not modules: one module may mix direct and structural
+selectors, or consist solely of anonymous statement claims. -/
+def targets (modules : Array SelectorCandidates.ModuleSpec) : List MatchTarget :=
+  modules.toList.flatMap fun m =>
+    let owner := m.canonicalPath.getD m.path
+    m.spec.sourceMatches.toList.zipIdx.flatMap fun (pattern, i) =>
+      match pattern.kind with
+      | .claimStatement .. => [⟨owner, i, none⟩]
+      | .bindings bs => bs.toArray.toList.map fun b =>
+        let pair := match b with
+          | .local n => (n, n)
+          | .detailed n alias => (n, alias.getD n)
+        ⟨owner, i, some pair⟩
+
+def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
+  row chunk hit.ordinal == some (hit.ordinal, some hit.target.owner) &&
+    match hit.target.names with
+    | none => true
+    | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
+
 structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
+  hits : List Matched
+  complete : hits.map (·.target) = targets modules
+  structural : hits.all (placed chunk) = true
   index : Std.HashMap String (List Nat)
   indexed : index = declarations input chunk.file
   checked : (pins modules).all (atRow chunk index) = true
 
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
-def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement) :
-    Except String (Checked input) := do
+def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement)
+    (hits : List Matched) : Except String (Checked input) := do
   let index := declarations input chunk.file
   let direct := pins modules
-  if h : direct.all (atRow chunk index) = true then return ⟨chunk, modules, index, rfl, h⟩
+  if h : direct.all (atRow chunk index) = true then
+    if complete : hits.map (·.target) = targets modules then
+      if placedAll : hits.all (placed chunk) = true then
+        return ⟨chunk, modules, hits, complete, placedAll, index, rfl, h⟩
+      throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
+    throw s!"{chunk.chunk}: structural decisions differ from authored targets"
   let some pin := direct.find? (fun pin => !atRow chunk index pin) | throw "invalid direct selector"
   let where_ := s!"{chunk.chunk}::{pin.owner}: binding {pin.binding}"
   match index.getD pin.binding [] with
@@ -69,6 +99,12 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
   | _ => throw s!"{where_} has multiple source declarations; a name pin needs one ordinal"
 
 variable {input : GraphInput}
+
+theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted : target ∈ targets source.modules) :
+    ∃ hit ∈ source.hits, hit.target = target ∧ placed source.chunk hit = true := by
+  rw [← source.complete] at wanted
+  obtain ⟨hit, mem, eq⟩ := List.mem_map.mp wanted
+  exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
     ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
