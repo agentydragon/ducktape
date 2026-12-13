@@ -277,7 +277,66 @@ doc - deciding consistent policy / policies on how deletions should work with li
 why". Each delete path chose its own rule when it was built. This section sorts the links into four
 kinds and proposes one rule per kind. The rules remain open. The initial inventory was traced on `devel` at ba306a4d.
 
+### What should stop, and what should disappear?
+
+Start with the operator's goal for each resource. What harm would keeping the record cause
+once it can no longer authorize work or cause a controller to create anything? Conversely,
+what would we lose by erasing it? Use these cases to decide which operations to offer:
+
+- **Retire an Identity.** A closed Session may still need to show who ran it. Could we keep
+  the Identity readable by UID while refusing new binds and revoking existing access? Review
+  [which claims should still block retirement](#when-is-a-distributed-identity-claim-worth-keeping).
+- **Withdraw a Kubernetes grant.** Keep a record of who had access and when it ended.
+  Stop reconciling the grant as desired, remove its RoleBindings and ClusterRoleBindings,
+  and prevent a standing declaration from recreating them. If Kubernetes is unreachable,
+  distinguish a recorded withdrawal request from confirmed removal of the grant's effects.
+- **Retire a Sandbox.** Prevent wake and reprovisioning, stop compute and preserve undelivered
+  journals. Decide separately whether to keep the workspace for recovery or reclaim its storage.
+- **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
+  which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
+  must go, when, and what evidence of the Session can remain.
+
+For each case, state who can read the retained record, whether it can be reactivated and
+what proves the operation finished. If “archive” only hides an item from a list, it cannot
+promise that access or reconciliation has stopped.
+
+### When does deletion favor keeping records together?
+
+For each cascade option, name the intermediate state that would be unacceptable and who
+could observe it. If two changes must commit together, that favors having one service own
+both records in one database. Waiting for both deletions before returning success still
+allows other callers to see a partial result.
+
+For example, must a Sandbox and its launcher grant disappear together, or must the grant
+only stop authorizing new work when the Sandbox is retired? If authorization checks the
+target's live UID at that point, the binding could remain until a sweep removes it. If a
+caller can still exercise the grant, explain how to close that window. Compare the cost of
+coordinating separate services with moving the records into one transaction.
+
+### Should Agentplane support Kubernetes-style owner references?
+
+Should a caller be able to mark resources for cleanup together by recording an owner's UID
+on each dependent? Compare that option with defining cascades per resource kind. For example,
+could a coordinator Session own a temporary Sandbox it creates for a worker? What should happen
+if another Session starts using that Sandbox before the coordinator is deleted?
+
+For each proposed link, explain why the dependent should share the owner's lifetime, who can
+set or remove the link, and whether multiple owners are allowed. Decide separately whether the
+owner's deletion waits for cleanup or hands it off durably. For a Sandbox, either path must
+account for [what must stop before an Environment can go away](#what-must-stop-before-an-environment-can-go-away).
+
 ### Who controls the lifetime of a PolicyBinding?
+
+**Tentative operator preference (2026-12-13):** an Identity could own every PolicyBinding
+that names it as the subject, provided the relationship stays 1:N. The
+[binding schema](../policy/api/v1alpha1/types.go) gives each binding one subject, so several
+Identities cannot share a binding even when they share PolicySets. This proposal excludes
+ServiceAccount subjects.
+
+Deletion policy remains open. PolicyService could refuse Identity deletion while bindings
+exist or cascade to them. If cleanup must finish before deletion completes, compare a single
+transaction with a finalizer that waits for cleanup. A Sandbox could still trigger earlier
+revocation of a launcher grant.
 
 The [proposed PolicyBinding Actions](identity_ownership.md#proposed-policybinding-actions)
 need a rule for grants that link several records. For example, a launcher grant gives one
@@ -286,6 +345,36 @@ to the binding when the launcher Identity, worker Identity or Environment goes a
 link, decide whether deletion should block, remove the binding or leave it in place, and who
 can revoke it while all three records exist. Keep the choice of how to represent ownership
 open until those cases are settled.
+
+### Existing ownership mechanisms to review
+
+PolicyService already implements several lifetime rules for PostgreSQL records. Kubernetes
+does not collect these records, even when they carry Kubernetes-style owner references.
+
+- **Identity grants.** [Binding insertion](../policy_controller/internal/rpc/sandbox_bindings.go)
+  pins the subject in `identity_uid` and sets `identity_owned` when the
+  [identity-uid label](../policy/api/v1alpha1/metadata.go) matches. The
+  [store](../policy_controller/internal/identitystore/policies.go) distinguishes bindings that
+  block Identity deletion from owned bindings removed in the deletion transaction.
+- **Sandbox launcher grants.** The [writer](../policy_controller/internal/rpc/launcher.go)
+  puts a Sandbox owner reference on both the PolicySet and PolicyBinding. For an Identity
+  subject it **also** sets the ownership label on the binding. Deleting that Identity can
+  therefore remove the binding while the Sandbox and PolicySet remain. In the other direction,
+  the [owner sweep](../policy_controller/internal/controller/database.go) treats a deleting
+  Sandbox as live until its exact UID is gone. It retains a record if any recognized owner
+  is live and defers collection on lookup errors. It does not count the Identity label as an
+  owner reference.
+
+**Direction:** converge on one ownership model. Choose one authoritative way to express
+ownership and plan how to migrate existing records and retire competing sources of truth.
+Cleanup may still use a local transaction or a cross-service sweep. Both should derive the
+same decision from the same links.
+
+Test both deletion orders for the launcher grant: should losing **either** party
+end the grant, or should it survive until the **last** owner disappears? Simply moving the
+Identity label into the owner list could change that answer. Specify what happens to the
+remaining PolicySet, who can [revoke the binding](../policy_controller/internal/rpc/identities.go)
+while both parties exist, and how to keep a same-name replacement from inheriting a grant.
 
 ### Stuck Sessions and Sandboxes
 
@@ -300,7 +389,7 @@ progress, who can retry it and what the operator can safely do if that owner nev
 Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
 combinations should be allowed, which can be temporary and which must have a recovery path.
 For example, today a Session can be open after its required Environment has been deleted.
-[Whether to refuse deletion, confirm it or stop dependent Sessions](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
+[Whether to refuse deletion or stop dependent Sessions explicitly or by default](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
 is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
 
 ### What each delete does today
@@ -350,7 +439,7 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   delete records they never created, and a completed delete should leave nothing behind.
 - **Live use: one rule for every target, refuse or revoke.** Refuse names the users until they stop,
   as Identity claims do today. Revoke lets the delete proceed and holders fail closed on the dead
-  UID. A confirmed delete that stops its users first is refuse with an explicit cascade. Identity
+  UID. A service could refuse by default but allow an explicit cascade that stops users first. Identity
   deletion's choice is "Decide later"
   ([`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)).
   Why one rule: today a Sandbox delete leaves its Sessions open with nowhere to run, which neither
@@ -368,7 +457,8 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
   offers, names what refuses it and what it would remove. The web UI shows that answer instead of
   its own checks, which
   [disagree with the server](identity_ownership.md#three-delete-checks-that-disagree). Why: the
-  record's owner is the only one that sees every link.
+  record's owner is the only one that sees every link. The frontend decides whether to ask for
+  confirmation. The service checks the requested operation against current links at deletion time.
 
 ### Should a deleted Identity stay readable as a deactivated record?
 
@@ -452,9 +542,11 @@ choice: the Dispatcher answers the append from the mailbox.
 
 ### Which records can stay as stubs, and which data needs a real delete?
 
-The operator, December 5: "well, for identities, deactivation is fine, they are small. but for
-things like session logs in central sampler or history, they would not be. so it's a whole
-thing - part of the thing how deletions should work".
+**Operator preference, December 13.** Prioritize reclaiming the gigabytes used by History
+and the central sampler. A full purge that removes the Session record itself is acceptable,
+as is retaining a small stub after removing its content. Neither option is required.
+For small records such as Sandboxes and Identities, soft deletion is an acceptable default
+where it simplifies the design. A separate purge for housekeeping is lower priority.
 
 Today on `devel` nothing deletes a Session's bulky data:
 
@@ -473,13 +565,20 @@ Today on `devel` nothing deletes a Session's bulky data:
 
 A candidate split, for review:
 
-- **Small records stay deactivated.** Identity, Environment and Session rows remain as the stubs
+- **Small records stay deactivated.** Identity and Environment rows remain as the stubs
   that attribution links resolve to: UID, name, owner, and creation and deactivation times.
-- **Bulky per-Session data gets a delete path and a retention rule.** That covers History journals
-  and projections, sampler journals and conversations, and mailbox contents. Options: removed by an
-  explicit Session delete, expired a set time after the Session stops, or kept until the operator
-  deletes it. The Session stub stays, so a link still shows the Session existed and can say its
-  content was removed.
+  Wherever names must be unique, enforce uniqueness only among live records in the same scope,
+  as [Identity already does](../policy_controller/internal/identitystore/migrations/00019_baseline.sql).
+  Reusing a name creates a new UID. Historical links still resolve to the old UID.
+- **Purge Session content to reclaim space.** Trace context items, tool outputs and provider
+  requests and responses kept for debugging through both stores, including journals, packed
+  blocks and derived views. Compare deleting the Session entirely, so old links return
+  “not found”, with keeping a stub that shows “content purged”. In either case, verify
+  that the underlying payloads are gone and measure space reclaimed in each store. Hiding
+  the transcript while keeping a full copy for replay would defeat the goal.
+- **Decide the trigger separately.** Compare explicit purge with expiry after a Session stops.
+  Decide separately how to retain mailbox entries and other records outside History and the
+  sampler. Closing a Session need not erase its content.
 - **Retention is separate from the link rules.** Deleting an Identity still never removes History,
   but History's own retention rule can.
 - **One owner finishes a delete** that spans services when another is down.
@@ -495,7 +594,7 @@ A candidate split, for review:
   [Delete one Session by ID](#delete-one-session-by-id)
 - Whether deactivated Identities become readable, and to whom.
   [Deactivated records](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
-- How long bulky per-Session data is kept, what deletes it, and what its stub shows afterwards.
+- How long to keep Session data, what triggers a purge and whether to retain a stub.
   [Stubs and bulky data](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
 - Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
   database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
@@ -564,6 +663,12 @@ need that operation? Similarly, readiness can be learned from a reconnecting run
 attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
 The answers inform the API, table layout and owning service.
 
+Use [quiescence](#what-must-stop-before-an-environment-can-go-away) to test proposed object
+boundaries. For each part we could replace or delete independently, ask which work must stop
+and which obligations survive. Could a separate Session host record track responsibility for
+local journals until History acknowledges them, even after the Pod is gone? Compare that with
+tracking the same obligations on the Environment record.
+
 The Sandbox UID still fences Dispatcher placement and is retained in History. The controller seals
 Sessions and deletes workload resources by UID label before removing the Sandbox row; it does not
 rely on Kubernetes garbage collection. [Environments](../environments/README.md#design-notes)
@@ -608,6 +713,7 @@ credentials, runtime attachment and provisioning. Test the split against three c
 - **Execution only.** Compare an [Action box](#could-an-action-box-be-an-execution-only-environment)
   with an Environment where a central Session runs commands while its harness lives elsewhere.
   Who stops new execution, accounts for outstanding commands and reports uncertain outcomes?
+  What evidence lets us skip Session quiescence even if an earlier Runtime hosted a harness?
   What happens to the central Session when it loses this executor?
 - **Hosted a harness.** Which local state must survive compute shutdown? Could the host hand
   off a sealed journal for independent delivery to History? What evidence would allow storage
@@ -1018,6 +1124,35 @@ projections, including rollback images, have retired.
 [Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
+
+**Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
+Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
+`session_dispatcher`. A [claim](../policy_controller/SPEC.md#identity-claims) reserves an
+exact Identity UID against deletion. It neither grants privileges nor makes the claimant
+an owner of the Identity. Multiple claimants can use the same Identity.
+
+- [Environments](../environments/internal/service/management/access.go) creates the Sandbox
+  first to obtain its UID, then registers the claim. The [controller](../environments/internal/controller/identity_claim.go)
+  gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
+- [Dispatcher](../session_dispatcher/dispatcher/session_claims.go) registers before committing
+  a Session and releases on a failed commit. Its [claim query](../session_dispatcher/internal/store/claims.go)
+  tests `environment_deleted_at IS NULL`, not `closed_at`. Closing a Session alone therefore
+  leaves its claim blocking Identity deletion. Both services periodically reconcile claims.
+
+**Open case: only closed Sessions remain.** Suppose the Sandbox has switched Identities
+and nothing else needs the old UID. Compare keeping a blocking claim until the last Session
+is purged, retaining a nonblocking record of the former claim by UID, and keeping just the
+UID on the Session. Could a [deactivated Identity](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
+remain readable for attribution while it cannot authenticate, receive grants or authorize
+work? Decide what a reopen would require and how to prevent a same-name replacement from
+inheriting the old relationship.
+
+**Placement and coordination.** Compare combining deployments, sharing a database across
+services, and moving just the binding and Identity under one transactional owner. Combining
+deployments alone does not make two database writes atomic. A foreign key alone cannot
+prevent setting `deleted_at` on a referenced row. For each option, show how a concurrent
+bind and deactivation are ordered. If the records stay separate, compare refusing deletion
+while claims exist with accepting deletion, fencing new binds and waiting on finalizers.
 
 If deletion blocks, put the authoritative facts that block it within reach of one transaction
 where practical. For a Session that might be its Identity UID and whether the Session is open.
