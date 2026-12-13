@@ -96,7 +96,9 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
     | some .set, .host target, iterable :: _ =>
       if target == name then constructPrimitiveSet iterable else other
     | some .map, .host target, iterable :: _ =>
-      if target == name then constructPrimitiveMap iterable else other
+      if target == name then constructMap iterable else other
+    | some .weakSet, .host target, iterable :: _ =>
+      if target == name then constructWeakSet iterable else other
     | some .weakMap, .host target, iterable :: _ =>
       if target == name then constructEmptyWeakMap iterable else other
     | _, _, _ => other
