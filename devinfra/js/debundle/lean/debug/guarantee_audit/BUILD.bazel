@@ -95,3 +95,10 @@ js_test(
     },
     tags = ["manual"],
 )
+
+js_test(
+    name = "startup_separation_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "startup_separation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
