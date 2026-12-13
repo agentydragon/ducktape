@@ -1,14 +1,14 @@
 """Home gateway dashboard."""
 
-from grafana_foundation_sdk.models import common, dashboard, logs, loki, statetimeline
+from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
-from cluster.cdk8s.monitoring.dashboards.foundation import (
+from cluster.cdk8s.monitoring.dashboards.foundation import loki_datasource, mimir, mimir_query
+from cluster.cdk8s.monitoring.dashboards.home_network import (
     gateway_error_queries,
-    loki_datasource,
-    mimir,
-    mimir_query,
-    stat_options,
+    link_timeline,
+    stat_panel,
     up_down_fields,
+    uptime_fields,
 )
 
 
@@ -23,35 +23,26 @@ def build_dashboard() -> dashboard.Dashboard:
         refresh="1m",
         schema_version=41,
         panels=[
-            dashboard.Panel(
-                type_val="stat",
-                id_val=1,
-                targets=[mimir_query("att_gateway_wan_up", legend="").build()],
-                title="WAN",
-                datasource=mimir(),
+            stat_panel(
+                1,
+                "WAN",
+                mimir_query("att_gateway_wan_up", legend=""),
                 grid_pos=dashboard.GridPos(h=4, w=4),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=2,
-                targets=[mimir_query("att_gateway_optical_up", legend="").build()],
-                title="Fiber link",
-                datasource=mimir(),
+            stat_panel(
+                2,
+                "Fiber link",
+                mimir_query("att_gateway_optical_up", legend=""),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=4),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=3,
-                targets=[mimir_query("att_gateway_pon_state", legend="").build()],
-                title="ONU state",
+            stat_panel(
+                3,
+                "ONU state",
+                mimir_query("att_gateway_pon_state", legend=""),
                 description="ITU-T G.984/G.9807 ONU state; only O5 (Operation) carries traffic.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=8),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=dashboard.FieldConfigSource(
                     defaults=dashboard.FieldConfig(
                         mappings=[
@@ -70,32 +61,20 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                 ),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=4,
-                targets=[mimir_query("att_gateway_uptime_seconds", legend="").build()],
-                title="Uptime",
-                datasource=mimir(),
+            stat_panel(
+                4,
+                "Uptime",
+                mimir_query("att_gateway_uptime_seconds", legend=""),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=12),
-                options=stat_options(),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(
-                        unit="s",
-                        thresholds=dashboard.ThresholdsConfig(
-                            steps=[dashboard.Threshold(color="orange"), dashboard.Threshold(value=3600, color="green")]
-                        ),
-                    )
-                ),
+                color_mode=common.BigValueColorMode.VALUE,
+                field_config=uptime_fields(),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=5,
-                targets=[mimir_query("att_gateway_optical_rx_power_dbm", legend="").build()],
-                title="Fiber Rx power",
+            stat_panel(
+                5,
+                "Fiber Rx power",
+                mimir_query("att_gateway_optical_rx_power_dbm", legend=""),
                 description="Gateway warns below -28.5 dBm and alarms below -30 dBm.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=16),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=dashboard.FieldConfigSource(
                     defaults=dashboard.FieldConfig(
                         unit="dBm",
@@ -110,42 +89,25 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                 ),
             ),
-            dashboard.Panel(
-                type_val="stat",
-                id_val=6,
-                targets=[mimir_query("min(att_gateway_scrape_success)", legend="").build()],
-                title="Gateway reachable",
+            stat_panel(
+                6,
+                "Gateway reachable",
+                mimir_query("min(att_gateway_scrape_success)", legend=""),
                 description="Every status page fetched and parsed on the exporter's last poll.",
-                datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=4, w=4, x=20),
-                options=stat_options(common.BigValueColorMode.BACKGROUND),
                 field_config=up_down_fields(),
             ),
-            dashboard.Panel(
-                type_val="state-timeline",
-                id_val=7,
-                targets=[
-                    mimir_query(expr, legend=legend, ref_id=chr(ord("A") + index)).build()
-                    for index, (expr, legend) in enumerate(
-                        (
-                            ("att_gateway_wan_up", "WAN"),
-                            ("att_gateway_optical_up", "Fiber"),
-                            ("att_gateway_pon_state == bool 5", "ONU O5"),
-                            ("min(att_gateway_scrape_success)", "Gateway reachable"),
-                        )
-                    )
-                ],
-                title="Link state",
-                description="Gaps mean no data reached Mimir for that time.",
-                datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=6, w=24, y=4),
-                options=statetimeline.Options(
-                    per_page=None,
-                    show_value=common.VisibilityMode.NEVER,
-                    row_height=0.8,
-                    tooltip=common.VizTooltipOptions(sort=common.SortOrder.NONE),
+            link_timeline(
+                7,
+                "Link state",
+                (
+                    ("att_gateway_wan_up", "WAN"),
+                    ("att_gateway_optical_up", "Fiber"),
+                    ("att_gateway_pon_state == bool 5", "ONU O5"),
+                    ("min(att_gateway_scrape_success)", "Gateway reachable"),
                 ),
-                field_config=up_down_fields(timeline=True),
+                description="Gaps mean no data reached Mimir for that time.",
+                grid_pos=dashboard.GridPos(h=6, w=24, y=4),
             ),
             dashboard.Panel(
                 type_val="timeseries",
