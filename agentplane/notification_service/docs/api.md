@@ -153,7 +153,9 @@ Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting c
 same deadline as reading and storing the delivery. Acceptance means
 the delivery is durably stored, not that it matched a subscription, reached a runner or was
 acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
-PR activity. Upstream signatures and installation tokens are never returned to agents.
+PR activity. With asynchronous receipt processing, subscription scheduling and matching
+can follow the response. An accepted installation change already invalidates cached grants.
+Upstream signatures and installation tokens are never returned to agents.
 
 An ordinary issue can be followed with `subject={"issue":{"number":123}}`. Its defaults
 are all `issues` lifecycle actions and ordinary `issue_comment` events; explicit action filters

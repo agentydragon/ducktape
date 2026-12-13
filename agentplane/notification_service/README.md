@@ -275,6 +275,25 @@ up to `webhook_queue_wait_ms` (500) before a body read. The wait counts against 
 (10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
 Older configuration files omit the queue and keep immediate rejection.
 
+Roll out migration 40 and the receipt worker to **every replica** before enabling
+`github.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
+and `github.wake_mode` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+
+HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
+latency with `github.apply_receipt` and check pending work in the Notifications database.
+
+```sql
+SELECT count(*) AS pending, min(w.delivery_position) AS oldest_position,
+       now() - min(d.received_at) AS oldest_age
+FROM github_delivery_work w JOIN github_delivery d ON d.position = w.delivery_position;
+```
+
+If the oldest position stops advancing, look for `GitHub receipt processing failed`.
+A persistent failure blocks later receipts. Fix the cause and let the worker retry.
+Redelivering a pending ID only confirms the duplicate. To roll back, first disable
+`async_receipts` on every replica and verify the queue drains before reverting to a
+binary without a worker. Leave the additive migration in place.
+
 Compare `agentplane_notifications_github_webhook_attempts_total` with `accepted_total` (outcomes
 `new`, `duplicate`, `ping`) and `failures_total` under the same prefix. The `active` and `waiting`
 series show occupancy. `ingress_busy` means queue overflow, `admission_timeout` means time ran out

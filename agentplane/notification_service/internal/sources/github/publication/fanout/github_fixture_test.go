@@ -147,7 +147,7 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 	digest := sha256.Sum256(id[:])
 	ingest := githubstate.Ingest{
 		AppID: g.app, DeliveryID: id, InstallationID: g.installation,
-		Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName},
+		Projection: githubstate.Projection{Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName}},
 		Event:      event, Digest: digest[:], Payload: json.RawMessage(fmt.Sprintf(`{"delivery": %q}`, id)),
 	}
 	for _, option := range options {
@@ -158,7 +158,7 @@ func (g githubFixture) delivery(event string, options ...deliveryOption) githubs
 
 func (g githubFixture) ingest(t *testing.T, ingest githubstate.Ingest) bool {
 	t.Helper()
-	created, err := g.coordinator.Ingest(t.Context(), ingest)
+	created, err := g.coordinator.Receive(t.Context(), ingest, false)
 	if err != nil {
 		t.Fatal(err)
 	}

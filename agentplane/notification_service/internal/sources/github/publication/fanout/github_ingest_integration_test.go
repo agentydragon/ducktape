@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 
@@ -92,7 +94,7 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	changed := first
 	digest := sha256.Sum256([]byte("other content"))
 	changed.Digest = digest[:]
-	if _, err := g.coordinator.Ingest(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
+	if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
 		t.Errorf("error = %v, want githubstate.ErrDeliveryReused", err)
 	}
 	if got := g.deliveries(t); got != 1 {
@@ -345,7 +347,10 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			g.deliver(t, "check_run", withAction("completed"), atCommit(commitA))
 			requireEqual(t, g.invalidationState(t, sub.Subject), before)
 
-			g.deliver(t, event, withAction("removed"))
+			d := g.delivery(event, withAction("removed"))
+			if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+				t.Fatalf("receive installation = %v, %v", created, err)
+			}
 			after := g.invalidationState(t, sub.Subject)
 			if after.installation != before.installation+1 || after.access != before.access+1 || after.subject != before.subject+1 {
 				t.Errorf("generations after = %+v, want each moved on from %+v", after, before)
@@ -356,6 +361,10 @@ func TestInstallationEventsInvalidateWhatWasLearnedUnderTheInstallation(t *testi
 			if _, err := g.state.Fence(t.Context(), g.access()); err == nil {
 				t.Error("a fence was taken on an invalidated grant")
 			}
+			if applied, err := g.coordinator.applyNext(t.Context()); err != nil || !applied {
+				t.Fatalf("apply installation = %v, %v", applied, err)
+			}
+			requireEqual(t, g.invalidationState(t, sub.Subject), after)
 		})
 	}
 }
@@ -489,13 +498,13 @@ func TestIngestWakesWorkersOnlyForADeliveryItStores(t *testing.T) {
 	check("a refused delivery", false, func() {
 		changed := delivery
 		changed.Digest = []byte("other")
-		if _, err := g.coordinator.Ingest(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
+		if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
 			t.Error(err)
 		}
 	})
 }
 
-func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
+func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	before := g.wakeState(t, sub)
@@ -514,16 +523,43 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 		}
 	})
 
-	created, err := g.coordinator.Ingest(t.Context(), g.delivery("issues", onIssue(7)))
-	if err == nil || created {
-		t.Fatalf("ingesting with a failing wake publication = %v, %v, want an error and no committed delivery", created, err)
+	d := g.delivery("issues", onIssue(7))
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+		t.Fatalf("receive = %v, %v", created, err)
 	}
-	if got := g.deliveries(t); got != 0 {
-		t.Errorf("%d GitHub deliveries committed, want the publication failure to roll it back", got)
+	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
+		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
+	}
+	_, position := g.storedDelivery(t, g.app, d.DeliveryID)
+	if len(g.links(t, position)) != 0 {
+		t.Fatal("failed publication left matchable links")
 	}
 	after := g.wakeState(t, sub)
 	if after.generation != before.generation || !after.nextAttempt.Equal(before.nextAttempt) {
 		t.Errorf("wake state after publication failure = %+v, want original %+v", after, before)
+	}
+	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
+	restarted := New(g.db, g.runner, g.Store, g.mailbox, g.coordinator.publication)
+	// A new worker must discover the rollback even though it missed the notification.
+	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- restarted.RunReceipts(ctx, nil) }()
+	select {
+	case <-signals[wakeup.WorkChannel]:
+	case <-time.After(awaitBound):
+		t.Fatal("restarted worker never published pending receipt")
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(g.links(t, position)) != 1 || g.wakeState(t, sub).generation != before.generation+1 {
+		t.Fatal("retry did not publish the receipt once")
+	}
+	if created, err := restarted.Receive(t.Context(), d, true); err != nil || created {
+		t.Fatalf("redelivery after retry = %v, %v", created, err)
 	}
 }
 
@@ -621,7 +657,7 @@ func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
 			digest[0] ^= 1
 			changed := ingest
 			changed.Digest = digest
-			if _, err := g.coordinator.Ingest(t.Context(), changed); !errors.Is(err, githubstate.ErrDeliveryReused) {
+			if _, err := g.coordinator.Receive(t.Context(), changed, false); !errors.Is(err, githubstate.ErrDeliveryReused) {
 				t.Errorf("error = %v, want githubstate.ErrDeliveryReused", err)
 			}
 		})
@@ -691,5 +727,49 @@ func TestGitHubRetentionBoundsEachDeletionBatch(t *testing.T) {
 	}
 	if got := g.deliveries(t); got != 1 {
 		t.Fatalf("retained %d receipts, want recent seed", got)
+	}
+}
+
+func TestPendingReceiptsKeepCreationBoundaryAndOrderAcrossRoll(t *testing.T) {
+	g := newGitHubFixture(t)
+	source := g.source(githubmodel.CommitSubject{SHA: commitA})
+	first := g.follow(t, source, "first")
+	g.addRevisions(t, first.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	receive := func(label string, async bool) {
+		t.Helper()
+		d := g.delivery("check_run", withAction("completed"), atCommit(commitA), labelled(label))
+		if created, err := g.coordinator.Receive(t.Context(), d, async); err != nil || !created {
+			t.Fatalf("receive = %v, %v", created, err)
+		}
+	}
+	receive("early", true)
+	late := g.follow(t, source, "late")
+	receive("late", false)
+	cutoff := time.Now().Add(time.Hour)
+	if err := g.coordinator.CleanupPayloads(t.Context(), cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if g.deliveries(t) != 2 {
+		t.Fatal("cleanup deleted pending work")
+	}
+	g.reconcileAll(t, first, late)
+	g.requireDelivered(t)
+	for _, want := range []string{"early", "late"} {
+		if ok, err := g.coordinator.applyNext(t.Context()); err != nil || !ok {
+			t.Fatalf("apply = %v, %v", ok, err)
+		}
+		g.reconcileAll(t, first, late)
+		if want == "early" {
+			g.requireDelivered(t, "early")
+			requireEqual(t, g.mailboxEntries(t)[0].SubscriptionIDs, []string{first.ID.String()})
+		} else {
+			g.requireDelivered(t, "early", "late")
+		}
+	}
+	if ok, err := g.coordinator.applyNext(t.Context()); err != nil || ok {
+		t.Fatalf("drained = %v, %v", ok, err)
 	}
 }

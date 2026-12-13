@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
@@ -47,7 +48,7 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 			}
 			want := githubstate.Ingest{
 				AppID: vector.Ingest.AppID, DeliveryID: vector.DeliveryID, InstallationID: vector.Ingest.InstallationID,
-				Event: vector.Event, Digest: digest, Action: vector.Ingest.Action, HeadSHA: vector.Ingest.HeadSHA,
+				Event: vector.Event, Digest: digest, Action: vector.Ingest.Action, Projection: githubstate.Projection{HeadSHA: vector.Ingest.HeadSHA},
 			}
 			want.Fact, err = facts.Project(vector.Event, []byte(vector.Raw))
 			if err != nil {
@@ -179,6 +180,12 @@ func TestMalformedCompleteCIWebhookFactsAreRejected(t *testing.T) {
 			event: string(githubmodel.EventCheckRun),
 			raw: `{"action":"completed","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},` +
 				`"check_run":{"id":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"build","status":"unknown"}}`,
+		},
+		{
+			name:  "check name exceeds storage bound",
+			event: string(githubmodel.EventCheckRun),
+			raw: `{"action":"created","installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},` +
+				`"check_run":{"id":42,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"` + strings.Repeat("x", 513) + `","status":"queued"}}`,
 		},
 		{
 			name:  "status has invalid state",
