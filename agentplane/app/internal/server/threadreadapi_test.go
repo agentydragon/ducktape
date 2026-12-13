@@ -28,7 +28,10 @@ import (
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
 	threadhttp.DraftStore
-	rows []threads.Thread
+	rows  []threads.Thread
+	limit int
+	after *threads.PageCursor
+	next  *threads.PageCursor
 }
 
 func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threads.Thread, error) {
@@ -42,19 +45,8 @@ func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threa
 }
 
 func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor) (threads.Page, error) {
-	page := threads.Page{Threads: make([]threads.Thread, 0, limit)}
-	for _, row := range f.rows {
-		if after != nil && !(row.CreatedAt.Before(after.CreatedAt) || (row.CreatedAt.Equal(after.CreatedAt) && row.ID.String() < after.ID.String())) {
-			continue
-		}
-		if len(page.Threads) == limit {
-			last := page.Threads[len(page.Threads)-1]
-			page.Next = &threads.PageCursor{CreatedAt: last.CreatedAt, ID: last.ID}
-			break
-		}
-		page.Threads = append(page.Threads, row)
-	}
-	return page, nil
+	f.limit, f.after = limit, after
+	return threads.Page{Threads: f.rows, Next: f.next}, nil
 }
 
 func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.Thread, error) {
@@ -89,16 +81,14 @@ func threadReadSession(id uuid.UUID) *dispatcherpb.Session {
 func TestThreadMetadataPageToken(t *testing.T) {
 	// An App replica can serve the next page after a rollout.
 	const previous = `{"listing":{},"created_at":"2026-01-01T00:00:00Z","id":"00000000-0000-0000-0000-000000000002"}`
-	id := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: &threadReadStoreFake{rows: []threads.Thread{
-		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), CreatedAt: created},
-		{ID: id, CreatedAt: created},
-	}}})
+	cursor := threads.PageCursor{ID: uuid.UUID{15: 2}, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	store := &threadReadStoreFake{}
+	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
 	for _, encoding := range []*base64.Encoding{base64.URLEncoding, base64.RawURLEncoding} {
-		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: encoding.EncodeToString([]byte(previous))})
-		if err != nil || len(page.Threads) != 1 || page.Threads[0].ThreadId != id.String() {
-			t.Fatalf("resume from previous replica: page %v, err %v", page, err)
+		store.after = nil
+		_, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: encoding.EncodeToString([]byte(previous))})
+		if err != nil || store.after == nil || *store.after != cursor {
+			t.Fatalf("resume from previous replica: cursor %v, err %v", store.after, err)
 		}
 	}
 	for _, invalid := range []string{
@@ -115,34 +105,25 @@ func TestThreadMetadataPageToken(t *testing.T) {
 }
 
 func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
-	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
-	store := &threadReadStoreFake{rows: []threads.Thread{
-		{ID: ids[0], CreatedAt: time.Unix(3, 0)},
-		{ID: ids[1], CreatedAt: time.Unix(2, 0), Name: proto.String("test-title")},
-		{ID: ids[2], CreatedAt: time.Unix(1, 0)},
-	}}
+	row := threads.Thread{ID: uuid.New(), CreatedAt: time.Unix(2, 0).UTC(), Name: proto.String("test-title")}
+	cursor := threads.PageCursor{ID: row.ID, CreatedAt: row.CreatedAt}
+	store := &threadReadStoreFake{rows: []threads.Thread{row}, next: &cursor}
 	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	token := ""
-	for index, id := range ids {
-		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: 1, PageToken: token})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(page.Threads) != 1 || page.Threads[0].GetThreadId() != id.String() {
-			t.Fatalf("page %d = %v", index, page)
-		}
-		if (page.NextPageToken != "") != (index < len(ids)-1) {
-			t.Fatalf("page %d token = %q", index, page.NextPageToken)
-		}
-
-		token = page.NextPageToken
-	}
 	page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || store.limit != 50 || store.after != nil {
+		t.Fatalf("default request: limit %d, cursor %v, err %v", store.limit, store.after, err)
 	}
-	if len(page.Threads) != 3 || page.Threads[1].GetThreadId() != ids[1].String() || page.Threads[1].GetName() != "test-title" {
-		t.Fatalf("default page = %v", page)
+	if len(page.Threads) != 1 || page.Threads[0].ThreadId != row.ID.String() || page.Threads[0].GetName() != *row.Name || page.NextPageToken == "" {
+		t.Fatalf("default page: %v", page)
+	}
+	store.rows, store.next = nil, nil
+	last, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: threads.MaxPage, PageToken: page.NextPageToken})
+	if err != nil || store.limit != threads.MaxPage || store.after == nil || *store.after != cursor || last.NextPageToken != "" {
+		t.Fatalf("last page %v, limit %d, cursor %v, err %v", last, store.limit, store.after, err)
+	}
+	_, err = handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: threads.MaxPage + 1})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("oversized page: %v", err)
 	}
 }
 
