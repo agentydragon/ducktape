@@ -1,7 +1,6 @@
 """CLI entry point for gmail-archiver."""
 
 import asyncio
-import base64
 import re
 from datetime import UTC, datetime
 from email.parser import BytesParser
@@ -146,11 +145,8 @@ def download_matching(
     console.print(f"Found {len(all_message_ids)} matching emails.\n")
 
     if output_dir.exists():
-        existing_files = list(output_dir.glob("*.eml"))
-        existing_ids = {f.stem for f in existing_files}
-        search_result_ids = set(all_message_ids)
-
-        orphaned_ids = existing_ids - search_result_ids
+        existing_ids = {f.stem for f in output_dir.glob("*.eml")}
+        orphaned_ids = existing_ids.difference(all_message_ids)
 
         if orphaned_ids:
             console.print(f"[yellow]Found {len(orphaned_ids)} downloaded emails no longer in search results:[/yellow]")
@@ -194,10 +190,9 @@ def download_matching(
     if suffix := format_truncation_suffix(len(all_message_ids), sample_size, "emails"):
         console.print(suffix + "\n")
 
-    existing_preview = {f.stem for f in output_dir.glob("*.eml")} if output_dir.exists() else set()
-    to_download_count = len([msg_id for msg_id in all_message_ids if msg_id not in existing_preview])
-
     if not yes:
+        existing_preview = {f.stem for f in output_dir.glob("*.eml")}
+        to_download_count = sum(msg_id not in existing_preview for msg_id in all_message_ids)
         if to_download_count < len(all_message_ids):
             confirm = typer.confirm(
                 f"\nDownload {to_download_count} new emails to {output_dir}? ({len(all_message_ids) - to_download_count} already exist)"
@@ -223,8 +218,8 @@ def download_matching(
 
     console.print(f"\n[bold]Downloading {len(to_download)} emails to {output_dir}...[/bold]\n")
 
-    all_successful = []
-    all_failed = []
+    downloaded = failed = 0
+    failure_sample: list[tuple[str, str]] = []
 
     with Progress(
         SpinnerColumn(),
@@ -236,12 +231,10 @@ def download_matching(
         task = progress.add_task("Downloading emails...", total=len(to_download))
 
         for batch_ids in batched(to_download, batch_size, strict=False):
-            raw_messages, errors = client.get_messages_raw_batch(
-                list(batch_ids), batch_size=batch_size, retry_failures=True
-            )
-
-            all_successful.extend(raw_messages)
-            all_failed.extend(errors)
+            raw_messages, errors = client.get_messages_raw_batch(list(batch_ids), batch_size=batch_size)
+            downloaded += len(raw_messages)
+            failed += len(errors)
+            failure_sample.extend(errors[: 10 - len(failure_sample)])
 
             for message_id, raw_bytes in raw_messages:
                 output_file = output_dir / f"{message_id}.eml"
@@ -250,13 +243,13 @@ def download_matching(
 
             progress.update(task, advance=len(errors))
 
-    console.print(f"\n[bold green]✓[/bold green] Downloaded {len(all_successful)} emails to {output_dir}")
+    console.print(f"\n[bold green]✓[/bold green] Downloaded {downloaded} emails to {output_dir}")
 
-    if all_failed:
-        console.print(f"\n[bold red]✗[/bold red] Failed to download {len(all_failed)} emails:")
-        for msg_id, error in all_failed[:10]:  # Show first 10
+    if failed:
+        console.print(f"\n[bold red]✗[/bold red] Failed to download {failed} emails:")
+        for msg_id, error in failure_sample:
             console.print(f"  - {msg_id}: {error[:80]}")
-        if suffix := format_truncation_suffix(len(all_failed), 10, "failures"):
+        if suffix := format_truncation_suffix(failed, len(failure_sample), "failures"):
             console.print(suffix)
 
 
@@ -308,7 +301,7 @@ def download_email(
     console.print(f"Downloading message {message_id}...")
 
     try:
-        msg = client.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+        raw_bytes = client.get_raw_message(message_id)
     except HttpError as e:
         if e.resp.status == 404:
             console.print("Message not found, trying as thread ID...")
@@ -323,7 +316,7 @@ def download_email(
                 message_id = messages[0]["id"]
                 console.print(f"Found thread with {len(messages)} message(s), downloading first: {message_id}")
 
-                msg = client.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+                raw_bytes = client.get_raw_message(message_id)
             except HttpError as thread_error:
                 print_error(console, f"Failed to fetch as message or thread: {thread_error}")
                 raise typer.Exit(code=1)
@@ -333,7 +326,6 @@ def download_email(
 
     output = output or Path(f"{message_id}.eml")
 
-    raw_bytes = base64.urlsafe_b64decode(msg["raw"])
     parsed = BytesParser(policy=default).parsebytes(raw_bytes)
 
     output.write_bytes(raw_bytes)

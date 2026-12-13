@@ -1,6 +1,7 @@
 """Gmail CLI behavior with a synthetic mailbox."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
@@ -77,6 +78,32 @@ def test_autoclean_resolves_all_labels_before_modifying_messages(
         call(["eob"], add_label_ids=["L1"], remove_label_ids=["INBOX"]),
         call(["duplicate"], add_label_ids=["L2"], remove_label_ids=["INBOX"]),
     ]
+
+
+def test_download_matching_skips_existing_files_and_reports_failures_across_batches(
+    client: Mock, tmp_path: Path
+) -> None:
+    (tmp_path / "saved.eml").write_bytes(b"existing")
+    client.list_messages_by_query.return_value = ["saved", "a", *(f"bad{i:02}" for i in range(12)), "b"]
+    client.get_messages_metadata_batch.return_value = ([], [])
+
+    def download(ids: list[str], *, batch_size: int) -> tuple[list[tuple[str, bytes]], list[tuple[str, str]]]:
+        assert len(ids) <= batch_size
+        return (
+            [(mid, mid.encode()) for mid in ids if not mid.startswith("bad")],
+            [(mid, "unavailable") for mid in ids if mid.startswith("bad")],
+        )
+
+    client.get_messages_raw_batch.side_effect = download
+    result = CliRunner().invoke(main.app, ["download-matching", "in:inbox", "-o", str(tmp_path), "-b", "7", "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert {f.stem: f.read_bytes() for f in tmp_path.glob("*.eml")} == {"saved": b"existing", "a": b"a", "b": b"b"}
+    assert "Downloaded 2 emails" in result.output
+    assert "Failed to download 12 emails" in result.output
+    assert "bad09" in result.output
+    assert "bad10" not in result.output
+    assert "... and 2 more failures" in result.output
 
 
 if __name__ == "__main__":

@@ -188,6 +188,10 @@ class GmailClient:
             [(msg_id, attempt.errors[msg_id][1]) for msg_id in message_ids if msg_id in attempt.errors],
         )
 
+    def get_raw_message(self, message_id: str) -> bytes:
+        msg = self.service.users().messages().get(userId="me", id=message_id, format="raw").execute()
+        return base64.urlsafe_b64decode(msg["raw"])
+
     def get_messages_raw_batch(
         self, message_ids: list[str], batch_size: int, *, retry_failures: bool = True
     ) -> tuple[list[tuple[str, bytes]], list[tuple[str, str]]]:
@@ -213,9 +217,7 @@ class GmailClient:
                 if msg_id not in attempt.individual_retry_ids:
                     continue
                 try:
-                    msg = self.service.users().messages().get(userId="me", id=msg_id, format="raw").execute()
-                    raw_bytes = base64.urlsafe_b64decode(msg["raw"])
-                    attempt.results[msg_id] = raw_bytes
+                    attempt.results[msg_id] = self.get_raw_message(msg_id)
                     attempt.errors.pop(msg_id, None)
                 except Exception as e:
                     error_msg = f"Retry failed: {e!s}"
