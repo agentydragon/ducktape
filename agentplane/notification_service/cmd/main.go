@@ -102,7 +102,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
-	poolMetrics, err := registerDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/notification_service/database"), "agentplane_notifications", db.Stats)
 	if err != nil {
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
