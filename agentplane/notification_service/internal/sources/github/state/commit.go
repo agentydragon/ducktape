@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
 
@@ -136,12 +137,28 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		return false, err
 	}
 	var skip string
+	args := []any{appID, installationID, repositoryID, sha, string(event), entityKey, string(payload)}
 	switch event {
 	case githubmodel.EventCheckRun:
-		skip = checkRunState("payload") + " = " + checkRunState("$7::jsonb")
+		checkRun, ok := fact.(githubCheckRunEventPayload)
+		if !ok {
+			return false, errors.New("check-run fact has an invalid payload type")
+		}
+		checkAppID := sql.NullInt64{Int64: checkRun.AppID, Valid: checkRun.AppID != 0}
+		skip = `provider_id = $8
+			AND check_app_id IS NOT DISTINCT FROM $9
+			AND check_name IS NOT DISTINCT FROM $10
+			AND check_status IS NOT DISTINCT FROM $11
+			AND check_conclusion IS NOT DISTINCT FROM $12`
+		args = append(args, checkRun.ID, checkAppID, checkRun.Name, string(checkRun.Status), checkRun.Conclusion)
 	case githubmodel.EventStatus:
 		// Status IDs increase within a context. Even an identical outcome with a newer ID is a transition.
-		skip = `(payload->>'id')::bigint >= ($7::jsonb->>'id')::bigint`
+		status, ok := fact.(githubCommitStatusEventPayload)
+		if !ok {
+			return false, errors.New("commit-status fact has an invalid payload type")
+		}
+		skip = `provider_id >= $8`
+		args = append(args, status.ID)
 	default:
 		panic("unexpected GitHub commit fact event: " + string(event))
 	}
@@ -160,21 +177,12 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 		SELECT app_id, installation_id, repository_id, head_sha, event, $6::varchar, sequence, payload FROM appended
 		ON CONFLICT (app_id, installation_id, repository_id, head_sha, event, entity_key) DO UPDATE SET
 			last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload`,
-		appID, installationID, repositoryID, sha, string(event), entityKey, string(payload))
+		args...)
 	if err != nil {
 		return false, err
 	}
 	count, err := result.RowsAffected()
 	return count != 0, err
-}
-
-// Check runs can change state without changing ID. Ignore URLs and timestamps,
-// and accept the legacy checkAppId field in stored observations.
-func checkRunState(payload string) string {
-	return `jsonb_build_array(
-		` + payload + `->'repositoryId', ` + payload + `->'headSha', ` + payload + `->'id',
-		COALESCE(` + payload + `->'appId', ` + payload + `->'checkAppId'),
-		` + payload + `->'name', ` + payload + `->'status', ` + payload + `->'conclusion')`
 }
 
 func ensureGitHubCommitRefresh(ctx context.Context, tx transaction.Tx, key CommitRefreshKey) error {

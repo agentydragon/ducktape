@@ -70,17 +70,19 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 	if selected == "" {
 		return nil
 	}
+	// Commit-status context is already the entity_key. Checks use their typed App and name,
+	// falling back to entity_key when the provider omitted an App ID.
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_commit_subscription_snapshot
 		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
 		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload
 		FROM (
 			SELECT c.*, row_number() OVER (
 				PARTITION BY c.installation_id, c.repository_id, c.event,
-					CASE WHEN c.event = 'check_run' THEN COALESCE(c.payload->>'appId', c.payload->>'checkAppId') END,
-					CASE WHEN c.event = 'check_run' THEN c.payload->>'name' END,
-					CASE WHEN c.event = 'status' OR COALESCE(c.payload->>'appId', c.payload->>'checkAppId') IS NULL
+					CASE WHEN c.event = 'check_run' THEN c.check_app_id END,
+					CASE WHEN c.event = 'check_run' THEN c.check_name END,
+					CASE WHEN c.event = 'status' OR c.check_app_id IS NULL
 						THEN c.entity_key END
-				ORDER BY (c.payload->>'id')::bigint DESC
+				ORDER BY c.provider_id DESC
 			) AS attempt
 			FROM github_commit_current c
 			JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $5 AND p.head_sha = c.head_sha

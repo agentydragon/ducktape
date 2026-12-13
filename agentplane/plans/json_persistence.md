@@ -8,8 +8,8 @@ removes seven and migration 45 removes two. These merges update source code and 
 migrations; source status and deployment status are tracked separately below and in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
 This count covers persisted columns, not temporary JSONB expressions.
-The next persisted-data work is in GitHub notifications. Keep the App's pending login attempts
-together.
+The typed GitHub fields below leave all nine Notification payloads available for replay.
+Keep the App’s pending login attempts together.
 
 ## 1. Dispatcher — typed service attribution
 
@@ -39,12 +39,11 @@ repair or unbind against staging.
 
 ## 3. GitHub notifications — move comparisons and filters out of payloads (9)
 
-- [ ] **Commit observations.** Extract provider ID and check app ID (bigint), check name,
-      status and conclusion or commit status context and state, plus observed time
-      (timestamptz) from `github_commit_current.payload`. Reuse the existing head SHA and
-      entity key. Project check status on `github_commit_event` for completed-only filters.
-      Test legacy key aliases, missing app ID fallback, rerun selection, retention cutoff and
-      equivalent REST/webhook observations with different timestamps or URLs.
+- [x] **Commit observations in source.** [Migration 41](../notification_service/migrations/notifications/00041_github_commit_observations.sql)
+      projects provider ID, check App ID, name, status, conclusion, commit state and observation
+      time on current rows. Status context already lives in `entity_key`. Events carry check
+      status for completed-only filters. Triggers project payload-only writes before the
+      resumable 500-row backfill. Verify rerun selection, retention and delivery on rollout.
 - [ ] **PR observations.** Extract state, action, head SHA and base ref for lifecycle rows
       and reviewer ID, review state and commit SHA for reviews from `github_pr_state_current.payload`.
       Reuse entity ID. Project action on `github_pr_state_event` for filters. Verify close,

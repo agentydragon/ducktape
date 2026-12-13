@@ -1237,7 +1237,7 @@ flowchart LR
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
     CENTRAL_SAMPLER_BACKGROUND_REPLAY -->|per route| CENTRAL_SAMPLER_BACKGROUND_ROLLOUT
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Unscheduled: type GitHub observation comparisons and filters]
+    AGENT_JSON_PERSISTENCE[Roll out typed GitHub observation comparisons and filters]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1457,8 +1457,8 @@ ordered replay and rejection of stale writers.
 The [Dispatcher and MCP Edge checks](json_persistence.md) confirmed the typed storage cutovers
 on staging. Nine persisted JSONB columns remain in Notifications and one in App.
 
-- Move commit check and status comparisons and completed-only filters to typed columns.
-  Compare reruns, missing app IDs and equivalent REST and webhook observations.
+- Verify migration 41 on staging. Compare typed commit state with the retained payloads,
+  check reruns and completed-only subscriptions, and confirm old writers still project updates.
 - Move PR lifecycle and review comparisons and action filters to typed columns. Cover
   reopen, dismissal and stale reviews. Ignore edits that only change display text.
 
