@@ -46,18 +46,24 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
   have accepted := GraphState.applyKeepGoing_accepted run
   have installed := GraphState.applyAll_installation initialized accepted
   have baselines := GraphState.applyKeepGoing_baselines run
-  have publicExports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    have public := next.preservesPublicExports
-    rw [baselines.2.1, baselines.1] at public
-    exact public
-  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed :=
-    by
-      have exactHolds := exactRun ▸ next.layout.holds
-      rw [baselines.1, baselines.2.2] at exactHolds
-      exact exactHolds
-  obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admitted source trace
+  have promiseBaseline : next.promises = ps :=
+    baselines.2.2.trans (GraphState.init_promises_eq_input initialized)
+  have admittedNext : HostPromise.Worlds next.promises w := by
+    rw [promiseBaseline]
+    exact admitted
+  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed := by
+    have exactHolds := exactRun ▸ next.layout.holds
+    exact baselines.1 ▸ exactHolds
+  obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
+  have sourceEquation : link next.installed (initialState w next.installed.regions display) =
+      .ok source.linked source.ready := by
+    simpa only [baselines.1] using source.equation
+  let sourceNext : CheckedLink next.installed w display := ⟨source.linked, source.ready, sourceEquation⟩
+  have originalMemberNext : original ∈ next.before.modules := by
+    rw [baselines.2.1]
+    exact originalMember
   obtain ⟨published, targetResolved, sameCells⟩ :=
-    publicExports source target original originalMember cells resolved
+    next.preservesPublicExports sourceNext target original originalMemberNext cells resolved
   refine ⟨installed, ?_⟩
   refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member, targetTrace, ?_, rfl⟩
   cases ending with
@@ -66,7 +72,7 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     exact traceProgram_normal target done
   | error _ =>
     obtain ⟨_, _, failed⟩ := trace
-    exact (certifiedThrow runs admitted source failed).1
+    exact (certifiedThrow runs admittedNext source failed).1
 
 end EsmSplit.Approaches.Operations
 

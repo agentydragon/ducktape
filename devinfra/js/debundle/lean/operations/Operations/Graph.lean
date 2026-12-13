@@ -749,6 +749,13 @@ private theorem GraphState.init_installed {ps entry input state}
   cases initialized
   exact ⟨⟨‹LinkedInput.installTemplates _ _ = .ok _›, ‹PLift _›.down⟩, rfl, rfl⟩
 
+theorem GraphState.init_promises_eq_input {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
+  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  rfl
+
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
 each module once. -/
@@ -1599,10 +1606,16 @@ private theorem GraphState.apply_promises {state next : GraphState} {op : Operat
     simp only [GraphState.apply, GraphState.extractPhases,
       Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
     repeat' first
-      | cases accepted
+      | (cases accepted <;> rfl)
       | split at accepted
-    all_goals try cases accepted
-    all_goals rfl
+    all_goals try
+      cases accepted
+      rename_i result
+      repeat' first
+        | (cases result <;> rfl)
+        | contradiction
+        | split at result
+    all_goals first | rfl | assumption | apply of_mapError_ok; assumption
 
 theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
@@ -1776,7 +1789,7 @@ private theorem GraphState.applyAll_promises {state next : GraphState} {ops : Li
     | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
     | ok intermediate =>
       simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
-      exact (ih accepted).trans (GraphState.apply_promises h)
+      exact (ih (offset + 1) accepted).trans (GraphState.apply_promises h)
 
 /-- Each check compares with the original installation. Only the last
 layout needs ordered evidence, even if an earlier step used an exchange. -/

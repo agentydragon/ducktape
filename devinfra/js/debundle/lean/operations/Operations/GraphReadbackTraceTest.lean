@@ -6,12 +6,12 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def checkEnding (throws : Bool) : IO Unit := do
+private def checkEnding (shouldThrow : Bool) : IO Unit := do
   let sourceText :=
-    "export let progress = 0; progress = progress + 1; " ++
-      "function tag(strings) { return 7; } const left = 40; const right = 2; " ++
+    "const left = 40; const right = 2; let progress = 0; progress = progress + 1; " ++
+      "function tag(strings) { return 7; } export { progress }; " ++
       "export const answer = left + right; export const tagged = tag`x`;" ++
-      (if throws then " throw answer;" else "")
+      (if shouldThrow then " throw answer;" else "")
   let parsed ← IO.ofExcept (NativeJs.resolveSource sourceText)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -34,10 +34,12 @@ private def checkEnding (throws : Bool) : IO Unit := do
       | ((next, levels), refused) =>
         let [firstRefusal, lastRefusal] := refused
           | throw (IO.userError "expected the failed batch and trailing stale move")
-        unless firstRefusal.operation == 1 && lastRefusal.operation == 3 &&
-            acceptedNumbers ops.length refused == [2] &&
-            levels.toList == [some (.allOutcomes, [move])] do
-          throw (IO.userError "the keep-going log did not retain exactly the checked move")
+        unless firstRefusal.operation == 1 && lastRefusal.operation == 3 do
+          throw (IO.userError s!"unexpected refusal indices {firstRefusal.operation}, {lastRefusal.operation}")
+        unless acceptedNumbers ops.length refused == [2] do
+          throw (IO.userError s!"unexpected accepted operation numbers {acceptedNumbers ops.length refused}")
+        unless levels.toList == [some (.allOutcomes, [move])] do
+          throw (IO.userError s!"unexpected accepted-operation levels {reprStr levels.toList}; requested {reprStr move}")
         if next.layout.proof matches .ordered _ then
           throw (IO.userError "the exchange unexpectedly retained ordered links")
         let .isTrue exactRun := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
@@ -67,10 +69,10 @@ private def checkEnding (throws : Bool) : IO Unit := do
                 throw (IO.userError "readback accepted the source after its template registry was removed")
               match sourceTraceEq : traceUnits fuel 0 (unitsOf source.linked) source.ready with
               | .normal count final =>
-                if throws then throw (IO.userError "expected the source to throw after its effectful prefix")
+                if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")
                 let trace : StartupTrace source fuel final (.ok ()) := ⟨count, sourceTraceEq⟩
                 have _readback := GraphState.applyKeepGoing_startupReadback
-                  initialized run exactRun admitted source trace sourceModule sourceMember
+                  initialized run exactRun admitted source trace (original := sourceModule) sourceMember
                   (cells := sourceCells) resolved answerMember
                 let .ok () candidateFinal := runProgram World.probe [] fuel next.layout.installed
                   | throw (IO.userError "the installed candidate did not complete")
@@ -83,10 +85,10 @@ private def checkEnding (throws : Bool) : IO Unit := do
                 let .ok (.num 1) _ := readCell progressAddr final
                   | throw (IO.userError "the source trace lost its effectful prefix")
               | .stopped _ final _ (.threw value) =>
-                unless throws do throw (IO.userError "the control source unexpectedly threw")
+                unless shouldThrow do throw (IO.userError "the control source unexpectedly threw")
                 let trace : StartupTrace source fuel final (.error value) := ⟨_, _, sourceTraceEq⟩
                 have _readback := GraphState.applyKeepGoing_startupReadback
-                  initialized run exactRun admitted source trace sourceModule sourceMember
+                  initialized run exactRun admitted source trace (original := sourceModule) sourceMember
                   (cells := sourceCells) resolved answerMember
                 let .num 42 := value | throw (IO.userError "the source threw the wrong exported value")
                 let .throw (.num 42) candidateFinal := runProgram World.probe [] fuel next.layout.installed
@@ -104,7 +106,7 @@ private def checkEnding (throws : Bool) : IO Unit := do
               | .stopped _ _ _ (.unknown _) | .stopped _ _ _ (.violated _) =>
                 throw (IO.userError "the startup hit a different model stop")
 
-def main : IO Unit := do
+public def main : IO Unit := do
   checkEnding false
   checkEnding true
   let graph ← do
