@@ -58,7 +58,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 		baseRef string
 	}
 	previousLifecycleFound := false
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'state', payload->>'headSha', payload->>'baseRef'
+	err = tx.QueryRowContext(ctx, `SELECT pr_state, head_sha, base_ref
 		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
 			AND pull_request_number = $4 AND event = 'pull_request' AND entity_id = $4`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number).

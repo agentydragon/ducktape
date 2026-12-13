@@ -1459,8 +1459,8 @@ on staging. Nine persisted JSONB columns remain in Notifications and one in App.
 
 - Verify migration 41 on staging. Compare typed commit state with the retained payloads,
   check reruns and completed-only subscriptions, and confirm old writers still project updates.
-- Move PR lifecycle and review comparisons and action filters to typed columns. Cover
-  reopen, dismissal and stale reviews. Ignore edits that only change display text.
+- Verify migration 42 on staging after 41. Check PR close and reopen, review dismissal,
+  stale reviews and action filters. Display-only edits must leave the sequence unchanged.
 
 **Exit:** Upgrades preserve deduplication, filtering, snapshot values and replay. Keep payloads
 for display and replay, defer webhook retention changes and leave pending browser logins together.

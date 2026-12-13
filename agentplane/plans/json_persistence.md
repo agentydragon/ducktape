@@ -44,11 +44,11 @@ repair or unbind against staging.
       time on current rows. Status context already lives in `entity_key`. Events carry check
       status for completed-only filters. Triggers project payload-only writes before the
       resumable 500-row backfill. Verify rerun selection, retention and delivery on rollout.
-- [ ] **PR observations.** Extract state, action, head SHA and base ref for lifecycle rows
-      and reviewer ID, review state and commit SHA for reviews from `github_pr_state_current.payload`.
-      Reuse entity ID. Project action on `github_pr_state_event` for filters. Verify close,
-      reopen, dismissal and stale review handling. A changed reviewer login or review body
-      alone must not advance the sequence. Compare initial snapshots and subsequent fanout.
+- [x] **PR observations in source.** [Migration 42](../notification_service/migrations/notifications/00042_github_pr_observations.sql)
+      uses stored generated columns for lifecycle state, head SHA, base ref, reviewer ID,
+      review state and commit SHA. Both current rows and events carry the action. PostgreSQL
+      rewrites these two small tables when adding the columns. Verify that initial snapshots
+      and later delivery agree and a dismissed review cannot be revived by a stale poll.
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
       `github_delivery.fact` with SQL NULL for no fact. Change both partial indexes and
       fanout predicates together. Keep the signed `github_delivery.payload` as opaque bytes

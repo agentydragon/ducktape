@@ -207,6 +207,90 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	}
 }
 
+func TestGitHubPRReviewDescriptionChangesDoNotAdvanceOrRewriteObservation(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7},
+		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}), "review-description-dedup")
+	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	})
+	review := testPRReview(7010, githubmodel.ReviewApproved, commitB)
+	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{review})
+
+	var firstSequence int64
+	var firstBody, firstLogin string
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload->>'body', payload#>>'{reviewer,login}'
+		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
+		g.app, g.repository, review.ID).Scan(&firstSequence, &firstBody, &firstLogin); err != nil {
+		t.Fatal("read first review projection:", err)
+	}
+
+	descriptiveChange := review
+	descriptiveChange.Reviewer.Login = "renamed-login"
+	descriptiveChange.Body = "edited review text"
+	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{descriptiveChange})
+
+	var nextSequence int64
+	var nextBody, nextLogin string
+	if err := g.db.QueryRowContext(t.Context(), `SELECT last_sequence, payload->>'body', payload#>>'{reviewer,login}'
+		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND entity_id = $3`,
+		g.app, g.repository, review.ID).Scan(&nextSequence, &nextBody, &nextLogin); err != nil {
+		t.Fatal("read deduplicated review projection:", err)
+	}
+	if nextSequence != firstSequence || nextBody != firstBody || nextLogin != firstLogin {
+		t.Errorf("description-only refresh changed current row: sequence %d->%d, body %q->%q, login %q->%q",
+			firstSequence, nextSequence, firstBody, nextBody, firstLogin, nextLogin)
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_pr_state_event
+		WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request_review' AND pull_request_number = 7`,
+		g.app, g.repository); got != 1 {
+		t.Errorf("description-only review transitions = %d, want one", got)
+	}
+}
+
+func TestGitHubPRLifecyclePollProjectsCloseAndReopenActions(t *testing.T) {
+	g := newGitHubFixture(t)
+	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{
+		Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"},
+	})
+	sub := g.follow(t, source, "close-reopen-pr")
+	open := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown,
+	}
+	g.observePullRequest(t, sub, open)
+	closed := open
+	closed.State = githubmodel.PullRequestClosed
+	g.observePullRequest(t, sub, closed)
+	g.observePullRequest(t, sub, open)
+	g.reconcileSubscription(t, sub)
+
+	entries := prStateObservationEntries(t, g.entries(t, sub.SessionID))
+	if len(entries) != 2 {
+		t.Fatalf("close and reopen lifecycle entries = %d, want two", len(entries))
+	}
+	wantActions := []string{"closed", "reopened"}
+	for i, entry := range entries {
+		var lifecycle githubmodel.PRLifecycleObservation
+		if err := json.Unmarshal(entry.Payload, &lifecycle); err != nil {
+			t.Fatal("decode lifecycle payload:", err)
+		}
+		if lifecycle.Action == nil || *lifecycle.Action != wantActions[i] {
+			t.Errorf("lifecycle entry %d action = %v, want %q", i, lifecycle.Action, wantActions[i])
+		}
+	}
+	var state, action, headSHA, baseRef string
+	if err := g.db.QueryRowContext(t.Context(), `SELECT pr_state, action, head_sha, base_ref
+		FROM github_pr_state_current WHERE app_id = $1 AND repository_id = $2 AND event = 'pull_request' AND entity_id = 7`,
+		g.app, g.repository).Scan(&state, &action, &headSHA, &baseRef); err != nil {
+		t.Fatal("read typed lifecycle current row:", err)
+	}
+	if state != "OPEN" || action != "reopened" || headSHA != commitA || baseRef != "main" {
+		t.Errorf("typed lifecycle current row = state %q action %q head %q base %q", state, action, headSHA, baseRef)
+	}
+}
+
 func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	g := newGitHubFixture(t)
 	closedSource := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{
