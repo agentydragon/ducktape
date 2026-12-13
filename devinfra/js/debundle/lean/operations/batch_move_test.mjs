@@ -304,3 +304,39 @@ test("a phase preserves the current order even for otherwise exchangeable litera
     input
   );
 });
+
+test("batch and phase splits keep retained readers and writers on the exported cell", async () => {
+  const source = "counter-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    "export let count = 7; export function bump() { return ++count; } export function read() { return count; }"
+  );
+  const counter = { target: "counter.mjs", units: [0, 1] };
+  const reader = { target: "reader.mjs", units: [2] };
+  const batch = (importOrder) => ({
+    op: "batch",
+    moves: [
+      { source, ...counter },
+      { source, ...reader, importOrder },
+    ],
+  });
+  const missing = split("missing-counter", [batch([])], input);
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.match(missing.verdict.reason, /missing counter\.mjs/);
+
+  async function exercise(file) {
+    const api = await import(file);
+    const { bump, read } = api;
+    return [read(), bump(), api.count, read(), api.bump(), api.count, read()];
+  }
+  const original = await exercise(input);
+  assert.deepEqual(original, [7, 8, 8, 8, 9, 9, 9]);
+  for (const [name, operation] of [
+    ["live-batch", batch([counter.target])],
+    ["live-phases", { op: "phases", source, phases: [counter, reader] }],
+  ]) {
+    const { out } = certified(name, [operation], input);
+    assert.deepEqual(await exercise(path.join(out, source)), original);
+  }
+});
