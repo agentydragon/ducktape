@@ -143,7 +143,7 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
 		source := "empty"
-		if snapshot := checkpoint.Load(); snapshot != nil {
+		if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
 			source = snapshot.source
 			if conversation.reuseNativeContexts(snapshot.conversation) {
 				samplermetrics.TurnCheckpointLookup(ctx, source, true)
