@@ -1,6 +1,5 @@
 module
 
-public import Operations.CallbackStartup
 public import Operations.ScheduleReport
 public import Operations.Deployment
 public import Operations.DeploymentStartup
@@ -11,6 +10,7 @@ public import Operations.FrameMap
 public import Operations.Move
 public import Operations.OrderedDelivery
 public import Operations.Reference
+public import Operations.RegistrationConfig
 public import Operations.Resolved
 public import Operations.SelectorCandidates
 public import Operations.SelectorOutput
@@ -216,7 +216,7 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
-  callback : Option CallbackStartup.Config
+  callback : Option RegistrationConfig.Config
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
@@ -233,13 +233,13 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option { host : CallbackStartup.CheckedHost before // sink.callback = some host.config } := none) :
+    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
-    | some ⟨host, _⟩ => CallbackStartup.world host.config.spec host.config.propagate
+    | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
@@ -254,7 +254,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
   matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
-  registered : ∀ config, sink.callback = some config → Nonempty (CallbackStartup.Validated state config.spec)
+  registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 
@@ -267,8 +267,9 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
     let ⟨matched⟩ ← check none
     return ⟨matched, by simp [h]⟩
   | some config =>
-    let v ← IO.ofExcept (CallbackStartup.validate state config.spec)
-    let ⟨matched⟩ ← check (some ⟨v.host config, h⟩)
+    let v ← IO.ofExcept (RegistrationConfig.validate state config)
+    let ⟨host, same⟩ := v.host
+    let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
     return ⟨matched, by
       intro other same
       cases Option.some.inj (same.symm.trans h)
@@ -444,9 +445,9 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (selection : Except String CoreJS.Program → Prop := fun _ => True)
     (selected : ∀ actual, actual = .ok checked.val.checked.program → selection actual := by
       intros; trivial)
-    (delivery : ∀ {spec}, CallbackStartup.Validated checked.val spec → Except String CoreJS.Program → Prop :=
+    (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
-    (delivered : ∀ {spec} (v : CallbackStartup.Validated checked.val spec) {actual},
+    (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
       checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO CoreJS.Program := do
   let state := checked.val
   let report := checked.property
@@ -473,7 +474,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     -- same decoded files, before promoting the output directory.
     let post := fun actual => state.Readback sink.placementOnly actual ∧
       (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
-        ∃ v : CallbackStartup.Validated state config.spec, v.Output actual ∧ delivery v actual)
+        ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual)
     let ⟨published⟩ ← stage post fun actual read => do
       let ⟨installed⟩ ← state.checkInstallation actual
       let verified := state.readback read installed report.matched
@@ -535,8 +536,8 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let (graph, refused) ← checkedGraphLog promises name files requests existing keepGoing refusal guarantees
   record refused
   publishGraph guarantees graph.val out work maxImportDepth absentKeys emptyMap
-    (delivery := OrderedDelivery.PublishedLog promises name files requests existing keepGoing)
-    (delivered := fun {_} v {_} read => graph.property.published v read)
+    (delivery := RegistrationConfig.Checked.PublishedLog promises name files requests existing keepGoing)
+    (delivered := fun {_} v {_} read => RegistrationConfig.Checked.published graph.property v read)
 
 /-- A refusal: the operation's number (from 1), its request, why it was
 refused and, for a batch, the implicated moves. -/
@@ -891,7 +892,7 @@ def main (args : List String) : IO UInt32 := do
       if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
           flagged.placementOnly || flagged.keepGoing || args.length != 3 || args.head? == some "--spec-config" then
         throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
-      IO.ofExcept (CallbackStartup.parse (← readJson file))
+      IO.ofExcept (RegistrationConfig.parse (← readJson file))
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1

@@ -1539,6 +1539,24 @@ lean_proof_test(
     deps = [":operations_second_site"],
 )
 
+lean_library(
+    name = "operations_registration_config",
+    testonly = False,
+    srcs = ["Operations/RegistrationConfig.lean"],
+    module_system = True,
+    deps = [":operations_second_site"],
+)
+
+lean_proof_test(
+    name = "registration_config_axioms_test",
+    modules = ["Operations.RegistrationConfig"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.published",
+        "EsmSplit.Approaches.Operations.RegistrationConfig.Checked.readback",
+    ],
+    deps = [":operations_registration_config"],
+)
+
 lean_proof_test(
     name = "callback_startup_axioms_test",
     modules = ["Operations.CallbackStartup"],
@@ -1839,7 +1857,6 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_startup",
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_discover",
@@ -1849,6 +1866,7 @@ lean_library(
         ":operations_move",
         ":operations_ordered_delivery",
         ":operations_reference",
+        ":operations_registration_config",
         ":operations_resolved",
         ":operations_schedule_report",
         ":operations_selector_candidates",
@@ -2100,6 +2118,13 @@ js_test(
     name = "ordered_delivery_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "ordered_delivery_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "ordered_second_site_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "ordered_second_site_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

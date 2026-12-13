@@ -1,0 +1,110 @@
+module
+
+public import Operations.SecondSite
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.RegistrationConfig
+
+open CoreJS CoreJS.LinkedBehavior
+
+structure Config extends CallbackStartup.Config where
+  second : Option String
+
+instance : Lean.ToJson Config where
+  toJson c :=
+    let json := Lean.toJson c.toConfig
+    match c.second with
+    | none => json
+    | some host => json.setObjVal! "second" (.str host)
+
+def parse (json : Lean.Json) : Except String Config := do
+  let fields ← json.getObj?
+  let some next := fields.get? "second" | return ⟨← CallbackStartup.parse json, none⟩
+  let host ← next.getStr?
+  if host.isEmpty then throw "empty callback registration field second"
+  return ⟨← CallbackStartup.parse (.obj (fields.erase "second")), some host⟩
+
+inductive Checked (state : GraphState) (config : Config) where
+  | one (h : config.second = none) (v : CallbackStartup.Validated state config.spec)
+  | pair (second : String) (h : config.second = some second) (v : SecondSite.Pair state config.spec second)
+
+def validate (state : GraphState) (config : Config) : Except String (Checked state config) := do
+  match h : config.second with
+  | none => return .one h (← CallbackStartup.validate state config.spec)
+  | some host => return .pair host h (← SecondSite.validate state config.spec host)
+
+/-- Keep the actual checked program and selected contract together up to
+the bounded reference run, including when startup will reject. -/
+inductive Host (program : Program) where
+  | one (v : CallbackStartup.CheckedHost program)
+  | pair (base : CallbackStartup.Config) (second : String)
+      (consumed : ∀ n, ∃ final : State (SecondSite.world base.spec second base.propagate),
+        if base.propagate then
+          runProgram (SecondSite.world base.spec second base.propagate) [] (n + 8 + 2) program =
+            .throw (.error .reference (DisplayWriter.diagnostic base.spec.late)) final ∧
+          final.world.state = SecondSite.Stage.propagated
+        else
+          runProgram (SecondSite.world base.spec second base.propagate) [] (n + 8 + 2) program = .ok () final ∧
+          final.world.state = SecondSite.Stage.completed)
+
+def Host.config {p} : Host p → Config
+  | .one v => ⟨v.config, none⟩
+  | .pair base second _ => ⟨base, some second⟩
+
+def Host.runtime {p} : Host p → World
+  | .one v => CallbackStartup.world v.config.spec v.config.propagate
+  | .pair base second _ => SecondSite.world base.spec second base.propagate
+
+variable {state : GraphState} {config : Config}
+
+def Checked.host (v : Checked state config) : { host : Host state.installed // host.config = config } := by
+  obtain ⟨⟨spec, propagate⟩, second⟩ := config
+  cases v with
+  | one h v =>
+    change second = none at h
+    subst second
+    exact ⟨.one (v.host ⟨spec, propagate⟩), rfl⟩
+  | pair name h v =>
+    change second = some name at h
+    subst second
+    refine ⟨.pair ⟨spec, propagate⟩ name ?_, rfl⟩
+    intro n
+    have observed := v.observe state.installed [] n fun p => v.e.site.start _ _ _
+    cases propagate
+    · exact ⟨_, observed.1, rfl⟩
+    · exact ⟨_, observed.2.2.2.2.2.1, rfl⟩
+
+def Checked.Output (v : Checked state config) (actual : Except String Program) : Prop :=
+  match v with
+  | .one _ single => single.Output actual
+  | .pair _ _ witness =>
+    ∃ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate ∧
+      ∀ d n, witness.Observed candidate d n
+
+theorem Checked.readback (v : Checked state config) {actual} (read : state.Readback false actual) :
+    v.Output actual := by
+  cases v with
+  | one _ single => exact single.readback read
+  | pair _ _ pair =>
+    refine ⟨_, read.installed, fun d n => pair.observe _ d n fun p => ?_⟩
+    exact ((state.orderedLinks pair.e.checked.ordered).equalRuns _ d _).symm.trans (pair.e.site.start _ d _)
+
+def Checked.PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool)
+    (v : Checked state config) (actual : Except String Program) : Prop :=
+  match v with
+  | .one _ single => OrderedDelivery.PublishedLog ps entry input requests existing keepGoing single actual
+  | .pair _ _ witness => SecondSite.PublishedLog ps entry input requests existing keepGoing witness actual
+
+theorem Checked.published {ps entry input requests existing keepGoing actual}
+    (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
+    (v : Checked state config) (read : state.Readback false actual) :
+    Checked.PublishedLog ps entry input requests existing keepGoing v actual := by
+  cases v with
+  | one _ single => exact log.published single read
+  | pair _ _ pair => exact SecondSite.published log pair read
+
+end EsmSplit.Approaches.Operations.RegistrationConfig
+
+end
