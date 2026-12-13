@@ -322,7 +322,9 @@ and `Stmt.bindings` hoists the cell before the body runs. Do not cross a nested 
 private def simpleBlockVars : ESTree.Stmt → Bool
   | .block body => body.all fun
     | .declaration (.variable { kind := .var, declarations, .. }) =>
-      declarations.all fun d => (d.id matches .identifier _)
+      -- Keep inferred names on the opaque path: renaming the var would also
+      -- change the observable name of an anonymous function or class.
+      declarations.all fun d => (d.id matches .identifier _) && !FromESTree.isAnonymousDefinition d.init
     | stmt => (Lower.varNames stmt).isEmpty
   | stmt => (Lower.varNames stmt).isEmpty
 

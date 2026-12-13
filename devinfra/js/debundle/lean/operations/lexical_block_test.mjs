@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
@@ -153,3 +154,41 @@ for (const block of ["{ { var x = 1; } }", "{ function f() {} f(); }"]) {
     assert.equal(verdict.reference.reason, "opaque code");
   });
 }
+
+function stageRename(source) {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "block-rename-"));
+  const entry = path.join(dir, "entry.mjs");
+  const recipe = path.join(dir, "rename.json");
+  writeFileSync(entry, source);
+  writeFileSync(recipe, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "f", to: "g" }]));
+  return [entry, recipe, path.join(dir, "out")];
+}
+
+for (const [kind, body] of [
+  ["arrow", (name) => `{ var value = 1, ${name} = () => value; }`],
+  ["class", (name) => `if (true) { var ${name} = class {}, value = 1; }`],
+  ["function", (name) => `for (var i = 0; i < 1; i++) { var ${name} = function () {}; }`],
+]) {
+  test("refuse to change the inferred name of a block " + kind, () => {
+    const source = (name) => body(name) + ` export const result = ${name}.name;`;
+    const args = stageRename(source("f"));
+    const verdict = strictRefusal(args);
+    assert.match(verdict.reason, /opaque code makes/);
+    assert.deepEqual(observeModule(args[0]).exports, { result: "f" });
+    writeFileSync(args[0], source("g"));
+    assert.deepEqual(observeModule(args[0]).exports, { result: "g" });
+  });
+}
+
+test("a block var rename preserves an explicit function name", () => {
+  const [entry, recipe, out] = stageRename("if (true) { var f = function fixed() {}; } export const result = f.name;");
+  const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [entry, recipe, out]));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /var g = function fixed/);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { result: "fixed" } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
