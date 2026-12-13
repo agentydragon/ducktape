@@ -52,6 +52,13 @@ func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UU
 	return snapshotGitHubPRState(ctx, tx, id, appID, installationID, repositoryID, key, source)
 }
 
+// Both creation snapshots require a current grant for the fact's exact installation and repository.
+const snapshotAccess = `
+		JOIN github_repository_access a ON a.app_id = c.app_id AND a.installation_id = c.installation_id
+			AND a.repository_id = c.repository_id AND a.valid_until > now() AND a.error IS NULL
+		JOIN github_installation i ON i.app_id = a.app_id AND i.installation_id = a.installation_id
+			AND i.generation = a.validated_installation_generation`
+
 // snapshotGitHubCommitObservations stores the current native state for current PR-head revisions at the
 // subscription's immutable creation boundary. New transitions have larger sequences and remain replayable.
 func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, appID, installationID int64,
@@ -67,28 +74,23 @@ func snapshotGitHubCommitObservations(ctx context.Context, tx transaction.Tx, su
 		(subscription_id, app_id, installation_id, repository_id, event, sequence, payload)
 		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.event, c.last_sequence, c.payload
 		FROM (
-			SELECT DISTINCT ON (app_id, installation_id, repository_id, head_sha, event,
-				CASE WHEN event = 'check_run' THEN COALESCE(payload->>'appId', payload->>'checkAppId') END,
-				CASE WHEN event = 'check_run' THEN payload->>'name' END,
-				CASE WHEN event = 'check_run' AND COALESCE(payload->>'appId', payload->>'checkAppId') IS NULL THEN entity_key END,
-				CASE WHEN event = 'status' THEN entity_key END) *
-			FROM github_commit_current
-			ORDER BY app_id, installation_id, repository_id, head_sha, event,
-				CASE WHEN event = 'check_run' THEN COALESCE(payload->>'appId', payload->>'checkAppId') END,
-				CASE WHEN event = 'check_run' THEN payload->>'name' END,
-				CASE WHEN event = 'check_run' AND COALESCE(payload->>'appId', payload->>'checkAppId') IS NULL THEN entity_key END,
-				CASE WHEN event = 'status' THEN entity_key END,
-				(payload->>'id')::bigint DESC
+			SELECT c.*, row_number() OVER (
+				PARTITION BY c.installation_id, c.repository_id, c.event,
+					CASE WHEN c.event = 'check_run' THEN COALESCE(c.payload->>'appId', c.payload->>'checkAppId') END,
+					CASE WHEN c.event = 'check_run' THEN c.payload->>'name' END,
+					CASE WHEN c.event = 'status' OR COALESCE(c.payload->>'appId', c.payload->>'checkAppId') IS NULL
+						THEN c.entity_key END
+				ORDER BY (c.payload->>'id')::bigint DESC
+			) AS attempt
+			FROM github_commit_current c
+			JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $5 AND p.head_sha = c.head_sha
+			JOIN github_subject_revision r ON r.repository_id = $3 AND r.kind = $4 AND r.subject_key = $5
+				AND r.head_repository_id = c.repository_id AND r.sha = p.head_sha
+			`+snapshotAccess+`
+			WHERE c.app_id = $2 AND (c.repository_id != $3 OR c.installation_id = $6)
 		) c
-		JOIN github_pull_request p ON p.repository_id = $3 AND p.number::text = $5 AND p.head_sha = c.head_sha
-		JOIN github_repository_access a ON a.app_id = c.app_id AND a.installation_id = c.installation_id
-			AND a.repository_id = c.repository_id AND a.valid_until > now() AND a.error IS NULL
-		JOIN github_installation i ON i.app_id = a.app_id AND i.installation_id = a.installation_id
-			AND i.generation = a.validated_installation_generation
-		WHERE c.app_id = $2 AND (c.repository_id != $3 OR c.installation_id = $6) AND EXISTS (
-			SELECT 1 FROM github_subject_revision r WHERE r.repository_id = $3 AND r.kind = $4 AND r.subject_key = $5
-				AND r.head_repository_id = c.repository_id AND r.sha = p.head_sha)
-			AND `+selected+`
+		-- Apply the completed filter after choosing the newest attempt, so a rerun hides its old result.
+		WHERE c.attempt = 1 AND `+selected+`
 		ON CONFLICT DO NOTHING`, args...)
 	return err
 }
@@ -109,10 +111,7 @@ func snapshotGitHubPRState(ctx context.Context, tx transaction.Tx, subscriptionI
 		(subscription_id, app_id, installation_id, repository_id, pull_request_number, event, sequence, payload)
 		SELECT $1, c.app_id, c.installation_id, c.repository_id, c.pull_request_number, c.event, c.last_sequence, c.payload
 		FROM github_pr_state_current c
-		JOIN github_repository_access a ON a.app_id = c.app_id AND a.installation_id = c.installation_id
-			AND a.repository_id = c.repository_id AND a.valid_until > now() AND a.error IS NULL
-		JOIN github_installation i ON i.app_id = a.app_id AND i.installation_id = a.installation_id
-			AND i.generation = a.validated_installation_generation
+		`+snapshotAccess+`
 		WHERE c.app_id = $2 AND c.installation_id = $3 AND c.repository_id = $4 AND c.pull_request_number = $5
 			AND c.last_sequence > 0 AND `+selected+`
 		ON CONFLICT DO NOTHING`, args...)

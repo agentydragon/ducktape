@@ -266,3 +266,25 @@ func TestSubscriptionGrantsCoverOnlyTheBoundBaseInstallationAndForks(t *testing.
 		t.Errorf("undeliverable snapshots = %d, want none", got)
 	}
 }
+
+func TestCreationSnapshotFiltersAfterChoosingTheLatestAttempt(t *testing.T) {
+	g, _, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
+	rerun := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	rerun.Name = "check-0"
+	g.ingest(t, normalizedCheckRunDelivery(g, rerun))
+
+	// The default completed-only view must not fall back to the previous success.
+	pr := githubmodel.PullRequestSubject{Number: 7}
+	completed := g.followIn(t, "completed", g.source(pr), "completed")
+	all := g.followIn(t, "all", g.source(pr, githubmodel.EventFilter{Event: githubmodel.EventCheckRun}), "all")
+	if got := postgres.Count(t, g.db, "SELECT count(*) FROM "+table+" WHERE subscription_id = $1", completed.ID); got != 0 {
+		t.Errorf("completed snapshots = %d, want none during a rerun", got)
+	}
+	var count, id int64
+	if err := g.db.QueryRowContext(t.Context(), "SELECT count(*), min((payload->>'id')::bigint) FROM "+table+" WHERE subscription_id = $1", all.ID).Scan(&count, &id); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || id != rerun.ID {
+		t.Errorf("latest attempts = %d, minimum ID = %d, want one with ID %d", count, id, rerun.ID)
+	}
+}
