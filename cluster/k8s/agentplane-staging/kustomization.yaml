@@ -4,6 +4,5 @@ resources:
   - agentplane-staging.k8s.yaml
   - web-push-vapid.sops.yaml
   - github-app.sops.yaml
-  - postgres-pvc-resize.yaml
 components:
   - image-pins

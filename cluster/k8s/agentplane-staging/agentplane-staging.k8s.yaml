@@ -533,7 +533,7 @@ spec:
       memory: 1536Mi
   storage:
     resizeInUseVolumes: true
-    size: 128Gi
+    size: 256Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: postgresql.cnpg.io/v1

@@ -692,8 +692,7 @@ LAYOUT = ManifestLayout(
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
     delivery_output_dir=f"{GENERATED_ROOT}/{STAGING_NAMESPACE}-delivery",
-    # postgres-pvc-resize.yaml: incident pin on the Postgres claims; its CLEANUP says when it goes.
-    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml", "postgres-pvc-resize.yaml"),
+    extra_resources=(_WEB_PUSH_SECRET_FILE, "github-app.sops.yaml"),
 )
 
 
@@ -1069,7 +1068,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             instances=2,
             wal_archive=True,
             profile=cluster.OVH_PIRAEUS_SSD,
-            size="128Gi",
+            size="256Gi",
             resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
