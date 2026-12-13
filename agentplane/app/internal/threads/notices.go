@@ -7,20 +7,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
 const MaxNoticePage = 100
 
 var ErrNoticeCursor = errors.New("notice history cursor does not belong to this operator and Session")
-
-// NoticeScope identifies one verified OIDC operator's preferences for one Session.
-type NoticeScope struct {
-	ThreadID uuid.UUID
-	Issuer   string
-	Subject  string
-}
 
 type NoticeRevision struct {
 	CommandID     string
@@ -34,7 +26,7 @@ type NoticeAcknowledgement struct {
 	AcknowledgedAt time.Time
 }
 
-func (s *Store) AcknowledgeNotice(ctx context.Context, scope NoticeScope, notice NoticeRevision) error {
+func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, notice NoticeRevision) error {
 	if notice.OutcomeCursor > 0 {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO execution_failure_acknowledgement
 			(thread_id,operator_issuer,operator_subject,command_id,outcome_cursor) VALUES ($1,$2,$3,$4,$5)
@@ -49,7 +41,7 @@ func (s *Store) AcknowledgeNotice(ctx context.Context, scope NoticeScope, notice
 	return err
 }
 
-func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope NoticeScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
+func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
 	if len(notices) == 0 || len(notices) > MaxNoticePage {
 		return nil, fmt.Errorf("expected 1 to %d notice revisions", MaxNoticePage)
 	}
@@ -75,17 +67,17 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope NoticeScop
 
 // ListNoticeAcknowledgements returns at most limit+1 records, newest insert first.
 // The immutable ID distinguishes simultaneous acknowledgements across browser tabs.
-func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
 	return s.listAcknowledgements(ctx, scope, before, limit, `SELECT acknowledgement_id,command_id,receipt_version,0::bigint,acknowledged_at
 		FROM command_notice_acknowledgement`)
 }
 
-func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
 	return s.listAcknowledgements(ctx, scope, before, limit, `SELECT acknowledgement_id,command_id,0::bigint,outcome_cursor,acknowledged_at
 		FROM execution_failure_acknowledgement`)
 }
 
-func (s *Store) listAcknowledgements(ctx context.Context, scope NoticeScope, before *int64, limit int, selectRows string) ([]NoticeAcknowledgement, error) {
+func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int, selectRows string) ([]NoticeAcknowledgement, error) {
 	if limit < 1 || limit > MaxNoticePage {
 		return nil, fmt.Errorf("expected a page of 1 to %d notices", MaxNoticePage)
 	}

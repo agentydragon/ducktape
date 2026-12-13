@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
@@ -90,6 +91,45 @@ func threadTargetID(value string) (uuid.UUID, error) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "thread_id must be a canonical UUID")
 	}
 	return id, nil
+}
+
+func verifiedOperator(ctx context.Context) (threadstore.Operator, error) {
+	caller, ok := auth.CallerFromContext(ctx)
+	if !ok || caller.Kind != auth.CallerOperator || caller.Issuer == "" || caller.Subject == "" {
+		return threadstore.Operator{}, status.Error(codes.Unauthenticated, "Verified operator identity is required")
+	}
+	return threadstore.Operator{Issuer: caller.Issuer, Subject: caller.Subject}, nil
+}
+
+// Draft presence, draft content and notices all require the exact retained Session.
+func (h *Handler) requireSession(ctx context.Context, threadID string) (uuid.UUID, error) {
+	id, err := threadTargetID(threadID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if h.dispatcher == nil {
+		return uuid.Nil, status.Error(codes.Unavailable, "Session lookup is unavailable")
+	}
+	response, err := h.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: threadID})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if response.GetSession().GetSessionId() != threadID {
+		return uuid.Nil, status.Error(codes.Unavailable, "Session lookup did not return the requested Session")
+	}
+	return id, nil
+}
+
+func (h *Handler) operatorScope(ctx context.Context, threadID string) (threadstore.OperatorScope, error) {
+	id, err := h.requireSession(ctx, threadID)
+	if err != nil {
+		return threadstore.OperatorScope{}, err
+	}
+	operator, err := verifiedOperator(ctx)
+	if err != nil {
+		return threadstore.OperatorScope{}, err
+	}
+	return threadstore.OperatorScope{ThreadID: id, Operator: operator}, nil
 }
 
 func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadRequest) (*apppb.ThreadMetadata, error) {
