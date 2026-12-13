@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -60,16 +62,19 @@ type config struct {
 	// Sessions; both are set exactly when one is configured.
 	SessionDispatcher *peer `mapstructure:"session_dispatcher"`
 	HistoryService    *peer `mapstructure:"history_service"`
-	// SessionDelegationDispatcher is the shared Discovery and Session Dispatcher listener called with forwarded
-	// caller identity; SessionDelegationHistory is the History Service listener with its own audience token.
+	// SessionDelegationDispatcher and SessionDelegationHistory are service-SVID peers that carry a forwarded caller
+	// Identity for service Actions and orchestration caller_identity profiles.
 	SessionDelegationDispatcher *peer `mapstructure:"session_delegation_dispatcher"`
 	SessionDelegationHistory    *peer `mapstructure:"session_delegation_history"`
+	// These peers use the Actions SVID for direct service-profile calls.
+	SessionServiceDispatcher *peer `mapstructure:"session_service_dispatcher"`
+	SessionServiceHistory    *peer `mapstructure:"session_service_history"`
 	// EnvironmentService optionally overrides the EnvironmentService target while Dispatcher methods keep their
 	// direct or delegated peer. It must use the Action Service SVID against the Controller identity.
 	EnvironmentService *peer `mapstructure:"environment_service"`
 }
 
-// peer is a gRPC service this one calls as its workload, with its projected token for the peer's audience.
+// peer configures a gRPC endpoint and the credentials used to call it.
 type peer struct {
 	Target                string             `mapstructure:"target"`
 	TokenFile             string             `mapstructure:"token_file"`
@@ -97,6 +102,7 @@ func loadConfig() (config, error) {
 	// The errors name no value: a setting can be a Secret.
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
 	if err := configfile.DecodeMapstructure(file.Others, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"database_url", "resolve_workloads_via_policy_service", "web_push.private_key_pem", "web_push.vapid_claims"},
 		WeaklyTypedInput: true,
 	}); err != nil {
 		return config{}, errors.New("invalid Action Service settings")
@@ -105,7 +111,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("argument_pattern_budget_seconds must be finite and positive")
 	}
 	// The catalog compiles its Action input schemas within the pattern budget the settings give.
-	if c.ActionGroups, err = catalog.New(file.ActionGroups, c.argumentPatternBudget()); err != nil {
+	if c.ActionGroups, err = catalog.New(file.ActionGroups, file.ExecutionProfiles, c.argumentPatternBudget()); err != nil {
 		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
@@ -190,7 +196,10 @@ func (c *config) validate() error {
 	if err := c.validateSessionDelegation(); err != nil {
 		return err
 	}
-	if err := c.validateEnvironmentService(); err != nil {
+	if err := c.EnvironmentService.validate("environment_service", peertls.SandboxControllerURI); err != nil {
+		return err
+	}
+	if err := c.validateExecutionProfilePeers(); err != nil {
 		return err
 	}
 	if c.operatorsEnabled() {
@@ -199,51 +208,129 @@ func (c *config) validate() error {
 	return nil
 }
 
-func (c *config) validateEnvironmentService() error {
-	p := c.EnvironmentService
+// validate checks a configured peer. A pinned server URI also requires the Actions SVID.
+// The caller decides whether this peer must be present.
+func (p *peer) validate(key, serverURI string) error {
 	if p == nil {
 		return nil
 	}
 	if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-		return errors.New("environment_service requires target and a finite positive request_timeout_s")
+		return fmt.Errorf("%s requires target and a finite positive request_timeout_s", key)
 	}
-	if p.TLS == nil || p.TLS.ServerURI != peertls.SandboxControllerURI {
-		return fmt.Errorf("environment_service.tls.server_uri must identify %s", peertls.SandboxControllerURI)
-	}
-	if !p.TLS.UsesSVID() {
-		return errors.New("environment_service must present the Actions service SVID")
+	if serverURI != "" {
+		if p.TLS == nil || p.TLS.ServerURI != serverURI {
+			return fmt.Errorf("%s.tls.server_uri must identify %s", key, serverURI)
+		}
+		if !p.TLS.UsesSVID() {
+			return fmt.Errorf("%s must present the Actions service SVID", key)
+		}
 	}
 	if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-		return fmt.Errorf("environment_service authentication: %w", err)
+		return fmt.Errorf("%s authentication: %w", key, err)
 	}
 	return nil
 }
 
-// validateSessionDelegation requires the delegated Discovery/Dispatcher and History peers exactly when a
-// session_delegation group calls them.
-func (c *config) validateSessionDelegation() error {
-	var delegated bool
+func (c *config) serviceProfileRequirements() (needs serviceexec.ServicePeerRequirements) {
 	for _, group := range c.ActionGroups.Groups() {
-		if _, ok := group.Executor.(catalog.SessionDelegationBinding); ok {
-			delegated = true
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
+			continue
+		}
+		for action, profileIDs := range group.ActionProfileOverrides {
+			for _, id := range profileIDs {
+				profile, found := c.ActionGroups.Profile(id)
+				if found && profile.Mode == executionprofile.ActionService {
+					peers := serviceFactories[binding.Kind].requirements(action)
+					needs.Environment = needs.Environment || peers.Environment
+					needs.Dispatcher = needs.Dispatcher || peers.Dispatcher
+					needs.History = needs.History || peers.History
+				}
+			}
 		}
 	}
+	return needs
+}
+
+// validateExecutionProfilePeers requires each direct peer its profiled Actions call.
+func (c *config) validateExecutionProfilePeers() error {
+	needs := c.serviceProfileRequirements()
+	if needs.Environment && c.EnvironmentService == nil {
+		return errors.New("environment_service is required by action_service execution profiles that call Environments")
+	}
 	for _, called := range []struct {
-		key  string
-		peer *peer
-	}{{"session_delegation_dispatcher", c.SessionDelegationDispatcher}, {"session_delegation_history", c.SessionDelegationHistory}} {
-		switch p := called.peer; {
-		case delegated && p == nil:
-			return fmt.Errorf("%s is required by session_delegation groups", called.key)
-		case !delegated && p != nil:
-			return fmt.Errorf("%s is set, but no session_delegation group calls it", called.key)
-		case p != nil:
-			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
+		key       string
+		peer      *peer
+		required  bool
+		serverURI string
+	}{
+		{"session_service_dispatcher", c.SessionServiceDispatcher, needs.Dispatcher, peertls.SessionDispatcherURI},
+		{"session_service_history", c.SessionServiceHistory, needs.History, peertls.HistoryIngressURI},
+	} {
+		switch {
+		case called.required && called.peer == nil:
+			return fmt.Errorf("%s is required by action_service execution profiles that call it", called.key)
+		case !called.required && called.peer != nil:
+			return fmt.Errorf("%s is set, but no Action with an action_service profile calls it", called.key)
+		}
+		if err := called.peer.validate(called.key, called.serverURI); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Caller delegation can reach Environment Service through the Dispatcher endpoint
+// when the deployment has no dedicated Environment endpoint.
+func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequirements) {
+	for _, group := range c.ActionGroups.Groups() {
+		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
+			switch binding.Kind {
+			case catalog.History:
+				needs.History = true
+			case catalog.SessionDispatcher:
+				needs.Dispatcher, needs.Environment = true, true
+			case catalog.Environments:
+				needs.Environment = true
 			}
-			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-				return fmt.Errorf("%s authentication: %w", called.key, err)
+			continue
+		}
+		if _, ok := group.Executor.(catalog.OrchestrationBinding); !ok {
+			continue
+		}
+		for _, profileIDs := range group.ActionProfileOverrides {
+			for _, id := range profileIDs {
+				profile, found := c.ActionGroups.Profile(id)
+				if found && profile.Mode == executionprofile.CallerIdentity {
+					needs.Dispatcher, needs.History, needs.Environment = true, true, true
+				}
 			}
+		}
+	}
+	if needs.Environment && c.EnvironmentService == nil {
+		needs.Dispatcher = true
+	}
+	return needs
+}
+
+func (c *config) validateSessionDelegation() error {
+	needs := c.delegatedPeerRequirements()
+	for _, called := range []struct {
+		key      string
+		peer     *peer
+		required bool
+	}{
+		{"session_delegation_dispatcher", c.SessionDelegationDispatcher, needs.Dispatcher},
+		{"session_delegation_history", c.SessionDelegationHistory, needs.History},
+	} {
+		switch {
+		case called.required && called.peer == nil:
+			return fmt.Errorf("%s is required by service Actions or orchestration caller_identity profiles", called.key)
+		case !called.required && called.peer != nil:
+			return fmt.Errorf("%s is set, but no caller_identity execution profile uses it", called.key)
+		}
+		if err := called.peer.validate(called.key, ""); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -265,18 +352,14 @@ func (c *config) validateOrchestration() error {
 		key  string
 		peer *peer
 	}{{"session_dispatcher", c.SessionDispatcher}, {"history_service", c.HistoryService}} {
-		switch p := called.peer; {
-		case orchestration && p == nil:
+		switch {
+		case orchestration && called.peer == nil:
 			return fmt.Errorf("%s is required by the orchestration_v1 groups", called.key)
-		case !orchestration && p != nil:
+		case !orchestration && called.peer != nil:
 			return fmt.Errorf("%s is set, but no orchestration_v1 group calls it", called.key)
-		case p != nil:
-			if p.Target == "" || !(p.RequestTimeoutSeconds > 0) || math.IsInf(p.RequestTimeoutSeconds, 0) {
-				return fmt.Errorf("%s requires target and a finite positive request_timeout_s", called.key)
-			}
-			if err := p.TLS.ValidateCaller(p.TokenFile, peertls.ActionsURI); err != nil {
-				return fmt.Errorf("%s authentication: %w", called.key, err)
-			}
+		}
+		if err := called.peer.validate(called.key, ""); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -286,7 +369,9 @@ func (c *config) validateOrchestration() error {
 type settingsFile struct {
 	// ActionGroups has its own strict decoder; input schema and MCP server keys retain their spelling.
 	ActionGroups catalog.Settings `yaml:"action_groups"`
-	// Others are decoded with mapstructure so unknown service settings fail startup.
+	// ExecutionProfiles are the server-managed authority contexts Actions may accept.
+	ExecutionProfiles catalog.ExecutionProfiles `yaml:"execution_profiles"`
+	// Others are decoded with mapstructure using the service settings compatibility rules.
 	Others map[string]any `yaml:",inline"`
 }
 

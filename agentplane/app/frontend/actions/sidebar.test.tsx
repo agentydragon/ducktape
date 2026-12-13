@@ -7,6 +7,8 @@ import { create } from "@bufbuild/protobuf";
 
 import {
   ActionIdentitySchema,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   ActionState,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
@@ -153,6 +155,65 @@ it("expands a compact action preview and only offers a decision on the compact c
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${pod.id}`);
 });
 
+it.each([
+  ["sessions", "get_session", { session_id: "test-session" }, "test-session"],
+  ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }, "UID uid-1"],
+  ["environments", "list", { limit: 25 }, "Up to 25 environments"],
+] as const)("shows the principal and decisions on a profiled %s/%s read", async (group, name, args, scope) => {
+  const container = await mount(
+    <ActionsTestApp>
+      <ActionsSidebarSection />
+    </ActionsTestApp>
+  );
+  const read = {
+    ...request(ActionState.DECISION_PENDING, 22),
+    action: create(ActionIdentitySchema, { group, name }),
+    arguments: args,
+    executionProfile: create(ExecutionProfileSchema, {
+      id: "action_service",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    }),
+  };
+  await send([read]);
+  expect(container.textContent).toContain(scope);
+  expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
+  for (const label of ["Approve", "Deny"])
+    expect(container.querySelector(`button[aria-label="${label} ${read.title}"]`)).not.toBeNull();
+});
+
+it("requires full details before deciding on a profiled Action", async () => {
+  const container = await mount(
+    <ActionsTestApp>
+      <CurrentPath />
+      <ActionsSidebarSection />
+    </ActionsTestApp>
+  );
+  const profiled = {
+    ...request(ActionState.DECISION_PENDING, 22),
+    action: create(ActionIdentitySchema, { group: "sessions", name: "change_model" }),
+    arguments: { session_id: "test-session", model: "test-model" },
+    executionProfile: create(ExecutionProfileSchema, {
+      id: "action_service",
+      description: "Use the Action Service workload authority.",
+      mode: ExecutionProfileMode.ACTION_SERVICE,
+    }),
+  };
+
+  await send([profiled]);
+
+  expect(container.textContent).toContain("Execution profile · action_service. Review full details before deciding.");
+  expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
+  expect(container.querySelector(`button[aria-label="Deny ${profiled.title}"]`)).toBeNull();
+  const expand = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${profiled.title}"]`);
+  if (!expand) throw new Error("missing profiled Action disclosure");
+  await act(async () => expand.click());
+  expect(container.textContent).toContain(
+    "Review the selected profile and principal on the full details page before deciding."
+  );
+  expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
+  expect(container.querySelector(`a[aria-label="View details for ${profiled.title}"]`)).not.toBeNull();
+});
+
 it("shows approval widgets for Kubernetes resource, pod-list, and log reads", async () => {
   const container = await mount(
     <ActionsTestApp>
@@ -199,7 +260,8 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
     {
       request: {
         ...request(ActionState.DECISION_PENDING, 7),
-        action: create(ActionIdentitySchema, { group: "gmail", name: "threads_list" }),
+        action: create(ActionIdentitySchema, { group: "mail-alias", name: "threads_list" }),
+        presentationContract: "gmail.threads_list",
         arguments: { q: "from:deployments@example.com", maxResults: 5 },
         title: "search deployment mail",
       },
@@ -290,6 +352,7 @@ it("shows compact decisions for a simple Calendar creation", async () => {
   const makeRequest = (i: number, args: ActionRequest["arguments"]) => ({
     ...request(ActionState.DECISION_PENDING, i),
     action: calendar,
+    presentationContract: "google_calendar.create_event",
     arguments: args,
   });
   const requests = [
@@ -338,7 +401,8 @@ it("offers draft creation decisions while keeping the full message one expansion
   await send(
     drafts.map((draft, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
-      action: create(ActionIdentitySchema, { group: "gmail", name: "drafts_create" }),
+      action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
+      presentationContract: "gmail.drafts_create",
       arguments: draft,
     }))
   );
@@ -475,6 +539,14 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
     (argumentsValue, index) => ({
       ...request(ActionState.DECISION_PENDING, index + 1),
       action,
+      presentationContract:
+        example.group === "gmail"
+          ? `gmail.${example.name}`
+          : example.group === "grocy_sf"
+            ? `grocy.${example.name}`
+            : example.group === "tana"
+              ? `tana.${example.name}`
+              : "",
       arguments: argumentsValue,
     })
   );
@@ -592,6 +664,14 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
   const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) => ({
     ...request(ActionState.DECISION_PENDING, index + 1),
     action,
+    presentationContract:
+      example.group === "gmail"
+        ? `gmail.${example.name}`
+        : example.group === "grocy_sf"
+          ? `grocy.${example.name}`
+          : example.group === "tana"
+            ? `tana.${example.name}`
+            : "",
     arguments: argumentsValue,
   }));
   let completeLookup!: (value: unknown) => void;

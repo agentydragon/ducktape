@@ -1,0 +1,54 @@
+# Upstream: path-data-parser@0.1.0/lib/normalize.js.
+source_matches:
+  - match: |
+      function normalize(segments) {
+        let out = [],
+          lastType = "",
+          cx = 0,
+          cy = 0,
+          subx = 0,
+          suby = 0,
+          lcx = 0,
+          lcy = 0;
+        for (let { key, data } of segments) {
+          switch (key) {
+            case "M":
+              (out.push({ key: "M", data: [...data] }), ([cx, cy] = data), ([subx, suby] = data));
+              break;
+            case CASE_REST:
+          }
+          lastType = key;
+        }
+        return out;
+      }
+    bindings: [normalize]
+
+  - match: |
+      function degToRad(degrees) {
+        return (Math.PI * degrees) / 180;
+      }
+    bindings: [degToRad]
+
+  - match: |
+      function rotate(x, y, angleRad) {
+        let X = x * Math.cos(angleRad) - y * Math.sin(angleRad),
+          Y = x * Math.sin(angleRad) + y * Math.cos(angleRad);
+        return [X, Y];
+      }
+    bindings: [rotate]
+
+  - match: |
+      function arcToCubicCurves(x1, y1, x2, y2, r1, r2, angle, largeArcFlag, sweepFlag, recursive) {
+        let angleRad = degToRad(angle),
+          params = [],
+          f1 = 0,
+          f2 = 0,
+          cx = 0,
+          cy = 0;
+        if (recursive) [f1, f2, cx, cy] = recursive;
+        else {
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [arcToCubicCurves]

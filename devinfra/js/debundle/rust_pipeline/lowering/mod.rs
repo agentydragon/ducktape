@@ -18,8 +18,8 @@ use artifact::{
     normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
 use gate::{
-    CandidatePreflight, CandidateRelocationAssessmentReport, ChunkGateRejection,
-    StructuralPlacementStatus, UnmatchedSpecClaim,
+    CandidateRelocationAssessmentReport, ChunkGateRejection, StructuralPlacementStatus,
+    UnmatchedSpecClaim,
 };
 
 use output_layout::MODULES_REPORT;
@@ -421,23 +421,7 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
         let finalized = finalize_claimed_selected_assignment(claimed, graph, &self.projection)?;
         let assignment_analysis = &finalized.assignment_analysis;
         let graph_ir = assignment_analysis.inputs().dependency_graph();
-        let local_bindings = assignment_analysis
-            .inputs()
-            .local_bindings(finalized.chunk_id_interned)?;
-        let placement_projection = graph::placement_projection::project_placement(
-            graph::placement_projection::PlacementProjectionInput {
-                graph: graph_ir,
-                assignment: assignment_analysis.assignment(),
-                local_bindings,
-                body: &finalized.runtime_ast.module.body,
-                layout: &finalized.source_unit_layout,
-                whole_statements: &finalized.whole_statement_assignment,
-                module_count: finalized.module_count,
-                destructuring_groups: &finalized.ast_analysis.destructuring_groups,
-                nested_var_statements: &finalized.ast_analysis.nested_var_statements,
-            },
-        );
-        let candidate = CandidatePreflight::prepare(assignment_analysis, &placement_projection);
+        let (candidate, _) = finalized.preflight()?;
         ensure!(
             !candidate.is_rejected(),
             "selected ownership assignment was rejected by the realizability gate"

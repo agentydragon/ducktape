@@ -24,20 +24,12 @@ from finance.augur.x.models.structural_macro_fit import (
     fit_structural_macro_defaults,
     load_long_record_macro_var_levels,
 )
+from finance.calendar_months import month_starts
 from finance.evidence import loading, sources
 
 
-def _month_seq(start: date, end: date) -> list[date]:
-    months: list[date] = []
-    year, month = start.year, start.month
-    while (year, month) <= (end.year, end.month):
-        months.append(date(year, month, 1))
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-    return months
-
-
 def _write_evidence(directory: Path, *, end: date, corporate_end: date) -> None:
-    factor_months = _month_seq(LONG_RECORD_START, end)
+    factor_months = month_starts(LONG_RECORD_START, end)
     factor_rows = [",Mkt-RF,SMB,HML,RF"]
     factor_rows.extend(
         f"{month.year}{month.month:02d},{1.0 + (index * 7 % 13) * 0.03},0.0,0.0,{0.2 + (index * 5 % 11) * 0.03}"
@@ -54,10 +46,10 @@ def _write_evidence(directory: Path, *, end: date, corporate_end: date) -> None:
             f"observation_date,{source.series_id}\n" + "\n".join(values) + "\n"
         )
 
-    early_months = _month_seq(date(1925, 1, 1), end)
-    long_months = _month_seq(date(1953, 4, 1), end)
-    cpi_months = _month_seq(LONG_RECORD_START, end)
-    corporate_months = _month_seq(date(1919, 1, 1), corporate_end)
+    early_months = month_starts(date(1925, 1, 1), end)
+    long_months = month_starts(date(1953, 4, 1), end)
+    cpi_months = month_starts(LONG_RECORD_START, end)
+    corporate_months = month_starts(date(1919, 1, 1), corporate_end)
     write_fred(sources.FRED_LTGOVTBD, early_months, lambda index: 4.8 + (index * 7 % 17) * 0.04)
     write_fred(sources.FRED_GS10, long_months, lambda index: 4.2 + (index * 11 % 19) * 0.04)
     write_fred(
@@ -180,7 +172,7 @@ def test_fitted_artifact_contains_parameters_and_fit_reads_its_input_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_evidence(tmp_path, end=date(1993, 12, 1), corporate_end=date(1993, 12, 1))
-    months = _month_seq(date(1990, 1, 1), date(1993, 12, 1))
+    months = month_starts(date(1990, 1, 1), date(1993, 12, 1))
     rows = "\n".join(f"{month.isoformat()},4.0" for month in months)
     (tmp_path / sources.FRED_FEDFUNDS.output_filename).write_text(f"observation_date,FEDFUNDS\n{rows}\n")
     yahoo = {

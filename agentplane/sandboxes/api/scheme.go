@@ -1,12 +1,13 @@
 package api
 
 import (
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 var (
-	GroupVersion  = schema.GroupVersion{Group: "agentplane.allegedly.works", Version: "v1alpha1"}
+	GroupVersion  = schema.GroupVersion{Group: reference.SandboxGroup, Version: reference.SandboxVersion}
 	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
 	AddToScheme   = SchemeBuilder.AddToScheme
 )

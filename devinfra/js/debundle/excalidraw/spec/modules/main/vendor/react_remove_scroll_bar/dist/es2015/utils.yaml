@@ -1,0 +1,14 @@
+# Published module: react-remove-scroll-bar/dist/es2015/utils.js.
+source_matches:
+  - match: |
+      var zeroGap = { left: 0, top: 0, right: 0, gap: 0 },
+        parse = function (x) {
+          return parseInt(x || "", 10) || 0;
+        },
+        getOffset = AST_CONTAINS_STRING("padding"),
+        getGapWidth = AST_CONTAINS_STRING("margin");
+    bindings:
+      - zeroGap
+      - parse
+      - getOffset
+      - getGapWidth

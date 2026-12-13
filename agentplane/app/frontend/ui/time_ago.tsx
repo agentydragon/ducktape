@@ -32,11 +32,17 @@ export function useNow(): number {
   return Date.now();
 }
 
-export function TimeAgo({ value }: { value: string | number | Date }): JSX.Element {
-  useNow();
+export function TimeAgo({
+  value,
+  showDirection = true,
+}: {
+  value: string | number | Date;
+  showDirection?: boolean;
+}): JSX.Element {
+  const now = useNow();
   return (
     <time dateTime={isoTime(value)} title={isoTime(value)}>
-      {timeAgo(value)}
+      {timeAgo(value, now, { showDirection })}
     </time>
   );
 }

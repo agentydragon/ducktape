@@ -1,0 +1,9 @@
+# Source: tunnel-rat/dist/index.js.
+source_matches:
+  - match: |
+      var windowDocument, windowNavigator, useTunnelLayoutEffect = AST_CONTAINS_STRING("ReactNative");
+      function tunnel() {
+        let useTunnel = createStore(set => ({current: new Array, version: 0, set: set}));
+        STMT_LIST;
+      }
+    bindings: [windowDocument, windowNavigator, useTunnelLayoutEffect, tunnel]

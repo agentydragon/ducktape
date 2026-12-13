@@ -140,15 +140,20 @@ func (p *TurnProjection) Add(entry *eventlogpb.EventEntry) (*TurnView, error) {
 		p.ensure(turnID)
 	case *eventpb.Event_ItemStarted:
 		item := observation.ItemStarted
-		if p.current != nil && item.GetItemId() != "" {
+		// Harnesses can report activity (e.g. a child finishing) between turns.
+		// These items belong to the raw event stream, not to either adjacent turn.
+		if p.current == nil {
+			return nil, nil
+		}
+		if item.GetItemId() != "" {
 			if p.itemKinds == nil {
 				p.itemKinds = map[OpaqueID]eventpb.ItemKind{}
 			}
 			p.itemKinds[OpaqueID(item.GetItemId())] = item.GetKind()
 		}
 		if item.GetKind() == eventpb.ItemKind_ITEM_KIND_TOOL_CALL {
-			if p.current == nil || item.GetItemId() == "" {
-				return nil, errors.New("tool call has no observed turn")
+			if item.GetItemId() == "" {
+				return nil, errors.New("tool call has no item id")
 			}
 			p.current.ToolCalls = append(p.current.ToolCalls, TurnToolCall{ItemID: OpaqueID(item.GetItemId()), Name: item.GetToolName()})
 		}

@@ -211,9 +211,7 @@ class ModelConfig(BaseModel):
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
 
-    @field_serializer("reasoning_efforts")
-    def serialize_reasoning_efforts(self, value: set[str]) -> list[str]:
-        return sorted(value)
+    _serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
 
     @model_validator(mode="after")
     def check_api_settings(self) -> Self:
@@ -324,6 +322,8 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
+    provider_batch_events: int | None = Field(default=None, ge=1, le=4096, exclude_if=lambda v: v is None)
+    provider_read_buffer_bytes: int | None = Field(default=None, ge=16, le=1 << 20, exclude_if=lambda v: v is None)
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -346,13 +346,19 @@ class Settings(BaseModel):
         default=None,
         ge=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
+        description="Legacy retry window setting for rolling upgrades; used for all transient errors when provider_retry_window_seconds is absent.",
+    )
+    provider_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Retry transient provider failures for this many seconds after the first failure; zero disables retries.",
     )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
+        description="Attempt budget for host-loss recovery, including the first. Defaults to 3; transient errors use the retry window.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,
@@ -367,6 +373,41 @@ class Settings(BaseModel):
         description="Maximum setup script duration; the service uses 3600 seconds when omitted.",
     )
     rpc_timeout_seconds: int = Field(gt=0)
+    effect_journal_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda value: value is None,
+        description="Time allowed to record executor outcomes and native evidence; defaults to five seconds.",
+    )
+    database_operation_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Database operation deadline; defaults to rpc_timeout_seconds.",
+    )
+    executor_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Per-operation process and cell termination and close deadline; defaults to 5 seconds.",
+    )
+    interrupt_cleanup_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Overall interrupt cleanup deadline; defaults to 15 seconds.",
+    )
+    history_export_timeout_seconds: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        exclude_if=lambda v: v is None,
+        description="Deadline for a History export push, including connection establishment; defaults to 30 seconds.",
+    )
     code_mode_observation_timeout_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -415,7 +456,9 @@ class Settings(BaseModel):
     def provider_attempt_budgets_fit(self) -> Self:
         if (self.provider_retry_initial_backoff_seconds or 1) > (self.provider_retry_max_backoff_seconds or 30):
             raise ValueError("provider retry initial backoff must fit within maximum backoff")
-        progress = (self.provider_idle_timeout_seconds or 600) + 2 * self.rpc_timeout_seconds
+        progress = (self.provider_idle_timeout_seconds or 600) + 2 * max(
+            self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0
+        )
         if progress + (self.provider_progress_lease_coalescing_seconds or 30) > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS:
             raise ValueError("rounded provider progress lease must fit in time.Duration")
         return self
@@ -459,7 +502,9 @@ class Settings(BaseModel):
             header = config.response_header_timeout_seconds
             if (
                 header is not None
-                and header + (self.provider_idle_timeout_seconds or 600) + 3 * self.rpc_timeout_seconds
+                and header
+                + (self.provider_idle_timeout_seconds or 600)
+                + 3 * max(self.rpc_timeout_seconds, self.database_operation_timeout_seconds or 0)
                 > MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
             ):
                 raise ValueError("model response-header, idle, and RPC budgets must fit together in time.Duration")

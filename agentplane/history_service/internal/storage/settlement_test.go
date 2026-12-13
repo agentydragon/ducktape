@@ -1,7 +1,7 @@
 package storage
 
 import (
-	"reflect"
+	"slices"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -28,7 +28,7 @@ func TestClaudeTextSettlesItsChunkPairs(t *testing.T) {
 		settlement.CompletionCursor != 8 || settlement.ChunkCount != 2 {
 		t.Fatalf("settlement %v", settlement)
 	}
-	if got := settlementRanges(settlement); !reflect.DeepEqual(got, []CursorRange{{3, 6}}) {
+	if got := rangeBounds(settlement.GetRanges()); !slices.Equal(got, [][2]uint64{{3, 6}}) {
 		t.Fatalf("ranges %v", got)
 	}
 	if first, last := settlement.FirstChunkAt.AsTime().UnixMilli(), settlement.LastChunkAt.AsTime().UnixMilli(); first != 4_000 || last != 6_000 {
@@ -38,7 +38,7 @@ func TestClaudeTextSettlesItsChunkPairs(t *testing.T) {
 
 func TestClaudeArgumentsCompareAsParsedJSON(t *testing.T) {
 	settlement := settled(t, spans.ClaudeToolArguments([]string{`{"command":`, ` "ls -la"}`}, map[string]any{"command": "ls -la"}))
-	if settlement.Template != string(templateClaudeInputJSON) || !reflect.DeepEqual(settlementRanges(settlement), []CursorRange{{3, 6}}) {
+	if settlement.Template != string(templateClaudeInputJSON) || !slices.Equal(rangeBounds(settlement.GetRanges()), [][2]uint64{{3, 6}}) {
 		t.Fatalf("settlement %v", settlement)
 	}
 }
@@ -53,7 +53,7 @@ func TestArgumentNumbersCompareByValue(t *testing.T) {
 func TestCodexReasoningComparesEachSummaryPart(t *testing.T) {
 	settlement := settled(t, spans.CodexReasoning([][]string{{"a", "b"}, {"c"}}))
 	if settlement.Template != string(templateCodexReasoningSummary) || settlement.ChunkCount != 3 ||
-		!reflect.DeepEqual(settlementRanges(settlement), []CursorRange{{3, 8}}) {
+		!slices.Equal(rangeBounds(settlement.GetRanges()), [][2]uint64{{3, 8}}) {
 		t.Fatalf("settlement %v", settlement)
 	}
 }
@@ -63,7 +63,7 @@ func TestCompletedReasoningWithStderrSettlesOnlyItsDeltaPairs(t *testing.T) {
 	// vetoed the entire span, although the completion held all streamed content.
 	settlement := settled(t, reasoningSpanWithStderr())
 	if settlement.CompletionCursor != 9 || settlement.ChunkCount != 2 ||
-		!reflect.DeepEqual(settlementRanges(settlement), []CursorRange{{3, 6}}) {
+		!slices.Equal(rangeBounds(settlement.GetRanges()), [][2]uint64{{3, 6}}) {
 		t.Fatalf("settlement %v", settlement)
 	}
 }
@@ -155,8 +155,8 @@ func TestNonCompletionEntryNeverSettles(t *testing.T) {
 }
 
 func TestCursorRangesMergeAdjacentCursors(t *testing.T) {
-	got := cursorRanges(map[uint64]bool{3: true, 4: true, 5: true, 9: true, 11: true, 12: true})
-	if want := []CursorRange{{3, 5}, {9, 9}, {11, 12}}; !reflect.DeepEqual(got, want) {
+	got := rangeBounds(cursorRanges(map[uint64]bool{3: true, 4: true, 5: true, 9: true, 11: true, 12: true}))
+	if want := [][2]uint64{{3, 5}, {9, 9}, {11, 12}}; !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }

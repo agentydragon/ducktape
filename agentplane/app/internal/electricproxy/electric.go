@@ -14,6 +14,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -47,9 +51,9 @@ var (
 	bodyPairPattern = regexp.MustCompile(`\(owner_id = \$[0-9]+ AND generation = \$[0-9]+\)`)
 )
 
-// ThreadEpochStore reads the current projection epoch so Electric cannot serve stale shapes.
-type ThreadEpochStore interface {
-	CurrentEpoch(context.Context, string) (string, bool, error)
+// HistoryReader is the part of the generated History client used to reject stale shapes.
+type HistoryReader interface {
+	GetSessionSummary(context.Context, *historypb.GetSessionSummaryRequest, ...grpc.CallOption) (*historypb.SessionSummary, error)
 }
 
 // SubsetRequest is the constrained subset shape accepted by Electric POST requests.
@@ -63,20 +67,20 @@ type SubsetRequest struct {
 // ElectricProxy forwards the app's pinned thread shapes to Electric.
 type ElectricProxy struct {
 	upstream *upstream.UpstreamProxy
-	store    ThreadEpochStore
+	history  HistoryReader
 }
 
 // NewElectricProxy creates the Electric sync handler. client should be shared with other callers
 // of the upstream service; the proxy applies the same streaming/no-redirect semantics as UpstreamProxy.
-func NewElectricProxy(client *http.Client, electricURL string, store ThreadEpochStore) (*ElectricProxy, error) {
-	if store == nil {
-		return nil, errors.New("thread scope store is required")
+func NewElectricProxy(client *http.Client, electricURL string, history HistoryReader) (*ElectricProxy, error) {
+	if history == nil {
+		return nil, errors.New("History Service client is required")
 	}
 	target, err := upstream.NewUpstreamProxy(client, electricURL)
 	if err != nil {
 		return nil, err
 	}
-	return &ElectricProxy{upstream: target, store: store}, nil
+	return &ElectricProxy{upstream: target, history: history}, nil
 }
 
 // Register mounts the authenticated-by-caller sync routes on mux. Callers should mount this handler
@@ -142,12 +146,12 @@ func (p *ElectricProxy) prepareShape(w http.ResponseWriter, r *http.Request) (st
 		httpresponse.WriteDetailError(w, http.StatusUnprocessableEntity, "projection_epoch is required exactly once")
 		return "", "", nil, false
 	}
-	epoch, found, err := p.store.CurrentEpoch(r.Context(), threadID)
-	if err != nil {
+	summary, err := p.history.GetSessionSummary(r.Context(), &historypb.GetSessionSummaryRequest{SessionId: threadID})
+	if err != nil && status.Code(err) != codes.NotFound {
 		httpresponse.WriteDetailError(w, http.StatusInternalServerError, "thread scope is unavailable")
 		return "", "", nil, false
 	}
-	if !found || epoch != epochs[0] {
+	if err != nil || summary.ProjectionEpoch == nil || summary.GetProjectionEpoch() != epochs[0] {
 		httpresponse.WriteDetailError(w, http.StatusGone, "the selected thread scope is unavailable")
 		return "", "", nil, false
 	}

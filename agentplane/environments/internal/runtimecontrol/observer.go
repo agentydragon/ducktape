@@ -56,13 +56,10 @@ func (w RuntimeWatcher) Watch(
 		return fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
 	target := net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
-	conn, err := grpc.NewClient(
-		target,
-		grpc.WithTransportCredentials(credentials),
+	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(),
-	)
+	)...)
 	if err != nil {
 		return fmt.Errorf("create Environment Runtime connection: %w", err)
 	}

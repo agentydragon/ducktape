@@ -1,0 +1,82 @@
+# Upstream: points-on-curve@0.2.0/lib/index.js.
+source_matches:
+  - match: |
+      function distance(p1, p2) {
+        return Math.sqrt(distanceSq(p1, p2));
+      }
+    bindings: [distance]
+
+  - match: |
+      function distanceSq(p1, p2) {
+        return Math.pow(p1[0] - p2[0], 2) + Math.pow(p1[1] - p2[1], 2);
+      }
+    bindings: [distanceSq]
+
+  - match: |
+      function distanceToSegmentSq(p, v, w) {
+        let l2 = distanceSq(v, w);
+        if (l2 === 0) return distanceSq(p, v);
+        let t = EXPR;
+        return ((t = Math.max(0, Math.min(1, t))), distanceSq(p, lerp(v, w, t)));
+      }
+    bindings: [distanceToSegmentSq]
+
+  - match: |
+      function lerp(a, b, t) {
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      }
+    bindings: [lerp]
+
+  - match: |
+      function flatness(points, offset) {
+        let p1 = points[offset + 0],
+          p2 = points[offset + 1],
+          p3 = points[offset + 2],
+          p4 = points[offset + 3],
+          ux = 3 * p2[0] - 2 * p1[0] - p4[0];
+        STMT_LIST;
+      }
+    bindings: [flatness]
+
+  - match: |
+      function getPointsOnBezierCurveWithSplitting(points, offset, tolerance, newPoints) {
+        let outPoints = newPoints || [];
+        if (flatness(points, offset) < tolerance) {
+          STMT_LIST;
+        }
+        else {
+          STMT_LIST;
+        }
+        return outPoints;
+      }
+    bindings: [getPointsOnBezierCurveWithSplitting]
+
+  - match: |
+      function simplify(points, distance) {
+        return simplifyPoints(points, 0, points.length, distance);
+      }
+    bindings: [simplify]
+
+  - match: |
+      function simplifyPoints(points, start, end, epsilon, newPoints) {
+        let outPoints = newPoints || [],
+          s = points[start],
+          e = points[end - 1],
+          maxDistSq = 0,
+          maxNdx = 1;
+        for (let i = start + 1; i < end - 1; ++i) {
+          let distSq = distanceToSegmentSq(points[i], s, e);
+          STMT_LIST;
+        }
+        return (Math.sqrt(maxDistSq) > epsilon ? (simplifyPoints(points, start, maxNdx + 1, epsilon, outPoints), simplifyPoints(points, maxNdx, end, epsilon, outPoints)) : (outPoints.length || outPoints.push(s), outPoints.push(e)), outPoints);
+      }
+    bindings: [simplifyPoints]
+
+  - match: |
+      function pointsOnBezierCurves(points, ANYTHING = EXPR, distance) {
+        let newPoints = [],
+          numSegments = EXPR;
+        STMT_LIST;
+        return distance && distance > 0 ? simplifyPoints(newPoints, 0, newPoints.length, distance) : newPoints;
+      }
+    bindings: [pointsOnBezierCurves]

@@ -1,19 +1,17 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
-import { actionArguments, actionIdentity } from "../presentation";
+import { actionArguments } from "../presentation";
 import { modifyThreadLabelsArguments, moveNodeArguments } from "../schemas/integration_previews";
 import type { ActionNotificationParts } from "./types";
 
 export function notificationPreviewKind(request: ActionRequest): "gmail" | "tana" | undefined {
-  const action = actionIdentity(request);
   const args = actionArguments(request);
   if (
-    action.group === "gmail" &&
-    action.name === "threads_modify_labels" &&
+    request.presentationContract === "gmail.threads_modify_labels" &&
     modifyThreadLabelsArguments.safeParse(args).success
   ) {
     return "gmail";
   }
-  if (action.group === "tana" && action.name === "move_node" && moveNodeArguments.safeParse(args).success) {
+  if (request.presentationContract === "tana.move_node" && moveNodeArguments.safeParse(args).success) {
     return "tana";
   }
   return undefined;

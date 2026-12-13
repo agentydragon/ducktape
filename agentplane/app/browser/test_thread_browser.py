@@ -12,7 +12,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import grpc
 import pytest
@@ -32,15 +32,15 @@ from sqlalchemy import func, select, update
 
 from agentplane.app.frontend.testing.history_interactions import frames, holding_still, read_at, tool_call_in, wheel
 from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.browser_certificate import BrowserCertificate
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
-from agentplane.app.testing.replication_process import GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.http2_proxy import Ingress
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
 from agentplane.app.testing.thread_browser import (
+    BrowserApp,
     ThreadBrowser,
     append_items,
     capture_reading_anchor,
+    create_browser_session,
     expect_projected_cursor,
     expect_reading_anchor,
     message_composer,
@@ -58,16 +58,15 @@ from agentplane.history_service.fold.models import (
     ThreadPayloadChunk,
     ThreadPayloadManifest,
 )
-from agentplane.history_service.testing.electric_service import ElectricService
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2, identity_pb2
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
+from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, SMALL_MOBILE, Viewport
@@ -110,47 +109,26 @@ async def review_thread_browser(
 
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     review_view: VisualPage,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     thread_source: ReplicationSource,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
     thread_id = await event_logs.seed(SANDBOX, SESSION)
-    thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
-    await session_dispatcher.unary(
-        session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(thread_id),
-            spec=thread_source.attached.spec,
-            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
-        ),
-    )
+    await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
     await sandbox.remove_sandbox()
     await history.set_attached(thread_id, thread_source.attached)
     await history.record(thread_id, thread_source.entries)
     await store.rename(thread_id, "Test archived thread")
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         url = f"{ingress.url}/#/threads/{thread_id}"
         await page.goto(url)
+        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
         await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Test archived thread")
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
@@ -163,10 +141,11 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
-        await expect(message_composer(page)).to_be_disabled()
+        await expect(message_composer(page)).to_be_enabled()
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
         await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
         await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
@@ -177,7 +156,8 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing archived Thread history; controls are disabled.", exact=True
+                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                exact=True,
             )
         ).to_be_visible()
         await expect(page.get_by_role("navigation").get_by_text("Test archived thread", exact=True)).to_be_visible()
@@ -200,9 +180,8 @@ async def _seed_navigation_threads(
     threads: list[UUID] = []
     sources: list[ReplicationSource] = []
     for number in range(2):
-        source = ReplicationSource()
+        source = ReplicationSource(sandbox_uid=sandbox.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
-        source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
         source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-navigation-turn")))
         for index in range(130):
@@ -218,16 +197,7 @@ async def _seed_navigation_threads(
                 )
             )
         thread = await event_logs.seed(SANDBOX, source.attached.session_id)
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await history.set_attached(thread, source.attached)
         # The fold numbers the view state's row after the rows of the first page it folds, which holds whatever the
         # ingress had committed of a push by then. Folding the opening alone first keeps the row below every message.
@@ -245,30 +215,16 @@ type Navigation = tuple[list[UUID], list[ReplicationSource], Ingress]
 @pytest.fixture
 async def navigation(
     page: Page,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
     threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox)
-    async with (
-        app_process(
-            db_url,
-            history=event_logs.history.service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
-    ):
+    async with browser_app as (app, ingress):
         await app.login(page)
         yield threads, sources, ingress
 
@@ -759,23 +715,19 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
     review_view: VisualPage,
-    certificate: BrowserCertificate,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
     history_service: GoHistoryService,
-    electric: ElectricService,
     sandbox: SandboxCluster,
-    gateway_service: GatewayProcess,
+    gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
     session_dispatcher: SessionDispatcherClient,
-    gateway_access: GatewayAccess,
     tmp_path: Path,
 ) -> None:
     page = review_view.page
-    source = ReplicationSource()
-    source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
+    source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-projected-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-projected-turn")))
@@ -837,28 +789,10 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     async with (
         scripted_runner(source, sandbox, gateway_service, sandbox_control, tmp_path),
         source.ingesting(history),
-        app_process(
-            db_url,
-            history_service,
-            sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-            gateway=gateway_access,
-            browser_login=True,
-            certificate=certificate,
-            electric_url=electric.url,
-        ) as app,
-        http2_proxy(app.url, certificate) as ingress,
+        browser_app as (app, ingress),
         asyncio.timeout(60),
     ):
-        await session_dispatcher.unary(
-            session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(
-                session_id=str(thread),
-                spec=source.attached.spec,
-                identity=identity_pb2.Identity(
-                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                ),
-            ),
-        )
+        await create_browser_session(session_dispatcher, thread, source, sandbox)
         await accepted_session(session_dispatcher, thread)
         await app.login(page)
         opened = await source.opened.get()
@@ -1140,6 +1074,84 @@ async def test_browser_replays_streams_and_reloads_one_exact_thread(thread_brows
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
 
 
+async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_browser: ThreadBrowser) -> None:
+    page = thread_browser.page
+    await thread_browser.start_replay()
+    composer = message_composer(page)
+    drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
+    path = "**/upstream/app/v1/threads/*/drafts"
+
+    def saved(response: Response) -> bool:
+        return response.request.method == "POST" and response.url.endswith("/drafts") and response.ok
+
+    await expect(drafts).to_be_visible()
+    async with page.expect_response(saved):
+        await composer.fill("Original draft from the first tab")
+
+    # Leaving the composer makes its selected draft count. A fresh document gets the same
+    # badge from the signed-in operator's summary, without opening the draft body.
+    original_url = page.url
+    sidebar = page.locator("nav.agentplane-sidebar")
+    pencil = sidebar.get_by_role("img", name="Unsent draft", exact=True)
+    await expect(pencil).to_have_count(0)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await expect(pencil).to_be_visible()
+    # An online return to this Thread can restore this tab's selected revision even
+    # when the server cannot answer. Sync still runs when the network recovers.
+    await page.route(path, lambda route: route.abort())
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+    await page.unroute(path)
+    await page.goto(original_url.split("#")[0] + "#/")
+    await page.reload()
+    await expect(pencil).to_be_visible()
+    await page.goto(original_url)
+    await expect(composer).to_have_value("Original draft from the first tab")
+    await expect(pencil).to_have_count(0)
+
+    second = await page.context.new_page()
+    try:
+        await second.goto(page.url)
+        second_composer = message_composer(second)
+        second_drafts = second.get_by_role("button", name=re.compile(r"^Drafts"))
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+        await second_drafts.click()
+        await second.get_by_role("menuitem", name=re.compile("Original draft")).click()
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+        await expect(second_drafts).to_have_accessible_name("Drafts")
+
+        async with page.expect_response(saved):
+            await composer.fill("Online edit in the first tab")
+        await expect(second_composer).to_have_value("Original draft from the first tab")
+
+        await page.route(path, lambda route: route.abort())
+        await second.route(path, lambda route: route.abort())
+        await second_composer.fill("Independent")
+        await second_composer.fill("Independent edit in the second tab")
+        await expect(second_drafts).to_have_accessible_name(re.compile("Draft sync unavailable"))
+        await drafts.click()
+        await expect(page.get_by_role("menuitem", name=re.compile("Independent edit"))).to_be_visible()
+        await expect(composer).to_have_value("Online edit in the first tab")
+        await page.keyboard.press("Escape")
+        await second.unroute(path)
+        async with second.expect_response(saved) as synced:
+            await second.evaluate("window.dispatchEvent(new Event('online'))")
+        body = (await synced.value).request.post_data_json
+        assert isinstance(body, dict)
+        assert "sequence" in body
+        assert body["text"] == "Independent edit in the second tab"
+        await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+        await expect(composer).to_have_value("Online edit in the first tab")
+
+        await second.reload()
+        await expect(second_composer).to_have_value("Independent edit in the second tab")
+        await expect(second_drafts).to_have_accessible_name("Drafts (1)")
+    finally:
+        await second.close()
+
+
 async def test_history_updates_do_not_reload_thread_metadata(thread_browser: ThreadBrowser) -> None:
     page, source = thread_browser.page, thread_browser.source
     await thread_browser.start_replay()
@@ -1189,6 +1201,98 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(thre
     await expect(page.get_by_role("switch", name="Show archived threads", exact=True)).not_to_be_checked()
     await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
+
+
+async def test_archive_closes_session_and_historical_threads_keep_archive_state(
+    thread_browser: ThreadBrowser, session_dispatcher: SessionDispatcherClient
+) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    thread_id = source.session_id
+    source.attached.active_turn_id = ""
+    completed = source.append(
+        event_pb2.Event(
+            turn_completed=event_pb2.TurnCompleted(turn_id="test-browser-turn", status=event_pb2.TURN_STATUS_COMPLETED)
+        )
+    )
+    await expect_projected_cursor(page, completed.cursor)
+
+    sidebar = page.locator("nav.agentplane-sidebar")
+    archive = sidebar.get_by_role("button", name="Archive Browser thread", exact=True)
+    await expect(archive).to_be_enabled()
+    await archive.click()
+    await expect(
+        page.get_by_text(
+            "Thread archived. Showing retained thread history; sending and runtime controls are unavailable.",
+            exact=True,
+        )
+    ).to_be_visible()
+    response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    response.raise_for_status()
+    session = response.json()["session"]
+    assert session["status"]["archived"] is True
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+
+    rejected = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:submitInput",
+        json={"commandId": str(uuid4()), "text": "Test archived input"},
+    )
+    assert rejected.status_code == 400, rejected.text
+    reopen_while_archived = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={}
+    )
+    assert reopen_while_archived.status_code == 400, reopen_while_archived.text
+
+    async with page.expect_response(
+        lambda response: response.request.method == "POST" and response.url.endswith(f"/sessions/{thread_id}:unarchive")
+    ) as unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+    assert (await unarchive_response.value).status == 200
+    session_response = await thread_browser.store.http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")
+    session_response.raise_for_status()
+    session = session_response.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_CLOSED"
+    reopened = await thread_browser.store.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+    assert reopened.status_code == 200, reopened.text
+    session = reopened.json()["session"]
+    assert session["status"]["archived"] is False
+    assert session["status"]["admission"] == "ADMISSION_OPEN"
+
+    historical_id = await thread_browser.event_logs.seed(SANDBOX, str(uuid4()))
+    await thread_browser.history.record(historical_id, source.entries, attached=source.attached)
+    await thread_browser.store.rename(historical_id, "Test historical thread")
+    archive_historical = await thread_browser.store.http.post(
+        f"/upstream/dispatcher/v1/historicalThreads/{historical_id}:archive", json={}
+    )
+    assert archive_historical.status_code == 200, archive_historical.text
+    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+
+    sessions = await session_dispatcher.unary(
+        session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
+    )
+    assert str(historical_id) not in {row.session_id for row in sessions.sessions}
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
+    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
+    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
+    async with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith(f"/historicalThreads/{historical_id}:unarchive")
+        )
+    ) as historical_unarchive_response:
+        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+    historical_unarchive = await historical_unarchive_response.value
+    assert historical_unarchive.status == 200
+    assert (await historical_unarchive.json())["thread"]["archived"] is False
+
+    historical_threads = await session_dispatcher.unary(
+        session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
+    )
+    historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
+    assert historical.archived is False
+    assert await thread_browser.event_logs.events(historical_id, limit=100) == source.entries
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
@@ -2115,9 +2219,9 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(t
         await route.abort()
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_request)
-    composer = message_composer(page)
-    await composer.fill("Test input retained across an unsent request")
-    await composer.press("Enter")
+    await message_composer(page).fill("Test input retained across an unsent request")
+    # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
+    await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
     assert original.post_data is not None
@@ -2162,10 +2266,9 @@ async def expect_pending_message_bubble(page: Page, text: str) -> None:
     await expect(bubble).to_have_css("font-style", "italic")
 
 
-async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
-    page, source = thread_browser.page, thread_browser.source
-    await thread_browser.start_replay()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+@asynccontextmanager
+async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[APIResponse], asyncio.Event]]:
+    """Commit the submission upstream and withhold its reply until the test drops it."""
     replies: asyncio.Queue[APIResponse] = asyncio.Queue()
     drop_reply = asyncio.Event()
     reply_started = asyncio.Event()
@@ -2184,6 +2287,20 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
 
     await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", hold_reply)
     try:
+        yield replies, drop_reply
+    finally:
+        drop_reply.set()
+        if reply_started.is_set():
+            async with asyncio.timeout(15):
+                await reply_finished.wait()
+        await page.unroute_all(behavior="wait")
+
+
+async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_browser: ThreadBrowser) -> None:
+    page, source = thread_browser.page, thread_browser.source
+    await thread_browser.start_replay()
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input saved without its HTTP reply")
         await composer.press("Enter")
@@ -2204,12 +2321,6 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(thread_b
         await page.reload()
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
-    finally:
-        drop_reply.set()
-        if reply_started.is_set():
-            async with asyncio.timeout(15):
-                await reply_finished.wait()
-        await page.unroute_all(behavior="wait")
 
 
 async def test_lost_runner_receipt_reconciles_from_thread_without_retry(thread_browser: ThreadBrowser) -> None:
@@ -2312,13 +2423,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
     page, source, app = thread_browser.page, thread_browser.source, thread_browser.app
     await thread_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
 
     # This case exercises the individual recovery lookup. The independent ownership
     # observer can otherwise recover the batch receipt before the conversation mounts.
@@ -2326,8 +2430,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         await route.fulfill(status=503)
 
     await page.route("**/upstream/dispatcher/v1/sessions/*/dispatches:batchGet?*", unavailable_batch)
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
-    try:
+    async with held_submit_reply(page) as (replies, drop_reply):
         composer = message_composer(page)
         await composer.fill("Test input whose admission neither browser channel observed")
         await composer.press("Enter")
@@ -2381,9 +2484,6 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         assert source.runner.commands.empty(), "the runner must receive the Command once"
         archived = await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
         assert [entry for entry in archived if entry.event.HasField("command_admitted")] == [admission]
-    finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
 
 
 @pytest.mark.parametrize("replay_after", [4])
@@ -2439,67 +2539,59 @@ async def test_electric_reconnects_unconfirmed_command_without_reloading(thread_
             submissions.append(request)
 
     page.on("request", record_submission)
-    replies: asyncio.Queue[APIResponse] = asyncio.Queue()
-    drop_reply = asyncio.Event()
-
-    async def lose_committed_reply(route: Route) -> None:
-        replies.put_nowait(await route.fetch())
-        await drop_reply.wait()
-        await route.abort()
-
-    await route_once(page, "**/upstream/dispatcher/v1/sessions/*:submitInput", lose_committed_reply)
     try:
-        composer = message_composer(page)
-        await composer.fill("Test input pending across Electric reconnect")
-        await composer.press("Enter")
-        async with asyncio.timeout(15):
-            response = await replies.get()
-            command = await source.runner.commands.get()
-            assert (await app.replay_held()).cursor >= 5
-        assert response.status == 200
-        assert dispatched_command_id(await response.text()) == command.command_id
-        assert source.entries[4].event.command_admitted.command == command
-        async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
-            drop_reply.set()
-        pending = page.get_by_role("region", name="Input messages")
-        # The lost reply leaves the admission unconfirmed until the thread's history shows it.
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+        async with held_submit_reply(page) as (replies, drop_reply):
+            composer = message_composer(page)
+            await composer.fill("Test input pending across Electric reconnect")
+            await composer.press("Enter")
+            async with asyncio.timeout(15):
+                response = await replies.get()
+                command = await source.runner.commands.get()
+                assert (await app.replay_held()).cursor >= 5
+            assert response.status == 200
+            assert dispatched_command_id(await response.text()) == command.command_id
+            assert source.entries[4].event.command_admitted.command == command
+            async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
+                drop_reply.set()
+            pending = page.get_by_role("region", name="Input messages")
+            # The lost reply leaves the admission unconfirmed until the thread's history shows it.
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
-        # Interrupt real shape delivery. The published Electric client must retry its own
-        # handle/offset, without a document reload or an Agentplane event replay reducer.
-        async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
-            app.disconnect_replay()
-            for text in (" and disconnected delta A", " and disconnected delta B"):
-                source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text)))
-        reconnect = await reconnecting.value
-        continuation = parse_qs(urlsplit(reconnect.url).query)
-        assert continuation["handle"]
-        assert continuation["offset"] != ["-1"]
-        async with asyncio.timeout(15):
-            assert (await app.replay_held()).cursor >= 5
-        assert await document.evaluate("original => original === document")
-        await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
-        await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+            # Interrupt real shape delivery. The published Electric client must retry its own
+            # handle/offset, without a document reload or an Agentplane event replay reducer.
+            async with page.expect_request(lambda request: "/sync/entities?" in request.url) as reconnecting:
+                app.disconnect_replay()
+                for text in (" and disconnected delta A", " and disconnected delta B"):
+                    source.append(
+                        event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
+                    )
+            reconnect = await reconnecting.value
+            continuation = parse_qs(urlsplit(reconnect.url).query)
+            assert continuation["handle"]
+            assert continuation["offset"] != ["-1"]
+            async with asyncio.timeout(15):
+                assert (await app.replay_held()).cursor >= 5
+            assert await document.evaluate("original => original === document")
+            await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
+            await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
+            await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
-        app.release_replay()
-        await expect(
-            page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
-        ).to_have_count(1)
-        await expect_pending_message_bubble(page, command.submit_input.text)
-        source.confirm_input(command, message_id="test-input-after-electric-reconnect")
-        await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
-            command.submit_input.text
-        )
-        await expect(pending).to_have_count(0)
-        assert await document.evaluate("original => original === document")
-        assert len(submissions) == 1
-        assert source.runner.commands.empty()
-        (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
-        await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
+            app.release_replay()
+            await expect(
+                page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
+            ).to_have_count(1)
+            await expect_pending_message_bubble(page, command.submit_input.text)
+            source.confirm_input(command, message_id="test-input-after-electric-reconnect")
+            await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(
+                command.submit_input.text
+            )
+            await expect(pending).to_have_count(0)
+            assert await document.evaluate("original => original === document")
+            assert len(submissions) == 1
+            assert source.runner.commands.empty()
+            (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
+            await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
     finally:
-        drop_reply.set()
-        await page.unroute_all(behavior="wait")
         await document.dispose()
 
 
@@ -2566,14 +2658,21 @@ async def test_thread_says_it_is_reconnecting_while_electric_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
+    marks = page.locator(".agentplane-thread-status-mark")
+    await expect(marks).to_have_count(2)
+    last = await marks.first.get_attribute("aria-label")
+    assert last
+
     await page.context.set_offline(True)
     await thread_browser.ingress.drop_connections()
     await expect(indicator).to_be_visible(timeout=15_000)
-    await expect(page.get_by_role("img", name=re.compile(r"^Session activity unknown"))).to_have_count(2)
+    last_seen = page.get_by_role("img", name=f"Last seen: {last} · waiting for current Session activity", exact=True)
+    await expect(last_seen).to_have_count(2)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
     await page.context.set_offline(False)
     await expect(indicator).to_have_count(0, timeout=35_000)
+    await expect(last_seen).to_have_count(0)
     source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=" and reconnected")))
     await expect(page.get_by_text("Test retained prefix and reconnected", exact=True)).to_be_visible()
 
@@ -2582,7 +2681,10 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     page = thread_browser.page
     await expect(page.get_by_role("status")).to_have_text("Loading thread…")
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
-    await expect(page.locator("textarea:enabled")).to_have_count(0)
+    composer = message_composer(page)
+    await expect(composer).to_be_editable()
+    await composer.fill("Draft while the thread loads")
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
@@ -2593,7 +2695,7 @@ async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser:
     await expect(page.get_by_role("status")).to_have_count(0)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(message_composer(page)).to_be_enabled()
+    await expect(composer).to_have_value("Draft while the thread loads")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == thread_browser.source.entries
 
@@ -2613,7 +2715,7 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_role("alert")).to_contain_text("Showing verified history through event 4")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(message_composer(page)).to_be_disabled()
+    await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     (thread,) = await thread_browser.store.list_threads(sandbox=SANDBOX)
     assert await thread_browser.event_logs.last_cursor(thread.id) == 4
@@ -2656,7 +2758,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(composer).to_have_value(draft)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     await page.screenshot(path=undeclared_outputs_dir() / "unknown-projection-failure-retained.png")
 
@@ -2666,7 +2768,7 @@ async def test_unknown_projection_failure_keeps_verified_history_and_stops_brows
     await expect(failure).not_to_contain_text("Rejected event")
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
-    await expect(composer).to_be_disabled()
+    await expect(composer).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
     assert await thread_browser.event_logs.events(thread.id, limit=100) == source.entries
 

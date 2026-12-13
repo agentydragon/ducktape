@@ -1018,6 +1018,29 @@ export const cases = [
     `,
   },
   {
+    name: "String.codePointAt combines pairs and preserves lone surrogates",
+    source: `
+      const pair = String.fromCharCode(0xd83d, 0xde00);
+      const isolated = String.fromCharCode(0xd83d, 65, 0xdc00);
+      console.log(pair.codePointAt(0), pair.codePointAt(1), pair.codePointAt(2));
+      console.log(isolated.codePointAt(0), isolated.codePointAt(1), isolated.codePointAt(2));
+      console.log("a".codePointAt(-0.5), "a".codePointAt(1));
+    `,
+  },
+  {
+    name: "String.codePointAt keeps object index coercion unknown",
+    source: `
+      console.log("before");
+      "a".codePointAt({ valueOf() { return 0; } });
+    `,
+    end: "unknown",
+    expectedStop: {
+      detail: "host function String.prototype.codePointAt is called",
+      left: 0,
+      out: ["before"],
+    },
+  },
+  {
     name: "the world: numbers, Math and the parsing functions",
     source: `
       const n = 1234.5678;
@@ -1342,10 +1365,14 @@ export const cases = [
     `,
   },
   {
-    name: "a host value can be stored and passed, but not inspected",
-    source: `const m = Math; const o = { m }; const same = (x) => x; same(o.m); console.log("stored"); console.log(typeof m);`,
-    allowHost: true,
-    end: "unknown",
+    name: "the Math intrinsic retains its type when stored and passed",
+    source: `const o = { m: Math }; const same = (x) => x; console.log(typeof same(o.m));`,
+    end: "normal",
+  },
+  {
+    name: "a native static method keeps its function type after a property lookup and local call",
+    source: `const o = { f: Math.abs }; const same = (x) => x; const f = same(o.f); console.log("stored"); console.log(typeof f);`,
+    end: "normal",
   },
   {
     name: "a method of Object.prototype is host code",
@@ -1368,13 +1395,14 @@ export const cases = [
     end: "unknown",
   },
   {
-    name: "an array write that creates a hole is not modelled",
-    source: `const a = [1]; console.log(a[0]); a[2] = 2;`,
-    end: "unknown",
+    name: "a sparse index write grows length and leaves intermediate properties absent",
+    source: `const a = [1]; a[3] = 9; console.log(a.length, 1 in a, 2 in a, a[3]);
+      a[1] = undefined; console.log(a.length, 1 in a, 2 in a);`,
+    end: "normal",
   },
 ];
 
-// Splits for `differential.mjs`: what `lowersplit` must say of `spec` for the bundle `source`. `refused`: it rejects
+// Splits for `differential.mjs`: the expected outcome for each placement of the bundle `source`. `refused`: it rejects
 // the split. Otherwise it accepts it, and with `differs` the split does not behave like the bundle.
 export const bindingSplitCases = [
   {

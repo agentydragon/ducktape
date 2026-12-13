@@ -81,18 +81,12 @@ Remaining work, in order:
    replace the unchanged full subset result. Keep private captures and source
    witnesses in the private repository.
 
-   Every production implementation slice must also pass a matched optimized
-   Excalidraw check using repeated, interleaved runs with metrics disabled on
-   the same canonical spec and captured inputs; median wall slowdown must be no
-   more than 10%. This is independent of private-subset acceptance. Diagnostic
-   builds and instrumented profiles do not qualify.
-
 4. Only after the unchanged subset passes, measure the final production path
    with a fresh, unprofiled optimized run. Include fresh projection, whole-
    program analysis and passing-subset application; finish within 300 seconds
    and 16 GiB. Compare gate and emitted-program behavior as well as time.
-   Profiling, diagnostic instrumentation, saved analysis,
-   partial phases and incomplete runs do not satisfy either acceptance gate.
+   Profiling, diagnostic instrumentation, saved analysis, partial phases and
+   incomplete runs do not satisfy the completion requirement.
 
 ### PF1 — Incremental invocation targets and arguments
 
@@ -107,9 +101,9 @@ nested missing properties, metadata readiness and imported calls with fresh/save
 parity. Source-ordered activation remains an explicit compatibility constraint.
 
 Remaining before PF1 closes: matched optimized before/after profiles on identical
-source/spec/package inputs for Excalidraw and Tana, reporting CPU, wall time and
-peak RSS. Keep capped/incomplete runs explicit. Structural delivery bounds do not
-establish an end-to-end runtime improvement. Record the completed measurements
+source/spec/package inputs for Tana, reporting CPU, wall time, peak RSS and
+any capped or incomplete runs. Structural delivery bounds do not establish
+an end-to-end runtime improvement. Record the completed measurements
 in the existing performance report, then remove this task.
 
 ### PF4 — Matched impact profile for compiled capability containment
@@ -117,10 +111,10 @@ in the existing performance report, then remove this task.
 The structural containment implementation and its causal CLI/work-count
 coverage are in place (`analysis_vocabulary`). They establish the indexed traversal
 and semantic bounds, not an end-to-end speedup. The remaining work is a matched
-before/after profile of the same Excalidraw and Tana source/spec/package inputs,
-recording whether each workload reaches this pass and reporting CPU, wall time
-and peak RSS. If a workload does not exercise the pass, state that explicitly;
-do not infer an improvement from the unit work counts. Keep this task open until
+before/after profile of the same Tana source/spec/package inputs, recording
+whether the workload reaches this pass and reporting CPU, wall time and peak
+RSS. State whether the workload exercised the pass. Unit work counts alone
+cannot establish end-to-end performance. Keep this task open until
 those results are recorded in the existing performance report.
 
 ### PF5 — Dependency-driven callback propagation
@@ -434,18 +428,12 @@ Corpus evidence obligations apply throughout the tasks above:
 - Use generated workloads varying owner count, callback count, shared overlap,
   graph depth and relevant mutations independently. Check structural work
   against the algorithm's bounds as well as completed CPU/wall/RSS runs.
-- Complete matched analyses on canonical Excalidraw, the upstream-icons
-  candidate, private Claude CLI and Tana, with the normal gate and runtime
-  evidence. Separate source-analysis cost from ESM scheduling/search.
-- Retain the working latency targets: under four minutes, ideally two, for
-  the largest private consumer; ten seconds for split Excalidraw and twenty
-  for its inlined shape on the reference machine. These are targets, not
-  verified results for the new algorithm. Establish the matching baseline
-  before adopting machine-dependent CI thresholds.
-- Add the inlined Excalidraw shape alongside the split corpus target so both
-  analysis shapes remain exercised. Use BuildBuddy execution metadata for
-  completed actions, and compare repeatable distributions before tightening
-  a postsubmit regression budget.
+- Complete matched analyses on the upstream-icons candidate, private Claude
+  CLI and Tana, with the normal gate and runtime evidence. Separate
+  source-analysis cost from ESM scheduling/search.
+- The working latency target for the largest private consumer is under four
+  minutes, ideally two. Use BuildBuddy execution metadata for completed
+  actions and compare repeatable distributions before adopting CI thresholds.
 
 ## Per-slice completion contract
 

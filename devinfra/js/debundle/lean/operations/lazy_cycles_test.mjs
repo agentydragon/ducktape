@@ -18,7 +18,9 @@ function split(name, run, operations, flags = []) {
     JSON.stringify(operations ?? JSON.parse(readFileSync(path.join(fixtures, name, "operations.json"), "utf8")))
   );
   const out = path.join(tmp, run);
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, file, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, file, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
   return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };

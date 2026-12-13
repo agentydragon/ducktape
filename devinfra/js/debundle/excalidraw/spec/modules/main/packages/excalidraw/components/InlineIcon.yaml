@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        InlineIcon = AST_CONTAINS_STRING("0 0.5ex 0 0.5ex"),
+        DECLARATORS_AFTER = null;
+    bindings: [InlineIcon]

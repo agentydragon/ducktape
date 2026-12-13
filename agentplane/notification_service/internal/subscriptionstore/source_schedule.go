@@ -15,9 +15,11 @@ func (s *Store) ScheduleSourceTx(ctx context.Context, tx transaction.Tx, subscri
 }
 
 // SourceSucceededTx records successful source reconciliation while its subscription is locked.
-func (s *Store) SourceSucceededTx(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, next *time.Time, at time.Time) error {
+func (s *Store) SourceSucceededTx(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, next *time.Time, at time.Time, drained bool) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE subscription SET next_attempt = $2, last_success_at = $3, error_kind = NULL, error = NULL,
-			error_since = NULL, error_observed_at = NULL WHERE id = $1`, subscriptionID, next, at)
+			error_since = NULL, error_observed_at = NULL,
+			github_shadow_candidate = CASE WHEN NOT $4 THEN github_shadow_candidate END
+		WHERE id = $1`, subscriptionID, next, at, drained)
 	return err
 }

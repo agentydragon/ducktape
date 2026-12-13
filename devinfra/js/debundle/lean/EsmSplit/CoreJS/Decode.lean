@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.Number
-import EsmSplit.CoreJS.Syntax
-import Lean.Data.Json
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Syntax
+public import Lean.Data.Json
+
+@[expose] public section
 
 /-!
 # CoreJS: reading a program
@@ -145,8 +149,12 @@ def logOp : String → D LogOp
 
 def primOf : String → D Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
+  | "defineProperties" => pure .defineProperties
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
+  | "hasOwnProperty" => pure .hasOwnProperty
   | "create" => pure .create
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
@@ -480,3 +488,5 @@ def program (j : Json) : Except String Program :=
     pure { entry, modules }
 
 end CoreJS.Decode
+
+end

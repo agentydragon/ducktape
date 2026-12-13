@@ -39,9 +39,9 @@ The sections below hold details, not competing priority queues.
    concrete soundness gaps, with causal CLI evidence and canonical controls.
 2. **Shared analysis and bounded propagation.** Follow
    <plans/analysis_consolidation.md> and the [performance tasks](plans/analysis_performance.md#open-analysis-tasks).
-   Restore bounded private-consumer completion (PF0), including the Excalidraw
-   10% regression bound. Finish namespace provenance (PF6) and address measured
-   Tana costs through source transfers and dependency registration together
+   Restore bounded private-consumer completion (PF0). Finish namespace
+   provenance (PF6) and address measured Tana costs through source
+   transfers and dependency registration together
    (PF7–PF8). Take bounded preparation reuse (PF9) independently. Rank remaining
    loader, receiver-flow and containment changes (PF10–PF12) by measured corpus
    costs. Record matched impact profiles (PF1, PF4), replace callback replay as
@@ -77,7 +77,7 @@ The sections below hold details, not competing priority queues.
   premises; see <docs/design.md#soundness-boundary-and-regressions>. Next lane:
   establish loader reachability or transport the missing cell-access
   obligations without weakening the gate. Close when the opaque observer counterexample is
-  rejected and the unchanged canonical reconstruction passes.
+  rejected and the private canonical checks pass.
 
 ### Architecture review follow-ups
 
@@ -383,8 +383,8 @@ closure`, conflating unresolved host requests, missing captured chunks,
   and path-case aliases; accepted rows must reconcile with `modules.json`,
   while unresolved statuses never infer identity by spelling.
 
-- **Vendor swaps on a production esbuild corpus (Excalidraw).** Observed while
-  authoring <../excalidraw/spec/vendor_marks.yaml>:
+- **Vendor swaps on a production esbuild corpus (Excalidraw).** Observed
+  while authoring the retired Rust Excalidraw spec:
   - A `partial_swap` package whose subpath is JSON (`open-color.json`) fails
     `DebundleProjectAnalysis` with the bare parser error
     `failed to parse <path>: ExpectedSemiForExprStmt`, naming neither the mark

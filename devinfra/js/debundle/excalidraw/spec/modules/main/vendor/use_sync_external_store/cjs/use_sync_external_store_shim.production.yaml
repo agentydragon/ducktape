@@ -1,0 +1,36 @@
+# npm package use-sync-external-store 1.7.0, file cjs/use-sync-external-store-shim.production.js.
+source_matches:
+  - match: |
+      var require_use_sync_external_store_shim_production = __commonJSMin((exports) => {
+        "use strict";
+        var React = R();
+        function is(x, getSnapshot) {
+          return (
+            (x === getSnapshot && (x !== 0 || 1 / x === 1 / getSnapshot)) ||
+            (x !== x && getSnapshot !== getSnapshot)
+          );
+        }
+        var objectIs = typeof Object.is == "function" ? Object.is : is,
+          useState = React.useState,
+          useEffect = React.useEffect,
+          useLayoutEffect = React.useLayoutEffect,
+          useDebugValue = React.useDebugValue;
+        function useSyncExternalStore$2(x, getSnapshot) {
+          STMT_LIST;
+        }
+        function checkIfSnapshotChanged(x) {
+          STMT_LIST;
+        }
+        function useSyncExternalStore$1(x, getSnapshot) {
+          return getSnapshot();
+        }
+        var shim =
+          typeof window > "u" || typeof window.document > "u" || typeof window.document.createElement > "u"
+            ? useSyncExternalStore$1
+            : useSyncExternalStore$2;
+        exports.useSyncExternalStore =
+          React.useSyncExternalStore !== void 0 ? React.useSyncExternalStore : shim;
+      });
+    bindings:
+      - local: require_use_sync_external_store_shim_production
+        name: useSyncExternalStoreShimProduction

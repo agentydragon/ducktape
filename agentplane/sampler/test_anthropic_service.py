@@ -107,7 +107,7 @@ async def provider_attempts(engine: Any, command_id: str) -> list[dict[str, Any]
                     text(
                         "SELECT id::text AS id, provider_step_id::text AS step_id, provider_attempt_no AS number, "
                         "provider_attempt_budget AS budget, previous_provider_intent_id::text AS previous_id, "
-                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result::text AS result "
+                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result_json::text AS result "
                         "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
                     ),
                     {"command_id": command_id},
@@ -128,6 +128,17 @@ async def provider_attempts(engine: Any, command_id: str) -> list[dict[str, Any]
         }
         for row in rows
     ]
+
+
+async def expire_retry_window(store: Store, command_id: str) -> None:
+    async with store.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
+                "WHERE provider_command_id=:command_id AND provider_attempt_no=1"
+            ),
+            {"command_id": command_id},
+        )
 
 
 async def assert_reconstructed_request(stub: Any, request_id: str, expected: dict[str, Any]) -> None:
@@ -241,6 +252,8 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 async with asyncio.timeout(15):
                     exchange = await endpoint.next()
                 async with exchange:
+                    if attempt == 2:
+                        await expire_retry_window(store, "anthropic-compact-failed")
                     current_request = exchange.request.body
                     assert current_request["compaction"] == {"type": "summarize"}
                     compact_messages = current_request.get("messages")
@@ -328,6 +341,8 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 async with asyncio.timeout(15):
                     exchange = await endpoint.next()
                 async with exchange:
+                    if attempt == 2:
+                        await expire_retry_window(store, TURN_ID)
                     current_body = exchange.request.body
                     assert exchange.headers.get("x-api-key") == "fixture-anthropic-key"
                     assert exchange.headers.get("anthropic-version") == "2023-06-01"

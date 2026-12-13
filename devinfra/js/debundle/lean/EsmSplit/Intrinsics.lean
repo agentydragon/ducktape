@@ -1,7 +1,11 @@
-import EsmSplit.IntrinsicMembers
-import Lean.Data.Json
-import Std.Data.HashMap
-import Std.Data.HashSet
+module
+
+public import EsmSplit.IntrinsicMembers
+public import Lean.Data.Json
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+@[expose] public section
 
 /-!
 # What the standard library does, as data
@@ -389,3 +393,5 @@ def primGlobals : Std.HashSet String :=
   Std.HashSet.ofList ["undefined", "NaN", "Infinity"]
 
 end Effects
+
+end

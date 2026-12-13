@@ -429,13 +429,6 @@ func must2[T, U any](first T, second U, err error) func(*testing.T) (T, U) {
 	}
 }
 
-func (h *harness) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := h.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // request is an authorization request a client makes.
 type request struct {
 	clientID, redirectURI, verifier, state string
@@ -776,4 +769,17 @@ func (h *harness) only(t *testing.T) *pb.Connection {
 		t.Fatalf("%d Connections, want one", len(listed))
 	}
 	return listed[0]
+}
+
+func TestBaselineKeepsOpaqueOAuthClientMetadata(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	const raw = `{ "client_name" : "before\u0000after" }`
+	postgres.Exec(t, db, `INSERT INTO oauth_registered_client(client_id,metadata) VALUES('retained',$1)`, raw)
+	if err := migrations.Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM oauth_registered_client
+		WHERE client_id='retained' AND metadata::text=$1`, raw) != 1 {
+		t.Fatal("retained metadata changed")
+	}
 }

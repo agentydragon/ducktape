@@ -1,5 +1,6 @@
 """Consent and deny an external MCP Action through the real App and backends."""
 
+import json
 import logging
 import ssl
 from collections.abc import AsyncIterator
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
+from uuid import uuid4
 
 import grpc
 import httpx
@@ -17,14 +19,17 @@ import yaml
 from fastmcp import FastMCP
 from google.protobuf import json_format
 from more_itertools import one
+from playwright.async_api import Playwright, expect
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.action_service import settings as actions_settings
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
-from agentplane.app.testing.replication_process import OIDCProviderOptions, oidc_provider, spawn_go_app
+from agentplane.app.testing.browser_certificate import browser_certificate
+from agentplane.app.testing.http2_proxy import http2_proxy
+from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.mcp_edge import settings as edge_settings
@@ -33,15 +38,16 @@ from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, ClientTLS, ServerTLSListener
 from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
-from agentplane.system_tests.driver.action_requests import action_request, decide_pending_action
+from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
+from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
 from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
@@ -49,10 +55,12 @@ from util.net import listen_tcp
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep @pypi//types_grpcio
 # gazelle:include_dep @pypi//types_protobuf
-pytest_plugins = ("agentplane.testing.kubernetes_apiserver_fixtures", "testing.postgres_fixtures")
+# gazelle:include_dep //util:playwright
+pytest_plugins = ("agentplane.testing.kubernetes_apiserver_fixtures", "testing.postgres_fixtures", "util.playwright")
 
 _ACTION_NAME = "echo"
 _ACTION_GROUP = "test-echo"
+_PODS_EXEC = "pods_exec"
 _IDENTITY_NAME = "mcp-edge-test-caller"
 _OPERATOR_SUBJECT = "test-operator"
 
@@ -75,14 +83,9 @@ async def authorize_at_fixture_issuer(
     return redirect.params["state"], redirect.params["code"]
 
 
-def reserve_service_ports() -> tuple[int, int, int]:
-    # These two production binaries bind their own sockets.
-    with listen_tcp() as actions, listen_tcp() as edge_http, listen_tcp() as edge_rpc:
-        return actions.port, edge_http.port, edge_rpc.port
-
-
 @dataclass(frozen=True)
 class ExternalMcp:
+    app: AppProcess
     bff: httpx.AsyncClient
     server: str
     issuer: str
@@ -105,11 +108,15 @@ async def external_mcp(
         client_id="test-agentplane", client_secret="test-secret", session_secret="test-session-secret"
     )
     issuer_options = OIDCProviderOptions(authentik_compatible=True)
-    echo_server = FastMCP("denied-action-target")
+    echo_server = FastMCP("operator-decision-target")
 
     @echo_server.tool(name=_ACTION_NAME)
     def echo(message: str) -> str:
-        return message
+        return f"Echo: {message}"
+
+    @echo_server.tool(name=_PODS_EXEC)
+    def pods_exec(name: str, namespace: str, command: list[str]) -> str:
+        raise AssertionError("The shell preview test must leave this action pending")
 
     runfiles = Runfiles.CreateOrRaise().root()
     async with AsyncExitStack() as resources:
@@ -129,7 +136,7 @@ async def external_mcp(
 
         def database_url() -> str:
             raw = resources.enter_context(create_temporary_database(postgres_admin_url, database_names))
-            return render_postgresql_url(raw, "postgresql", query={"sslmode": "disable"})
+            return go_postgres_url(raw)
 
         issuer, issuer_ca, _ = await resources.enter_async_context(
             oidc_provider(tmp_path / "oidc", client_id=app_secrets.client_id, options=issuer_options)
@@ -170,6 +177,7 @@ async def external_mcp(
             *,
             database_env: str,
             readiness: Readiness,
+            pass_fds: tuple[int, ...] = (),
         ) -> None:
             name = Path(str(binary)).name
             config = tmp_path / f"{name}.yaml"
@@ -184,19 +192,20 @@ async def external_mcp(
                     },
                     stderr=undeclared_outputs_dir() / f"external-{name}.log",
                     readiness=readiness,
+                    pass_fds=pass_fds,
                     grace_s=10,
                 )
             )
 
         operator = OperatorOidcSettings(issuer=issuer, audience=app_secrets.client_id, jwks_uri=issuer + "jwks/")
         app_url = f"http://{app_listener.host}:{app_listener.port}"
-        action_port, edge_http_port, edge_rpc_port = reserve_service_ports()
-        action_target, edge_target = f"127.0.0.1:{action_port}", f"127.0.0.1:{edge_rpc_port}"
-        edge_url = f"http://127.0.0.1:{edge_http_port}"
+        action_listener = resources.enter_context(listen_tcp())
+        action_fd = action_listener.socket.fileno()
+        action_target = f"{action_listener.host}:{action_listener.port}"
         actions_cert, actions_key = service_certificates[ACTIONS_URI]
         actions = actions_settings.Settings(
             rpc=Listener(
-                listen_address=action_target,
+                listen_address=f"fd:{action_fd}",
                 tls=TLS(cert_file=actions_cert, key_file=actions_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
             ),
@@ -211,7 +220,9 @@ async def external_mcp(
                     title="Echo",
                     description="Exercise the MCP request's pending approval",
                     executor=McpExecutorBinding(
-                        description="Echo the supplied marker",
+                        description="Fixture tools for approval and shell review",
+                        presentation_binding_id="test-shell-tools",
+                        presentation_contracts={_PODS_EXEC: "shell.pods_exec"},
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),
                     direct_tools=frozenset({_ACTION_NAME}),
@@ -223,12 +234,20 @@ async def external_mcp(
             runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
             actions,
             database_env=actions.database_url_env,
+            pass_fds=(action_fd,),
             readiness=GrpcHealth(
-                action_port,
+                action_listener.port,
                 grpc.ssl_channel_credentials(ca_file.read_bytes(), app_key.read_bytes(), app_cert.read_bytes()),
             ),
         )
 
+        action_listener.socket.close()
+
+        # MCP Edge binds its own HTTP and RPC sockets.
+        with listen_tcp() as edge_http, listen_tcp() as edge_rpc:
+            edge_http_port = edge_http.port
+            edge_target = f"{edge_rpc.host}:{edge_rpc.port}"
+            edge_url = f"http://{edge_http.host}:{edge_http.port}"
         edge_cert, edge_key = service_certificates[MCP_EDGE_URI]
         secret = tmp_path / "edge-upstream-secret"
         secret.write_text("fixture-edge-client-secret")
@@ -239,6 +258,8 @@ async def external_mcp(
             ),
             operator_services=[APP_URI],
             actions_target=action_target,
+            docs_url=echo_origin,
+            docs_timeout_seconds=5,
             policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",
             http_port=edge_http_port,
@@ -305,12 +326,17 @@ async def external_mcp(
                         assert response.status_code == 200
                         groups = json_format.ParseDict(response.json(), action_service_pb2.ListActionGroupsResponse())
                         assert any(group.key == _ACTION_GROUP and group.available for group in groups.action_groups)
-                yield ExternalMcp(bff, edge_url + "/mcp", issuer, issuer_ca, identity.identity.uid)
+                yield ExternalMcp(app, bff, edge_url + "/mcp", issuer, issuer_ca, identity.identity.uid)
         finally:
             logging.disable(previous_logging)
 
 
-async def test_external_mcp_connection_uses_its_consented_identity(external_mcp: ExternalMcp) -> None:
+@pytest.mark.parametrize(
+    "verdict", [action_service_pb2.VERDICT_DENY, action_service_pb2.VERDICT_ALLOW], ids=["deny", "allow"]
+)
+async def test_external_mcp_connection_uses_its_consented_identity(
+    external_mcp: ExternalMcp, verdict: action_service_pb2.Verdict
+) -> None:
     operator_bff = external_mcp.bff
     response = await operator_bff.get("/upstream/connections/v1/operator/connection-identities")
     assert response.status_code == HTTPStatus.OK
@@ -351,7 +377,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(external_mcp:
             if candidate.status == connection_service_pb2.GRANT_STATUS_ACTIVE
         )
 
-        action_marker = f"external-MCP-{connection.id}"
+        action_marker = f"external-MCP-{connection.id}-" + "x" * 201
         submitted = await session.call_tool(
             "request_action",
             arguments={
@@ -370,12 +396,59 @@ async def test_external_mcp_connection_uses_its_consented_identity(external_mcp:
         request_id = submitted.structured_content.get("id")
         assert isinstance(request_id, str)
 
-        # Deny the pending request before inspecting its retained receipt.
-        await decide_pending_action(operator_bff, request_id, action_service_pb2.VERDICT_DENY)
-        receipt_response = await operator_bff.get(f"/upstream/actions/v1/action-requests/{request_id}")
-        assert receipt_response.status_code == HTTPStatus.OK
-        receipt = action_request(receipt_response)
-        assert receipt.state == action_service_pb2.ACTION_STATE_DENIED
+        path = f"/upstream/actions/v1/action-requests/{request_id}"
+        decision_path = f"/upstream/actions/v1/operator/action-requests/{request_id}/decision"
+        pending_response = await operator_bff.get(path)
+        assert pending_response.status_code == HTTPStatus.OK
+        pending = action_request(pending_response)
+        assert pending.id == request_id
+        assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING
+        assert pending.version == 1
+        assert not pending.HasField("decision")
+        assert not pending.HasField("execution")
+
+        decision = operator_action_service_pb2.DecideActionRequestRequest(
+            request_id=request_id, verdict=verdict, expected_version=pending.version, idempotency_key=str(uuid4())
+        )
+        body = json_format.MessageToDict(decision)
+        decided_response = await operator_bff.post(decision_path, json=body)
+        assert decided_response.status_code == HTTPStatus.OK
+        decided = decision_response(decided_response)
+        allowed = verdict == action_service_pb2.VERDICT_ALLOW
+        assert decided.state == (
+            action_service_pb2.ACTION_STATE_ALLOWED if allowed else action_service_pb2.ACTION_STATE_DENIED
+        )
+        assert decided.version == pending.version + 1
+        assert decided.decision.verdict == verdict
+        assert decided.decision.idempotency_key == decision.idempotency_key
+        assert decided.HasField("execution") == allowed
+        terminal_state = (
+            action_service_pb2.ACTION_STATE_SUCCEEDED if allowed else action_service_pb2.ACTION_STATE_DENIED
+        )
+        async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.2), reraise=True):
+            with attempt:
+                receipt_response = await operator_bff.get(path)
+                assert receipt_response.status_code == HTTPStatus.OK
+                receipt = action_request(receipt_response)
+                assert receipt.state == terminal_state
+        assert (receipt.id, receipt.idempotency_key) == (request_id, pending.idempotency_key)
+        assert receipt.decision == decided.decision
+        assert receipt.HasField("execution") == allowed
+        if allowed:
+            assert receipt.execution.id == decided.execution.id
+            assert receipt.execution.state == action_service_pb2.EXECUTION_STATE_SUCCEEDED
+            assert not receipt.execution.HasField("error")
+            assert_echoed_result(receipt.execution.result, action_marker)
+
+        duplicate = await operator_bff.post(decision_path, json=body)
+        assert duplicate.status_code == HTTPStatus.OK
+        assert decision_response(duplicate) == receipt
+        decision.idempotency_key = str(uuid4())
+        stale = await operator_bff.post(decision_path, json=json_format.MessageToDict(decision))
+        assert stale.status_code == HTTPStatus.CONFLICT
+        unchanged = await operator_bff.get(path)
+        assert unchanged.status_code == HTTPStatus.OK
+        assert action_request(unchanged) == receipt
         assert receipt.action.group == _ACTION_GROUP
         assert receipt.action.name == _ACTION_NAME
         assert receipt.arguments.fields["message"].string_value == action_marker
@@ -387,6 +460,77 @@ async def test_external_mcp_connection_uses_its_consented_identity(external_mcp:
         assert receipt.WhichOneof("provenance") == "connection_provenance"
         assert receipt.connection_provenance.connection_id == connection.id
         assert receipt.connection_provenance.grant_id == grant.id
+
+
+async def test_pending_shell_preview_in_browser(
+    external_mcp: ExternalMcp, playwright: Playwright, tmp_path: Path
+) -> None:
+    bff = external_mcp.bff
+    response = await bff.get("/upstream/connections/v1/operator/connection-identities")
+    assert response.status_code == HTTPStatus.OK
+    inventory = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionIdentitiesResponse())
+    identity = one(candidate for candidate in inventory.identities if candidate.uid == external_mcp.identity_uid)
+
+    arguments = {"name": "preview-pod", "namespace": "preview", "command": ["bash", "-euc", "echo first; echo second"]}
+    async with connected_session(
+        server=external_mcp.server,
+        operator=bff,
+        authorize_upstream=partial(
+            authorize_at_fixture_issuer,
+            issuer=external_mcp.issuer,
+            callback=str(httpx.URL(external_mcp.server).join("/auth/callback")),
+        ),
+        identity=identity,
+        ca_bundle=external_mcp.issuer_ca,
+    ) as session:
+        result = await session.call_tool(
+            "request_action",
+            arguments={
+                "request": {
+                    "idempotency_key": str(uuid4()),
+                    "action": {"group": _ACTION_GROUP, "name": _PODS_EXEC},
+                    "arguments": arguments,
+                    "title": "Review the pod command",
+                },
+                "respond_with": "receipt",
+                "include_fields": ["id"],
+            },
+        )
+        assert not result.is_error
+        assert isinstance(result.structured_content, dict)
+        request_id = result.structured_content["id"]
+        assert isinstance(request_id, str)
+
+    certificate = browser_certificate(tmp_path / "browser-ingress")
+    with certificate.port_reservation:
+        async with (
+            http2_proxy(external_mcp.app.url, certificate) as ingress,
+            await playwright.chromium.launch(
+                executable_path=chromium_executable(),
+                args=[*CONTAINER_BASE_BROWSER_ARGS, f"--ignore-certificate-errors-spki-list={certificate.spki}"],
+            ) as chromium,
+        ):
+            page = await chromium.new_page()
+            await external_mcp.app.login(page)
+            await page.goto(f"{ingress.url}/#/actions/{request_id}")
+            details = page.locator(".agentplane-action-operation-host")
+            await expect(details.get_by_text("Formatted preview · bash -euc", exact=True)).to_be_visible(timeout=15_000)
+            await expect(details.locator(".agentplane-command-call .cm-line").filter(has_text="echo")).to_have_text(
+                ["echo first", "echo second"]
+            )
+
+            await details.get_by_role("switch", name="Raw").press("Space")
+            raw_arguments = details.get_by_role("region", name="Exact arguments", exact=True)
+            await expect(raw_arguments).to_be_visible()
+            lines = raw_arguments.locator(".cm-line")
+            await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
+            assert json.loads("\n".join(await lines.all_text_contents())) == arguments
+
+    response = await bff.get(f"/upstream/actions/v1/action-requests/{request_id}")
+    assert response.status_code == HTTPStatus.OK
+    pending = action_request(response)
+    assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING
+    assert not pending.HasField("execution")
 
 
 if __name__ == "__main__":

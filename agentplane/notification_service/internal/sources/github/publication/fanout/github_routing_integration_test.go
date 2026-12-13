@@ -1,0 +1,242 @@
+package fanout
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+	"time"
+
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
+	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+)
+
+func routedFixture(t *testing.T, mode string) githubFixture {
+	t.Helper()
+	g := newGitHubFixture(t)
+	publisher := publication.Adapter{Mode: mode}
+	g.state = githubstate.New(g.db, g.runner, testFreshness, publisher)
+	g.coordinator.publication = publisher
+	return g
+}
+
+func (g githubFixture) parkFollowers(t *testing.T) {
+	t.Helper()
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE github_app_id = $1`, g.app)
+}
+
+func (g githubFixture) checkSchedule(t *testing.T, due bool, subs ...githubSubscription) {
+	t.Helper()
+	for _, sub := range subs {
+		if got := g.wakeState(t, sub); (!got.nextAttempt.After(now())) != due {
+			t.Errorf("subject %+v next attempt %s, want due=%t", sub.Subject, got.nextAttempt, due)
+		}
+	}
+}
+
+func TestTargetedWakeFollowsDirectLinksAndQualifiedRevisionsOnce(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "other")
+	commit := g.follow(t, g.source(githubmodel.CommitSubject{SHA: commitA}), "commit")
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
+	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
+	fork := g.fork(42)
+	g.addRevisions(t, pr.Subject, githubmodel.HeadRevision{Repository: fork, SHA: commitA})
+	for _, sub := range []githubSubscription{other, commit, branch} {
+		g.addRevisions(t, sub.Subject, githubmodel.HeadRevision{Repository: base, SHA: commitA})
+	}
+	g.parkFollowers(t)
+	observe := observeFanoutWakeups(t, g)
+	observe("unrelated receipt", false, func() { g.deliver(t, "issues", onIssue(3)) })
+	g.deliver(t, "check_run", inRepository(fork.ID, fork.Name), atCommit(commitA))
+	g.checkSchedule(t, true, pr)
+	g.checkSchedule(t, false, other, commit, branch)
+	g.parkFollowers(t)
+	g.deliver(t, "check_run", onPullRequest(8), atCommit(commitA))
+	g.checkSchedule(t, true, other, commit, branch)
+	g.checkSchedule(t, false, pr)
+	before := g.wakeState(t, other)
+	if before.generation != 1 {
+		t.Fatalf("overlapping links produced generation %d", before.generation)
+	}
+	g.deliver(t, "issue_comment", onPullRequest(8))
+	if got := g.wakeState(t, other); got != before {
+		t.Fatalf("already due row changed: %+v -> %+v", before, got)
+	}
+	g.claimSubscription(t, other.ID)
+	before = g.wakeState(t, other)
+	g.deliver(t, "issue_comment", onPullRequest(8))
+	if got := g.wakeState(t, other); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
+		t.Fatalf("claimed worker not fenced with original deadline: %+v", got)
+	}
+}
+
+func TestWakeFencesClaimCommittingDuringPublication(t *testing.T) {
+	for _, mode := range []string{"targeted", "shadow"} {
+		t.Run(mode, func(t *testing.T) {
+			g := routedFixture(t, mode)
+			sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+			g.deliver(t, "issue_comment", onPullRequest(7))
+			before := g.wakeState(t, sub)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			claim, err := g.db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer claim.Rollback()
+			if _, err := claim.ExecContext(ctx, `UPDATE subscription SET claim = gen_random_uuid(),
+				claim_until = now() + interval '1 minute' WHERE id = $1`, sub.ID); err != nil {
+				t.Fatal(err)
+			}
+			// The publisher's statement snapshot still sees an unclaimed row that's already due.
+			// It must take the row lock and see the claim before deciding whether to skip the write.
+			publisher := postgres.Open(t, g.databaseURL)
+			publisher.SetMaxOpenConns(1)
+			blocked := postgres.BackendPID(t, ctx, publisher)
+			blocker := postgres.BackendPID(t, ctx, claim)
+			done := make(chan error, 1)
+			go func() {
+				done <- transaction.New(publisher).Run(ctx, func(tx transaction.Tx) error {
+					return g.coordinator.publication.Publish(ctx, tx, g.app, publication.ForSubject(publication.Subject(sub.Subject)))
+				})
+			}()
+			postgres.WaitForBlocker(t, ctx, g.db, blocked, blocker)
+			if err := claim.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if got := g.wakeState(t, sub); got.generation != before.generation+1 || !got.nextAttempt.Equal(before.nextAttempt) {
+				t.Fatalf("racing claim was not fenced: %+v -> %+v", before, got)
+			}
+		})
+	}
+}
+
+func TestTargetedNewPollAssociationRevealsEarlierForkCIOnlyOnce(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventWorkflowJob})
+	sub := g.follow(t, source, "follow")
+	fork := g.fork(42)
+	g.grant(t, g.installation+10, fork)
+	g.parkFollowers(t)
+	g.deliver(t, "workflow_job", inRepository(fork.ID, fork.Name), inInstallation(g.installation+10), atCommit(commitA), withAction("completed"), labelled("early CI"))
+	g.checkSchedule(t, false, sub)
+	poll := func() {
+		t.Helper()
+		g.forcePullRequestRefreshDue(t, sub)
+		lease, err := g.state.Acquire(t.Context(), sub.Subject)
+		if err != nil || lease == nil {
+			t.Fatalf("acquire poll: %v, %v", lease, err)
+		}
+		fence := g.validate(t, g.access())
+		if err := g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{fence}, githubstate.SubjectObservation{
+			Revisions: []githubmodel.HeadRevision{{Repository: fork, SHA: commitA}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll()
+	g.checkSchedule(t, true, sub)
+	g.parkFollowers(t)
+	poll()
+	g.checkSchedule(t, false, sub)
+	g.reconcileAll(t, sub)
+	g.requireDelivered(t, "early CI")
+}
+
+func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	branch := g.follow(t, g.source(githubmodel.BranchSubject{Name: "main"}), "branch")
+	var prs []githubSubscription
+	for n, base := range []string{"main", "other", "racing", ""} {
+		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: int64(n + 1)}), base+"-pr")
+		prs = append(prs, sub)
+		if base != "" {
+			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: base, HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA)})
+		}
+	}
+	g.forcePullRequestRefreshDue(t, prs[2])
+	if lease, err := g.state.Acquire(t.Context(), prs[2].Subject); err != nil || lease == nil {
+		t.Fatalf("acquire racing read: %v %v", lease, err)
+	}
+	g.parkFollowers(t)
+	g.deliver(t, "push", onBranch("main"), atCommit(commitC))
+	g.checkSchedule(t, true, branch, prs[0], prs[2], prs[3])
+	g.checkSchedule(t, false, prs[1])
+	g.deliver(t, "installation")
+	g.checkSchedule(t, true, prs[1])
+}
+
+func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}), "same-head")
+	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
+	g.parkFollowers(t)
+	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
+	g.checkSchedule(t, true, pr)
+	g.checkSchedule(t, false, other, unrelated)
+	g.addRevisions(t, other.Subject, githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA})
+	g.parkFollowers(t)
+	g.pollCheckRuns(t, pr.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
+	g.checkSchedule(t, true, pr, other)
+	g.checkSchedule(t, false, unrelated)
+}
+
+func (g githubFixture) shadowCandidate(t *testing.T, sub githubSubscription) sql.NullBool {
+	t.Helper()
+	var v sql.NullBool
+	if err := g.db.QueryRowContext(t.Context(), `SELECT github_shadow_candidate FROM subscription WHERE id=$1`, sub.ID).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T) {
+	g := routedFixture(t, "shadow")
+	pr := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "pr")
+	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}), "issue")
+	g.parkFollowers(t)
+	g.deliver(t, "issues", onIssue(9))
+	g.checkSchedule(t, true, pr, unrelated)
+	unmatched := g.wakeState(t, unrelated)
+	g.deliver(t, "issue_comment", onPullRequest(7), withAction("created"), labelled("match"))
+	matched := g.wakeState(t, pr)
+	g.deliver(t, "issues", onIssue(9))
+	if g.wakeState(t, pr) != matched || g.wakeState(t, unrelated) != unmatched {
+		t.Fatal("another unrelated receipt rewrote an already-due shadow window")
+	}
+	g.checkSchedule(t, true, pr, unrelated)
+	if g.shadowCandidate(t, pr) != (sql.NullBool{Valid: true, Bool: true}) || g.shadowCandidate(t, unrelated) != (sql.NullBool{Valid: true}) {
+		t.Fatal("shadow lost a candidate or selected an unrelated issue")
+	}
+	claim := g.claimSubscription(t, pr.ID)
+	claimed := g.wakeState(t, pr)
+	g.deliver(t, "issues", onIssue(9))
+	if got := g.wakeState(t, pr); got.generation != claimed.generation+1 || !got.nextAttempt.Equal(claimed.nextAttempt) {
+		t.Fatalf("shadow lost the broad wake for a claimed worker: %+v", got)
+	}
+	if err := g.reconcile(t, claim, pr); err != nil {
+		t.Fatal(err)
+	}
+	g.requireDelivered(t, "match")
+	if g.shadowCandidate(t, pr).Valid {
+		t.Fatal("complete drain left the shadow window open")
+	}
+	g.parkFollowers(t)
+	postgres.Exec(t, g.db, `UPDATE subscription SET error='limited',error_kind='rate_limited',error_since=now(),error_observed_at=now() WHERE id=$1`, unrelated.ID)
+	before := g.wakeState(t, unrelated)
+	if err := g.coordinator.CatchUp(t.Context(), g.app); err != nil {
+		t.Fatal(err)
+	}
+	g.checkSchedule(t, true, pr)
+	if g.wakeState(t, unrelated) != before || before.nextAttempt.Before(time.Now()) {
+		t.Fatal("catch-up shortened failure backoff")
+	}
+}

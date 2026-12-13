@@ -18,6 +18,7 @@ from agentplane.env.config import (
     EnvironmentRuntimeControl,
     EnvironmentVariables,
     Executor,
+    ExecutorShell,
     Harness,
     PID1Environment,
 )
@@ -213,6 +214,9 @@ def command(
         environment=PID1Environment(
             supervision="pid1",
             executor=Executor(
+                shell=ExecutorShell(name="bash", path="/bin/bash")
+                if config.executor_implementation == "native"
+                else None,
                 url=config.executor_url,
                 owner=CompanionExecutorOwner(socket=str(config.executor_socket)),
                 implementation=config.executor_implementation,

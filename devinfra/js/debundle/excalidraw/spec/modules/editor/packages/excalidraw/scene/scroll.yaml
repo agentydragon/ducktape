@@ -24,16 +24,7 @@ source_matches:
       - local: selected
         name: centerScrollOn
 
-  - match: |
-      var selected = (elements, appState) => {
-        if (EXPR, !elements.length) return {scrollX: 0, scrollY: 0};
-        STMT_LIST;
-        return EXPR({
-          scenePoint: {x: EXPR, y: EXPR},
-          viewportDimensions: {width: appState.width, height: appState.height},
-          zoom: appState.zoom,
-        });
-      };
-    bindings:
-      - local: selected
-        name: calculateScrollCenter
+# Initialize the binding metadata before these scrolling closures.
+imports:
+  - module: packages/excalidraw/element/binding
+  - module: packages/excalidraw/utils

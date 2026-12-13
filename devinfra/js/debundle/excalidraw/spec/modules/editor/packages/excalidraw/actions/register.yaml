@@ -1,0 +1,16 @@
+# Upstream owner: packages/excalidraw/actions/register.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null, actions = [], register = action => (actions = actions.concat(action), action), DECLARATORS_AFTER = null;
+    bindings:
+      - actions
+
+  - match: |
+      var register = action => (actions = actions.concat(action), action);
+    bindings:
+      - register
+
+# Initialize the text-container types before the action registry.
+imports:
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/element/textelement

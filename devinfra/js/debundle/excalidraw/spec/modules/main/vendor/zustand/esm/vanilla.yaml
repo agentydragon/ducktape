@@ -10,7 +10,7 @@ source_matches:
             initialState = (state = createState(setState, getState, api));
           return api;
         },
-        createStore = (createState) => (createState ? createStoreImpl(createState) : createStoreImpl);
+        createZustandStore = (createState) => (createState ? createStoreImpl(createState) : createStoreImpl);
     bindings:
       - createStoreImpl
-      - createStore
+      - createZustandStore

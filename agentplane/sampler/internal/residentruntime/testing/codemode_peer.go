@@ -31,18 +31,18 @@ type CodeModePeer struct {
 	output    io.WriteCloser
 	writeMu   sync.Mutex
 	closeOnce sync.Once
-	Frames    chan map[string]json.RawMessage
+	Frames    chan PeerFrame
 	closed    chan struct{}
 	// acknowledge lists the offered optional capabilities this host supports.
 	acknowledge []string
 }
 
 func newCodeModePeer(connection net.Conn, acknowledge []string) *CodeModePeer {
-	peer := &CodeModePeer{input: connection, output: connection, Frames: make(chan map[string]json.RawMessage, 32), closed: make(chan struct{}), acknowledge: acknowledge}
+	peer := &CodeModePeer{input: connection, output: connection, Frames: make(chan PeerFrame, 32), closed: make(chan struct{}), acknowledge: acknowledge}
 	return peer
 }
 
-func (p *CodeModePeer) serve() {
+func (p *CodeModePeer) serve(t *testing.T) {
 	payload, err := readHostFrame(p.input)
 	if err != nil {
 		return
@@ -63,30 +63,26 @@ func (p *CodeModePeer) serve() {
 		if err != nil {
 			return
 		}
-		var fields map[string]json.RawMessage
-		if jsonrpc.UnmarshalObject(payload, &fields) != nil {
+		var frame PeerFrame
+		if err := jsonrpc.UnmarshalObject(payload, &frame); err != nil {
+			t.Errorf("invalid Code Mode frame: %v", err)
 			return
 		}
+		if frame.Type == "operation/request" {
+			if err := jsonrpc.UnmarshalObject(frame.Request, &frame.Operation); err != nil {
+				t.Errorf("invalid Code Mode operation: %v", err)
+				return
+			}
+		}
 		select {
-		case p.Frames <- fields:
+		case p.Frames <- frame:
 		default:
+			t.Errorf("Code Mode peer queue full, lost %s frame", frame.Type)
 		}
-		var frame struct {
-			Type    string          `json:"type"`
-			ID      int64           `json:"id"`
-			Request json.RawMessage `json:"request"`
-		}
-		if jsonrpc.UnmarshalObject(payload, &frame) != nil || frame.Type != "operation/request" {
+		if frame.Operation.Method != "session/open" {
 			continue
 		}
-		var request struct {
-			Method    string `json:"method"`
-			SessionID string `json:"sessionId"`
-		}
-		if jsonrpc.UnmarshalObject(frame.Request, &request) != nil || request.Method != "session/open" {
-			continue
-		}
-		value, _ := json.Marshal(codemode.HostResponse{Type: "session/ready", SessionID: request.SessionID})
+		value, _ := json.Marshal(codemode.HostResponse{Type: "session/ready", SessionID: frame.Operation.SessionID})
 		_ = p.Send(codemode.Frame{Type: codemode.Response, ID: &frame.ID, Result: &codemode.WireResult{Status: "ok", Value: value}})
 	}
 }
@@ -155,7 +151,7 @@ func NewCodeModeManager(t *testing.T, rpcTimeout, observationTimeout time.Durati
 			mu.Lock()
 			peers = append(peers, peer)
 			mu.Unlock()
-			go peer.serve()
+			go peer.serve(t)
 		}
 	}()
 	t.Cleanup(func() {
@@ -201,14 +197,21 @@ func RetainFailedCodeModeHostLog(t *testing.T, directory string) {
 	}
 }
 
-type CodeOperationRequest struct {
-	Request   json.RawMessage
-	ID        int64
-	Method    string
-	SessionID string
+// PeerFrame records a client frame at the test host. Keep the original operation
+// payload for assertions about fields beyond the method and session. Decode
+// the routing fields independently so a changed client JSON tag breaks the test.
+type PeerFrame struct {
+	Type      string                  `json:"type"`
+	ID        int64                   `json:"id"`
+	Result    codemode.DelegateResult `json:"result"`
+	Request   json.RawMessage         `json:"request"`
+	Operation struct {
+		Method    string `json:"method"`
+		SessionID string `json:"sessionId"`
+	} `json:"-"`
 }
 
-func ReceiveCodeOperationRequest(t *testing.T, peer *CodeModePeer, sessionID, method string) CodeOperationRequest {
+func ReceiveCodeOperationRequest(t *testing.T, peer *CodeModePeer, sessionID, method string) PeerFrame {
 	t.Helper()
 	request, ok := ReceiveCodeOperationRequestBefore(t, peer, sessionID, method, time.After(3*time.Second))
 	if !ok {
@@ -220,45 +223,18 @@ func ReceiveCodeOperationRequest(t *testing.T, peer *CodeModePeer, sessionID, me
 // ReceiveCodeOperationRequestBefore returns the next request for method, or false once abandon is
 // ready. A caller that also owns the producer passes its completion, so a slow producer is waited
 // for and one that returned without issuing the request is reported at once.
-func ReceiveCodeOperationRequestBefore[T any](t *testing.T, peer *CodeModePeer, sessionID, method string, abandon <-chan T) (CodeOperationRequest, bool) {
+func ReceiveCodeOperationRequestBefore[T any](t *testing.T, peer *CodeModePeer, sessionID, method string, abandon <-chan T) (PeerFrame, bool) {
 	t.Helper()
 	for {
 		select {
-		case fields := <-peer.Frames:
-			var envelope struct {
-				Type    string          `json:"type"`
-				ID      int64           `json:"id"`
-				Request json.RawMessage `json:"request"`
-			}
-			if err := jsonrpc.UnmarshalObject(MarshalFields(t, fields), &envelope); err != nil {
-				t.Fatal(err)
-			}
-			if envelope.Type != "operation/request" {
-				continue
-			}
-			var request struct {
-				Method    string `json:"method"`
-				SessionID string `json:"sessionId"`
-			}
-			if err := jsonrpc.UnmarshalObject(envelope.Request, &request); err != nil {
-				t.Fatal(err)
-			}
-			if request.Method == method && (sessionID == "" || request.SessionID == sessionID) {
-				return CodeOperationRequest{ID: envelope.ID, Method: request.Method, SessionID: request.SessionID, Request: envelope.Request}, true
+		case frame := <-peer.Frames:
+			if frame.Type == "operation/request" && frame.Operation.Method == method && (sessionID == "" || frame.Operation.SessionID == sessionID) {
+				return frame, true
 			}
 		case <-abandon:
-			return CodeOperationRequest{}, false
+			return PeerFrame{}, false
 		}
 	}
-}
-
-func MarshalFields(t *testing.T, fields map[string]json.RawMessage) []byte {
-	t.Helper()
-	data, err := json.Marshal(fields)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
 }
 
 func readHostFrame(reader io.Reader) ([]byte, error) {
@@ -279,13 +255,22 @@ func writeHostFrame(writer io.Writer, payload []byte) error {
 	return err
 }
 
-func AssertDelegateResponse(t *testing.T, fields map[string]json.RawMessage, wantID int64, wantStatus string) {
+func ReceiveDelegateResponse(t *testing.T, peer *CodeModePeer, wantID int64, wantStatus string) codemode.DelegateResult {
 	t.Helper()
-	var response codemode.DelegateResponse
-	if err := jsonrpc.UnmarshalObject(MarshalFields(t, fields), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Type != "delegate/response" || response.ID != wantID || response.Result.Status != wantStatus {
-		t.Fatalf("delegate response=%+v, want id=%d status=%q", response, wantID, wantStatus)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case response := <-peer.Frames:
+			if response.Type != "delegate/response" {
+				continue
+			}
+			if response.ID != wantID || response.Result.Status != wantStatus {
+				t.Fatalf("delegate response=%+v, want id=%d status=%q", response, wantID, wantStatus)
+			}
+			return response.Result
+		case <-deadline:
+			DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", wantID))
+			t.Fatalf("nested tool %d did not respond", wantID)
+		}
 	}
 }

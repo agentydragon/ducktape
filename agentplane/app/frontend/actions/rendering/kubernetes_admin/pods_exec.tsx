@@ -5,8 +5,9 @@ import { z } from "zod";
 import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { argvText } from "../../../ui/argv_text";
 import { ShellCommandView, ShellCommandSummary } from "../../../ui/shell_command_view";
+import { useShellCommandRedraw } from "../shell_command_preview";
 
-import { definePreview, type ArgumentsPreview } from "../entry";
+import { definePreview, type ArgumentsPreview, type PreviewProps } from "../entry";
 import type { ResultPreview } from "../result_entry";
 import { podsDeleteArguments, podsExecArguments } from "../../schemas/kubernetes_admin/arguments";
 import { podsExecNotes } from "../../schemas/kubernetes_admin/pods_exec";
@@ -15,8 +16,9 @@ import { kubernetesTextResult } from "./text_result";
 
 type PodsExecArguments = z.infer<typeof podsExecArguments>;
 
-function Collapsed({ args }: { args: PodsExecArguments }): JSX.Element {
-  return <ShellCommandSummary text={argvText(args.command)} />;
+function Collapsed({ args, requestId }: PreviewProps<PodsExecArguments>): JSX.Element {
+  const redrawn = useShellCommandRedraw(requestId);
+  return <ShellCommandSummary text={argvText(args.command)} redrawn={redrawn} />;
 }
 
 function PodsExecLabel({ args }: { args: PodsExecArguments }): JSX.Element {
@@ -27,8 +29,17 @@ function PodsExecLabel({ args }: { args: PodsExecArguments }): JSX.Element {
   );
 }
 
-function Opened({ args }: { args: PodsExecArguments }): JSX.Element {
-  return <ShellCommandView argv={args.command} notes={podsExecNotes(args)} releaseWhenFar surface="framed" />;
+function Opened({ args, requestId }: PreviewProps<PodsExecArguments>): JSX.Element {
+  const redrawn = useShellCommandRedraw(requestId);
+  return (
+    <ShellCommandView
+      argv={args.command}
+      redrawn={redrawn}
+      notes={podsExecNotes(args)}
+      releaseWhenFar
+      surface="framed"
+    />
+  );
 }
 
 const podExecOutput = kubernetesTextResult(
@@ -81,6 +92,7 @@ export const podsDeletePresentation: ActionPresentation = {
 };
 
 export const podsExecPresentation: ActionPresentation = {
+  presentationContract: "shell.pods_exec",
   label: podsExecLabel,
   pane: { collapsed: podsExecCollapsed, opened: podsExecPane },
   details: { arguments: podsExecPane, envelopeResult: podExecOutput },

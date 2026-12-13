@@ -1,0 +1,21 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "pgwire",
+    srcs = ["pgwire.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/pgwire",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/duplex",
+        "@com_github_jackc_pgx_v5//pgconn",
+        "@com_github_jackc_pgx_v5//pgproto3",
+        "@com_github_xdg_go_scram//:scram",
+    ],
+)
+
+go_test(
+    name = "pgwire_test",
+    srcs = ["pgwire_test.go"],
+    embed = [":pgwire"],
+    deps = ["//agentplane/egress/internal/pgtest"],
+)

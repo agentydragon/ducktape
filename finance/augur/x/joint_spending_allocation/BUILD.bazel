@@ -41,6 +41,7 @@ py_library(
         "//finance/augur/sim:quantiles",
         "//finance/augur/sim:results",
         "//finance/augur/sim:world",
+        "//finance/augur/x:payments",
         "//finance/augur/x/bounded_spending:python_policy",
         "@pypi//numpy",
     ],
@@ -52,9 +53,9 @@ py_library(
     deps = [
         "//finance/augur/sim:actions",
         "//finance/augur/sim:agent",
-        "//finance/augur/sim:books",
         "//finance/augur/sim:ids",
         "//finance/augur/sim:observations",
+        "//finance/augur/x:payments",
         "//finance/augur/x/allocation_glide:policy",
         "//finance/augur/x/bounded_spending:python_policy",
     ],

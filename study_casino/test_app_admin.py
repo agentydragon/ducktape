@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from study_casino.app_fixtures import grant_credits, grant_tokens
+from study_casino.app_fixtures import BASE_MS, grant_credits, grant_tokens
 from study_casino.models import LedgerEventRow
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
@@ -35,6 +35,30 @@ def test_users_have_isolated_state(admin_app: tuple[TestClient, Callable[[str], 
     # Alice's balance is unchanged by bob's activity.
     set_user("alice")
     assert client.get("/state").json()["balance"]["credits_millis"] == 50000
+
+
+def test_session_ids_belong_to_the_user_even_for_zero_duration_completions(
+    admin_app: tuple[TestClient, Callable[[str], None]],
+) -> None:
+    client, set_user = admin_app
+    shared = {"session_id": "same-id", "subject": "Study", "ended_at_ms": BASE_MS}
+    past = {**shared, "client_action_id": "add", "seconds": 60}
+    set_user("alice")
+    assert client.post("/actions/session/add-past", json=past).status_code == 200
+    zero = {**shared, "client_action_id": "finish", "start_time_ms": BASE_MS, "paused_duration_ms": 0}
+    duplicate = client.post("/actions/session/complete", json=zero)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["rule"] == "session_id"
+
+    set_user("bob")
+    delete = {"session_id": "same-id", "client_action_id": "delete"}
+    assert client.post("/actions/session/delete", json=delete).status_code == 409
+    assert client.post("/actions/session/complete", json=zero).status_code == 200
+    assert client.post("/actions/session/add-past", json=past).status_code == 200
+    assert client.post("/actions/session/delete", json=delete).status_code == 200
+    assert client.get("/state").json()["sessions"] == []
+    set_user("alice")
+    assert [row["id"] for row in client.get("/state").json()["sessions"]] == ["same-id"]
 
 
 def test_me_reports_admin_flag(client: TestClient, non_admin_client: TestClient) -> None:

@@ -1,0 +1,22 @@
+# Upstream: roughjs@4.6.4/bin/fillers/hachure-filler.js.
+source_matches:
+  - match: |
+      var HachureFiller = class {
+        constructor(helper) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        fillPolygons(polygonList, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        _fillPolygons(polygonList, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        renderLines(lines, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [HachureFiller]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import signal
 import stat
@@ -18,6 +17,7 @@ from python.runfiles import Runfiles
 
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.k3s.baseline import K3s
+from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 _IMAGE_REFERENCE = "git.allegedly.works/ducktape-ci/retained-store-probe:v1"
@@ -73,8 +73,7 @@ def test_clean_image_store_reuse_and_rejected_reuse_paths(runfiles: Runfiles, k3
     data_dir = retained_root / f"retained-store-acceptance-{uuid.uuid4().hex}"
     data_dir.mkdir()
     disk_usage = shutil.disk_usage(data_dir)
-    layout_manifest = json.loads((runfiles.root() / os.environ["IMAGE_MANIFEST_RLOCATION"]).read_text())
-    layout = runfiles.root() / layout_manifest["fixture"][_IMAGE_REFERENCE]
+    layout = ImageManifest(runfiles.root()).layouts("fixture")[_IMAGE_REFERENCE]
     expected_digests = _probe_digests(layout)
     proof: dict[str, Any] = {
         "image_reference": _IMAGE_REFERENCE,

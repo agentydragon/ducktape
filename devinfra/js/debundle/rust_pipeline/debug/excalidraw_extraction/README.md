@@ -20,8 +20,9 @@ audited initialization contract. Reclaim a binding only when the full gate and
 emitted browser/Node behavior pass together. Keep each binding's original
 module home; copying the whole residual group there would obscure ownership.
 
-To reproduce a row: add its claim to the named spec file under
-`rust_pipeline/excalidraw/spec/modules/`, then build `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle`.
+The [pre-retirement checkout](https://github.com/agentydragon/ducktape/tree/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/rust_pipeline/excalidraw)
+contains the frozen Rust spec and `:debundle` target. The probes added the
+claims below to the named files in that spec.
 
 | Upstream home (spec file)                                    | Still residual (unit)                                                                                                                           | Claim to add                                                                                                                                                                                   | Witness                                                                                                                                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -57,8 +58,8 @@ not an import-free Node probe.
 
 ## Coverage checkpoint (dated 2026-11-13)
 
-**Stale:** later recoveries (e.g. App component, 73 constants #19739, 55 editor
-utilities #19760) are not counted. Re-run the procedure for current numbers.
+This checkpoint predates the App component recovery, the 73 constants in
+#19739 and the 55 editor utilities in #19760.
 
 Metric: named-module emitted bytes / all emitted `.js` bytes in the `main` and
 `editor` chunks (residual entries in the denominator; bundled dependencies
@@ -71,7 +72,7 @@ whole shipped corpus or upstream TypeScript.
 | Named source units / all main+editor units | 164 / 3,415                 | 236 / 3,415                  |
 | Original module homes                      | 29                          | 38                           |
 
-Procedure, on the `//devinfra/js/debundle/rust_pipeline/excalidraw:debundle` output tree:
+Measurement procedure for the historical `:debundle` output tree:
 
 1. For `main` and `editor`, read `reports/tree/<chunk>/modules.json`.
 2. Sum each non-residual `final_module_contents[].file` under `app/<chunk>`.

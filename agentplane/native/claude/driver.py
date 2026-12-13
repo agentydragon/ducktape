@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import Any
-from uuid import uuid4
 
 from agentplane.native.claude import wire
 
@@ -59,8 +58,8 @@ def hook_output(request_id: str, output: dict[str, Any]) -> wire.ControlResponse
     )
 
 
-def user_frame(text: str, *, message_uuid: str | None = None) -> wire.UserInput:
-    return wire.UserInput(message=wire.UserMessage(role="user", content=text), uuid=message_uuid or str(uuid4()))
+def user_frame(text: str) -> wire.UserInput:
+    return wire.UserInput(message=wire.UserMessage(role="user", content=text))
 
 
 def interrupt(*, cancel_queued: bool, reason: str = "capture") -> wire.InterruptRequest:

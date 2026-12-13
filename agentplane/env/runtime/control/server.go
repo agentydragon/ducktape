@@ -76,6 +76,7 @@ func (a *Authorization) IncarnationUID() string { return a.identity.incarnationU
 type Server struct {
 	environmentruntimepb.EnvironmentRuntimeServer
 
+	resources   resourceSampler
 	config      Config
 	harnessHost harnesshostpb.HarnessHostServer
 
@@ -267,7 +268,12 @@ func (s *Server) WatchState(
 			if err != nil {
 				return nil, err
 			}
+			var resources *environmentruntimepb.RuntimeResources
+			if request.IncludeResources && !request.ObserveOnly {
+				resources = s.resources.latest()
+			}
 			return &environmentruntimepb.WatchStateResponse{
+				Resources:  resources,
 				SandboxUid: current.sandboxUID, IncarnationUid: current.incarnationUID,
 				EnvironmentRuntimeBootId: s.config.BootID, Facts: facts,
 			}, nil

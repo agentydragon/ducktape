@@ -6,6 +6,7 @@ import {
 } from "../../../policy/v1/policy_service_pb";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { clone, create } from "@bufbuild/protobuf";
+import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";
 import { HOUR, ago } from "./clock";
 import { BINDINGS } from "./policies";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
@@ -49,6 +50,7 @@ export let identityBindings: PolicyBinding[] = [
   .map(({ name, identity, source, sets, expires }) =>
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
+      subjectIdentityUid: identity === "personal" ? PERSONAL_IDENTITY_UID : `identity-${identity}`,
       generation: 1n,
       labels:
         source === "git"
@@ -93,9 +95,7 @@ export function deleteIdentity(name: string, uid: string | null, validateOnly: b
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
     return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
-  const referencing = identityBindings.filter(
-    (binding) => binding.spec?.subject?.identity?.name === name && !owned(binding)
-  );
+  const referencing = identityBindings.filter((binding) => binding.subjectIdentityUid === uid && !owned(binding));
   const credentials = identityCredentials.filter((item) => item.identity === name);
   if (referencing.length || credentials.length)
     return Response.json(

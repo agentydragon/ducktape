@@ -144,7 +144,7 @@ verified and removed 1,623 History audit arrays and 38 sampler audit arrays with
 or source links; full vacuum reclaimed about 26.5 MB across both databases. Fresh provider/tool use,
 compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
-and the [baseline adoption requirements](../postgres/migrate/README.md#sampler-and-history-audit-rewrite).
+and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
 
 Raw wire capture remains a separate policy decision because the SPEC promises received bytes,
 including incomplete SSE tails. The other response representations remain to be addressed.

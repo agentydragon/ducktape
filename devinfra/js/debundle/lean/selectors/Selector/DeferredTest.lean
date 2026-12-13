@@ -1,4 +1,8 @@
+module
+
 import Selector.Deferred
+
+public section
 
 open Selector.Deferred
 open Selector.Resolution
@@ -6,7 +10,7 @@ open Selector.Resolution
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-private def oneRow (unit : Nat) (binding : String) : Row :=
+private def oneRow (unit : Selector.Source.SourceUnitOrdinal) (binding : String) : Row :=
   { places := #[{ unit, binding := some binding }] }
 
 def main : IO Unit := do
@@ -54,3 +58,5 @@ def main : IO Unit := do
   match Selector.Deferred.settle placeholders #[{ entityIndex := 0, anchors := #[] }] resolveAnchor replay with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted deferred entry with no anchors")
+
+end

@@ -15,7 +15,7 @@ so one reservation covers at most one advance. Budget keys and reservation execu
 Dispatcher; the shared package has no budget dependency. Neither reconciles Sandboxes or determines
 readiness; those stay with the Sandbox Controller.
 
-The Kubernetes client is uncached. Every operation identifies a target by namespace, name and UID,
+Environments reads the current Sandbox record by namespace and name, verifies its UID,
 and reads the current controller-owned execution ServiceAccount or Identity. Explicit resume accepts
 either an Identity with a live `environment` grant for `resume`, or an exact service-SPIFFE
 operator. Automatic wake accepts a live Identity matching the Sandbox's current Identity binding or
@@ -51,7 +51,8 @@ ServiceAccount or Identity cannot inherit old authority.
 
 ## Concurrency and outcomes
 
-Discovery returns a deterministic opaque precondition derived from target UID and wake generation.
+Discovery returns a deterministic [opaque token](types.go) bound to the Sandbox namespace, name,
+UID and observed wake generation.
 It is not a bearer capability. An ordinary `ResumeEnvironment` call, including an Identity grant,
 requires that token. A configured service operator may omit it to state a fresh intent; the
 manager captures the current generation internally and still guards the write. Delegated callers
@@ -60,8 +61,8 @@ never inherit token omission.
 The manager rereads and reauthorizes on every resource-version conflict, including policy readiness,
 the live caller Identity and the target's live bound Identity when a grant selector uses it. A stale
 token returns `STATE_CHANGED` with current eligibility and generation rather than retrying against a
-later suspension. It bounds conflict retries. A patch error may have uncertain effect, so the manager
-returns a typed `OUTCOME_UNKNOWN` status and does not replay the patch. Only the Dispatcher's
+later suspension. It bounds conflict retries. After a non-conflict write error, the manager
+returns a typed `OUTCOME_UNKNOWN` status and does not replay the write. Only the Dispatcher's
 automatic wake reserves the shared wake budget, before calling `WakeEnvironment`, keyed by caller
 principal (an Identity's namespace/name/UID or a service's exact SPIFFE ID), target Sandbox UID and
 next generation. Explicit `ResumeEnvironment`, for both service operators and Identity grants, does not reserve budget and is unaffected by budget exhaustion or unavailability.

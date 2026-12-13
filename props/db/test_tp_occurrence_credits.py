@@ -6,8 +6,7 @@ from sqlalchemy.orm import Session
 
 from props.core.models.examples import ExampleKind, SingleFileSetExample
 from props.core.splits import Split
-from props.db.examples import Example
-from props.db.models import AgentRunStatus, GradingEdge, RecallByDefinitionSplitKind, RecallByExample
+from props.db.models import AgentRunStatus, Example, GradingEdge, RecallByDefinitionSplitKind, RecallByExample
 from props.testing.fixtures.runs import (
     FAKE_CRITIC_DIGEST,
     make_fake_critic_run,

@@ -47,7 +47,7 @@ import {
 
 export const DECISION_NOTE = "test decision note";
 export const ACTION_REQUEST_WATCH = "/upstream/actions/v1/action-requests:watch?state=ACTION_STATE_DECISION_PENDING";
-export const ACTION_GROUP_WATCH = "/upstream/actions/v1/action-groups:watch";
+export const ACTION_GROUP_WATCH = "/upstream/actions/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP";
 export const MCP_LINKAGE_WATCH = "/upstream/actions/v1/operator/mcp-servers:watch";
 
 function stateName(state: ActionState): string {
@@ -563,6 +563,13 @@ export async function renderLive(node: ReactNode, pending: readonly ActionReques
   await send(pending);
   return container;
 }
+
+/** The lines in the expanded command block, including a final empty line if present. */
+export function shownCommand(view: HTMLElement): string[] {
+  return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
+}
+
+export const TEST_SHELL_PREVIEW_PATH = "/upstream/actions/v1/operator/action-requests/request-1/shell-command-preview";
 
 export function button(container: HTMLElement, label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find(

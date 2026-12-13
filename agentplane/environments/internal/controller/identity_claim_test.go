@@ -151,6 +151,44 @@ func TestSyncDropsAClaimWhoseSandboxWasNeverCommittedAndRestoresALostOne(t *test
 	}
 }
 
+func TestLegacyStoppedSandboxPinsItsExistingClaim(t *testing.T) {
+	r, c, claims, identity := newClaimingReconciler(t, false)
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+		spec.Running = false
+		spec.Identity.UID = ""
+	})
+	if err := claims.Register(t.Context(), identity, claimedSandboxKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
+		t.Fatal(err)
+	}
+	if got := claims.Claims(); len(got) != 1 || got[0].Identity != identity {
+		t.Fatalf("legacy Sandbox lost its existing claim: %v", got)
+	}
+	reconcileOnce(t, r)
+	if ref := getSandbox(t, r).Spec.Identity; !ref.Matches(identity.Name, identity.UID) {
+		t.Fatalf("legacy Identity was not pinned from its claim: %+v", ref)
+	}
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	if getPod(t, c) == nil {
+		t.Fatalf("no Pod after resuming a legacy Sandbox: %s", runningReason(t, r))
+	}
+}
+
+func TestLegacySandboxWithoutEvidenceDoesNotAcquireTheLiveName(t *testing.T) {
+	r, c, claims, _ := newClaimingReconciler(t, false)
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
+	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil || len(claims.Claims()) != 0 || getSandbox(t, r).Spec.Identity.UID != "" {
+		t.Fatal("the name-only binding acquired an Identity without evidence")
+	}
+}
+
 func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
 	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)

@@ -135,7 +135,7 @@ def _read_operator_credentials(cluster: Cluster, *, secret_name: str) -> Operato
         ) from None
 
 
-def _origin(url: httpx.URL) -> httpx.URL:
+def url_origin(url: httpx.URL) -> httpx.URL:
     return url.copy_with(path="/", query=None, fragment=None)
 
 
@@ -147,7 +147,7 @@ def app_origin(base_url: str) -> httpx.URL:
         raise LoginBlockedError("BLOCKED: invalid app origin") from None
     if not _transport_allowed(url) or url.userinfo or url.query or url.fragment or url.path != "/":
         raise LoginBlockedError("BLOCKED: app origin requires an allowed transport without credentials or path")
-    return _origin(url)
+    return url_origin(url)
 
 
 def _destination(source: httpx.URL, location: str, app: httpx.URL, dex: httpx.URL) -> httpx.URL:
@@ -155,8 +155,8 @@ def _destination(source: httpx.URL, location: str, app: httpx.URL, dex: httpx.UR
     url = source.join(location)
     if not _transport_allowed(url) or url.userinfo or url.fragment:
         raise LoginBlockedError("BLOCKED: unsafe OIDC redirect")
-    if (_origin(url) == app and url.path == "/auth/callback") or (
-        _origin(url) == dex and _DEX_OAUTH_PATH.fullmatch(url.path)
+    if (url_origin(url) == app and url.path == "/auth/callback") or (
+        url_origin(url) == dex and _DEX_OAUTH_PATH.fullmatch(url.path)
     ):
         return url
     raise LoginBlockedError("BLOCKED: OIDC redirect outside the app callback or Dex authorization endpoints")
@@ -181,7 +181,7 @@ class DexPasswordLogin:
         __tracebackhide__ = True
         if self.password_sent:
             raise LoginBlockedError("BLOCKED: Dex rejected the operator password; not retrying credentials")
-        if _origin(response.url) != self.dex or _DEX_LOCAL_FORM_PATH.fullmatch(response.url.path) is None:
+        if url_origin(response.url) != self.dex or _DEX_LOCAL_FORM_PATH.fullmatch(response.url.path) is None:
             raise LoginBlockedError("BLOCKED: Dex password form was not served by the configured local-login endpoint")
         form = BeautifulSoup(response.text, "html.parser").find("form")
         if form is None or not form.get("action"):
@@ -191,7 +191,7 @@ class DexPasswordLogin:
             not _transport_allowed(target)
             or target.userinfo
             or target.fragment
-            or _origin(target) != self.dex
+            or url_origin(target) != self.dex
             or _DEX_LOCAL_LOGIN_PATH.fullmatch(target.path) is None
         ):
             raise LoginBlockedError("BLOCKED: Dex login form submitted credentials outside its local-login endpoint")
@@ -259,13 +259,13 @@ async def _follow_dex_authorization(
         raise LoginBlockedError("BLOCKED: Dex authorization URL or operator issuer is invalid") from None
     if not _transport_allowed(issuer) or issuer.userinfo or issuer.query or issuer.fragment:
         raise LoginBlockedError("BLOCKED: operator Secret has an invalid HTTPS issuer")
-    dex = _origin(issuer)
+    dex = url_origin(issuer)
     callback = app_origin(str(callback_origin))
     if (
         not _transport_allowed(authorization)
         or authorization.userinfo
         or authorization.fragment
-        or _origin(authorization) != dex
+        or url_origin(authorization) != dex
         or authorization.path != _DEX_AUTHORIZATION_PATH
     ):
         raise LoginBlockedError("BLOCKED: OAuth authorization did not target the configured Dex authorization endpoint")
@@ -292,10 +292,10 @@ async def _follow_dex_authorization(
             target = response.url.join(location)
             if not _transport_allowed(target) or target.userinfo or target.fragment:
                 raise LoginBlockedError("BLOCKED: Dex returned an unsafe OAuth authorization redirect")
-            if _origin(target) == dex and _DEX_OAUTH_PATH.fullmatch(target.path):
+            if url_origin(target) == dex and _DEX_OAUTH_PATH.fullmatch(target.path):
                 response = await browser.get(target)
                 continue
-            if _origin(target) == callback and target.path == callback_path:
+            if url_origin(target) == callback and target.path == callback_path:
                 state = _required_query_value(target, "state", stage="Dex callback")
                 if state != original_state:
                     raise LoginBlockedError("BLOCKED: Dex callback changed the OAuth client state")
@@ -345,7 +345,7 @@ async def _login_operator(http: httpx.AsyncClient, credentials: OperatorCredenti
     issuer = httpx.URL(credentials.issuer.get_secret_value())
     if not _transport_allowed(issuer) or issuer.userinfo or issuer.query or issuer.fragment:
         raise LoginBlockedError("BLOCKED: operator Secret has an invalid HTTPS issuer")
-    dex = _origin(issuer)
+    dex = url_origin(issuer)
     if app.host == dex.host or app.host.endswith(f".{dex.host}") or dex.host.endswith(f".{app.host}"):
         raise LoginBlockedError("BLOCKED: app and Dex require separate, non-overlapping cookie hosts")
     if http.cookies or "Authorization" in http.headers:
@@ -356,7 +356,7 @@ async def _login_operator(http: httpx.AsyncClient, credentials: OperatorCredenti
         # Refuse broad-domain cookies before another request can send them to the other origin.
         if any(cookie.domain_specified or cookie.domain not in (app.host, dex.host) for cookie in http.cookies.jar):
             raise LoginBlockedError("BLOCKED: login returned a cookie spanning untrusted origins")
-        if _origin(response.url) == app and response.url.path == "/auth/callback":
+        if url_origin(response.url) == app and response.url.path == "/auth/callback":
             if response.status_code != 303 or response.headers.get("location") != "/":
                 raise LoginBlockedError("BLOCKED: app OIDC callback rejected authorization")
             # The app names its session cookie by its own origin's scheme (`OIDCSettings.cookie_name`).
@@ -374,7 +374,7 @@ async def _login_operator(http: httpx.AsyncClient, credentials: OperatorCredenti
             response = await http.get(_destination(response.url, response.headers["location"], app, dex))
             continue
         if response.status_code != 200:
-            stage = "app login" if _origin(response.url) == app else "Dex authorization"
+            stage = "app login" if url_origin(response.url) == app else "Dex authorization"
             raise LoginBlockedError(f"BLOCKED: {stage} returned HTTP {response.status_code}")
         response = await password_login.submit(http, response, credentials)
     raise LoginBlockedError("BLOCKED: Dex login exceeded its redirect bound")

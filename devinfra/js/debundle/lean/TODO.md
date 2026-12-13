@@ -1,6 +1,8 @@
 # TODO
 
-Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance tracker](https://github.com/agentydragon/ducktape/issues/20280). Track-specific TODOs: [ordered-plan](x/ordered_plan/TODO.md), [effects](effects/TODO.md), [translation](translation/PLAN.md).
+Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance tracker](https://github.com/agentydragon/ducktape/issues/20280). Track-specific TODOs: [effects](effects/TODO.md), [translation](translation/PLAN.md).
+
+- **Acorn source layout.** Consider an authored Lean Operations YAML spec for a pinned Acorn release that recovers the upstream `acorn/src/` module layout as far as the emitted bundle and checker allow. Record any units that must stay grouped or in the entry. Add a small Node smoke test that imports the emitted entry and compares Acorn's parse output for representative JavaScript with the original package.
 
 - **Deferred async functions and methods.** Revisit hoisting, captured bindings, calls and promise outcomes after the basic CoreJS splitter handles useful synchronous regions. Stack and callable-source inspection need their own later contract.
 
@@ -12,6 +14,8 @@ Operations CLI work: [operations PLAN](operations/PLAN.md) and [acceptance track
 - **Generator construction.** The current constructor does not promise generator or async-generator suspension and iteration. Define the desired supported cases and their behavior before adding construction rules; keep reached generator behavior unknown or refused.
 
 ## Lean build and runtime wiring
+
+- **Runtime module granularity.** Revisit whether small builtin families read better as one module, such as `Runtime/ECMAScript/Array.lean` or `Runtime/ECMAScript/Function.lean`. Compare which operations callers import and how a representative edit affects Lean rebuilds before consolidating.
 
 - **Typed frontend conformance tests.** Evaluate moving existing Node.js conformance and differential tests to the typed Lean entry point. Compare typed parser results in memory and use Node.js for reference behavior. Keep ESTree JSON coverage for the supported interchange paths.
 

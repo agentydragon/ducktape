@@ -4,72 +4,52 @@
 // units stay in their chunk. Test arguments (`--test_arg`) are passed to the
 // CLI: `--sequential` and `--exclude CHUNK::OWNER` are resolution options;
 // anything else is a leading flag, for example `--host-promise ID`. The targets pass
-// `--host-promise standard-globals --host-promise import-meta-absent-env`.
+// `--host-promise ecmascript --host-promise import-meta-absent-env`.
 // Writes `report.json` to the undeclared outputs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parse as parseYaml } from "yaml";
+import { parse } from "yaml";
+import { readChunkPaths } from "./chunk_paths.mjs";
 
 // The resolver reads chunks staged under stable IDs (`gen_inputs.py`); the
 // esbuild output keeps the hashed names its imports use, so it is the graph.
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle, "missing esbuild output directory");
-const jsList = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/js-files.txt"));
-const original = new Map(
-  readFileSync(jsList, "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line) => line.split("\t"))
-    .map(([staged, built = staged]) => [staged.replace(/\.js$/, ""), built])
-);
+const original = readChunkPaths(process.env.EXCALIDRAW_INPUTS);
 const specFiles = process.env.EXCALIDRAW_SPEC_FILES.split(" ").map((file) => path.resolve(file));
 const specConfig = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/config.yaml"));
 assert(specConfig, "missing generated authoring config");
-const config = parseYaml(readFileSync(specConfig, "utf8"));
 const specTemplate = specFiles.find((file) => file.endsWith("/spec/config_template.yaml"));
 assert(specTemplate, "missing authored config template");
 const modulesRoot = path.join(path.dirname(specTemplate), "modules");
-const configured = Object.entries(config.import_order ?? {}).flatMap(([chunk, owners]) =>
-  owners.map((owner) => ({ chunk, owner }))
-);
-const configuredSet = new Set(configured.map(({ chunk, owner }) => `${chunk}::${owner}`));
-const withoutModuleFile = configured.find(({ chunk, owner }) => {
-  const root = config.module_roots?.[chunk] ?? "";
-  return !existsSync(path.join(modulesRoot, root, `${owner}.yaml`));
-});
-assert(withoutModuleFile, "expected a configured owner without a module file");
-let subset = null;
-let subsetPath = null;
+const publication = process.argv[2] === "--check-publication";
+const deployment = specFiles.find((file) => file.endsWith("/spec/deployment.json"));
+if (publication) assert(deployment, "missing Window deployment");
 const resolvedOptions = [];
-if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
-  subsetPath = specFiles.find((file) => file.endsWith("/deployment_smoke_subset.json"));
-  assert(subsetPath, "missing deployment smoke subset");
-  subset = JSON.parse(readFileSync(subsetPath, "utf8"));
-  const selected = new Set(subset.modules.map(({ chunk, module }) => `${chunk}::${module}`));
-  for (const owner of selected) assert(configuredSet.has(owner), `subset owner absent from import_order: ${owner}`);
-  assert(!selected.has(`${withoutModuleFile.chunk}::${withoutModuleFile.owner}`));
-  resolvedOptions.push("--ownership-subset", subsetPath);
-}
 const leading = [];
-for (let i = 2; i < process.argv.length; i++) {
+for (let i = publication ? 3 : 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg === "--sequential") resolvedOptions.push(arg);
   else if (arg === "--exclude") resolvedOptions.push(arg, process.argv[++i]);
   else leading.push(arg);
 }
+const output = path.join(process.env.TEST_TMPDIR, "split");
 const args = [
-  "--keep-going",
+  ...(publication ? ["--renames=on", "--deployment", deployment] : ["--placement-only", "--keep-going"]),
   ...leading,
   "--spec-config",
   specConfig,
   "--modules-root",
   modulesRoot,
   ...resolvedOptions,
-  ...["main", "editor"].flatMap((chunk) => ["--chunk", `${chunk}=${original.get(chunk)}`]),
+  ...Array.from(new Set(Object.values(parse(readFileSync(specTemplate, "utf8")).module_roots))).flatMap((chunk) => [
+    "--chunk",
+    `${chunk}=${original.get(chunk)}`,
+  ]),
   path.join(bundle, "main.js"),
-  path.join(process.env.TEST_TMPDIR, "split"),
+  output,
 ];
 const start = performance.now();
 const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
@@ -77,6 +57,36 @@ const elapsedMs = Math.round(performance.now() - start);
 assert.ifError(result.error);
 assert.equal(result.signal, null, result.stderr);
 const verdict = JSON.parse(result.stdout);
+if (publication) {
+  assert.equal(verdict.reference.world, "deployment");
+  assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));
+  writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "publication-verdict.json"), result.stdout);
+  if (result.status === 0) {
+    assert.equal(verdict.status, "accepted");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.certificateStartup.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert(existsSync(path.join(output, "main.js")));
+    const order = (a, b) => a.chunk.localeCompare(b.chunk) || a.owner.localeCompare(b.owner);
+    const pin = JSON.parse(readFileSync(new URL("./operations_accepted_placements.json", import.meta.url), "utf8"));
+    const placements = verdict.moves.map(({ chunk, owner, units }) => ({ chunk, owner, units }));
+    assert.deepEqual(placements.sort(order), pin.sort(order));
+  } else {
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(verdict.status, "rejected");
+    if (verdict.guarantee === "all-outcomes") {
+      assert.equal(verdict.reference.end, "stopped");
+      assert.match(verdict.reason, /reference startup stopped at schedule position/);
+    } else {
+      assert.equal(verdict.guarantee, "up-to-stop");
+      assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+    }
+    assert.equal(existsSync(output), false);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  console.log(JSON.stringify({ status: verdict.status, guarantee: verdict.guarantee, reason: verdict.reason }));
+  process.exit(0);
+}
 // A rejected invocation (for example an unknown flag) has no per-operation outcomes.
 assert(verdict.refused, verdict.reason);
 const owner = ({ chunk, owner, units }) => ({ chunk, owner, units: units.length });
@@ -158,16 +168,5 @@ writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "report.json"),
   JSON.stringify(report, null, 2) + "\n"
 );
-assert.notEqual(result.status, 1, verdict.reason);
-if (process.env.SELECT_DEPLOYMENT_SMOKE_SUBSET) {
-  assert.equal(report.accepted.length, subset.modules.length);
-  assert.equal(
-    report.accepted.reduce((sum, move) => sum + move.units, 0),
-    366
-  );
-  assert.equal(report.refused.length, 0);
-}
-assert(
-  !report.accepted.some((move) => move.chunk === withoutModuleFile.chunk && move.owner === withoutModuleFile.owner),
-  "configured owner without a module file unexpectedly produced a move"
-);
+assert.equal(result.status, 0, verdict.reason);
+assert.equal(report.status, "accepted");

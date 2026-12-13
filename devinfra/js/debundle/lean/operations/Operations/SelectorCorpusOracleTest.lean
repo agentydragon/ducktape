@@ -1,3 +1,5 @@
+module
+
 import Operations.SelectorOutput
 import Operations.SelectorSpecTree
 import NativeJs.Parser
@@ -5,6 +7,7 @@ import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import Selector.Export
 import Lean.Data.Json
+
 
 open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -96,7 +99,8 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
     if module.chunk == chunk then
       some { path := module.path, canonicalPath := some module.canonicalPath, spec := module.contents }
     else none
-  if modules.isEmpty then throw (IO.userError s!"authored spec has no modules for chunk {chunk}")
+  let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
+  if modules.isEmpty && chunkImports.isNone then throw (IO.userError s!"authored spec has no modules for chunk {chunk}")
   let importOrder := (tree.config.importOrder.find? (·.1 == chunk)).map (·.2) |>.getD #[]
   return {
     chunk
@@ -104,6 +108,7 @@ private def chunkInput (tree : Tree) (chunk sourcePath : String) : IO ChunkProgr
     modules
     sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 bytes))
     importOrder
+    chunkImports
   }
 
 private def run (args : List String) : IO Unit := do
@@ -152,7 +157,7 @@ private def run (args : List String) : IO Unit := do
       compareRows chunk expectedRows actualRows
       IO.println s!"{chunk}: {expectedRows.size} selector outcomes match; both resolvers refuse placement"
 
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   try
     run args
     return 0
@@ -162,5 +167,5 @@ def main (args : List String) : IO UInt32 := do
 
 end EsmSplit.Approaches.Operations.SelectorCorpusOracleTest
 
-def main (args : List String) : IO UInt32 :=
+public def main (args : List String) : IO UInt32 :=
   EsmSplit.Approaches.Operations.SelectorCorpusOracleTest.main args

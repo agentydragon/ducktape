@@ -1,0 +1,101 @@
+import { fromJson } from "@bufbuild/protobuf";
+import { createContext, type ReactNode, type JSX, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { DraftThreadsSchema } from "../../app_service_pb";
+import { fetchJson } from "../transport/client";
+import { Listeners } from "../transport/listeners";
+
+type Observation = { account: string; any: boolean; other: boolean; pending: boolean };
+
+class DraftPresence extends Listeners {
+  private account = "";
+  // Only a successful per-Thread draft read authorizes a warm restore in this document.
+  private verifiedThreads = new Set<string>();
+  private setAccount(account: string): void {
+    if (account !== this.account) {
+      this.verifiedThreads.clear();
+      this.remote.clear();
+      this.observations.clear();
+      this.account = account;
+    }
+  }
+  verifyThread(thread: string, account: string): void {
+    this.setAccount(account);
+    this.verifiedThreads.add(thread);
+  }
+  verifiedAccount(thread: string): string | null {
+    return this.verifiedThreads.has(thread) ? this.account : null;
+  }
+  private remote = new Set<string>();
+  private observations = new Map<string, Observation>();
+  private active: string | null = null;
+
+  observe(thread: string, state: Observation): void {
+    this.active = thread;
+    this.observations.set(thread, state);
+    this.notify();
+  }
+  leave(thread: string): void {
+    if (this.active === thread) this.active = null;
+    this.notify();
+  }
+  has(thread: string): boolean {
+    const local = this.observations.get(thread);
+    if (local && (!this.account || local.account === this.account))
+      return thread === this.active ? local.other : local.any;
+    return this.remote.has(thread);
+  }
+  follow = (): (() => void) => {
+    const controller = new AbortController();
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      const before = new Map(this.observations);
+      try {
+        const summary = fromJson(
+          DraftThreadsSchema,
+          await fetchJson("/upstream/app/v1/draft-threads", { signal: controller.signal })
+        );
+        if (controller.signal.aborted || !summary.accountKey) return;
+        this.setAccount(summary.accountKey);
+        this.remote = new Set(summary.threadIds);
+        for (const [thread, obs] of before) {
+          if (
+            this.observations.get(thread) === obs &&
+            (obs.account !== this.account ||
+              (thread !== this.active && (!obs.pending || this.remote.has(thread) === obs.any)))
+          )
+            this.observations.delete(thread);
+        }
+        this.notify();
+      } catch {
+        /* Keep the last observation while disconnected. */
+      } finally {
+        busy = false;
+      }
+    };
+    const onRefresh = (): void => {
+      void refresh();
+    };
+    onRefresh();
+    const timer = window.setInterval(onRefresh, 15000);
+    window.addEventListener("focus", onRefresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onRefresh);
+    };
+  };
+}
+const Context = createContext<DraftPresence | null>(null);
+export function DraftPresenceProvider({ children }: { children: ReactNode }): JSX.Element {
+  const presence = useMemo(() => new DraftPresence(), []);
+  useEffect(() => presence.follow(), [presence]);
+  return <Context.Provider value={presence}>{children}</Context.Provider>;
+}
+export const useDraftPresence = (): DraftPresence | null => useContext(Context);
+const noopSubscribe = () => () => {};
+export function useHasDraft(thread: string | undefined): boolean {
+  const presence = useDraftPresence();
+  return useSyncExternalStore(presence?.subscribe ?? noopSubscribe, () => !!thread && !!presence?.has(thread));
+}

@@ -20,6 +20,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 - **Remote artifacts:** minimal BEP upload can advertise local generated files absent from CAS. Add `--remote_build_event_upload=all` only on calls that need those regular files downloaded; runfiles and declared directories need separate handling. Details: <devinfra/buildbuddy/docs/remote.md>.
 - RBE and remote cache are the defaults — never disable them (`--remote_executor=""` is never needed; <devinfra/buildbuddy/docs/rbe_workflows.md>). Browser/visual and Docker tests run **only** on RBE; never skip or stub them. `--noremote_cache`/`--noremote_accept_cached` are fine.
 - Can't reach BuildBuddy from outside the sandbox → stop and report (usually a broken session hook or VPN).
+- **Lean modules:** Use Lean's module system for repository Lean code: `module`, explicit `public import` or `meta import` as needed, and `module_system = True` for each `lean_library`. Convert dependencies bottom-up and keep BUILD dependencies aligned with imports. Fix missing build-rule support rather than adding new legacy modules.
 - **Bazel Bash runfiles:** use `rules_shell`'s `sh_binary` or `sh_test` with `use_bash_launcher = True`; declare runtime files in `data`, pass `$(rlocationpath ...)` via `args` or `env`, and resolve with `rlocation` in the script. The launcher initializes the library; don't copy its bootstrap into each script.
 - Refs: <devinfra/buildbuddy/bbr.py> (config layers), `buildbuddy` skill (logs, target history), <devinfra/docs/bazel_configuration.md> (NixOS hosts).
 
@@ -107,6 +108,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Localize breakages with `bbapi target history` (`buildbuddy` skill), not bisect.
 - Syrupy snapshots: `uses_syrupy = True`, `.ambr` in `data`; <devinfra/docs/syrupy_snapshots.md>.
 - **Visual tests** exist to publish screenshots to the PR for review; one that captures the intended state and succeeds is valid without behavioral assertions. Add readiness checks so the capture isn't a loading state. All captures go through `deterministic_browser_context` + `VisualPage.capture()` (<testing/frontend_visual/README.md> § One way in; publication: <devinfra/pr_visuals/README.md>). Keep shared render-health checks; a pass doesn't mean the image is right — review the published images.
+  - For state variants, mount the production component at a realistic width. If the interaction needs the app, capture the relevant region and check for sticky headers obscuring it. Keep full views for overviews and cross-component interactions. Avoid repeating identical screenshots when assertions can cover the extra steps.
 - **Live OpenAI tests:** `live_openai_py_test` (`//openai_utils/testing:testing.bzl`) makes `.mock`/`.live` targets; mark `@pytest.mark.live_openai_api` (CI excludes the tag). Run non-Docker `.live` targets with `bazelisk test` for host credentials.
 
 ## JavaScript / TypeScript

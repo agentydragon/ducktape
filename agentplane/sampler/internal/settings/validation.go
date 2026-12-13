@@ -15,6 +15,7 @@ import (
 
 const (
 	defaultSetupTimeoutSeconds                    = 3600
+	defaultEffectJournalTimeoutSeconds            = 5
 	defaultCodeModeObservationTimeoutSeconds      = 300
 	defaultExecutorInitializeTimeoutSeconds       = 30
 	defaultExecutorReconnectTimeoutSeconds        = 120
@@ -122,6 +123,12 @@ func secondsTimeout(seconds *int, fallback int) time.Duration {
 }
 
 func (s Settings) Validate() error {
+	if n := s.ProviderBatchEvents; n != nil && (*n < 1 || *n > 4096) {
+		return invalidSetting("provider_batch_events", "must be between 1 and 4096")
+	}
+	if n := s.ProviderReadBufferBytes; n != nil && (*n < 16 || *n > 1<<20) {
+		return invalidSetting("provider_read_buffer_bytes", "must be between 16 and 1048576")
+	}
 	for name, entries := range map[string]int{
 		"history_export_page_entries": s.ExportPageEntries(),
 		"follow_events_page_entries":  s.FollowPageEntries(),
@@ -281,6 +288,11 @@ func (s Settings) Validate() error {
 	}
 	if err := boundedTimeouts([]namedSeconds{
 		{"setup_timeout_seconds", s.SetupTimeoutSeconds},
+		{"effect_journal_timeout_seconds", s.EffectJournalTimeoutSeconds},
+		{"database_operation_timeout_seconds", s.DatabaseOperationTimeoutSeconds},
+		{"executor_cleanup_timeout_seconds", s.ExecutorCleanupTimeoutSeconds},
+		{"interrupt_cleanup_timeout_seconds", s.InterruptCleanupTimeoutSeconds},
+		{"history_export_timeout_seconds", s.HistoryExportTimeoutSeconds},
 		{"turn_timeout_seconds", s.TurnTimeoutSeconds},
 		{"executor_initialize_timeout_seconds", s.ExecutorInitializeTimeoutSeconds},
 		{"executor_reconnect_timeout_seconds", s.ExecutorReconnectTimeoutSeconds},
@@ -297,21 +309,24 @@ func (s Settings) Validate() error {
 		headerSeconds = max(headerSeconds, int64(s.ProviderResponseHeaderTimeout(model)/time.Second))
 	}
 	idleSeconds := int64(s.ProviderIdleTimeout() / time.Second)
-	rpcSlack := int64(s.RPCTimeoutSeconds)
+	rpcSlack := max(int64(s.RPCTimeoutSeconds), int64(s.DatabaseOperationTimeout()/time.Second))
 	if rpcSlack > maxExecutorInitializeTimeoutSeconds/3 ||
 		headerSeconds > maxExecutorInitializeTimeoutSeconds-idleSeconds ||
 		headerSeconds+idleSeconds > maxExecutorInitializeTimeoutSeconds-3*rpcSlack {
-		return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC journal slack intervals must fit together in time.Duration")
+		return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC or database slack intervals must fit together in time.Duration")
 	}
 	coalescingSeconds := int64(s.ProviderProgressLeaseCoalescing() / time.Second)
 	if idleSeconds+2*rpcSlack > maxExecutorInitializeTimeoutSeconds-coalescingSeconds {
-		return invalidSetting("provider_progress_lease_coalescing_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds", "coalescing, idle timeout, and two RPC journal slack intervals must fit together in time.Duration")
+		return invalidSetting("provider_progress_lease_coalescing_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "coalescing, idle timeout, and two RPC or database slack intervals must fit together in time.Duration")
 	}
 	if s.ProviderRetryInitialBackoff() > s.ProviderRetryMaxBackoff() {
 		return invalidSetting("provider_retry_initial_backoff_seconds", "must not exceed provider_retry_max_backoff_seconds")
 	}
 	if seconds := s.ProviderCapacityRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
 		return invalidSetting("provider_capacity_retry_window_seconds", "must be nonnegative and fit in time.Duration")
+	}
+	if seconds := s.ProviderRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
+		return invalidSetting("provider_retry_window_seconds", "must be nonnegative and fit in time.Duration")
 	}
 	if budget := s.ProviderAttemptLimit(); budget < 1 || budget > MaxProviderAttemptBudget {
 		return invalidSetting("provider_attempt_budget", fmt.Sprintf("must be between 1 and %d", MaxProviderAttemptBudget))
@@ -345,6 +360,27 @@ func (s Settings) SetupTimeout() time.Duration {
 	return secondsTimeout(s.SetupTimeoutSeconds, defaultSetupTimeoutSeconds)
 }
 
+func (s Settings) EffectJournalTimeout() time.Duration {
+	return secondsTimeout(s.EffectJournalTimeoutSeconds, defaultEffectJournalTimeoutSeconds)
+}
+
+// DatabaseOperationTimeout retains the existing RPC budget when unset.
+func (s Settings) DatabaseOperationTimeout() time.Duration {
+	return secondsTimeout(s.DatabaseOperationTimeoutSeconds, s.RPCTimeoutSeconds)
+}
+
+func (s Settings) ExecutorCleanupTimeout() time.Duration {
+	return secondsTimeout(s.ExecutorCleanupTimeoutSeconds, 5)
+}
+
+func (s Settings) InterruptCleanupTimeout() time.Duration {
+	return secondsTimeout(s.InterruptCleanupTimeoutSeconds, 15)
+}
+
+func (s Settings) HistoryExportTimeout() time.Duration {
+	return secondsTimeout(s.HistoryExportTimeoutSeconds, 30)
+}
+
 func (s Settings) CodeModeObservationTimeout() time.Duration {
 	return secondsTimeout(s.CodeModeObservationTimeoutSeconds, defaultCodeModeObservationTimeoutSeconds)
 }
@@ -369,15 +405,15 @@ func (s Settings) ProviderIdleTimeout() time.Duration {
 }
 
 // ProviderAttemptLease covers response-header setup, one full semantic-idle interval, and three
-// RPC timeout intervals of headroom for durable writes.
+// RPC or database timeout intervals of headroom for durable writes.
 func (s Settings) ProviderAttemptLease(model ModelConfig) time.Duration {
-	phaseSeconds := int64(s.ProviderResponseHeaderTimeout(model)/time.Second) + int64(s.ProviderIdleTimeout()/time.Second) + 3*int64(s.RPCTimeoutSeconds)
+	phaseSeconds := int64(s.ProviderResponseHeaderTimeout(model)/time.Second) + int64(s.ProviderIdleTimeout()/time.Second) + 3*max(int64(s.RPCTimeoutSeconds), int64(s.DatabaseOperationTimeout()/time.Second))
 	return time.Duration(phaseSeconds) * time.Second
 }
 
-// ProviderProgressLease preserves two RPC timeout intervals of headroom after semantic idle.
+// ProviderProgressLease preserves two RPC or database timeout intervals of headroom after semantic idle.
 func (s Settings) ProviderProgressLease() time.Duration {
-	return s.ProviderIdleTimeout() + 2*time.Duration(s.RPCTimeoutSeconds)*time.Second
+	return s.ProviderIdleTimeout() + 2*max(time.Duration(s.RPCTimeoutSeconds)*time.Second, s.DatabaseOperationTimeout())
 }
 
 func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
@@ -403,11 +439,15 @@ func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Dur
 	return min(max(delay, hint), limit)
 }
 
-func (s Settings) ProviderCapacityRetryWindow() time.Duration {
-	if s.ProviderCapacityRetryWindowSeconds == nil {
-		return 10 * time.Minute
+func (s Settings) ProviderRetryWindow() time.Duration {
+	if s.ProviderRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderRetryWindowSeconds) * time.Second
 	}
-	return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+	// Older deployed configurations use this key until their accepting images roll out.
+	if s.ProviderCapacityRetryWindowSeconds != nil {
+		return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+	}
+	return 10 * time.Minute
 }
 
 func (s Settings) ProviderAttemptLimit() int {

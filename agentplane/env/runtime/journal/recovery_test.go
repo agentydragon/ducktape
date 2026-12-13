@@ -2,6 +2,9 @@ package journal
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
 	"testing"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -28,6 +31,122 @@ func TestObservedItemKeepsOwningTurnWhenItCompletesLater(t *testing.T) {
 	}
 	if len(items) != 1 || items["tool"].TurnID != "owner" || !items["tool"].Completed || items["tool"].Output != "done" {
 		t.Fatalf("lost item owner or later completion: %+v", items)
+	}
+}
+
+func TestHarnessFailureBackfillResumesAndKeepsEvidence(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "journal.sqlite")
+	j, err := Open(ctx, path, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure uint64
+	if err := j.WithBatch(ctx, func(ctx context.Context) error {
+		entry, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessLaunchFailed{HarnessLaunchFailed: &eventpb.HarnessLaunchFailed{Reason: "failed"}}}, AppendOptions{})
+		if err != nil {
+			return err
+		}
+		failure = entry.Cursor
+		for range 2*harnessFailureBackfillPageSize + 1 {
+			if _, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_SetupOutput{SetupOutput: &eventpb.SetupOutput{}}}, AppendOptions{}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db := openJournalFile(t, path)
+	setVersionFourSchema(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	j, err = Open(ctx, path, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Interrupt the upgraded journal's second progress commit.
+	if _, err := j.conn.ExecContext(ctx, `CREATE TEMP TRIGGER stop_backfill BEFORE UPDATE ON harness_failure_backfill BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.LatestHarnessFailureCursor(ctx); err == nil {
+		t.Fatal("backfill unexpectedly completed")
+	}
+	var next, through int64
+	if err := j.conn.QueryRowContext(ctx, "SELECT through_cursor, next_cursor FROM harness_failure_backfill WHERE id=1").Scan(&through, &next); err != nil {
+		t.Fatal(err)
+	}
+	if next != through-harnessFailureBackfillPageSize {
+		t.Fatalf("saved scan position = %d at journal end %d", next, through)
+	}
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	j, err = Open(ctx, path, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	got, err := j.LatestHarnessFailureCursor(ctx)
+	if err != nil || got == nil || *got != failure {
+		t.Fatalf("resumed failure = %v, %v, want %d", got, err, failure)
+	}
+	var savedFailure, validThrough sql.NullInt64
+	if err := j.conn.QueryRowContext(ctx, "SELECT harness_failure_cursor, harness_failure_through_cursor FROM checkpoint WHERE id=1").Scan(&savedFailure, &validThrough); err != nil {
+		t.Fatal(err)
+	}
+	if !savedFailure.Valid || savedFailure.Int64 != int64(failure) || !validThrough.Valid || validThrough.Int64 != through {
+		t.Fatalf("backfilled checkpoint = %v, %v", savedFailure, validThrough)
+	}
+}
+
+func TestHarnessFailureCheckpointRejectsStaleAndRollsBack(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "journal.sqlite")
+	j, err := Open(ctx, path, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessLaunchFailed{HarnessLaunchFailed: &eventpb.HarnessLaunchFailed{Reason: "failed"}}}, AppendOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("abort transaction")
+	err = j.WithBatch(ctx, func(ctx context.Context) error {
+		if _, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}}, AppendOptions{}); err != nil {
+			return err
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("rollback = %v", err)
+	}
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	j, err = Open(ctx, path, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	got, err := j.LatestHarnessFailureCursor(ctx)
+	if err != nil || got == nil || *got != first.Cursor {
+		t.Fatalf("failure after rollback = %v, %v", got, err)
+	}
+	if _, err := j.Append(ctx, &eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}}, AppendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// An old binary can advance the journal without advancing the new field.
+	if _, err := j.conn.ExecContext(ctx, "UPDATE checkpoint SET harness_failure_cursor=?, harness_failure_through_cursor=?", first.Cursor, first.Cursor); err != nil {
+		t.Fatal(err)
+	}
+	got, err = j.LatestHarnessFailureCursor(ctx)
+	if err != nil || got != nil {
+		t.Fatalf("stale failure after newer start = %v, %v", got, err)
 	}
 }
 

@@ -1,132 +1,68 @@
-# Original home: packages/excalidraw/element/resizeElements.ts
+# Original home: packages/excalidraw/element/resizeElements.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
-      var selected = (
-        selectedElements,
-        elementsMap,
-        handleDirection,
-        scene,
-        originalElementsMap,
-        {
-          shouldMaintainAspectRatio = !1,
-          shouldResizeFromCenter = !1,
-          flipByX = !1,
-          flipByY = !1,
-          nextHeight,
-          nextWidth,
-          originalBoundingBox,
-        } = {},
-      ) => {
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: resizeMultipleElements
+      var DECLARATORS_BEFORE = null,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = (element, elementsMap, nextWidth) => { let width=element.width; STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [rescalePointsInElement]
 
   - match: |
-      var selected = (
-        nextWidth,
-        nextHeight,
-        latestElement,
-        origElement,
-        elementsMap,
-        originalElementsMap,
-        handleDirection,
-        {
-          shouldInformMutation = !0,
-          shouldMaintainAspectRatio = !1,
-          shouldResizeFromCenter = !1,
-        } = {},
-      ) => {
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: resizeSingleElement
+      var measureFontSizeFromWidth = (element, elementsMap, nextWidth) => { let width=element.width; STMT_LIST; };
+    bindings: [measureFontSizeFromWidth]
 
   - match: |
-      var selected = (
-        selectedElements,
-        originalElementsMap,
-        elementsMap,
-        handleDirection,
-        pointerX,
-        pointerY,
-        {
-          shouldMaintainAspectRatio = !1,
-          shouldResizeFromCenter = !1,
-        } = {},
-      ) => {
-        STMT_LIST;
-        return {
-          originalBoundingBox: EXPR,
-          nextWidth: EXPR,
-          nextHeight: EXPR,
-          flipByX: EXPR,
-          flipByY: EXPR,
-        };
-      };
-    bindings:
-      - local: selected
-        name: getNextMultipleWidthAndHeightFromPointer
+      var DECLARATORS_BEFORE = null,
+        getResizeOffsetXY = EXPR,
+        getResizeArrowDirection = (transformHandleType, element) => { let[,[px,py]]=element.points; STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings: [getResizeOffsetXY]
 
   - match: |
-      var selected = (
-        prevOrigin,
-        prevWidth,
-        prevHeight,
-        newWidth,
-        newHeight,
-        angle,
-        handleDirection,
-        shouldMaintainAspectRatio,
-        shouldResizeFromCenter,
-      ) => {
-        let anchor = EXPR(
-          handleDirection,
-          shouldMaintainAspectRatio,
-          shouldResizeFromCenter,
-        ),
-          [x, y] = prevOrigin;
-        switch (anchor) {
-          case "top-left":
-            return { x: EXPR, y: EXPR };
-          case CASE_REST:
-          case "south-side":
-            return { x: EXPR, y: EXPR };
-        }
-      };
-    bindings:
-      - local: selected
-        name: getResizedOrigin
+      var getResizeArrowDirection = (transformHandleType, element) => { let[,[px,py]]=element.points; STMT_LIST; };
+    bindings: [getResizeArrowDirection]
 
   - match: |
-      var selected = (
-        originalElements,
-        element,
-        elementsMap,
-        handleDirection,
-        shouldResizeFromCenter,
-        pointerX,
-        pointerY,
-      ) => {
-        let [x1, y1, x2, y2, centerX, centerY] = EXPR(element, elementsMap),
-          [rotatedX, rotatedY] = EXPR(
-            EXPR(pointerX, pointerY),
-            EXPR(centerX, centerY),
-            -element.angle,
-          ),
-          scaleX = 0,
-          scaleY = 0;
-        handleDirection !== "e" && handleDirection !== "w" && EXPR;
-        let scale = Math.max(scaleX, scaleY);
-        if (scale > 0) {
-          STMT_LIST;
-        }
-        if (handleDirection === "e" || handleDirection === "w") {
-          STMT_LIST;
-        }
-      };
-    bindings:
-      - local: selected
-        name: resizeSingleTextElement
+      var getResizeAnchor = (handleDirection, shouldMaintainAspectRatio, shouldResizeFromCenter) => { if(shouldResizeFromCenter)return"center"; STMT_LIST; };
+    bindings: [getResizeAnchor]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getResizedOrigin = AST_CONTAINS_STRING("center"),
+        resizeSingleElement = AST_CONTAINS_STRING("scale"),
+        DECLARATORS_AFTER = null;
+    bindings: [getResizedOrigin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        transformElements = AST_CONTAINS_STRING("rotation"),
+        rotateSingleElement = EXPR,
+        rescalePointsInElement = EXPR,
+        measureFontSizeFromWidth = (arg0, arg1, arg2) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.width, DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [rotateSingleElement]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        resizeSingleElement = AST_CONTAINS_STRING("scale"),
+        getNextSingleWidthAndHeightFromPointer = EXPR,
+        getNextMultipleWidthAndHeightFromPointer = EXPR,
+        resizeMultipleElements = EXPR,
+        dragSelectedElements = (arg0, arg1, arg2, arg3, arg4, arg5) => { STMT_LIST; EXPR.forEach(ARGS); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [getNextMultipleWidthAndHeightFromPointer, resizeMultipleElements]
+
+# Enter export first so that restore and points initialize before resize.
+imports:
+  - module: packages/utils/export
+  - module: packages/excalidraw/constants
+  - module: packages/math/angle
+  - module: packages/math/point
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/points
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

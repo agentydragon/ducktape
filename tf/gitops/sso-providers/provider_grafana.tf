@@ -3,7 +3,7 @@
 resource "authentik_application" "grafana" {
   name              = "Grafana"
   slug              = "grafana"
-  protocol_provider = authentik_provider_oauth2.confidential["grafana"].id
+  protocol_provider = authentik_provider_oauth2.providers["grafana"].id
   meta_icon         = "https://cdn.simpleicons.org/grafana"
   open_in_new_tab   = true
 }

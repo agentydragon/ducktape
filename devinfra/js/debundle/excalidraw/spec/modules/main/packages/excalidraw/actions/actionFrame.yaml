@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/actions/actionFrame.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isSingleFrameSelected = (appState, app) => { STMT_LIST; return selectedElements.length===1&&isFrameLikeElement(selectedElements[0]); };
+    bindings:
+      - local: isSingleFrameSelected
+        name: isSingleFrameSelected

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkedPivotInit
-import EsmSplit.CoreJS.ReadyCompletion
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+@[expose] public section
 
 /-! A checked pivot preserves uncaught exceptions as well as normal outcomes,
 given that it completes from every state its frame allows between units: the
@@ -52,34 +56,36 @@ private structure PivotWindow (n : Nat) (ready : State W) (pre crossed : List Li
     unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C
 
 private theorem checkedReads_window {ready : State W} {pre crossed : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u) :
     PivotWindow n ready pre crossed pivot
-      (fun s => ReadsAccess reads A s ∧ PivotReady ready pivot reads s) where
+      (fun s => P s ∧ PivotReady ready pivot reads s) where
   start := by
     intro t run
-    obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix checks.pivot pre
-      (fun u hu => List.mem_append_left _ hu) ready t checks.pivot.access run
-    exact ⟨checks.prefix n t run, region region0, heap, cells, hinit t run⟩
+    obtain ⟨_, heap, cells, region⟩ := KeptPivot.prefix checks.kept pre
+      (fun u hu => List.mem_append_left _ hu) ready t checks.kept.access run
+    exact ⟨checks.start n t run, region region0, heap, cells, hinit t run⟩
   keep := by
     intro u hu t t' f ht run
-    obtain ⟨_, heap, cells, region⟩ := checks.pivot.step (List.mem_append_right _ hu) ht.1.1 run
+    obtain ⟨_, heap, cells, region⟩ := checks.kept.step (List.mem_append_right _ hu) (checks.access _ ht.1) run
     obtain ⟨_, heap0, cells0, init⟩ := ht.2
     refine ⟨checks.keep n u hu t t' f ht.1 run, region, heap.trans heap0,
       cells.trans cells0, fun a ha => ?_⟩
-    have region := checks.regions a ha
-    have same := isolated_cellAt region.nonzero (region.crossed u hu) (ht.1.2 a ha) run rfl
+    obtain ⟨v, hv, rfl⟩ := runUnit_ok run
+    have preserves := (checks.frame n u hu t ht.1).preserves
+    rw [hv] at preserves
+    have same := preserves.reads a ha
     obtain ⟨⟨b, x, hb, hx⟩, key⟩ := init a ha
     refine ⟨⟨b, x, same.trans hb, hx⟩, fun hk => ?_⟩
     obtain ⟨b', x', hb', hx', keyable⟩ := key hk
     exact ⟨b', x', same.trans hb', hx', keyable⟩
   comm u hu :=
-    ⟨CommuteOn.mono (local_frame_units_commuteOn localStep (checks.frame n hu)) fun _ h => h.1,
-      CommuteOn.mono (frame_local_units_commuteOn localStep (checks.frame n hu)) fun _ h => h.1⟩
+    ⟨CommuteOn.mono (local_frame_units_commuteOn localStep (checks.frame n u hu)) fun _ h => h.1,
+      CommuteOn.mono (frame_local_units_commuteOn localStep (checks.frame n u hu)) fun _ h => h.1⟩
   completes := by
     intro t ht
     obtain ⟨f, u, hu⟩ := completes t ht.2
@@ -87,14 +93,14 @@ private theorem checkedReads_window {ready : State W} {pre crossed : List Linked
     refine ⟨f, H, C, ?_⟩
     rw [← put_region ht.2.1]
     exact runUnit_of hu
-  replace u hu t ht H C := FramesAt.runUnit_replace (checks.frame n hu t ht.1) H C
+  replace u hu t ht H C := FramesAt.runUnit_replace (checks.frame n u hu t ht.1) H C
 
 /-- A checked reading pivot that completes ends with the same uncaught
 exceptions in both orders. With no reads this is the plain pivot. -/
 theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
@@ -102,13 +108,13 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
     ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
       ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
   have window := checkedReads_window n localStep checks region0 hinit completes
-  have hidden : ∀ t, ReadsAccess reads A t ∧ PivotReady ready pivot reads t →
+  have hidden : ∀ t, P t ∧ PivotReady ready pivot reads t →
       ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
         View (t'.put (pivot.id + 1) H C) v = View t' v := by
     intro t ht v t' run H C
-    obtain ⟨access, safe⟩ := KeptPivot.throw checks.pivot crossed
-      (fun u hu => List.mem_append_right _ hu) t t' v ht.1.1 run
-    exact view_put access safe checks.pivot.away H C
+    obtain ⟨access, safe⟩ := KeptPivot.throw checks.kept crossed
+      (fun u hu => List.mem_append_right _ hu) t t' v (checks.access _ ht.1) run
+    exact view_put access safe checks.kept.away H C
   exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot _ ready window.start
     window.keep window.comm window.completes window.replace hidden v out world view
 
@@ -116,9 +122,9 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
 orders: a crossed unit that stops cannot reach the pivot's region from the
 handed objects. -/
 theorem checkedReads_stop {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat)
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat)
     (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
-    (checks : CheckedReads ready pre crossed pivot reads A) (region0 : ready.region = 0)
+    (checks : ReadWindow ready pre crossed pivot reads A P) (region0 : ready.region = 0)
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, ReadReady pivot t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
@@ -126,33 +132,18 @@ theorem checkedReads_stop {ready : State W} {pre crossed suffix : List LinkedUni
     StopsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready out world view ↔
       StopsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready out world view := by
   have window := checkedReads_window n localStep checks region0 hinit completes
-  have hidden : ∀ t, ReadsAccess reads A t ∧ PivotReady ready pivot reads t →
+  have hidden : ∀ t, P t ∧ PivotReady ready pivot reads t →
       ∀ why t', runUnits n crossed t = .unknown why t' → ∀ H C,
         View (t'.put (pivot.id + 1) H C) .undef = View t' .undef := by
     intro t ht why t' run H C
-    have access := KeptPivot.stop checks.pivot crossed
-      (fun u hu => List.mem_append_right _ hu) t t' why ht.1.1 run
-    exact view_put access (fun _ h => by simp [Val.nodes] at h) checks.pivot.away H C
+    have access := KeptPivot.stop checks.kept crossed
+      (fun u hu => List.mem_append_right _ hu) t t' why (checks.access _ ht.1) run
+    exact view_put access (fun _ h => by simp [Val.nodes] at h) checks.kept.away H C
   exact runUnits_pivot_stop n (pivot.id + 1) pre crossed suffix pivot _ ready window.start
     window.keep window.comm window.completes window.replace hidden out world view
 
-/-- The binding at `a` is initialized and mutable in `s`. -/
-def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
-  (s.cellAt a).any fun b => b.value.isSome && b.mutable
-
 def initializedAt {w : World} (s : State w) (a : Addr) : Bool :=
   (s.cellAt a).any (·.value.isSome)
-
-theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writableAt s a = true) :
-    Writable s a := by
-  unfold writableAt at h
-  cases hc : s.cellAt a with
-  | none => simp [hc] at h
-  | some b =>
-    obtain ⟨value, mutable⟩ := b
-    simp only [hc, Option.any_some, Bool.and_eq_true] at h
-    obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
-    exact ⟨old, hc⟩
 
 theorem cellAt_of_rows {w w' : World} {s : State w} {t : State w'} {a : Addr}
     (rows : t.cells[a.region]? = s.cells[a.region]?) : t.cellAt a = s.cellAt a := by
@@ -291,59 +282,24 @@ theorem completionChecked_sound {promises : List HostPromise} {ready : State Wor
       obtain ⟨bound, eventually⟩ := evaluate.2
       refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
       obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-      obtain ⟨a, hl, writable⟩ :=
-        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
       obtain ⟨v, hv⟩ := eventually w hw n pivot.env (by omega)
+      have eval : evalExpr n pivot.env e { t with region := pivot.id + 1 } =
+          .ok v { t with region := pivot.id + 1 } := by
+        rw [hv]
+        rfl
       rw [hs]
-      cases kind
-      case var =>
-        -- The initializer leaves the state as it was, so the binding is still writable.
-        obtain ⟨u, run, _⟩ := writeVar_ok v hl (writable rfl) (sized t ht)
-        refine ⟨.normal, u, ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl .var x e) { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v => writeVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, run]
-        rfl
-      all_goals
-        obtain ⟨_, u, hu, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-          (by simp [hl]) v { t with region := pivot.id + 1 } (sized t ht)
-        refine ⟨.normal, u, ?_⟩
-        rw [show execStmt (n + 1) pivot.env (.decl _ x e) { t with region := pivot.id + 1 } =
-          (evalExpr n pivot.env e >>= fun v => initVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, hv, M.pure_bind, M.bind_apply, hu]
-        rfl
+      obtain ⟨f, u, run, _⟩ := decl_finish eval (sized t ht) (Extends.refl _)
+        (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
+      exact ⟨f, u, run⟩
     · obtain ⟨⟨evaluate⟩, _⟩ := Option.isSome_iff_exists.mp allocates
-      refine ⟨4, fun w hw display n hn t ht => ?_⟩
-      obtain ⟨n, rfl⟩ : ∃ m, n = m + 3 + 1 := ⟨n - 4, by omega⟩
-      obtain ⟨a, hl, writable⟩ :=
-        declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1
-      obtain ⟨v, u, hv, hu, cells⟩ := evaluate.completes w hw n pivot.env _ (sized t ht)
+      obtain ⟨bound, eventually⟩ := evaluate.completes
+      refine ⟨bound + 1, fun w hw display n hn t ht => ?_⟩
+      obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+      obtain ⟨v, u, hv, hu, keep⟩ := eventually w hw n pivot.env _ (by omega) (sized t ht)
       rw [hs]
-      cases kind
-      case var =>
-        obtain ⟨old, hc⟩ := writable rfl
-        obtain ⟨u', run, _⟩ := writeVar_ok v hl ⟨old, by rw [State.cellAt, cells]; exact hc⟩ hu
-        refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 3 + 1) pivot.env (.decl .var x e)
-            { t with region := pivot.id + 1 } =
-          (evalExpr (n + 3) pivot.env e >>= fun v =>
-              writeVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
-        simp only []
-        rw [M.bind_apply, run]
-        rfl
-      all_goals
-        obtain ⟨_, u', run, _, _⟩ := total_initVar (W := w) (env := pivot.env) (x := x)
-          (by simp [hl]) v u hu
-        refine ⟨.normal, u', ?_⟩
-        rw [show execStmt (n + 3 + 1) pivot.env (.decl _ x e)
-            { t with region := pivot.id + 1 } =
-          (evalExpr (n + 3) pivot.env e >>= fun v =>
-              initVar pivot.env x v >>= fun _ => pure Flow.normal)
-            { t with region := pivot.id + 1 } from rfl, M.bind_apply, hv]
-        simp only []
-        rw [M.bind_apply, run]
-        rfl
+      obtain ⟨f, u', run, _⟩ := decl_finish hv hu keep
+        (declChecked_ready decl (t := { t with region := pivot.id + 1 }) ht.2.2.1)
+      exact ⟨f, u', run⟩
   · rename_i code decls funs free fns hs
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
     obtain ⟨lengths, declsOk⟩ := h
@@ -420,77 +376,56 @@ theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
     (h : Local r (fun _ => False) m) : Local r R m :=
   fun s t a s' hst hm => h s t a s' ⟨hst.region, hst.region', hst.heap, hst.cells, fun _ f => f.elim⟩ hm
 
-/-- Two linked unit lists end normally in the same states at every bound, and
-above some bound with the same uncaught exceptions. -/
-def RunsAgree (promises : List HostPromise) (ready : State World.probe)
-    (a b : List LinkedUnit) : Prop :=
+/-- Above a single fuel bound, both schedules produce the same observations in every promised world. -/
+def AgreeAbove {O : World → Type} (observe : ∀ {w}, Nat → List LinkedUnit → State w → O w → Prop)
+    (promises : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Prop :=
+  ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n → ∀ o,
+    observe n a (linkState w display ready) o ↔ observe n b (linkState w display ready) o
+
+namespace AgreeAbove
+
+variable {O : World → Type} {observe : ∀ {w}, Nat → List LinkedUnit → State w → O w → Prop}
+  {promises : List HostPromise} {ready : State World.probe} {a b c : List LinkedUnit}
+
+theorem refl : AgreeAbove observe promises ready a a :=
+  ⟨0, fun _ _ _ _ _ _ => Iff.rfl⟩
+
+theorem symm (h : AgreeAbove observe promises ready a b) : AgreeAbove observe promises ready b a :=
+  let ⟨bound, agree⟩ := h
+  ⟨bound, fun w hw d n hn o => (agree w hw d n hn o).symm⟩
+
+theorem trans (ab : AgreeAbove observe promises ready a b) (bc : AgreeAbove observe promises ready b c) :
+    AgreeAbove observe promises ready a c :=
+  let ⟨i, first⟩ := ab
+  let ⟨j, second⟩ := bc
+  ⟨max i j, fun w hw d n hn o => (first w hw d n (by omega) o).trans (second w hw d n (by omega) o)⟩
+
+end AgreeAbove
+
+abbrev Effects (w : World) := Array String × Host w × (HeapNode → Option (Obj ⊕ Binding))
+
+/-- Normal results agree at every fuel and uncaught exceptions agree above some bound. -/
+def RunsAgree (promises : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Prop :=
   (∀ w, HostPromise.Worlds promises w → ∀ display n (final : State w),
     runUnits n a (linkState w display ready) = .ok () final ↔ runUnits n b (linkState w display ready) = .ok () final) ∧
-  ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
-    ∀ v out (world : Host w) view,
-    ThrowsAt n a (linkState w display ready) v out world view ↔
-      ThrowsAt n b (linkState w display ready) v out world view
+  AgreeAbove (O := fun w => Val × Effects w) (fun n us s ⟨v, out, world, view⟩ => ThrowsAt n us s v out world view)
+    promises ready a b
 
-theorem RunsAgree.refl (promises : List HostPromise) (ready : State World.probe)
-    (a : List LinkedUnit) : RunsAgree promises ready a a :=
-  ⟨fun _ _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ _ => Iff.rfl⟩
+/-- Unknown stops agree on their observable effects above some bound. -/
+abbrev StopsAgree :=
+  AgreeAbove (O := Effects) (fun n us s ⟨out, world, view⟩ => StopsAt n us s out world view)
 
-theorem RunsAgree.trans {promises : List HostPromise} {ready : State World.probe}
-    {a b c : List LinkedUnit} (ab : RunsAgree promises ready a b)
-    (bc : RunsAgree promises ready b c) : RunsAgree promises ready a c := by
-  obtain ⟨okAB, boundAB, throwAB⟩ := ab
-  obtain ⟨okBC, boundBC, throwBC⟩ := bc
-  refine ⟨fun w hw display n final => (okAB w hw display n final).trans (okBC w hw display n final), max boundAB boundBC,
-    fun w hw display n hn v out world view => ?_⟩
-  exact (throwAB w hw display n (by omega) v out world view).trans
-    (throwBC w hw display n (by omega) v out world view)
+variable {promises : List HostPromise} {ready : State World.probe} {a b c : List LinkedUnit}
 
-theorem RunsAgree.symm {promises : List HostPromise} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : RunsAgree promises ready a b) : RunsAgree promises ready b a := by
-  obtain ⟨ok, bound, thrown⟩ := ab
-  exact ⟨fun w hw display n final => (ok w hw display n final).symm,
-    bound, fun w hw display n hn v out world view => (thrown w hw display n hn v out world view).symm⟩
+theorem RunsAgree.refl (promises : List HostPromise) (ready : State World.probe) (a : List LinkedUnit) :
+    RunsAgree promises ready a a := ⟨fun _ _ _ _ _ => Iff.rfl, AgreeAbove.refl⟩
 
-/-- Equal runs at every bound agree on every outcome. -/
-theorem RunsAgree.of_runs {promises : List HostPromise} {ready : State World.probe}
-    {a b : List LinkedUnit}
-    (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
-      runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
-    RunsAgree promises ready a b :=
-  ⟨fun w hw display n final => by rw [runs w hw display n], 0, fun w hw display n _ v out world view => by
-    simp only [ThrowsAt, runs w hw display n]⟩
+theorem RunsAgree.trans (ab : RunsAgree promises ready a b) (bc : RunsAgree promises ready b c) :
+    RunsAgree promises ready a c :=
+  ⟨fun w hw d n t => (ab.1 w hw d n t).trans (bc.1 w hw d n t), ab.2.trans bc.2⟩
 
-/-- Above some bound, two linked unit lists stop with the same effects. -/
-def StopsAgree (promises : List HostPromise) (ready : State World.probe)
-    (a b : List LinkedUnit) : Prop :=
-  ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
-    ∀ out (world : Host w) view,
-    StopsAt n a (linkState w display ready) out world view ↔
-      StopsAt n b (linkState w display ready) out world view
-
-theorem StopsAgree.refl (promises : List HostPromise) (ready : State World.probe)
-    (a : List LinkedUnit) : StopsAgree promises ready a a :=
-  ⟨0, fun _ _ _ _ _ _ _ _ => Iff.rfl⟩
-
-theorem StopsAgree.trans {promises : List HostPromise} {ready : State World.probe}
-    {a b c : List LinkedUnit} (ab : StopsAgree promises ready a b)
-    (bc : StopsAgree promises ready b c) : StopsAgree promises ready a c := by
-  obtain ⟨boundAB, ab⟩ := ab
-  obtain ⟨boundBC, bc⟩ := bc
-  exact ⟨max boundAB boundBC, fun w hw display n hn out world view =>
-    (ab w hw display n (by omega) out world view).trans (bc w hw display n (by omega) out world view)⟩
-
-theorem StopsAgree.symm {promises : List HostPromise} {ready : State World.probe}
-    {a b : List LinkedUnit} (ab : StopsAgree promises ready a b) : StopsAgree promises ready b a := by
-  obtain ⟨bound, ab⟩ := ab
-  exact ⟨bound, fun w hw display n hn out world view => (ab w hw display n hn out world view).symm⟩
-
-theorem StopsAgree.of_runs {promises : List HostPromise} {ready : State World.probe}
-    {a b : List LinkedUnit}
-    (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
-      runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
-    StopsAgree promises ready a b :=
-  ⟨0, fun w hw display n _ out world view => by simp only [StopsAt, runs w hw display n]⟩
+theorem RunsAgree.symm (ab : RunsAgree promises ready a b) : RunsAgree promises ready b a :=
+  ⟨fun w hw d n t => (ab.1 w hw d n t).symm, ab.2.symm⟩
 
 /-- `RunsAgree`, and when `stops` holds also `StopsAgree`. -/
 def Agrees (stops : Bool) (promises : List HostPromise) (ready : State World.probe)
@@ -499,7 +434,7 @@ def Agrees (stops : Bool) (promises : List HostPromise) (ready : State World.pro
 
 theorem Agrees.refl (stops : Bool) (promises : List HostPromise) (ready : State World.probe)
     (a : List LinkedUnit) : Agrees stops promises ready a a :=
-  ⟨RunsAgree.refl promises ready a, fun _ => StopsAgree.refl promises ready a⟩
+  ⟨RunsAgree.refl promises ready a, fun _ => AgreeAbove.refl⟩
 
 theorem Agrees.trans {s t : Bool} {promises : List HostPromise} {ready : State World.probe}
     {a b c : List LinkedUnit} (ab : Agrees s promises ready a b) (bc : Agrees t promises ready b c) :
@@ -521,7 +456,9 @@ theorem Agrees.of_runs {promises : List HostPromise} {ready : State World.probe}
     (runs : ∀ w, HostPromise.Worlds promises w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)) :
     Agrees true promises ready a b :=
-  ⟨RunsAgree.of_runs runs, fun _ => StopsAgree.of_runs runs⟩
+  ⟨⟨fun w hw d n t => by rw [runs w hw d n],
+    0, fun w hw d n _ ⟨v, out, world, view⟩ => by simp only [ThrowsAt, runs w hw d n]⟩,
+    fun _ => ⟨0, fun w hw d n _ ⟨out, world, view⟩ => by simp only [StopsAt, runs w hw d n]⟩⟩
 
 /-- Two segments with the same normal completions, neither of which throws
 after `pre`, end the same runs with the same uncaught exceptions. -/

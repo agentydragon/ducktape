@@ -9,7 +9,7 @@ go_library(
         "store.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/auth/session",
-    deps = [],
+    deps = ["//agentplane/postgres"],
 )
 
 go_test(

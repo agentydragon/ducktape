@@ -11,11 +11,11 @@ from cdk8s import App
 
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import staging
+from cluster.cdk8s.agentplane import mounted_settings, staging
 from cluster.cdk8s.agentplane.actions_staging_policies import ANKIWEB_SYNC_POLICY, HAKU_NOTEBOOK_FETCH_POLICY
 from cluster.cdk8s.haku import rbac as haku_rbac, ui_egress
 from cluster.cdk8s.haku.namespace import NAMESPACE
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.fixture(scope="module")
@@ -86,8 +86,8 @@ def test_ankiweb_policy_presents_no_credential_and_reaches_only_ankiweb(resource
 
 
 def test_haku_sandbox_reaches_the_tls_proxy_and_actions(resources: list[dict[str, Any]]) -> None:
-    egress = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
-    actions = config_map_yaml(resources, "actions-settings", "settings.yaml")
+    egress = mounted_settings.egress(resources)
+    actions = mounted_settings.actions(resources)
 
     assert NAMESPACE in egress["allowed_service_account_namespaces"]
     assert egress["forward"]["tls"]
@@ -114,12 +114,15 @@ def test_each_haku_workload_has_a_standing_record_as_the_haku_ui_identity(resour
     assert record_names == set(ui_egress.STANDING_WORKLOADS)
     for record in records:
         assert "ownerReferences" not in record["metadata"]
-        assert record["spec"] == {"forProvider": {"identityName": ui_egress.IDENTITY}}
+        assert record["spec"] == {
+            "forProvider": {"identityName": ui_egress.IDENTITY},
+            "referencePolicies": {"identity": {"resolve": "Always"}},
+        }
         assert record["metadata"]["annotations"]["kustomize.toolkit.fluxcd.io/force"] == "enabled"
 
 
 def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict[str, Any]]) -> None:
-    served = set(config_map_yaml(resources, "policy-controller-settings", "config.yaml")["workload_namespaces"])
+    served = set(mounted_settings.policy_controller(resources)["workload_namespaces"])
     assert NAMESPACE in served
     permissions = Rbac(resources).identity("ServiceAccount", "policy-controller", staging.ENV.namespace)
     required = {Permission(NAMESPACE, "cert-manager.io", "certificates", verb) for verb in ("create", "delete")}
@@ -129,11 +132,11 @@ def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict
 def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str, Any]]) -> None:
     """The proxy delegates standing SVID lookup to the scoped PolicyService reader; a missing grant
     or Identity fails closed."""
-    settings = config_map_yaml(resources, "egress-go-settings", "settings.yaml")
+    settings = mounted_settings.egress(resources)
     allowed = set(settings["allowed_service_account_namespaces"])
     policy_namespace = settings["rules_namespace"]
     identities = {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in resources if d["kind"] == "Identity"}
-    policy_settings = config_map_yaml(resources, "policy-controller-settings", "config.yaml")
+    policy_settings = mounted_settings.policy_controller(resources)
     assert NAMESPACE in allowed
     assert settings["policy_service"]["target"]
     assert settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI

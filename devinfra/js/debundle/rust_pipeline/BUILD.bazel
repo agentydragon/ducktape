@@ -352,12 +352,12 @@ rust_test(
     crate_root = "source_unit_census_equivalence_test.rs",
     data = [
         "//devinfra/js/debundle/cases:corpus_files",
-        "//devinfra/js/debundle/rust_pipeline/excalidraw:inputs",
+        "//devinfra/js/debundle/excalidraw:bundle",
     ],
     edition = "2024",
     env = {
         "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath //devinfra/js/debundle/cases:corpus_files)",
-        "EXCALIDRAW_INPUTS": "$(rlocationpaths //devinfra/js/debundle/rust_pipeline/excalidraw:inputs)",
+        "EXCALIDRAW_OUTPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:bundle)",
     },
     deps = [
         ":analysis",

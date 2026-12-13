@@ -2,7 +2,6 @@
 
 Keep these in a normal module so other packages can register the fixtures without
 importing this package's conftest; tests can import helper types here directly.
-Only the model fixture knows the harness dialect.
 """
 
 from __future__ import annotations

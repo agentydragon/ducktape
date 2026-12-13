@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.IndexedConstLink
-import EsmSplit.CoreJS.IndexedSortedScopes
-import EsmSplit.CoreJS.LiteralSwapCheck
+module
+
+public import EsmSplit.CoreJS.IndexedConstLink
+public import EsmSplit.CoreJS.IndexedSortedScopes
+public import EsmSplit.CoreJS.LiteralSwapCheck
+
+@[expose] public section
 
 /-! Exact schedule steps for const declarations in the existing indexed
 constructor. The source, allocation, and authored plan determine the linked
@@ -339,3 +343,5 @@ theorem inline_links_of_order_kept {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P 
   exact inline_tables valid found footprints complete frameNames afterScopes planEntry own table
 
 end CoreJS.IndexedReorder
+
+end

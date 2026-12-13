@@ -597,9 +597,5 @@ func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (stri
 	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	serve(server)
 	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
-	return address, &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: serverURI,
-		CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI,
-	}
+	return address, ca.IssueClientTLS(t, peertls.AppURI, serverURI)
 }

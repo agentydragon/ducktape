@@ -6,7 +6,10 @@ import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from agentplane.env.config import CodexReadiness, Configuration, GuestResources, SystemdEnvironment
+from agentplane.env.config import CodexReadiness, Configuration, Executor, GuestResources, SystemdEnvironment
+
+_POD_SHELL = {"name": "bash", "path": "/bin/bash"}
+_VM_SHELL = {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
 
 
 def _configuration() -> dict[str, object]:
@@ -192,6 +195,7 @@ def test_runner_accepts_model_config_target() -> None:
             "environment": {
                 "supervision": "pid1",
                 "executor": {
+                    "shell": _POD_SHELL,
                     "url": "ws://127.0.0.1:4501",
                     "owner": {"kind": "companion", "socket": "/test/socket"},
                     "placement": "systemd",
@@ -201,13 +205,19 @@ def test_runner_accepts_model_config_target() -> None:
         {
             "environment": {
                 "supervision": "pid1",
-                "executor": {"url": "ws://127.0.0.1:4501", "owner": {"kind": "systemd"}, "placement": "direct"},
+                "executor": {
+                    "shell": _POD_SHELL,
+                    "url": "ws://127.0.0.1:4501",
+                    "owner": {"kind": "systemd"},
+                    "placement": "direct",
+                },
             }
         },
         {
             "environment": {
                 "supervision": "pid1",
                 "executor": {
+                    "shell": _POD_SHELL,
                     "url": "ws://0.0.0.0:4501",
                     "owner": {"kind": "companion", "socket": "/test/socket"},
                     "placement": "direct",
@@ -218,6 +228,7 @@ def test_runner_accepts_model_config_target() -> None:
             "environment": {
                 "supervision": "pid1",
                 "executor": {
+                    "shell": _POD_SHELL,
                     "url": "ws://127.0.0.1:0",
                     "owner": {"kind": "companion", "socket": "/test/socket"},
                     "placement": "direct",
@@ -228,6 +239,7 @@ def test_runner_accepts_model_config_target() -> None:
             "environment": {
                 "supervision": "pid1",
                 "executor": {
+                    "shell": _POD_SHELL,
                     "url": "ws://127.0.0.1:4501?",
                     "owner": {"kind": "companion", "socket": "/test/socket"},
                     "placement": "direct",
@@ -238,6 +250,7 @@ def test_runner_accepts_model_config_target() -> None:
             "environment": {
                 "supervision": "pid1",
                 "executor": {
+                    "shell": _POD_SHELL,
                     "url": "ws://127.0.0.1:4501",
                     "owner": {"kind": "companion", "socket": "relative"},
                     "placement": "direct",
@@ -316,7 +329,14 @@ def _vm_environment() -> dict[str, object]:
     [
         {"resources": {**_resources(), "service_memory_max_bytes": 1_610_612_736}},
         {"resources": {**_resources(), "aggregate": _limits(memory=805_306_367, pids=768)}},
-        {"executor": {"url": "ws://127.0.0.1:4501", "owner": {"kind": "systemd"}, "placement": "direct"}},
+        {
+            "executor": {
+                "shell": _VM_SHELL,
+                "url": "ws://127.0.0.1:4501",
+                "owner": {"kind": "systemd"},
+                "placement": "direct",
+            }
+        },
         {"resources": {**_resources(), "executor": _limits(memory=67_108_864, pids=128)}},
         {"agent_uid": 0},
         {"block_devices": ["relative"]},
@@ -330,7 +350,12 @@ def test_vm_environment_rejects_inconsistent_policy(updates: dict[str, object]) 
 def test_vm_executor_accepts_endpoint_with_budget() -> None:
     value = _vm_environment() | {
         "resources": {**_resources(), "executor": _limits(memory=67_108_864, pids=128)},
-        "executor": {"url": "ws://127.0.0.1:4501", "owner": {"kind": "systemd"}, "placement": "direct"},
+        "executor": {
+            "shell": _VM_SHELL,
+            "url": "ws://127.0.0.1:4501",
+            "owner": {"kind": "systemd"},
+            "placement": "direct",
+        },
     }
     config = Configuration.model_validate(_configuration() | {"environment": value})
     assert isinstance(config.environment, SystemdEnvironment)
@@ -341,7 +366,7 @@ def test_vm_executor_accepts_endpoint_with_budget() -> None:
 @pytest.mark.parametrize("kind", ["pod", "vm"])
 @pytest.mark.parametrize("updates", [{}, {"placement": None}, {"placement": ""}, {"placement": "unknown"}])
 def test_executor_placement_must_be_explicit(kind: str, updates: dict[str, object]) -> None:
-    executor = {"url": "ws://127.0.0.1:4501"} | updates
+    executor = {"url": "ws://127.0.0.1:4501", "shell": _POD_SHELL if kind == "pod" else _VM_SHELL} | updates
     environment: dict[str, object]
     if kind == "pod":
         environment = {
@@ -382,7 +407,11 @@ def test_executor_owner_must_match_the_supervision_requirements(
         if kind == "pod"
         else _vm_environment() | {"resources": {**_resources(), "executor": _limits(memory=67_108_864, pids=128)}}
     )
-    environment["executor"] = {"url": "ws://127.0.0.1:4501", "placement": "direct"} | executor_updates
+    environment["executor"] = {
+        "url": "ws://127.0.0.1:4501",
+        "placement": "direct",
+        "shell": _POD_SHELL if kind == "pod" else _VM_SHELL,
+    } | executor_updates
     with pytest.raises(ValidationError, match=error):
         Configuration.model_validate(_configuration() | {"environment": environment})
 
@@ -421,6 +450,7 @@ def test_vm_systemd_executor_requires_native_and_workload_headroom(
                 "owner": {"kind": "systemd"},
                 "implementation": implementation,
                 "placement": placement,
+                "shell": _VM_SHELL if implementation == "native" else None,
             },
         }
     }
@@ -433,9 +463,34 @@ def test_vm_systemd_executor_requires_native_and_workload_headroom(
         assert encoded["environment"]["resources"]["executor_workload"] == workload
 
 
+@pytest.mark.parametrize(
+    ("updates", "error"),
+    [
+        ({}, "shell is required"),
+        ({"shell": None}, "shell is required"),
+        ({"shell": {"name": "bash", "path": "relative/bash"}}, "path must be absolute"),
+        ({"shell": {"name": "fish", "path": "/bin/fish"}}, "shell.name"),
+        ({"implementation": "codex", "shell": _POD_SHELL}, "only for the native implementation"),
+    ],
+)
+def test_executor_shell_validation(updates: dict[str, object], error: str) -> None:
+    executor = {
+        "url": "ws://127.0.0.1:4501",
+        "owner": {"kind": "companion", "socket": "/run/executor.sock"},
+        "placement": "direct",
+    }
+    with pytest.raises(ValidationError, match=error):
+        Executor.model_validate(executor | updates)
+
+
 @pytest.mark.parametrize("kind", ["pod", "vm"])
 def test_executor_settings(kind: str) -> None:
-    executor = {"url": "ws://127.0.0.1:4501", "placement": "direct", "limits": {"native": {"max_sessions": 3}}}
+    executor = {
+        "url": "ws://127.0.0.1:4501",
+        "placement": "direct",
+        "shell": _POD_SHELL if kind == "pod" else _VM_SHELL,
+        "limits": {"native": {"max_sessions": 3}},
+    }
     environment: dict[str, object]
     if kind == "pod":
         environment = {
@@ -452,8 +507,8 @@ def test_executor_settings(kind: str) -> None:
     assert config.environment.executor.limits is not None
     assert config.environment.executor.limits.native is not None
     assert config.environment.executor.limits.native.max_sessions == 3
-    environment["executor"] = config.environment.executor.model_dump() | {"implementation": "codex"}
-    with pytest.raises(ValidationError):
+    environment["executor"] = config.environment.executor.model_dump() | {"implementation": "codex", "shell": None}
+    with pytest.raises(ValidationError, match="execution limits require the native implementation"):
         Configuration.model_validate(_configuration() | {"environment": environment})
 
 

@@ -1,14 +1,11 @@
 load("//devinfra/python:defs.bzl", "py_test")
 
-# A measurement (lean/docs/import_cycles.md § Depth): run it by label.
+# Probe Chromium import limits on demand (lean/docs/import_cycles.md § Depth).
 py_test(
-    name = "test_browser_module_depth",
+    name = "test_browser_module_depth_probe",
     size = "large",
-    srcs = ["test_browser_module_depth.py"],
-    tags = [
-        "bench",
-        "manual",
-    ],
+    srcs = ["test_browser_module_depth_probe.py"],
+    tags = ["manual"],
     deps = [
         "//:conftest",
         "//devinfra/testing:undeclared_outputs",

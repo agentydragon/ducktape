@@ -786,7 +786,24 @@
       {
         "$recorded_ref": "value_082"
       }
-    ]
+    ],
+    "value_083": {
+      "name": "Time",
+      "type": "time",
+      "typeInfo": {
+        "frame": "time.Time"
+      },
+      "config": {
+        "interval": 60000
+      }
+    },
+    "value_084": {
+      "type": "numeric-multi",
+      "typeVersion": [0, 1],
+      "custom": {
+        "resultType": "vector"
+      }
+    }
   },
   "fixture": {
     "panels": {
@@ -1702,14 +1719,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1741,14 +1751,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1780,14 +1783,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1819,14 +1815,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1858,14 +1847,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1897,14 +1879,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1936,14 +1911,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_capacity_bytes",
@@ -1975,14 +1943,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2014,14 +1975,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2053,14 +2007,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2092,14 +2039,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2131,14 +2071,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2170,14 +2103,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2209,14 +2135,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_used_bytes",
@@ -2374,14 +2293,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2413,14 +2325,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2452,14 +2357,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2491,14 +2389,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2530,14 +2421,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2569,14 +2453,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2608,14 +2485,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pool_committed_bytes",
@@ -2896,46 +2766,445 @@
             {
               "schema": {
                 "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_068"
+                },
                 "fields": [
                   {
-                    "name": "copy",
-                    "type": "string"
-                  },
-                  {
-                    "name": "storage_pool",
-                    "type": "string"
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
                     "type": "number",
                     "typeInfo": {
                       "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-1",
+                      "location": "location-1",
+                      "namespace": "namespace-1",
+                      "node": "node-e",
+                      "persistentvolume": "persistentvolume-1",
+                      "persistentvolumeclaim": "persistentvolumeclai-1",
+                      "phase": "Bound",
+                      "resource": "resource-1",
+                      "storage_pool": "hdd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-1"
                     }
                   }
                 ]
               },
               "data": {
-                "values": [
-                  [
-                    "copy-1",
-                    "copy-2",
-                    "copy-3",
-                    "copy-4",
-                    "copy-5",
-                    "copy-6",
-                    "copy-7",
-                    "copy-8",
-                    "copy-9",
-                    "copy-10",
-                    "copy-11",
-                    "copy-12"
-                  ],
-                  ["hdd", "hdd", "hdd", "hdd", "hdd", "ssd", "ssd", "ssd", "ssd", "ssd", "ssd", "ssd"],
-                  [
-                    1592602787840, 1187651256320, 991007342592, 446344724480, 325253857280, 256170295296, 256089735168,
-                    101868281856, 92066652160, 69358501888, 31715028992, 31242469376
-                  ]
+                "values": [[1738411200000], [1592602787840]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-2",
+                      "location": "location-2",
+                      "namespace": "namespace-1",
+                      "node": "node-d",
+                      "persistentvolume": "persistentvolume-2",
+                      "persistentvolumeclaim": "persistentvolumeclai-2",
+                      "phase": "Bound",
+                      "resource": "resource-2",
+                      "storage_pool": "hdd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-2"
+                    }
+                  }
                 ]
+              },
+              "data": {
+                "values": [[1738411200000], [1187651256320]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-3",
+                      "location": "location-3",
+                      "namespace": "namespace-1",
+                      "node": "node-c",
+                      "persistentvolume": "persistentvolume-3",
+                      "persistentvolumeclaim": "persistentvolumeclai-3",
+                      "phase": "Bound",
+                      "resource": "resource-3",
+                      "storage_pool": "hdd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-3"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [991007342592]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-4",
+                      "location": "location-2",
+                      "namespace": "namespace-2",
+                      "node": "node-d",
+                      "persistentvolume": "persistentvolume-4",
+                      "persistentvolumeclaim": "persistentvolumeclai-4",
+                      "phase": "Bound",
+                      "resource": "resource-4",
+                      "storage_pool": "hdd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-4"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [446344724480]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-5",
+                      "location": "location-3",
+                      "namespace": "namespace-2",
+                      "node": "node-c",
+                      "persistentvolume": "persistentvolume-5",
+                      "persistentvolumeclaim": "persistentvolumeclai-5",
+                      "phase": "Bound",
+                      "resource": "resource-5",
+                      "storage_pool": "hdd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-5"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [325253857280]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-6",
+                      "location": "location-4",
+                      "namespace": "namespace-1",
+                      "node": "node-b",
+                      "persistentvolume": "persistentvolume-6",
+                      "persistentvolumeclaim": "persistentvolumeclai-6",
+                      "phase": "Bound",
+                      "resource": "resource-6",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-6"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [256170295296]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-7",
+                      "location": "location-5",
+                      "namespace": "namespace-1",
+                      "node": "node-f",
+                      "persistentvolume": "persistentvolume-7",
+                      "persistentvolumeclaim": "persistentvolumeclai-7",
+                      "phase": "Bound",
+                      "resource": "resource-7",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-7"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [256089735168]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-8",
+                      "location": "location-4",
+                      "namespace": "namespace-3",
+                      "node": "node-b",
+                      "persistentvolume": "persistentvolume-8",
+                      "persistentvolumeclaim": "persistentvolumeclai-8",
+                      "phase": "Bound",
+                      "resource": "resource-8",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-8"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [101868281856]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-9",
+                      "location": "location-6",
+                      "namespace": "namespace-1",
+                      "node": "node-g",
+                      "persistentvolume": "persistentvolume-9",
+                      "persistentvolumeclaim": "persistentvolumeclai-9",
+                      "phase": "Bound",
+                      "resource": "resource-9",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-9"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [92066652160]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-10",
+                      "location": "location-5",
+                      "namespace": "namespace-3",
+                      "node": "node-f",
+                      "persistentvolume": "persistentvolume-10",
+                      "persistentvolumeclaim": "persistentvolumeclai-10",
+                      "phase": "Bound",
+                      "resource": "resource-10",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-10"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [69358501888]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-11",
+                      "location": "location-4",
+                      "namespace": "namespace-3",
+                      "node": "node-b",
+                      "persistentvolume": "persistentvolume-11",
+                      "persistentvolumeclaim": "persistentvolumeclai-11",
+                      "phase": "Bound",
+                      "resource": "resource-11",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-11"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [31715028992]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_084"
+                },
+                "fields": [
+                  {
+                    "$recorded_ref": "value_083"
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "copy": "copy-12",
+                      "location": "location-6",
+                      "namespace": "namespace-3",
+                      "node": "node-g",
+                      "persistentvolume": "persistentvolume-11",
+                      "persistentvolumeclaim": "persistentvolumeclai-11",
+                      "phase": "Bound",
+                      "resource": "resource-11",
+                      "storage_pool": "ssd"
+                    },
+                    "config": {
+                      "displayNameFromDS": "copy-12"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [31242469376]]
               }
             }
           ]
@@ -2952,14 +3221,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -2995,14 +3257,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3038,14 +3293,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3081,14 +3329,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3124,14 +3365,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3167,14 +3401,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3210,14 +3437,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3253,14 +3473,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3296,14 +3509,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3339,14 +3545,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3382,14 +3581,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3425,14 +3617,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3468,14 +3653,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3511,14 +3689,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3554,14 +3725,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3597,14 +3761,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3640,14 +3797,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3683,14 +3833,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3726,14 +3869,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3769,14 +3905,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3812,14 +3941,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3855,14 +3977,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3898,14 +4013,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3941,14 +4049,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -3986,14 +4087,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4026,14 +4120,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4066,14 +4153,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4106,14 +4186,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4146,14 +4219,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4186,14 +4252,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4226,14 +4285,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4266,14 +4318,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4306,14 +4351,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4346,14 +4384,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4386,14 +4417,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4426,14 +4450,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "disk_usage:pvc_used_bytes",
@@ -4466,14 +4483,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4505,14 +4515,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4544,14 +4547,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4583,14 +4579,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4622,14 +4611,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4661,14 +4643,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4700,14 +4675,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4739,14 +4707,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4778,14 +4739,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4817,14 +4771,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4856,14 +4803,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4895,14 +4835,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4934,14 +4867,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -4973,14 +4899,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5012,14 +4931,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5051,14 +4963,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5090,14 +4995,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5129,14 +5027,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5168,14 +5059,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5207,14 +5091,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5246,14 +5123,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5285,14 +5155,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5324,14 +5187,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",
@@ -5363,14 +5219,7 @@
                 },
                 "fields": [
                   {
-                    "name": "Time",
-                    "type": "time",
-                    "typeInfo": {
-                      "frame": "time.Time"
-                    },
-                    "config": {
-                      "interval": 60000
-                    }
+                    "$recorded_ref": "value_083"
                   },
                   {
                     "name": "Value",

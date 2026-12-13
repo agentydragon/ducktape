@@ -1,5 +1,9 @@
+module
+
 import Selector.Export
 import EsmSplit.ESTree.Syntax
+
+public section
 
 open Lean (Json)
 open Selector.Export
@@ -53,12 +57,13 @@ private def diagnosticProgram (body : Array ESTree.TopLevel) : ESTree.Program :=
   sourceType := .module
 }
 
+/-- Export diagnostics use only unit positions and names. These fixtures
+supply synthetic units, including multiple candidates at the same statement. -/
+private def diagnosticIndex (units : Array SourceUnit) : Index :=
+  { units, byStatement := #[], imports := {}, declarations := {}, shadowed := {} }
+
 def main : IO Unit := do
-  let source : Index := {
-    units := #[{ statement := 4, declared := ["minified"] }, { statement := 6, declared := [] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let source := diagnosticIndex #[{ statement := 4, declared := ["minified"] }, { statement := 6, declared := [] }]
   let program := diagnosticProgram <| Array.replicate 7
     ({ span := none, item := .statement .empty } : ESTree.TopLevel)
   let entity : Selector.Resolution.Entity := {
@@ -70,6 +75,7 @@ def main : IO Unit := do
     logicalModule := "packages/Demo"
     placementModule := "packages/demo"
     selectorKind := .sourceMatches
+    selectorIndex := 0
     targets := #[{ entity := .export "Readable", targetBinding := some "local" }]
     selectorPreview := some "function local() { return local; }"
   }
@@ -132,6 +138,7 @@ def main : IO Unit := do
       logicalModule := "packages/demo"
       entity := .export "Widget"
       selectorKind := .sourceMatches
+      selectorIndex := 4
       targetBinding := none
       selectorPreview := some "class Widget { open() { STMT_LIST; } }"
       outcome := .noMatch #[{
@@ -146,6 +153,7 @@ def main : IO Unit := do
       logicalModule := "packages/demo"
       entity := .export "AnyFormatter"
       selectorKind := .binding
+      selectorIndex := 7
       targetBinding := none
       selectorPreview := some "function f() { return format(EXPR); }"
       outcome := .ambiguous #[{ bodyIndex := 0 }, { bodyIndex := 1 }] false #[{
@@ -157,6 +165,15 @@ def main : IO Unit := do
   let diagnosticJson := diagnosticReport.toJson.compress
   check (diagnosticJson.contains "nearest_unclaimed" && diagnosticJson.contains "differentiators" &&
     diagnosticJson.contains "string_literal") "selector diagnostic payloads did not survive JSON export"
+  let failureJson := diagnosticReport.failureDiagnosticsJson?.getD .null
+  let failureRows := (failureJson.getObjVal? "outcomes").toOption.bind (·.getArr?.toOption) |>.getD #[]
+  let failureAddresses := failureRows.map fun row =>
+    let exportName := (row.getObjVal? "placement").toOption.bind fun placement =>
+      (placement.getObjVal? "entity").toOption.bind fun entity =>
+        (entity.getObjValAs? String "export").toOption
+    (exportName.getD "", (row.getObjValAs? Nat "selector_index").toOption.getD 0)
+  check (failureAddresses == #[("AnyFormatter", 7), ("Widget", 4)])
+    "typed selector failures lost the authored selector indices"
   let diagnosticRows := (diagnosticReport.toRowsJson.getArr?).toOption.getD #[]
   check (diagnosticRows.all fun row =>
     (row.getObjValAs? String "severity").toOption == some "error" &&
@@ -167,6 +184,7 @@ def main : IO Unit := do
     logicalModule := "packages/demo"
     entity := .anonymousStatement 2
     selectorKind := .anonymousStatement
+    selectorIndex := 2
     targetBinding := none
     selectorPreview := none
     outcome := .resolved 8 none #[]
@@ -190,15 +208,11 @@ def main : IO Unit := do
     callStatement "render" "same",
     callStatement "before" "gamma",
     callStatement "render" "same"]
-  let sharedSiteSource : Index := {
-    units := #[
+  let sharedSiteSource := diagnosticIndex #[
       { statement := 1, declared := ["first"] },
       { statement := 1, declared := ["second"] },
       { statement := 3, declared := ["third"] },
       { statement := 5, declared := ["fourth"] }]
-    declarations := {}
-    shadowed := {}
-  }
   let sharedSiteEntity : Entity := {
     exports := #["SharedSite"]
     rows := #[
@@ -235,11 +249,7 @@ def main : IO Unit := do
     callStatement "before" "neighbor",
     callStatement "render" "same",
     callStatement "after" "different"]
-  let followingSource : Index := {
-    units := #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let followingSource := diagnosticIndex #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
   let followingEntity : Entity := {
     exports := #["Following"]
     rows := #[
@@ -267,11 +277,7 @@ def main : IO Unit := do
   let rankedProgram := diagnosticProgram #[
     memberCallStatement "left" "a long stable semantic payload",
     memberCallStatement "right" "another stable semantic payload"]
-  let rankedSource : Index := {
-    units := #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let rankedSource := diagnosticIndex #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
   let rankedEntity : Entity := {
     exports := #["Ranked"]
     rows := #[
@@ -323,3 +329,5 @@ def main : IO Unit := do
     | .error message => message.contains "unsupported ESTree statement type"
     | .ok _ => false
   check unsupportedRefused "unsupported AST forms must fail closed during differentiator extraction"
+
+end

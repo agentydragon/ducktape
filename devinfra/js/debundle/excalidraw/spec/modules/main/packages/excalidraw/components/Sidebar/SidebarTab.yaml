@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var SidebarTab = ({ tab: tab, children: children, ...rest }) =>
+        (0, jsx.jsx)(tabsContentAlias, { ...rest, value: tab, "data-testid": tab, children: children });
+    bindings: [SidebarTab]

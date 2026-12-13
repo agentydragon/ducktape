@@ -58,6 +58,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     preset: "test-preset",
     inboxTags: ["test-group"],
     identity: "launched",
+    identityUid: "identity-uid",
   });
 });
 
@@ -177,7 +178,7 @@ it("reads the current credential and patches an exact stopped Environment identi
     .mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal("fetch", fetchMock);
   await expect(getEnvironmentIdentityRecord(exact)).resolves.toBe("prior");
-  await setEnvironmentIdentity(exact, "next");
+  await setEnvironmentIdentity(exact, { name: "next", uid: "next-uid" });
   await setEnvironmentIdentity(exact, null);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/environments/v1/environments/team/box:identity-record?target.uid=opaque-uid",
@@ -188,6 +189,7 @@ it("reads the current credential and patches an exact stopped Environment identi
   expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({
     target: { namespace: "team", name: "box", uid: "opaque-uid" },
     identityName: "next",
+    identityUid: "next-uid",
   });
   expect(JSON.parse(fetchMock.mock.calls[2]![1].body)).toEqual({
     target: { namespace: "team", name: "box", uid: "opaque-uid" },

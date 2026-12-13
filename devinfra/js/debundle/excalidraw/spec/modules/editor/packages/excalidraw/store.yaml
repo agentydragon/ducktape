@@ -1,66 +1,41 @@
-# Original home: packages/excalidraw/store.ts
+# Original home: packages/excalidraw/store.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING, observedAppStateMarker = "__observedAppState", ANYTHING = ANYTHING;
-    bindings:
-      - local: observedAppStateMarker
-        name: hiddenObservedAppStateProp
+      var hiddenObservedAppStateProp = "__observedAppState";
+    bindings: [hiddenObservedAppStateProp]
+
   - match: |
-      var ANYTHING = ANYTHING, captureActions = { IMMEDIATELY: "IMMEDIATELY", NEVER: "NEVER", EVENTUALLY: "EVENTUALLY" }, ANYTHING = ANYTHING;
-    bindings:
-      - local: captureActions
-        name: CaptureUpdateAction
+      var DECLARATORS_BEFORE = null,
+        hiddenObservedAppStateProp = "__observedAppState",
+        getObservedAppState = appState => {
+          let observed = {
+            name: appState.name,
+            editingGroupId: appState.editingGroupId,
+            viewBackgroundColor: appState.viewBackgroundColor,
+            selectedElementIds: appState.selectedElementIds,
+            selectedGroupIds: appState.selectedGroupIds,
+            editingLinearElementId: appState.editingLinearElement?.elementId || null,
+            selectedLinearElementId: appState.selectedLinearElement?.elementId || null,
+            croppingElementId: appState.croppingElementId
+          };
+          return Reflect.defineProperty(observed, hiddenObservedAppStateProp, {value: !0, enumerable: !1}), observed;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [getObservedAppState]
+
   - match: |
-      var incrementEvent = class {
-        constructor(elementsChange, appStateChange) {
-          this.elementsChange = elementsChange, this.appStateChange = appStateChange;
-        }
-      };
-    bindings:
-      - local: incrementEvent
-        name: StoreIncrementEvent
+      var isObservedAppState = appState=>!!Reflect.get(appState,hiddenObservedAppStateProp);
+    bindings: [isObservedAppState]
+
   - match: |
-      var storeImplementation = class {
-        ANYTHING;
-        get snapshot() { STMT_LIST; }
-        set snapshot(value) { STMT_LIST; }
-        ANYTHING;
-      };
-    bindings:
-      - local: storeImplementation
-        name: Store
+      var CaptureUpdateAction = AST_CONTAINS_STRING("NEVER");
+    bindings: [CaptureUpdateAction]
+
   - match: |
-      var snapshotImplementation = class snapshotClass {
-        ANYTHING;
-        static empty() { STMT_LIST; }
-        isEmpty() { STMT_LIST; }
-        maybeClone(ANYTHING, ANYTHING) { STMT_LIST; }
-        maybeCreateAppStateSnapshot(ANYTHING) { STMT_LIST; }
-        ANYTHING;
-        createElementsSnapshot(ANYTHING) { STMT_LIST; }
-      };
-    bindings:
-      - local: snapshotImplementation
-        name: Snapshot
-  - match: |
-      var ANYTHING = ANYTHING, observedState = (appState) => {
-        let result = {
-          name: appState.name,
-          editingGroupId: appState.editingGroupId,
-          viewBackgroundColor: appState.viewBackgroundColor,
-          selectedElementIds: appState.selectedElementIds,
-          selectedGroupIds: appState.selectedGroupIds,
-          editingLinearElementId: appState.editingLinearElement?.elementId || null,
-          selectedLinearElementId: appState.selectedLinearElement?.elementId || null,
-          croppingElementId: appState.croppingElementId
-        };
-        return Reflect.defineProperty(result, marker, { value: !0, enumerable: !1 }), result;
-      }, ANYTHING = ANYTHING;
-    bindings:
-      - local: observedState
-        name: getObservedAppState
-  - match: |
-      var ANYTHING = ANYTHING, isObservedState = (appState) => !!Reflect.get(appState, marker), ANYTHING = ANYTHING;
-    bindings:
-      - local: isObservedState
-        name: isObservedAppState
+      var StoreIncrementEvent = class{constructor(elementsChange,appStateChange){this.elementsChange=elementsChange,this.appStateChange=appStateChange}};
+    bindings: [StoreIncrementEvent]
+
+imports:
+  # Enter Emitter through store so the cycle initializes the change classes first.
+  - module: packages/excalidraw/emitter
+  - module: packages/excalidraw/change

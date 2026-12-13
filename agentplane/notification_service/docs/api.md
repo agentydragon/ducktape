@@ -112,7 +112,7 @@ A `source` with neither field set is rejected as `INVALID_ARGUMENT`. A service w
 a `github` source with `PERMISSION_DENIED`; no route lists enabled providers. Mailbox cursors,
 acknowledgement, and runner notices remain provider-neutral.
 
-Agent workflows are bundled with the CLI and described in the [workflow guide](agents/llms.txt). Notices
+Agent workflows are served by the shared guide service and described in the [workflow guide](agents/index.md). Notices
 identify the mailbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the mailbox
 remain explicit client operations. A retried notice retains its original text.
 
@@ -148,7 +148,9 @@ An identical retained App/delivery-ID retry returns `duplicate: true`; conflicti
 the same retained ID returns 409. A signed ping returns 202 without creating an activity event.
 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
-oversized bodies return 413. Saturated ingress returns 503 with `Retry-After: 5`. Acceptance means
+oversized bodies return 413. A bounded queue may wait briefly for capacity before reading the body.
+Queue overflow and admission timeout return 503 with `Retry-After: 5`. Waiting consumes part of the
+same deadline as reading and storing the delivery. Acceptance means
 the delivery is durably stored, not that it matched a subscription, reached a runner or was
 acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
 PR activity. Upstream signatures and installation tokens are never returned to agents.
@@ -192,11 +194,30 @@ Association evidence may predate the subscription, but delivered receipts must f
 boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.
 Payload SHA, not mailbox order, identifies the revision involved.
 
-The service reads current check-run and commit-status facts for followed PR heads when subscription
-creation/renewal, an ingested webhook, or a specific failed/pending job triggers work. Success leaves the
-subscription idle. `github.freshness_seconds` bounds cached state reused by that work; it does not schedule
-periodic repair. Rate limits and transient failures retain explicit retry deadlines. Missed webhooks require
-redelivery or a later source trigger; current-state catch-up does not recover a complete action history.
+An active branch subscription selecting `push`, `create` or `delete` also receives an Agentplane
+`branch_head_observation` snapshot on its first successful read and when the observed current head changes.
+The service refreshes watched branches at `github.freshness_seconds` (default ten minutes), retries failures,
+and repairs idle subscriptions left by older replicas. Concurrent followers share the subject read. Each
+snapshot's `observation:<app>:<repository>:branch_head:<version>` source key is stable across append retries;
+the per-subscription checkpoint is advanced only after an idempotent mailbox append. The payload contains
+`repository`, `branch`, nullable `headSha` and `previousHeadSha`, `observedAt`, and nullable `webhookSeen`.
+A null head means GitHub reported the branch absent; following the name continues across recreation.
+`webhookSeen` reports whether a matching push was received since the previous successful poll at the moment
+the change was observed; null means a first observation or repository rename. A late webhook can still arrive,
+so false is not proof of permanent webhook loss. Real webhooks remain separate and can accompany a snapshot.
+
+This converges to the latest head while the subscription remains active and GitHub and the service recover;
+it does not reconstruct pushes, pusher details or transient changes between polls. Delivery can be delayed by
+rate limits, unavailability, backoff, or an unavailable Session, and retention and acknowledgement still apply.
+Branch CI and fixed-commit subscriptions do not get periodic CI fact repair from this feature.
+
+Active PR subscriptions periodically reconcile the current head, lifecycle and mergeability, as well as
+selected check runs, commit statuses and reviews. The service persists the next deadline and shares refreshes
+between followers of the same PR. Staging sets `github.pr_repair_interval_seconds` to ten minutes, with
+up to 20% additional delay to spread requests across PRs. Earlier settling and resource retry deadlines still
+apply. API budgets, provider backoff, and unavailability can delay repair. Subscription creation, renewal and
+webhooks can still trigger earlier work, which can reuse recent successes under `github.freshness_seconds`.
+Repair discovers current state. Recovering the history of missed webhook actions requires GitHub redelivery.
 The existing PR defaults report completed check-run facts and all commit statuses. An explicitly unfiltered
 `check_run` filter follows all observed states. Explicit `check_run:created` and `check_run:completed` filters
 select actual webhook actions only. Subscription commands and filters are unchanged.
@@ -238,7 +259,7 @@ guarantee. A changed installation/repository identity requires explicit subscrip
 
 `WatchSubscriptions` identifies the Session by ID and reports subscription state. It starts with current
 state and then sends changes. A Session with no subscription is an empty snapshot. Reconnecting starts from
-fresh state. Watches send heartbeats and revalidate authorization; they do not end on a fixed lease.
+fresh state. Quiet watches revalidate authorization every 15 seconds and do not end on a fixed lease.
 Workloads can watch only when running as the Identity recorded by the Session Dispatcher; the configured
 exact `operator_reader_services` SVIDs can inspect any Session's subscriptions in the namespace. Service SVID
 admission is restricted to this read-only method and never asserts an agent Identity.

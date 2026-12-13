@@ -1,0 +1,22 @@
+# The generated Object.assign fallback is used by jotai-scope@0.7.2/src/createIsolation.tsx.
+source_matches:
+  - match: |
+      function assignScopeProps() {
+        return assignScopeProps = Object.assign ? Object.assign.bind() : function (target) {
+          for (var index = 1; index < arguments.length; index++) {
+            var source = arguments[index];
+            for (var key in source)
+              Object.prototype.hasOwnProperty.call(source, key) && (target[key] = source[key]);
+          }
+          return target;
+        }, assignScopeProps.apply(this, arguments);
+      }
+    bindings: [assignScopeProps]
+
+  - match: |
+      function createIsolation() {
+        STMT_LIST;
+      }
+      var { read: scopeDefaultRead, write: scopeDefaultWrite } = atom(null);
+      var ScopeContext = (0, scopeReact.createContext)({ scope: void 0, baseStore: void 0 });
+    bindings: [createIsolation]

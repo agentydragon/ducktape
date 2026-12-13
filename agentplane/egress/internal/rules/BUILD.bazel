@@ -15,7 +15,6 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",
         "//agentplane/proto:identity_go_proto",
-        "@io_k8s_apimachinery//pkg/types",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",

@@ -27,9 +27,10 @@ Acknowledgement may already have advanced and entries newer than the coverage sn
    either an event or a message. An event has the `provider` that recorded it, its `sourceEventKey`, the
    `subscriptionIds` it matched and the provider's own `payload`, kept as the bytes the provider produced:
    interpret it by provider, and rely only on the facts the provider documents. A message from another agent
-   has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderSandbox` it sent from, its
+   has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderSandbox` name,
+   its `senderSandboxUid` when recorded (never infer it from a reused name), its
    `body` and, when the sender gave one, `fromSession`, an unverified label for the Session it wrote from. Reply
-   only through a send of your own ([messages](messages.md)).
+   only through a send of your own ([messages](/notifications/messages.md)).
 4. Page after the last returned cursor until caught up, including beyond `through_at_preparation`.
    A notice can cover multiple updates; its coverage or count is not a substitute for retrieving them.
 5. Inspect each relevant source's authoritative state. An Action may have advanced beyond a retained

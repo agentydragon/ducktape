@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -17,36 +15,15 @@ from ai_session_archive.database import (
     FileVersionImportRow,
     FileVersionRecordRow,
     FileVersionRow,
-    ResticSnapshotRow,
     SessionRow,
     SnapshotFileRow,
 )
 from ai_session_archive.record_payloads import PARSER_VERSION
-from ai_session_archive.restic import ResticSnapshot
 from ai_session_archive.session_projection import update_session_metadata
-from ai_session_archive.snapshot_inventory import assert_snapshot_identity
+from ai_session_archive.snapshot_inventory import PendingFile
 from ai_session_archive.source_paths import SourceLocation
 from ai_session_archive.statuses import SnapshotFileStatus
 from ai_session_archive.version_lineage import CHECKPOINT_INTERVAL, version_lineage_ranks
-
-
-@dataclass(frozen=True)
-class SnapshotFileIdentity:
-    change_kind: str
-    file_type: str
-    byte_size: int
-    modified_at: datetime | None
-    session_id: UUID | None
-
-    @classmethod
-    def from_row(cls, row: SnapshotFileRow) -> SnapshotFileIdentity:
-        return cls(
-            change_kind=row.change_kind,
-            file_type=row.file_type,
-            byte_size=row.byte_size,
-            modified_at=row.modified_at,
-            session_id=row.session_id,
-        )
 
 
 def previous_version(db: DbSession, current: SnapshotFileRow) -> FileVersionRow | None:
@@ -102,10 +79,8 @@ def previous_version(db: DbSession, current: SnapshotFileRow) -> FileVersionRow 
 
 def publish_file_version(
     session_factory: Callable[[], DbSession],
-    machine_id: str,
     *,
-    snapshot: ResticSnapshot,
-    path: str,
+    pending: PendingFile,
     location: SourceLocation,
     version_id: UUID,
     session_id: UUID,
@@ -113,28 +88,15 @@ def publish_file_version(
     byte_size: int,
     record_count: int,
     metadata: dict[str, Any],
-    file_identity: SnapshotFileIdentity,
-    inventory_status: str,
-    comparison_snapshot_id: str | None,
 ) -> None:
+    snapshot = pending.snapshot
     with session_factory() as db, db.begin():
-        snapshot_row = db.get(ResticSnapshotRow, (machine_id, snapshot.id), with_for_update=True)
-        if snapshot_row is None:
-            raise RuntimeError(f"snapshot row disappeared for {snapshot.id}")
-        assert_snapshot_identity(snapshot_row, snapshot)
-        snapshot_file = db.get(SnapshotFileRow, (machine_id, snapshot.id, path), with_for_update=True)
-        if snapshot_file is None or snapshot_file.status not in (SnapshotFileStatus.PENDING, SnapshotFileStatus.FAILED):
-            return
-        if SnapshotFileIdentity.from_row(snapshot_file) != file_identity:
-            raise RuntimeError(f"snapshot file identity changed while parsing {path}")
-        if (
-            snapshot_row.inventory_status != inventory_status
-            or snapshot_row.comparison_snapshot_id != comparison_snapshot_id
-        ):
+        snapshot_file = pending.recheck(db, after="parsing")
+        if snapshot_file is None:
             return
         session_row = db.get(SessionRow, session_id, with_for_update=True)
         if session_row is None:
-            raise RuntimeError(f"missing session row for {path}")
+            raise RuntimeError(f"missing session row for {pending.path}")
         stage = db.get(FileVersionImportRow, version_id, with_for_update=True)
         existing = db.scalar(
             select(FileVersionRow).where(FileVersionRow.session_id == session_id, FileVersionRow.sha256 == sha256)

@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "diagnostics",
+    srcs = ["diagnostics.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/diagnostics",
+)
+
+go_test(
+    name = "diagnostics_test",
+    srcs = ["diagnostics_test.go"],
+    embed = [":diagnostics"],
+)

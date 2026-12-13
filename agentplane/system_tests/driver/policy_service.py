@@ -1,7 +1,7 @@
 """PolicyService over a port-forward authenticated with a fixture service certificate."""
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from agentplane.grpc.calls import dial
 from agentplane.policy_controller.testing.policy_client import PolicyClient
@@ -19,25 +19,19 @@ POLICY_CONTROLLER_PORT = 8083
 REQUEST_TIMEOUT_SECONDS = 30.0
 
 
-@asynccontextmanager
-async def policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+def policy_client(cluster: Cluster) -> AbstractAsyncContextManager[PolicyClient]:
     """PolicyService as the App, for Identity operations and ordinary policy reads."""
-    async with _policy_client(cluster, "app-workload-tls") as client:
-        yield client
+    return _policy_client(cluster, "app-workload-tls")
 
 
-@asynccontextmanager
-async def policy_manager_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+def policy_manager_client(cluster: Cluster) -> AbstractAsyncContextManager[PolicyClient]:
     """PolicyService authenticated as the system fixture's policy manager."""
-    async with _policy_client(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET) as client:
-        yield client
+    return _policy_client(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET)
 
 
-@asynccontextmanager
-async def actions_policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+def actions_policy_client(cluster: Cluster) -> AbstractAsyncContextManager[PolicyClient]:
     """PolicyService authenticated as the Action Service, for Action-box registration writes."""
-    async with _policy_client(cluster, "actions-workload-tls") as client:
-        yield client
+    return _policy_client(cluster, "actions-workload-tls")
 
 
 @asynccontextmanager

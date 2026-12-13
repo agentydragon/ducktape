@@ -32,26 +32,6 @@ source_matches:
 
   - match: |
       var ANYTHING = ANYTHING,
-        renderSelectionElement = (element, context, appState, selectionColor) => {
-          context.save(), context.translate(element.x + appState.scrollX, element.y + appState.scrollY), context.fillStyle = "rgba(0, 0, 200, 0.04)";
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - renderSelectionElement
-
-  - match: |
-      var ANYTHING = ANYTHING,
-        renderElement = (element, elementsMap, allElementsMap, rc, context, renderConfig, appState) => {
-          let reduceAlphaForSelection = appState.openDialog?.name === "elementLinkSelector" && !appState.selectedElementIds[element.id] && !appState.hoveredElementIds[element.id];
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - renderElement
-
-  - match: |
-      var ANYTHING = ANYTHING,
         shouldResetImageFilter = (element, renderConfig, appState) =>
           appState.theme === THEME.DARK && isInitializedImageElement(element) &&
           !isPendingImageElement(element, renderConfig) &&
@@ -69,53 +49,66 @@ source_matches:
         ANYTHING = ANYTHING;
     bindings:
       - cappedElementCanvasSize
+  - match: |
+      var IMAGE_INVERT_FILTER = "invert(100%) hue-rotate(180deg) saturate(1.25)";
+    bindings: [IMAGE_INVERT_FILTER]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        generateElementCanvas = (element, elementsMap, zoom, renderConfig, appState) => {
-          let canvas = document.createElement("canvas"), context = canvas.getContext("2d"), ANYTHING = ANYTHING;
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - generateElementCanvas
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_LINK_SIZE = 14,
+        IMAGE_PLACEHOLDER_IMG = AST_CONTAINS_STRING("img"),
+        DECLARATORS_AFTER = null;
+    bindings: [DEFAULT_LINK_SIZE]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        generateElementWithCanvas = (element, elementsMap, renderConfig, appState) => {
-          let zoom = renderConfig ? appState.zoom : EXPR, previous = EXPR.get(element), ANYTHING = ANYTHING;
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - generateElementWithCanvas
+      var DECLARATORS_BEFORE = null,
+        drawElementFromCanvas = AST_CONTAINS_STRING("#c92a2a"),
+        renderSelectionElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [renderSelectionElement]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        drawElementFromCanvas = (elementWithCanvas, context, renderConfig, appState, allElementsMap) => {
-          let element = elementWithCanvas.element, padding = getCanvasPadding(element), ANYTHING = ANYTHING;
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - drawElementFromCanvas
+      function med(e, t) { return [(e[0] + t[0]) / 2, (e[1] + t[1]) / 2]; }
+    bindings: [med]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        drawElementOnCanvas = (element, rc, context, renderConfig, appState) => {
-          switch (element.type) {
-            case "rectangle":
-            case "iframe":
-            case "embeddable":
-            case "diamond":
-            case "ellipse": STMT_LIST;
-            case "arrow":
-            case "line": STMT_LIST;
-            case "freedraw": STMT_LIST;
-            case "image": STMT_LIST;
-            default: STMT_LIST;
-          }
-        },
-        ANYTHING = ANYTHING;
+      var TO_FIXED_PRECISION = /(\s?[A-Z]?,?-?[0-9]*\.[0-9]{0,2})(([0-9]|e|-)*)/g;
+    bindings: [TO_FIXED_PRECISION]
+
+  - match: |
+      function getSvgPathFromStroke(e) { if (!e.length) return ""; let t = e.length - 1; return e.reduce((a, i, n, r) => (n === t ? a.push(i, j1(i, r[0]), "L", r[0], "Z") : a.push(i, j1(i, r[n + 1])), a), ["M", e[0], "Q"]).join(" ").replace(ob, "$1"); }
     bindings:
-      - drawElementOnCanvas
+      - local: getSvgPathFromStroke
+        name: rendererGetSvgPathFromStroke
+
+  - match: |
+      function getFreeDrawSvgPath(element) {
+        let inputPoints = element.simulatePressure ? element.points : EXPR,
+          options = EXPR;
+        return rendererGetSvgPathFromStroke(getStroke(inputPoints, options));
+      }
+    bindings: [getFreeDrawSvgPath]
+
+  - match: |
+      var drawImagePlaceholder = AST_CONTAINS_STRING("#E7E7E7"),
+        drawElementOnCanvas = EXPR,
+        elementWithCanvasCache = new WeakMap(),
+        DECLARATORS_BETWEEN,
+        pathsCache = new WeakMap([]);
+    bindings: [elementWithCanvasCache, pathsCache]
+
+  - match: |
+      function generateFreeDrawShape(element) {
+        let svgPath = getFreeDrawSvgPath(element), path = new Path2D(svgPath);
+        return pathsCache.set(element, path), path;
+      }
+    bindings: [generateFreeDrawShape]
+
+imports:
+  - module: packages/excalidraw/element/bounds
+  - module: packages/math/ellipse
+  - chunk: editor
+  - module: vendor/perfect-freehand/dist/esm/index
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks

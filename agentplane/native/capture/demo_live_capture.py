@@ -12,10 +12,7 @@ import json
 import os
 import shlex
 import sys
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,6 +30,7 @@ from agentplane.native.claude.testing.async_run import ClaudeRun
 from agentplane.native.codex import scenarios as codex
 from agentplane.native.codex.testing.async_run import CodexRun
 from agentplane.native.testing.async_process import write_jsonl
+from testing.threaded_http import serve_http_in_thread
 
 SCENARIOS = (
     # keep-sorted start
@@ -112,18 +110,6 @@ def _prepare(workspace: Path) -> None:
     (workspace / "editable.txt").write_text("before\n")
 
 
-@contextmanager
-def _serve[Server: ThreadingHTTPServer](server: Server) -> Iterator[Server]:
-    """Run a loopback HTTP server on a daemon thread for the lifetime of the block."""
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-
-
 def _prompt(scenario: str) -> str:
     return {
         "baseline": "Reply with exactly: CAPTURE_BASELINE_OK",
@@ -170,7 +156,7 @@ async def run(args: argparse.Namespace) -> None:
         upstream=args.endpoint, record=record, disconnect_after_events=_fault_plan(args.provider, args.scenario)
     )
     origin = f"http://127.0.0.1:{proxy.server_port}"
-    with _serve(proxy):
+    with serve_http_in_thread(proxy):
         if args.provider == "claude":
             await _capture_claude(args, endpoint=origin, key=key, hook_decision=hook_decision)
         else:
@@ -200,8 +186,8 @@ async def _capture_claude(args: argparse.Namespace, *, endpoint: str, key: str, 
         ),
     }
 
-    def start(*, resume_id: str | None = None) -> ClaudeRun:
-        return ClaudeRun(
+    def start(*, resume_id: str | None = None) -> AbstractAsyncContextManager[ClaudeRun]:
+        return ClaudeRun.start(
             args.output,
             claude.command(
                 args.binary,
@@ -264,8 +250,8 @@ async def _capture_codex(args: argparse.Namespace, *, endpoint: str, key: str, h
         **codex.environment(endpoint=endpoint, token=key, codex_home=str(args.workspace / ".codex")),
     }
 
-    def start(*, resume_thread_id: str | None = None) -> CodexRun:
-        return CodexRun(
+    def start(*, resume_thread_id: str | None = None) -> AbstractAsyncContextManager[CodexRun]:
+        return CodexRun.start(
             args.output,
             codex.command(args.binary, endpoint=endpoint, max_retries=codex.MAX_RETRIES),
             cwd=args.workspace,

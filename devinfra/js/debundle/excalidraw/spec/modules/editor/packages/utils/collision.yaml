@@ -1,0 +1,57 @@
+# Upstream owner: packages/utils/collision.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var isPointInShape = (point, shape) => {
+        switch (shape.type) {
+          case CASE_REST:
+          case "line": return !1;
+          case "curve": return !1;
+          case CASE_REST:
+          case "polycurve": return !1;
+          default: throw Error(`shape ${shape} is not implemented`);
+        }
+      };
+    bindings:
+      - isPointInShape
+  - match: |
+      var cubicBezierEquation = (curve) => { let[p0,p1,p2,p3]=curve; STMT_LIST; };
+    bindings: [cubicBezierEquation]
+
+  - match: |
+      var polyLineFromCurve = (curve, segments=10) => { STMT_LIST; };
+    bindings: [polyLineFromCurve]
+
+  - match: |
+      var isPointOnShape = (point, shape, tolerance = 0) => {
+        switch (shape.type) {
+          case CASE_REST:
+          case "polyline": return pointOnPolyline(point, shape.data, tolerance);
+          case "curve": return pointOnCurve(point, shape.data, tolerance);
+          case "polycurve": return pointOnPolycurve(point, shape.data, tolerance);
+          default: throw Error(`shape ${shape} is not implemented`);
+        }
+      };
+    bindings: [isPointOnShape]
+
+  - match: |
+      var pointOnPolycurve = (point, polycurve, tolerance) =>
+        polycurve.some((curve) => pointOnCurve(point, curve, tolerance));
+    bindings: [pointOnPolycurve]
+
+  - match: |
+      var pointOnCurve = (point, curve, tolerance) =>
+        pointOnPolyline(point, polyLineFromCurve(curve), tolerance);
+    bindings: [pointOnCurve]
+
+  - match: |
+      var pointOnPolyline = (point, polyline, tolerance = 1e-4) =>
+        polyline.some((line) => pointOnLineSegment(point, line, tolerance));
+    bindings: [pointOnPolyline]
+
+# Evaluate geometry before the collision predicates that use it.
+imports:
+  - module: packages/utils/geometry/shape
+  - module: packages/excalidraw/element/heading
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/math/polygon

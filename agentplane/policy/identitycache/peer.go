@@ -44,7 +44,7 @@ func (p Peer) Dial() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(p.Target, observability.GRPCClientOption(), grpc.WithTransportCredentials(credentials))
+	return grpc.NewClient(p.Target, observability.GRPCClientOptions(credentials)...)
 }
 
 // Start dials PolicyService and runs a Cache until ctx ends. stop ends it, waits for it and closes the connection.

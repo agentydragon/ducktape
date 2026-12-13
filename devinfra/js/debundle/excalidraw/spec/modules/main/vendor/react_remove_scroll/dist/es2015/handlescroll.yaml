@@ -1,0 +1,38 @@
+# Published module: react-remove-scroll/dist/es2015/handleScroll.js.
+source_matches:
+  - match: |
+      var alwaysContainsScroll = function (node) {
+          return node.tagName === "TEXTAREA";
+        },
+        elementCanBeScrolled = AST_CONTAINS_STRING("hidden"),
+        elementCouldBeVScrolled = function (node) {
+          return elementCanBeScrolled(node, "overflowY");
+        },
+        elementCouldBeHScrolled = function (node) {
+          return elementCanBeScrolled(node, "overflowX");
+        },
+        locationCouldBeScrolled = EXPR,
+        getVScrollVariables = EXPR,
+        getHScrollVariables = EXPR,
+        elementCouldBeScrolled = function (axis, node) {
+          return axis === "v" ? elementCouldBeVScrolled(node) : elementCouldBeHScrolled(node);
+        },
+        getScrollVariables = function (axis, node) {
+          return axis === "v" ? getVScrollVariables(node) : getHScrollVariables(node);
+        },
+        getDirectionFactor = function (axis, direction) {
+          return axis === "h" && direction === "rtl" ? -1 : 1;
+        },
+        handleScroll = EXPR;
+    bindings:
+      - alwaysContainsScroll
+      - elementCanBeScrolled
+      - elementCouldBeVScrolled
+      - elementCouldBeHScrolled
+      - locationCouldBeScrolled
+      - getVScrollVariables
+      - getHScrollVariables
+      - elementCouldBeScrolled
+      - getScrollVariables
+      - getDirectionFactor
+      - handleScroll

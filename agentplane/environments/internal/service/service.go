@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -25,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -61,6 +63,8 @@ type Service struct {
 	templateWriters        sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
+	resourceMetrics        *resourcemetrics.Client
+	guestResources         GuestResources
 	workloadInspector      requester.Inspector
 }
 
@@ -87,6 +91,8 @@ func New(
 		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
+		resourceMetrics:        options.ResourceMetrics,
+		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
@@ -104,6 +110,8 @@ type Options struct {
 	// Records holds the Sandbox records and the templates; required, and listening.
 	Records            *recordstore.Store
 	RuntimeDiagnostics RuntimeDiagnostics
+	ResourceMetrics    *resourcemetrics.Client
+	GuestResources     GuestResources
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
@@ -132,25 +140,28 @@ func Methods(resolver *auth.SVIDResolver) auth.Methods {
 		identityRead = auth.AnySubject(resolver)
 	}
 	return auth.Methods{
-		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:        diagnostics,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:     rule,
-		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:            rule,
-		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:             identityRead,
-		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:            identityRead,
-		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:               identityRead,
-		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName: rule,
-		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:             identityRead,
-		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:            identityRead,
-		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:              rule,
-		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:           rule,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:            rule,
-		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:     rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:    rule,
-		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:       rule,
-		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:       rule,
-		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:    rule,
-		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:    rule,
-		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:    rule,
+		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              diagnostics,
+		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: diagnostics,
+		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:             rule,
+		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                    rule,
+		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     identityRead,
+		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    identityRead,
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       identityRead,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 identityRead,
+		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         rule,
+		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     identityRead,
+		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                    identityRead,
+		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                      rule,
+		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                   rule,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                    rule,
+		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:             rule,
+		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:            rule,
+		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:               rule,
+		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:               rule,
+		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:            rule,
+		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:            rule,
+		environmentpb.EnvironmentService_DeleteEnvironmentTemplate_FullMethodName:            rule,
 	}
 }
 
@@ -168,6 +179,7 @@ func WithServiceCallers(
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName,
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName,
+		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	}, readers)
@@ -205,6 +217,10 @@ func WithServiceCallers(
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.
 // Acceptance does not imply readiness and never starts a Session or replays execution.
 func (s *Service) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
+	if target := request.GetTarget(); target != nil && target.GetNamespace() == "" {
+		request = proto.CloneOf(request)
+		request.Target.Namespace = s.namespace
+	}
 	return s.lifecycle.ResumeEnvironment(ctx, request)
 }
 
@@ -400,11 +416,24 @@ func (s *Service) GetEnvironment(ctx context.Context, request *environmentpb.Get
 	return descriptor, err
 }
 
-func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
-	if _, err := s.GetEnvironment(ctx, request); err != nil {
+func (s *Service) GetEnvironmentByName(ctx context.Context, request *environmentpb.GetEnvironmentByNameRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	identity, err := environmentSubject(ctx)
+	if err != nil {
 		return nil, err
 	}
-	target := request.GetTarget()
+	if request.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "environment name is required")
+	}
+	descriptor, _, err := s.readEnvironment(ctx, request.GetName(), "", identity)
+	return descriptor, err
+}
+
+func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
+	descriptor, err := s.GetEnvironment(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	target := descriptor.GetTarget()
 	if s.workloadInspector == nil {
 		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
@@ -432,13 +461,19 @@ func (s *Service) getEnvironment(
 	identity environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, string, error) {
 	target := request.GetTarget()
-	if target == nil || target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" {
-		return nil, "", status.Error(codes.InvalidArgument, "complete target handle is required")
+	if target.GetName() == "" || target.GetUid() == "" {
+		return nil, "", status.Error(codes.InvalidArgument, "environment name and UID are required")
 	}
-	if target.GetNamespace() != s.namespace {
+	if target.GetNamespace() != "" && target.GetNamespace() != s.namespace {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
 	}
-	view, err := s.sandboxes.Get(ctx, target.GetName())
+	return s.readEnvironment(ctx, target.GetName(), target.GetUid(), identity)
+}
+
+// readEnvironment accepts an empty expected UID only for explicit name discovery. Even then the
+// descriptor is authorized and revalidated against the exact record first read.
+func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string, identity environmentCaller) (*environmentpb.EnvironmentDescriptor, string, error) {
+	view, err := s.sandboxes.Get(ctx, name)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -447,7 +482,10 @@ func (s *Service) getEnvironment(
 		return nil, "", status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	broad := s.broadReader(ctx, identity)
-	if view.Identity.Uid != target.GetUid() || (deleting(view.Resource) && !broad) {
+	if expectedUID != "" && view.Identity.Uid != expectedUID {
+		return nil, "", status.Error(codes.NotFound, "environment not found")
+	}
+	if deleting(view.Resource) && (!broad || expectedUID == "") {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
 	}
 	if !broad {
@@ -536,9 +574,12 @@ func (s *Service) revalidateDescriptor(
 	} else {
 		descriptor.ExecutionAccount = nil
 	}
-	descriptor.IdentityName = nil
-	if current.Resource.Spec.Identity != nil {
-		descriptor.IdentityName = &current.Resource.Spec.Identity.Name
+	descriptor.IdentityName, descriptor.IdentityUid = nil, nil
+	if ref := current.Resource.Spec.Identity; ref != nil {
+		descriptor.IdentityName = &ref.Name
+		if ref.UID != "" {
+			descriptor.IdentityUid = &ref.UID
+		}
 	}
 	return true, nil
 }

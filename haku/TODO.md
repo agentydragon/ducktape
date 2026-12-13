@@ -70,7 +70,7 @@ from that tool policy.
   only Haku's named in-cluster sources (the gap `claude-sandbox` also accepts).
 - **Haku's agentplane principal is named `claude-ai`.** With haku-console being decommissioned,
   Haku runs as a claude.ai/code agent whose agentplane-staging MCP connection authenticates as the
-  `claude-ai` ServiceAccount, so Haku's credentials (`forgejo-haku`, `haku-mailbox`) and the reads
+  `claude-ai` ServiceAccount, so Haku's credentials (`haku-gitlab`, `haku-mailbox`) and the reads
   it relies on are bound there (`cluster/cdk8s/agentplane/actions_staging_policies.py`). The name
   describes the client connection, not the agent: any other claude.ai/code agent run through the
   same connection is Haku as far as agentplane can tell. Not pressing while Haku is the only agent
@@ -155,15 +155,6 @@ the runtimes differ in where the sandbox runs — see
   coupled to the runtime question. Under the Agent SDK this is simpler still —
   hooks there are in-process callbacks and Python has both `PreCompact` and `Stop`
   (see <docs/agent_sdk_runtime.md>).
-- **Auto-sync the Forgejo ducktape mirror, and decide whether agents may PR against it** —
-  `forgejo-http.forgejo:3000/haku/ducktape.git` exists but is not automatically mirrored, and
-  measured 3 commits behind `devel` (`97a23895` vs `a4c497f7`) on 2026-07-25. The sandbox
-  bootstrap therefore clones ducktape from **GitHub** instead, which works fine and is always
-  current, so nothing is blocked on this — but a stale in-cluster mirror is a trap for anyone
-  who reaches for it (base-sync against it silently under-reports contract changes). Either
-  mirror it on a schedule/webhook and point the bootstrap at it, or delete it so it can't be
-  picked up by mistake. The open design question is whether agents should be able to open PRs
-  against the in-cluster copy at all, and how those would flow back to GitHub.
 - **Harmonize the Forgejo host** — the same Forgejo is reached under two names and
   every consumer has to know which: `forgejo-http.forgejo` in-cluster (git clones,
   the `ducktape_haku` bzlmod `git_override`) and `git.allegedly.works` publicly

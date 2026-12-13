@@ -83,7 +83,7 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 			t.Fatal(err)
 		}
 	}
-	identities := policyservicetesting.NewWithActionBoxes(t, objects, identityNamespace, nil, []string{namespace})
+	identities := policyservicetesting.NewWithActionBoxes(t, identityNamespace, nil, []string{namespace})
 	f := fixture{
 		binding: catalog.PodBinding{
 			Description: "test sandboxes", Namespace: namespace, Templates: map[string]string{testTemplate: "the test box"},

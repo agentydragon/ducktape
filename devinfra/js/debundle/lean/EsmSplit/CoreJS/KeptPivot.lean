@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.ThrowEquivalent
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.ThrowEquivalent
+
+public section
 
 /-! Move an allocating pivot ahead of units that cannot reach the rows
 observing its region. The units that run before the pivot has crossed stay in
@@ -13,22 +17,14 @@ variable {W : World}
 
 theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
     Access cells A (linkState w display s) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
+  apply access.transport (t := CoreJS.LinkedBehavior.linkState w display s) access.handed
   intro src dst hsrc edge
   cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
-
-theorem Access.withRegion {w cells A} {s : State w} (access : Access cells A s) (k : Nat) :
-    Access cells A { s with region := k } := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
+  | obj ho hn => exact .obj (by simpa [CoreJS.LinkedBehavior.linkState, State.objAt] using ho) hn
+  | cell hc hn => exact .cell (by simpa [CoreJS.LinkedBehavior.linkState, State.cellAt] using hc) hn
 
 /-- Every record of region `g` lies in `A`, so a unit running there allocates inside it. -/
-def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
+@[expose] def Admits (A : HeapNode → Prop) (g : Nat) : Prop :=
   ∀ a : Addr, a.region = g → A (.obj a) ∧ A (.cell a)
 
 /-- The window (`pre`, `crossed`) runs inside a closed envelope `A` that
@@ -106,73 +102,45 @@ theorem KeptPivot.prefix {ready : State W} {pre crossed pivot A}
       KeptPivot.prefix checks us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) mid t access' tail
     exact ⟨access'', heap'.trans heap, cells'.trans cells, fun _ => region' region⟩
 
+/-- A unit returns to the root region on success. Each stateful outcome keeps the frame. -/
+private theorem KeptPivot.stepAccessible {ready : State W} {pre crossed pivot A}
+    (checks : KeptPivot ready pre crossed pivot A) {n : Nat} {u : LinkedUnit}
+    (hu : u ∈ pre ++ crossed) {s : State W} (access : Access [] A s) :
+    Res.Accessible (unitStep n u s) [] A (FlowSafe A) := by
+  have framed := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1)) (checks.runs hu)
+  rw [unitStep, runUnit, inRegion_result]
+  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } <;> rw [h] at framed <;> try exact framed
+  exact ⟨framed.1, Access.withRegion framed.2 0⟩
+
+private theorem KeptPivot.scheduleAccessible {ready : State W} {pre crossed pivot A}
+    (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ s : State W, Access [] A s →
+      Res.Accessible (runUnits n us s) [] A (fun _ => True)
+  | [], _, _, access => ⟨trivial, access⟩
+  | u :: us, mem, s, access => by
+    have framed := checks.stepAccessible (n := n) (mem u List.mem_cons_self) access
+    rw [runUnits_cons_apply]
+    cases h : unitStep n u s <;> rw [h] at framed <;> try exact framed
+    exact checks.scheduleAccessible us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) _ framed.2
+
 /-- Window units that throw keep the envelope and throw a value inside it. -/
 theorem KeptPivot.throw {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
     ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (v : Val),
-      Access [] A s → runUnits n us s = .throw v t → Access [] A t ∧ SafeVal A v
-  | [], _, _, _, _, _, run => by cases run
-  | u :: us, mem, s, t, v, access, run => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact KeptPivot.throw checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 t v
-        (checks.step hu access h).1 run
-    | throw v' t' =>
-      rw [h] at run
-      cases run
-      have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
-        (checks.runs hu)
-      unfold unitStep runUnit at h
-      rw [inRegion_result] at h
-      cases h' : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-      | throw v'' t'' =>
-        rw [h'] at h hp
-        cases h
-        exact ⟨hp.2, hp.1⟩
-      | ok _ _ => rw [h'] at h; cases h
-      | unknown _ _ => rw [h'] at h; cases h
-      | fuel => rw [h'] at h; cases h
-      | violated _ => rw [h'] at h; cases h
-    | unknown _ _ => rw [h] at run; cases run
-    | fuel => rw [h] at run; cases run
-    | violated _ => rw [h] at run; cases run
+      Access [] A s → runUnits n us s = .throw v t → Access [] A t ∧ SafeVal A v := by
+  intro us mem s t v access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rw [run] at h
+  exact ⟨h.2, h.1⟩
 
 /-- Window units that stop keep the envelope. -/
 theorem KeptPivot.stop {ready : State W} {pre crossed pivot A}
     (checks : KeptPivot ready pre crossed pivot A) {n : Nat} :
-    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : String),
-      Access [] A s → runUnits n us s = .unknown why t → Access [] A t
-  | [], _, _, _, _, _, run => by cases run
-  | u :: us, mem, s, t, why, access, run => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u s with
-    | ok f t1 =>
-      rw [h] at run
-      exact KeptPivot.stop checks us (fun x hx => mem x (List.mem_cons_of_mem _ hx)) t1 t why
-        (checks.step hu access h).1 run
-    | unknown why' t' =>
-      rw [h] at run
-      cases run
-      have hp := (checks.frame n hu).accessible _ (Access.withRegion access (u.id + 1))
-        (checks.runs hu)
-      unfold unitStep runUnit at h
-      rw [inRegion_result] at h
-      cases h' : execStmt n u.env u.stmt { s with region := u.id + 1 } with
-      | unknown _ t'' =>
-        rw [h'] at h hp
-        cases h
-        exact hp
-      | ok _ _ => rw [h'] at h; cases h
-      | throw _ _ => rw [h'] at h; cases h
-      | fuel => rw [h'] at h; cases h
-      | violated _ => rw [h'] at h; cases h
-    | throw _ _ => rw [h] at run; cases run
-    | fuel => rw [h] at run; cases run
-    | violated _ => rw [h] at run; cases run
+    ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre ++ crossed) → ∀ (s t : State W) (why : UnknownReason),
+      Access [] A s → runUnits n us s = .unknown why t → Access [] A t := by
+  intro us mem s t why access run
+  have h := checks.scheduleAccessible (n := n) us mem s access
+  rwa [run] at h
 
 /-- **Unreachable observers, normal completion.** Rows outside the envelope may
 point into the pivot's region; the window never reaches them. -/
@@ -199,21 +167,23 @@ def _root_.CoreJS.HeapNode.describe : HeapNode → String
   | .obj a => s!"object {a.index} of {if a.region == 0 then "the promises" else s!"unit {a.region - 1}"}"
   | .cell a => s!"binding {a.index} of {if a.region == 0 then "the promises" else s!"unit {a.region - 1}"}"
 
-/-- The envelope `A` for whole regions `K` and single nodes `N`. The pivot's
+/-- The envelope for the window's regions, regions that cannot reach the pivot,
+and the individual records found by traversal. The pivot's
 region `r` is never admitted; the intrinsic region 0 always is. -/
-def keptAllowed (r : Nat) (K : Std.HashSet Nat) (N : Std.HashSet HeapNode) (node : HeapNode) :
-    Bool :=
-  node.addr.region != r && (node.addr.region == 0 || K.contains node.addr.region || N.contains node)
+def keptAllowed (r : Nat) (K : Std.HashSet Nat) (N : Std.HashSet HeapNode) (safeRegion : Nat → Bool)
+    (node : HeapNode) : Bool :=
+  node.addr.region != r && (node.addr.region == 0 || K.contains node.addr.region ||
+    safeRegion node.addr.region || N.contains node)
 
 /-- Check a proposed envelope. The proposal is untrusted: closure is checked
 on every record of `ready`, and each window unit's region and captures against it. -/
 def checkKept? {w} (ready : State w) (pre crossed : List PreparedUnit) (pivot : LinkedUnit)
-    (K : Std.HashSet Nat) (N : Std.HashSet HeapNode) :
+    (K : Std.HashSet Nat) (N : Std.HashSet HeapNode) (safeRegion : Nat → Bool) :
     Option
       (PLift
         (KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot
-          (fun node => keptAllowed (pivot.id + 1) K N node = true))) := do
-  let allowed := keptAllowed (pivot.id + 1) K N
+          (fun node => keptAllowed (pivot.id + 1) K N safeRegion node = true))) := do
+  let allowed := keptAllowed (pivot.id + 1) K N safeRegion
   if access : accessOk ready [] allowed = true then
     if scope : (pre ++ crossed).all (fun u =>
         u.unit.id != pivot.id && K.contains (u.unit.id + 1) && u.nodes.get.all allowed) = true then
@@ -245,36 +215,62 @@ private def rowNodes {w} (ready : State w) (q : Nat) : Array HeapNode :=
   ((ready.heap[q]?).getD #[]).mapIdx (fun i _ => HeapNode.obj ⟨q, i⟩) ++
     ((ready.cells[q]?).getD #[]).mapIdx (fun i _ => HeapNode.cell ⟨q, i⟩)
 
-/-- Depth-first closure. An edge into region `r` stops it and names its source. -/
-private partial def closeFrom {w} (ready : State w) (r : Nat) (stack : Array HeapNode)
-    (seen : Std.HashSet HeapNode) : Except HeapNode (Std.HashSet HeapNode) :=
+private structure EnvelopeVisit where
+  root : RegionPathRoot
+  node : HeapNode
+  stepsRev : List HeapNode := []
+
+private def EnvelopeVisit.atRoot (root : RegionPathRoot) : EnvelopeVisit :=
+  { root, node := root.node }
+
+private def EnvelopeVisit.follow (visit : EnvelopeVisit) (node : HeapNode) : EnvelopeVisit :=
+  { visit with node, stepsRev := node :: visit.stepsRev }
+
+/-- Depth-first closure. An edge into region `r` stops it with the path from
+the window's root. The pending visits share previously traversed path tails. -/
+private partial def closeFrom {w} (ready : State w) (r : Nat) (safeRegion : Nat → Bool) (stack : Array EnvelopeVisit)
+    (seen : Std.HashSet HeapNode) : Except EnvelopeVisit (Std.HashSet HeapNode) :=
   match stack.back? with
   | none => .ok seen
-  | some node =>
+  | some visit =>
     let stack := stack.pop
-    if seen.contains node then closeFrom ready r stack seen
+    if safeRegion visit.node.addr.region || seen.contains visit.node then
+      closeFrom ready r safeRegion stack seen
     else
-      let targets := edgesOf ready node
+      let targets := edgesOf ready visit.node
       match targets.find? (·.addr.region == r) with
-      | some _ => .error node
-      | none => closeFrom ready r (stack ++ targets.toArray) (seen.insert node)
+      | some target => .error (visit.follow target)
+      | none => closeFrom ready r safeRegion (stack ++ targets.toArray.map visit.follow) (seen.insert visit.node)
 
 /-- Propose the envelope for a window: its units' regions whole, plus every
 record reachable from them, their captures, the handed objects and the
-promises. Fails with a reachable record that points into region `r`. -/
-def keptEnvelope {w} (ready : State w) (window : List PreparedUnit) (r : Nat) :
-    Except HeapNode (Std.HashSet Nat × Std.HashSet HeapNode) := do
-  let K : Std.HashSet Nat := window.foldl (fun k u => k.insert (u.unit.id + 1)) {}
-  let mut stack : Array HeapNode := rowNodes ready 0
+promises. Fails with a concrete path into region `r`. -/
+def keptEnvelope {w} (ready : State w) (pre crossed : List PreparedUnit) (r : Nat) (safeRegion : Nat → Bool) :
+    Except RegionAccessPath (Std.HashSet Nat × Std.HashSet HeapNode) := do
+  let window := pre.map (fun u => (u, RegionWindowUnit.mk u.unit.id .alreadyEvaluated)) ++
+    crossed.map (fun u => (u, RegionWindowUnit.mk u.unit.id .wouldBeCrossed))
+  let K : Std.HashSet Nat := window.foldl (fun k (u, _) => k.insert (u.unit.id + 1)) {}
+  let owners : Std.HashMap Nat (PreparedUnit × RegionWindowUnit) :=
+    window.foldl (fun owners entry => owners.insert (entry.1.unit.id + 1) entry) {}
+  let mut stack := (rowNodes ready 0).map (EnvelopeVisit.atRoot ∘ .linkedRecord)
   for q in K.toList do
-    stack := stack ++ rowNodes ready q
+    if let some (_, owner) := owners[q]? then
+      stack := stack ++ (rowNodes ready q).map (EnvelopeVisit.atRoot ∘ .unitRegion owner)
   for a in ready.world.handed do
-    stack := stack.push (.obj a)
-  for u in window do
-    stack := stack ++ u.nodes.get.toArray
-  if let some node := stack.find? (·.addr.region == r) then
-    throw node
-  let N ← closeFrom ready r stack {}
+    stack := stack.push (EnvelopeVisit.atRoot (.handedObject a))
+  for (u, accessor) in window do
+    stack := stack ++ u.nodes.get.toArray.map
+      (fun node => EnvelopeVisit.atRoot (.unitCapture accessor node none))
+  let path (visit : EnvelopeVisit) : RegionAccessPath :=
+    let root := match visit.root with
+      | .unitCapture accessor node _ =>
+        let capture := owners[accessor.id + 1]?.bind (fun (u, _) => u.unit.captureOf? node)
+        .unitCapture accessor node capture
+      | root => root
+    regionAccessPath ready root visit.stepsRev.reverse
+  if let some visit := stack.find? (·.node.addr.region == r) then
+    throw (path visit)
+  let N ← (closeFrom ready r safeRegion stack {}).mapError path
   return (K, N)
 
 private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
@@ -285,13 +281,17 @@ private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
     if seen.contains q then closeIncoming incoming rest seen
     else closeIncoming incoming ((incoming.getD q {}).toList ++ rest) (seen.insert q)
 
+/-- Region predecessors of `r`, including `r` itself. Check proposals against
+the linked heap before using their complement as an evaluation envelope. -/
+def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Nat) : Std.HashSet Nat :=
+  closeIncoming incoming [r] {}
+
 /-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
 The coarser region graph is tried first; the record-level envelope can still
 succeed when the region check loses precision. -/
 private def checkRegionEnvelope? {w} (ready : State w) (index : IncomingRegions ready)
-    (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
+    (pre crossed : List PreparedUnit) (pivot : LinkedUnit) (blocked : Std.HashSet Nat) :
     Option (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
-  let blocked := closeIncoming index.incoming [pivot.id + 1] {}
   let allowed (node : HeapNode) := !blocked.contains node.addr.region
   if pivotBlocked : blocked.contains (pivot.id + 1) = true then
     if promises : blocked.contains 0 = false then
@@ -333,17 +333,29 @@ def checkWindow {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions
     (pre crossed : List PreparedUnit) (pivot : LinkedUnit) :
     Except StructuralRefusal
       (PLift (∃ A, KeptPivot ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot A)) := do
-  if let some index := incoming.get then
-    if let some checks := checkRegionEnvelope? ready index pre crossed pivot then
+  let indexed := incoming.get.map fun index => (index, incomingRegionClosure index.incoming (pivot.id + 1))
+  if let some (index, blocked) := indexed then
+    if let some checks := checkRegionEnvelope? ready index pre crossed pivot blocked then
       return checks
   match checkPivot ready incoming pre crossed pivot with
   | .ok ⟨checks⟩ => return ⟨⟨_, checks.kept⟩⟩
-  | .error (.coded code message) => throw (.coded code message)
   | .error why =>
-    let (K, N) ← (keptEnvelope ready (pre ++ crossed) (pivot.id + 1)).mapError fun node =>
-      .unclassified
-        s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {node.describe}, which points into it"
-    let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N | throw why
+    if why.reasonCode.isSome then throw why
+    -- Every record path into the pivot projects to a path in the incoming region graph.
+    -- Skipping the complement preserves the first failing DFS path; checkKept? still
+    -- verifies closure of the enlarged envelope on success. Without an index, skip nothing.
+    let safeRegion := fun q => indexed.any fun (_, blocked) => !blocked.contains q
+    let (K, N) ← (keptEnvelope ready pre crossed (pivot.id + 1) safeRegion).mapError fun path =>
+      let exposure := if path.steps.isEmpty then
+          s!"{path.root.node.describe} inside it"
+        else
+          let node := (path.steps.dropLast.getLast?.map RegionPathStep.node).getD path.root.node
+          s!"{node.describe}, which points into it"
+      .region ⟨movedRegionSubject pivot, .linkedState (some path)⟩
+        s!"the linked state already exposes the region of unit {pivot.id}: the moved window reaches {exposure}"
+    let some ⟨checks⟩ := checkKept? ready pre crossed pivot K N safeRegion |
+      throw (.region ⟨movedRegionSubject pivot, .linkedState (linkedRegionExposure? ready (pivot.id + 1))⟩
+        why.reason)
     return ⟨⟨_, checks⟩⟩
 
 end CoreJS.LinkedBehavior

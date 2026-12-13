@@ -6,7 +6,7 @@ Caller-provided provenance never assigns authority. A caller-scoped idempotency 
 once: a repeated key is refused, and the request it named is recovered by looking it up by key,
 never by another submission.
 
-The `agentplane actions guide` command and MCP Edge's read-only `get_guide` tool use the shared
+The `agentplane guide /actions/index.md` command and MCP Edge's read-only `get_guide` tool use the shared
 agent-facing Markdown guide assets. Documentation describes
 workflows; live Action schemas, policy and backend admission determine current capabilities and access.
 
@@ -19,6 +19,9 @@ The app and MCP edge present these operations over HTTP at the public protocol b
 `AGENTPLANE_ACTIONS_CONFIG_FILE` names the required YAML file. Unknown keys and multiple documents
 are refused; scalar and nested environment variables do not override static settings. The Python
 `Settings` model describes the complete non-secret file rendered by the deployment.
+
+`rpc.listen_address` accepts a TCP bind address or an [inherited TCP listener](../net/listener/README.md)
+such as `fd:3`. Both use the same TLS and authentication settings.
 
 The database URL comes only from `AGENTPLANE_ACTIONS_DATABASE_URL`; the VAPID key comes only from
 `AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM`. MCP OAuth client IDs may use `client_id_file` to
@@ -47,17 +50,13 @@ The service applies Goose migrations before opening listeners or starting worker
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Version 10 creates the typed schema for a fresh database or adopts a completed version 9
-schema without rewriting data. Older and incomplete schemas are rejected; existing Goose history
-remains intact. A database created at version 10 requires a version-10-aware rollback image or a
-coordinated restore.
+roll. The version 23 baseline creates the schema on an empty database. Staging already records
+version 23, so Goose leaves its receipts and history untouched. Complete older installations
+with the previous image before upgrading.
 
-Version 12 adds nullable delegated actor snapshots and typed Session or Connection/grant UUID
-columns. It does not backfill or refuse existing receipts. Absence denotes a direct call or an
-admitting writer that predates attribution recording, including older replicas writing NULL during a
-roll; readers never infer missing proof. The migration runs at ordinary service startup. Rollback
-uses the prior image against the additive schema and preserves the new columns and receipts; older
-writers continue inserting NULL. No schema downgrade or data deletion is needed.
+Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
+attribution. Absence denotes a direct call or an admitting writer that predates attribution
+recording. Readers never infer missing proof.
 
 ## Built-in input contracts
 
@@ -128,6 +127,14 @@ paths at that commit under the same two-second budget. The response includes onl
 up to 64 KiB per file. A missing branch or file, unreadable content, or changed approval state
 leaves the comparison unavailable. GitHub can move the branch before execution.
 
+The shell command preview uses the recorded SSH or pod exec presentation contract to interpret the
+command as shell text or an argv array. It can unwrap a recognized shell invocation such as
+`bash -euc` from pod argv or a standalone literal SSH command, returning the wrapper and any
+positional arguments separately. It uses no live reads.
+Missing, oversized, unsupported or unparseable commands have no preview. The formatter checks
+the parsed structure, but changes to layout can still affect line-sensitive behavior. The recorded
+arguments remain authoritative and the operator can view them alongside the preview.
+
 `GetGoogleCalendarEventPreview` takes the UUID of a pending Calendar Action. For an explicit
 calendar ID it requests `list_events` with a one-event limit and returns only the page's calendar
 title and requested ID. A get, update, delete or list-instances request also looks up its event or
@@ -179,7 +186,7 @@ writes by older replicas during a roll. The service never looks up a same-name l
 it in, and a caller-delegating executor must refuse requests whose required caller proof is absent.
 
 The optional `session_delegation_service` setting admits only the Central Sampler's exact service
-SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `SubmitActionRequest`,
+SVID, `spiffe://agentplane/central-sampler`, on `ListActionGroups`, `ListExecutionProfiles`, `GetExecutionProfile`, `SubmitActionRequest`,
 `ListActionRequests`, `GetActionRequest`, and `WatchActionRequest`. These calls require typed Session
 provenance and a live effective Identity; the sampler gains no direct read, caller, or operator role.
 Its admitted service actor and Session UUID are retained as optional receipt attribution, while the
@@ -196,14 +203,11 @@ name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
 `orchestration_v1` can launch for an Identity caller and records that caller on the resulting
-resources. `session_delegation` forwards the exact Identity incarnation, which Dispatcher and
-History authorize as the Session's workload. Environment inventory reads admit an Identity caller;
-explicit `ResumeEnvironment` remains limited to the configured direct Pod-bound operator, while
-automatic Identity wake uses the existing `resumePolicy.allowOwnServiceAccount` target setting.
-Dispatcher still refuses an Identity caller's `sessions/create`. MCP groups run for the Identity,
-and the `sandbox` group gives it boxes of its own. A request a newer release recorded for a caller
-kind this one does not know names no caller in its receipt, is no workload's, and the executors that
-act as the caller refuse it.
+resources. The [Session delegation executor](#session-delegation-actions) uses the recorded Identity
+incarnation or the Action Service principal according to the selected execution profile. MCP groups
+run for the Identity, and the `sandbox` group gives it boxes of its own. If an older release cannot
+interpret a stored caller kind, its receipt omits the caller and has no workload owner. Executors
+that act as the caller refuse that request.
 
 Ownership reads, PolicySet subject matching and submission idempotency for direct ServiceAccount
 callers remain scoped by the ServiceAccount namespace and name. A same-name replacement therefore
@@ -218,9 +222,10 @@ caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBinding` joins either
+A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins either
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
-Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
+PolicyService stores both in PostgreSQL and streams them to the Action Service for its configured
+policy namespace. Crossplane declarations can manage records through PolicyService.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
 ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
 not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets
@@ -229,7 +234,8 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
+An `action_auto_approve` rule with a string `policy.executionProfileId` matches that exact resolved
+profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
 `properties` alone never implies presence. `github_repository` requires a listed GitHub MCP call to
 target one configured `owner`/`repository`: string `owner`/`repo` arguments compared
@@ -242,12 +248,12 @@ service-call tool, `ha_call_service`, to configured entities and the services co
 the call must name exactly one configured entity, that entity's own domain and one of its
 services, and carry no argument the kind has not reviewed and no `data` that retargets it;
 anything else matches nothing and stays on the human path. This version decides from
-`action_auto_approve` rules only; there is no deny form.
+`action_auto_approve` rules; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
 the caller's bindings, whose subject is matched from the verified direct caller or the effective
 Identity on a delegated MCP request, and never from an untrusted request field; the existing valid
-sets they name; and the first `action_auto_approve` policy that matches. A match
+sets they name; and the first auto-approval rule that matches. A match
 auto-approves with an Execution. No match leaves the request on the human path. A pattern
 evaluation failure stops the policy chain and leaves the request on the human path, or refuses a
 `decided_only` request before persistence. Until the watch has synced, every caller is human-only.
@@ -259,16 +265,19 @@ description and evidence. A reason code this release does not name reads as `REA
 The request is persisted only once evaluation has finished, together with any auto-decision, so a
 request is observable as pending only while it waits for a human.
 
-A caller can read an effective policy: the bindings admission would resolve now for its own
-subject, or for a ServiceAccount it names, the sets that resolved, and the auto-approve entries
-in evaluation order, each entry named as a Decision's evidence names the matching policy. The read
-and the Decision come from one resolution, so they cannot disagree; the answer says whose it is; a
-subject the service does not watch reads as no bindings; and it carries `synced`, which is false
-until the watch has synced -- then nothing auto-decides
-and every request takes the human path, whatever the objects say. A set that is missing or
-refused contributes nothing and is simply absent from the caller's view; verdicts, validation
-reports and labels are shown only to the operator, who can read the same resolution for any
-named subject.
+An admitted workload can read its own effective policy by omitting the selector in `GetActionPolicy`.
+Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
+Identity incarnation in the policy namespace by name and UID (`identity`). The UID is a canonical UUID. An operator
+must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
+Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
+or `identity.name` and `identity.uid`.
+
+The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
+entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
+the matching policy as Decision evidence does. A subject with no matching bindings has an empty policy.
+This includes an unknown or retired Identity incarnation, even if a same-name successor has bindings.
+While `synced` is false every request takes the human path. Verdicts, validation reports and labels
+are only visible to operators. The workload view omits missing and refused sets.
 
 `WatchActionPolicy` uses the same subject and viewer rules as `GetActionPolicy`. It sends the current
 policy followed by changed snapshots, including changes in the index's availability; intermediate
@@ -360,7 +369,8 @@ durations are bounded, and backend configuration is never exposed.
 
 A caller on an external Connection also sees direct tools: the Actions its group's reviewed
 configuration names, each as an MCP tool of its own, listed where a policy bound to the caller could
-auto-approve it. A direct call is an ordinary Action with the same caller scope, admission, Decision and Execution. One that no policy decides is refused before anything is persisted, with the reason, so
+auto-approve its configured direct-tool profile. A multi-profile direct tool names one allowed
+profile explicitly; a change to that selection invalidates the registered call. A direct call is an ordinary Action with the same caller scope, admission, Decision and Execution. One that no policy decides is refused before anything is persisted, with the reason, so
 it never waits for a human; one still running after a bounded wait answers with its request instead
 of its result.
 
@@ -394,8 +404,8 @@ an explicit tool operation, separate from cancelling or disconnecting a receipt 
 
 ## Execution ownership and shutdown
 
-Execution renews its ownership lease while the attempt is in flight: MCP schema discovery and the
-tool result, and a sandbox command for as long as its own timeout allows.
+Execution renews its ownership lease throughout MCP argument validation and the tool call, and
+throughout a sandbox command for as long as its own timeout allows.
 Renewal proves that the local owner is alive, not that the backend is making progress. Loss of
 ownership, inability to renew, or an execution deadline stops local waiting and reports an unknown
 outcome. None is evidence that a remote side effect stopped or permission to replay it.
@@ -440,42 +450,64 @@ other incarnation and reads only that incarnation's Sessions. A repeated launch 
 Sandbox; any other launch of a taken name is refused, and a launch may not bind a PolicySet a
 Sandbox owns.
 
-## Same-principal Session delegation Actions
+## Session delegation Actions
 
-A `session_delegation` group forwards the Action caller's exact Identity incarnation; a retained
-ServiceAccount-subject caller is refused. Each outbound call authenticates as the Action Service
-actor and carries the effective Identity, Action request UUID and Execution UUID in the shared
-delegation envelope. Discovery, Dispatcher and History apply their normal resource checks to that
-effective caller; privileged actor membership does not widen the Identity's authority. Missing
-Identity UIDs fail closed, and ambiguous mutation replies end as `execution_unknown` without replay.
+Unprofiled Actions and `caller_identity` profiles forward the recorded caller's exact Identity
+incarnation. The Action Service authenticates as the delegating actor and includes the effective
+Identity, Action request UUID and Execution UUID in the shared delegation envelope. The receivers
+check the live Identity and apply its resource permissions. A missing Identity UID or retained
+ServiceAccount caller cannot use this path.
 
-The reviewed `environments` group lists and reads eligible targets. These reads admit the current
-Identity's exact self-read and return the current snapshot immediately; they neither wait nor
-resume. Explicit `ResumeEnvironment` remains ServiceAccount-only and is limited to the configured
-Pod-bound operator; it refuses a workload Identity caller and creates no target or grant. Automatic
-Identity wake is separate and follows the existing target `resumePolicy`. The `sessions` group
+An `action_service` profile calls the receivers directly with the Action Service SVID. Each receiver
+enforces its configured RPC grants. A selected service profile can reach resources that the caller's
+Identity cannot see. For service-authorized Session mutations that name an Environment, Actions
+confirms its exact namespace, name and UID with Environment Service and passes the UID to Dispatcher
+as a precondition. Execution uses the same authority throughout. A refusal never causes a retry with
+another principal. Ambiguous mutation replies end as `execution_unknown` without replay.
+
+The `environments` and `sessions` Actions support per-Action profile allowlists. Discovery lists the
+allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
+profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
+profile at admission. Auto-approval matches the resolved profile ID, Action and arguments together.
+Unprofiled rules match only unprofiled requests. A request with no matching rule waits for an operator
+unless the caller required a policy decision. The decision covers that request's Action, arguments
+and profile. Each receiver still enforces its grants at execution.
+
+`environments/list` and `environments/get` return the current snapshot immediately. Caller Identity
+inventory contains only Environments bound to that exact live Identity. A service profile can return
+the namespace inventory when the Environment Service grants Actions that read. Both paths scope
+pagination to the selected authority. Explicit resume uses the exact target and a fresh resume
+token. Environment Service evaluates the Identity's `resume` grant and target lifecycle policy for
+caller execution. Service execution requires the configured direct `ResumeEnvironment` operator
+grant. Automatic wake follows the separate wake-on-send policy. The `sessions` group
 exposes creation, input submission with caller-minted command IDs, input-delivery and History
 observation, cancellation of only a queued input whose durable receipt matches the supplied Session,
 interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
-paginated retained turns with explicit coverage and source errors. An Identity caller still lacks
-`CreateSession` authority; child-Session creation remains under `SESSION_SUBAGENT_DELEGATION`.
-Projections do not look up live environments and preserve facts already observed when another source
-is unavailable. Session creation does not start a turn; `additional_instructions` is an additive
-standing brief and the caller submits the task separately. This surface creates no environments or
-caller grants. Submitted input follows the separate backend wake-on-send policy.
+paginated retained turns with explicit coverage and source errors. For `sessions/create`, caller
+execution requires an Environment bound to the caller's Identity and the Dispatcher's `bind_session`
+grant. Service execution requires the configured `CreateSession` grant and resolves the Environment's
+live execution Identity through PolicyService. Dispatcher checks the exact Environment and execution
+Identity at admission. Retained projections preserve facts already observed when another source is
+unavailable and require no live Environment lookup. Session creation leaves the caller to submit
+the first task separately. `additional_instructions` supplies an additive standing brief. These
+Actions operate on existing Environments under existing grants.
 
 MCP Edge names direct tools `<group>__<action>` (for example `sessions__submit_input`) while the
 Action catalog retains the reviewed group/action pair. Successful output is structured JSON from
-the owning protobuf or typed Session projection; source-specific partial and unavailable facts stay
-explicit. An Action is auto-approved only where a PolicySet already bound to the caller applies.
-Resume also requires the backend's current target policy.
+the owning protobuf or typed Session projection. Source-specific partial and unavailable facts stay
+explicit.
 
 ## Optional MCP backends
 
 Backend availability is independent of Action Service readiness and public OAuth availability.
 Malformed local bindings fail startup; unavailable peers, runtime credentials, linkage, and
 invalid discovered catalogs affect only their group and recover without a service restart.
-Discovery exposes replica-local, credential-safe lifecycle diagnostics, never stale runnable tools.
+Each replica serves and executes from its own supervised catalog. Tool-list and linkage change
+notifications withdraw the affected snapshot and invalidate any discovery in flight. Periodic
+refresh covers silent servers and missed notifications. A silent change can remain unseen for the
+snapshot lifetime, at most five minutes after successful discovery. A failed refresh, expiration or
+observed session loss withdraws the tools until discovery succeeds again. Group diagnostics report
+replica-local health without exposing credentials.
 The same diagnostics are also available to operators, for every mcp-kind group regardless of
 whether it uses OAuth linkage or a mounted credential.
 
@@ -487,6 +519,25 @@ redirect URI and PKCE flow.
 
 Approved work remains durably unclaimed during temporary backend outages. Revoked authority
 still becomes terminal; removed Actions and incompatible schemas are not treated as outages.
+Execution validates arguments against the published schema without listing tools again. It checks
+the session, snapshot freshness and schema again after renewing its lease. A changed OAuth bearer
+requires discovery on a new session. These checks do not replace authorization or backend validation.
 Execution pins one connection generation and never automatically replays an ambiguous call.
 A tool's own error output is one of its two valid answers and completes the Action; the caller receives it flagged as an error. Either answer is kept whole: every content block the tool returned, including images, audio and resources, and its structured content. Only unreachable backends and unknown outcomes fail an execution. Draining stops new claims and reconnects while keeping
 in-flight execution leases and connections through bounded result persistence.
+
+### MCP presentation contracts
+
+A reviewed MCP binding can set `presentation_contracts`, a mapping from advertised
+tool names to stable IDs of the form `family.operation`, and a unique
+`presentation_binding_id`. The catalog applies this mapping to offered tools;
+neither tool discovery metadata nor the caller chooses a presentation contract.
+Requests snapshot the contract at admission. Unmapped tools and older requests
+without a recorded contract use the ordinary presentation fallback.
+
+Gmail, Grocy, GitHub, Tana, and Google Calendar select their specialized UI, notification copy, and applicable
+live lookups by contract. The UI still validates the recorded arguments and result.
+Live lookups use the recorded binding ID to find the provider; they return no live
+data if that binding is no longer configured. A mount rename can keep the binding
+ID; a different account or backend must get a different ID. A contract ID can be
+shared across bindings. These fields do not change execution or policy routing.

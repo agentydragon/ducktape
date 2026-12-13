@@ -112,11 +112,11 @@ func storeDelivery(ctx context.Context, tx transaction.Tx, ingest Ingest, at tim
 			ON CONFLICT DO NOTHING`, key.RepositoryID, key.Kind, key.Key); err != nil {
 			return err
 		}
-		if err := AddRevisionsTx(ctx, tx, key, ingest.Revisions); err != nil {
+		if _, err := AddRevisionsTx(ctx, tx, key, ingest.Revisions); err != nil {
 			return err
 		}
 	}
-	if err := invalidateMergeability(ctx, tx, ingest); err != nil {
+	if err := invalidateChangedSubjects(ctx, tx, ingest); err != nil {
 		return err
 	}
 	commitNormalized := false

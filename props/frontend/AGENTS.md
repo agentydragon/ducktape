@@ -8,7 +8,5 @@ stores, links), `src/components/` (+ `stats/`), `src/pages/`; the parent holds a
 bundler, dev server and test infra. `//props/frontend/src/lib:schema` generates
 `schema.d.ts`.
 
-**Deviation — `@tabler/icons-react`:** never the barrel import; it makes esbuild peak ~8.7 GB and
-OOM the RBE VM (no per-action memory lever). Import each icon by subpath
-(`@tabler/icons-react/dist/esm/icons/IconX.mjs`, default export), as <src/lib/icons.tsx> does;
-<src/lib/tabler_icons.d.ts> declares the module for `tsc`.
+Use [individual Tabler imports](../../util/frontend/README.md#tabler-icons) in
+<src/lib/icons.tsx>. The barrel exhausts esbuild's memory on RBE.

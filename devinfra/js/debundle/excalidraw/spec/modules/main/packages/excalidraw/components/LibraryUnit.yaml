@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EmptyLibraryUnit = () => (0, is.jsx)("div", { className: "library-unit library-unit--skeleton" });
+    bindings: [EmptyLibraryUnit]

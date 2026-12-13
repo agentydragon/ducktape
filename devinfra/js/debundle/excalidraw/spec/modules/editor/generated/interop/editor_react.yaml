@@ -1,0 +1,9 @@
+# React and JSX runtime namespaces for components/icons.tsx.
+source_matches:
+  - match: |
+      function getStroke(points, options = {}) {
+        return getOutline(getPoints(points, options), options);
+      }
+      var iconsReactNamespace = toESM(requireReact());
+      var iconsJsxNamespace = toESM(requireJsxRuntime());
+    bindings: [iconsReactNamespace, iconsJsxNamespace]

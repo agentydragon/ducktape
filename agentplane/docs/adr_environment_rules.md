@@ -5,8 +5,7 @@ wake it causes; direct lifecycle control over an environment needs an explicit g
 2026-11-10). That grant is the `environment` rule type of a `PolicySet`
 (`policy/api/v1alpha1/types.go`), bound to an Identity by an ordinary `PolicyBinding` and evaluated
 by `environments/access`. It accepts two operations: `resume`, an explicit `ResumeEnvironment`, and
-`bind_session`, creating a Session–environment binding (today a native `CreateSession`). Rollout
-order and rollback are in [environment policy rollout](environment_policy_rollout.md).
+`bind_session`, creating a Session–environment binding (today a native `CreateSession`). The [original rollout record](environment_policy_rollout.md) describes the Gateway-era deployment.
 
 ```yaml
 kind: PolicySet

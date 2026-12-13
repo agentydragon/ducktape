@@ -32,34 +32,45 @@ test("add a readable worker export alias to the same live cell", async () => {
   assert.equal(worker.currentCount, 1);
 });
 
-test("refuse a later move that would split the aliased cell from its writer", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "export-alias-move-"));
+function expectRefusal(extra, reason) {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "export-alias-"));
   const operations = path.join(tmp, "operations.json");
   const out = path.join(tmp, "out");
   const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-  log.push({ source: "counter.mjs", target: "values.mjs", units: [0] });
-  writeFileSync(operations, JSON.stringify(log));
+  writeFileSync(operations, JSON.stringify([...log, ...extra]));
   const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
   assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, /assignment to imported binding count/);
+  assert.match(JSON.parse(run.stdout).reason, reason);
   assert.equal(existsSync(out), false);
+}
+
+test("refuse a later move that would split the aliased cell from its writer", () => {
+  expectRefusal([{ source: "counter.mjs", target: "values.mjs", units: [0] }], /assignment to imported binding count/);
 });
 
 test("refuse a later rename to the worker export alias", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "export-alias-rename-"));
-  const operations = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "out");
-  const log = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-  log.push({ op: "rename", module: "counter.mjs", binding: "increment", to: "currentCount" });
-  writeFileSync(operations, JSON.stringify(log));
-  const run = spawnSync(process.env.OPERATIONS, [path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, /existing worker export alias/);
-  assert.equal(existsSync(out), false);
+  expectRefusal(
+    [{ op: "rename", module: "counter.mjs", binding: "increment", to: "currentCount" }],
+    /existing worker export alias/
+  );
+});
+
+test("refuse an alias that a previous rename would silently rewrite", () => {
+  expectRefusal(
+    [
+      { op: "rename", module: "marker.mjs", binding: "marker", to: "flag" },
+      { op: "export_alias", module: "counter.mjs", from: "count", as: "marker" },
+    ],
+    /collides with a renamed binding/
+  );
+});
+
+test("refuse adding an alias to the original public interface", () => {
+  expectRefusal(
+    [{ op: "export_alias", module: "entry.mjs", from: "count", as: "total" }],
+    /must target a generated worker/
+  );
 });

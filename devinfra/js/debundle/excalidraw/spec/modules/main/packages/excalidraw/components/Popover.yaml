@@ -1,0 +1,15 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        getCenter = (appState) => {
+          let t = Array.from(appState.values());
+          return { x: sum(t, (direction) => direction.x) / t.length, y: sum(t, (direction) => direction.y) / t.length };
+        },
+        getDistance = ([appState, t]) => Math.hypot(appState.x - t.x, appState.y - t.y),
+        sum = (appState, t) => appState.reduce((direction, app) => direction + t(app), 0),
+        Popover = AST_CONTAINS_STRING("popover"),
+        CONTEXT_MENU_SEPARATOR = "separator",
+        ContextMenu = AST_CONTAINS_STRING("context-menu-item-separator"),
+        ErrorDialog = AST_CONTAINS_STRING("errorDialog.title"),
+        DECLARATORS_AFTER = null;
+    bindings: [Popover]

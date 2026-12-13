@@ -12,7 +12,6 @@ go_library(
     visibility = ["//agentplane/notification_service:__subpackages__"],
     deps = [
         "//agentplane/notification_service/internal/mailbox/testing",
-        "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources/github/model",
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/subscriptionstore",

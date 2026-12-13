@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/sethvargo/go-retry"
+	"golang.org/x/sys/unix"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -48,26 +50,18 @@ type Readiness struct {
 
 // Resolve supplies defaults for omitted windows and rejects invalid direct Go configuration.
 func (r Readiness) Resolve() (Readiness, error) {
-	if err := resolveDuration("execution backend readiness timeout", &r.Timeout, 20*time.Second); err != nil {
-		return Readiness{}, err
+	switch {
+	case r.Timeout < 0:
+		return Readiness{}, errors.New("execution backend readiness timeout must be positive")
+	case r.ProbeTimeout < 0:
+		return Readiness{}, errors.New("execution backend readiness probe timeout must be positive")
+	case r.ProbeInterval < 0:
+		return Readiness{}, errors.New("execution backend readiness probe interval must be positive")
 	}
-	if err := resolveDuration("execution backend readiness probe timeout", &r.ProbeTimeout, 2*time.Second); err != nil {
-		return Readiness{}, err
-	}
-	if err := resolveDuration("execution backend readiness probe interval", &r.ProbeInterval, 100*time.Millisecond); err != nil {
-		return Readiness{}, err
-	}
+	r.Timeout = cmp.Or(r.Timeout, 20*time.Second)
+	r.ProbeTimeout = cmp.Or(r.ProbeTimeout, 2*time.Second)
+	r.ProbeInterval = cmp.Or(r.ProbeInterval, 100*time.Millisecond)
 	return r, nil
-}
-
-func resolveDuration(name string, value *time.Duration, defaultValue time.Duration) error {
-	if *value < 0 {
-		return fmt.Errorf("%s must be positive", name)
-	}
-	if *value == 0 {
-		*value = defaultValue
-	}
-	return nil
 }
 
 // ErrExecutionBackendLost marks an established executor that stopped or became
@@ -91,8 +85,40 @@ const (
 	OwnerSystemd   Owner = "systemd"
 )
 
+// Shell identifies the command interpreter advertised to executor clients.
+type Shell struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+func (s Shell) validate() error {
+	if !filepath.IsAbs(s.Path) || (s.Name != "bash" && s.Name != "sh" && s.Name != "zsh") {
+		return errors.New("executor shell requires a supported name and absolute path")
+	}
+	return nil
+}
+
+// ValidateExecutable verifies a configured shell from the executor's filesystem and identity.
+func (s Shell) ValidateExecutable() error {
+	if err := s.validate(); err != nil {
+		return err
+	}
+	info, err := os.Stat(s.Path)
+	if err != nil {
+		return fmt.Errorf("executor shell: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("executor shell %q is not a regular file", s.Path)
+	}
+	if err := unix.Faccessat(unix.AT_FDCWD, s.Path, unix.X_OK, unix.AT_EACCESS); err != nil {
+		return fmt.Errorf("executor shell %q is not executable: %w", s.Path, err)
+	}
+	return nil
+}
+
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
+	Shell            *Shell
 	Owner            Owner
 	URL              string
 	Implementation   string
@@ -105,6 +131,11 @@ type Config struct {
 }
 
 func (c Config) Validate(harnessLauncher *supervision.SystemdLauncher) error {
+	if c.Shell != nil {
+		if err := c.Shell.validate(); err != nil {
+			return err
+		}
+	}
 	if c.Placement != PlacementDirect && c.Placement != PlacementSystemd {
 		return errors.New("unknown command placement")
 	}
@@ -167,7 +198,7 @@ func ResolveImplementation(value string) (string, error) {
 }
 
 // Command builds the supervised process command for the selected execution implementation.
-func Command(implementation, binary, endpoint, limitsJSON string) ([]string, error) {
+func Command(implementation, binary, endpoint, limitsJSON string, shell *Shell) ([]string, error) {
 	implementation, err := ResolveImplementation(implementation)
 	if err != nil {
 		return nil, err
@@ -179,6 +210,9 @@ func Command(implementation, binary, endpoint, limitsJSON string) ([]string, err
 		return []string{binary, "exec-server", "--listen", endpoint}, nil
 	}
 	command := []string{binary, "serve", "--listen", endpoint}
+	if shell != nil {
+		command = append(command, "--shell-name", shell.Name, "--shell-path", shell.Path)
+	}
 	if limitsJSON != "" {
 		command = append(command, "--limits-json", limitsJSON)
 	}
@@ -218,7 +252,7 @@ func StartOwned(config StartConfig) Start {
 		}
 		switch config.Config.Owner {
 		case OwnerCompanion:
-			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Implementation, config.Config.LimitsJSON)
+			return claimContainer(ctx, config.Config.ContainerSocket, env, config.Config.Implementation, config.Config.LimitsJSON, config.Config.Shell)
 		case OwnerSystemd:
 		default:
 			return nil, errors.New("execution backend requires an explicit owner")
@@ -226,7 +260,7 @@ func StartOwned(config StartConfig) Start {
 		if config.Supervisor == nil && config.LaunchProcess == nil {
 			return nil, errors.New("execution backend supervisor is not configured")
 		}
-		command, err := Command(config.Config.Implementation, config.Binary, config.Config.URL, config.Config.LimitsJSON)
+		command, err := Command(config.Config.Implementation, config.Binary, config.Config.URL, config.Config.LimitsJSON, config.Config.Shell)
 		if err != nil {
 			return nil, err
 		}
@@ -438,7 +472,7 @@ func FenceContainer(ctx context.Context, socket, previous string) error {
 	})
 }
 
-func claimContainer(ctx context.Context, socket string, env map[string]string, implementation, limitsJSON string) (*supervision.Instance, error) {
+func claimContainer(ctx context.Context, socket string, env map[string]string, implementation, limitsJSON string, shell *Shell) (*supervision.Instance, error) {
 	connection, err := executorcontrol.Dial(socket)
 	if err != nil {
 		return nil, err
@@ -446,7 +480,11 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, i
 	// The handshake is bounded by ctx; the established stream lives until Stop.
 	leaseCtx, cancelLease := context.WithCancel(context.Background())
 	stopHandshake := context.AfterFunc(ctx, cancelLease)
-	stream, err := controlpb.NewCompanionControlClient(connection).Claim(leaseCtx, &controlpb.ClaimRequest{Environment: env, Implementation: implementation, LimitsJson: limitsJSON})
+	request := &controlpb.ClaimRequest{Environment: env, Implementation: implementation, LimitsJson: limitsJSON}
+	if shell != nil {
+		request.ShellName, request.ShellPath = shell.Name, shell.Path
+	}
+	stream, err := controlpb.NewCompanionControlClient(connection).Claim(leaseCtx, request)
 	var claim *controlpb.ClaimResponse
 	if err == nil {
 		claim, err = stream.Recv()

@@ -6,19 +6,15 @@ mod execution_bounds;
 mod native_prefix;
 mod own_data_reads;
 
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring, source_unit_for_binding};
-use debundle_e2e_support::*;
+use debundle_e2e_graph_support::effect_validation::{
+    binding_execution_report as execution, execution_report,
+};
+use debundle_e2e_graph_support::{node_declaring, source_unit_for_binding};
 use graph::report::DependencyGraphReport;
 use serde_json::Value;
 
-fn execution(fixture: &Fixture, binding: &str) -> Value {
-    let graph = fixture.dependency_graph();
-    execution_from_graph(&graph, binding)
-}
-
 fn execution_from_graph(graph: &DependencyGraphReport, binding: &str) -> Value {
-    let node = node_declaring(graph, binding);
-    serde_json::to_value(node).expect("serialize node")["synchronous_execution"].clone()
+    execution_report(node_declaring(graph, binding))
 }
 
 fn assert_reason(execution: &Value, expected: Value) -> &Value {

@@ -1,0 +1,30 @@
+# Source: @radix-ui/react-portal/src/portal.tsx (1.1.4).
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+    bindings:
+      - local: PORTAL_NAME
+        name: radixReactPortalV1_1_4PORTAL_NAME
+
+  - match: |
+      var reactPortalReact = toESM(requireReact(),1),
+        import_react_dom = toESM(requireReactDom(),1);
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+    bindings: [reactPortalReact, import_react_dom]
+
+  - match: |
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+    bindings: [reactPortalImport_jsx_runtime, Portal]
+
+  - match: |
+      var reactPortalImport_jsx_runtime = toESM(requireJsxRuntime(),1),
+        PORTAL_NAME = "Portal",
+        Portal = EXPR;
+      Portal.displayName=PORTAL_NAME;
+    claim_statement: true

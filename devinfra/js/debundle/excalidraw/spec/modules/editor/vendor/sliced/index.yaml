@@ -1,0 +1,12 @@
+# Source: sliced@1.0.1 / sliced/index.js.
+source_matches:
+  - match: |
+      var requireSliced = __commonJSMin((exports, module) => {
+        module.exports = function (args, slice, sliceEnd) {
+          var ret = [],
+            len = args.length;
+          if (len === 0) return ret;
+          STMT_LIST;
+        };
+      });
+    bindings: [requireSliced]

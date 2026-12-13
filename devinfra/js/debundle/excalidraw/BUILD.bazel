@@ -3,6 +3,7 @@ load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//devinfra/js/debundle/lean/operations:materialize.bzl", "lean_debundle")
 load("//devinfra/js/debundle/resolver:placement.bzl", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -32,7 +33,7 @@ js_library(
 # JS library makes the source files available through runfiles across packages.
 js_library(
     name = "selector_spec_inputs",
-    srcs = glob(["spec/**"]) + ["deployment_smoke_subset.json"],
+    srcs = glob(["spec/**"]),
     visibility = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"],
 )
 
@@ -67,7 +68,7 @@ esbuild(
         "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__",
+        "//devinfra/js/debundle/rust_pipeline:__pkg__",
     ],
     deps = [":app"],
 )
@@ -84,13 +85,7 @@ py_library(
 py_binary(
     name = "gen_inputs_bin",
     main_module = "devinfra.js.debundle.excalidraw.gen_inputs",
-    visibility = ["//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__"],
     deps = [":gen_inputs"],
-)
-
-exports_files(
-    ["app/index.html"],
-    visibility = ["//devinfra/js/debundle/rust_pipeline/excalidraw:__pkg__"],
 )
 
 run_binary(
@@ -135,6 +130,72 @@ run_binary(
     ],
 )
 
+_ACTIVE_CHUNKS = [
+    "main",
+    "editor",
+    "vendor/clsx_lib",
+    "vendor/roughjs_lib",
+    "build_environment",
+    "locale_en",
+    "locale_percentages",
+    "package_runtime",
+    "chunk-BLPUKQJE",
+]
+
+_OPERATIONS_HOST_PROMISES = [
+    "ecmascript",
+    "import-meta-absent-env",
+    "window-startup",
+    "typeof-require-undefined",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "typeof-undefined:Buffer",
+    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+    "typeof-undefined:global",
+    "typeof-undefined:define",
+    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
+]
+
+_OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
+
+_OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__pkg__"]
+
+lean_debundle(
+    name = "operations_split",
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    deployment = "spec/deployment.json",
+    entry_path = "main.js",
+    host_promises = _OPERATIONS_HOST_PROMISES,
+    modules = _OPERATIONS_MODULES,
+    modules_root = "spec/modules",
+    rename_members = True,
+    report = "operations_report.json",
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "config.yaml",
+    # Remove when the authored split passes the strict publication test.
+    tags = ["manual"],
+    visibility = _OPERATIONS_VISIBILITY,
+)
+
+# The browser comparison exercises the authored placement while the exact
+# checker and page model are extended to certify the full split.
+lean_debundle(
+    name = "operations_placement_preview",
+    testonly = True,
+    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    entry_path = "main.js",
+    host_promises = _OPERATIONS_HOST_PROMISES,
+    modules = _OPERATIONS_MODULES,
+    modules_root = "spec/modules",
+    placement_only = True,
+    rename_members = True,
+    report = "operations_placement_preview.json",
+    source_aliases = "js-files.txt",
+    source_tree = ":bundle",
+    spec_config = "config.yaml",
+    visibility = _OPERATIONS_VISIBILITY,
+)
+
 # Chunks and their JS list share bazel-bin, the root the generated config's
 # `inputs` paths resolve against.
 filegroup(
@@ -145,8 +206,7 @@ filegroup(
     ],
 )
 
-# The Lean spec, read only by the resolver; the Rust pipeline reads its own
-# frozen copy in //devinfra/js/debundle/rust_pipeline/excalidraw.
+# Authored inputs for resolving Lean Operations placements.
 filegroup(
     name = "spec",
     srcs = glob(["spec/**"]),
@@ -155,10 +215,7 @@ filegroup(
 # The authored spec's ownership alone, for the operations CLI pilot.
 debundle_resolve_placements(
     name = "spec_placements",
-    chunks = [
-        "main",
-        "editor",
-    ],
+    chunks = _ACTIVE_CHUNKS,
     outcomes_out = "spec_placements.outcomes.json",
     spec_gaps_out = "spec_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],
@@ -182,10 +239,7 @@ filegroup(
 debundle_resolve_placements(
     name = "selected_deployment_placements",
     canonical_out = "canonical_deployment_placements.json",
-    chunks = [
-        "main",
-        "editor",
-    ],
+    chunks = _ACTIVE_CHUNKS,
     ownership_subset = "deployment_smoke_subset.json",
     spec_gaps_out = "selected_deployment_placements.spec_gaps.json",
     spec_tree_inputs = [":spec"],
@@ -224,7 +278,7 @@ py_test(
 
 # Run the Lean selector resolver against the same generated source and authored
 # specs as the Rust placement target above. The test runner checks every
-# selector outcome and the full canonical placement for both active chunks.
+# selector outcome and the full canonical placement for all active chunks.
 sh_test(
     name = "selector_resolution_oracle_test",
     srcs = ["selector_resolution_oracle_test.sh"],
@@ -244,6 +298,55 @@ sh_test(
         ":spec_placements",
         ":spec_placements.outcomes.json",
         ":spec_placements_oracle",
+        "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
+    ],
+    use_bash_launcher = True,
+)
+
+_CHUNK_IMPORTS_FIXTURE = "fixtures/chunk_imports"
+
+filegroup(
+    name = "chunk_imports_source",
+    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/chunks/*.js"]) + [_CHUNK_IMPORTS_FIXTURE + "/js-files.txt"],
+)
+
+filegroup(
+    name = "chunk_imports_modules",
+    srcs = glob([_CHUNK_IMPORTS_FIXTURE + "/modules/**/*.yaml"]),
+)
+
+debundle_resolve_placements(
+    name = "chunk_imports_placements",
+    chunks = [
+        "main",
+        "editor",
+        "empty",
+    ],
+    outcomes_out = "chunk_imports_placements.outcomes.json",
+    spec_tree_inputs = [":chunk_imports_modules"],
+    tree_config = _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
+    tree_modules = _CHUNK_IMPORTS_FIXTURE + "/modules",
+    tree_source_root = ":chunk_imports_source",
+    tree_vendor_marks = _CHUNK_IMPORTS_FIXTURE + "/vendor_marks.yaml",
+)
+
+sh_test(
+    name = "chunk_imports_selector_oracle_test",
+    srcs = ["selector_resolution_oracle_test.sh"],
+    args = [
+        "$(rlocationpath //devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner)",
+        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
+        "$(rlocationpath " + _CHUNK_IMPORTS_FIXTURE + "/config.yaml)",
+        "auto",
+        "$(rlocationpath :chunk_imports_placements)",
+        "$(rlocationpath :chunk_imports_placements.outcomes.json)",
+    ],
+    data = [
+        ":chunk_imports_modules",
+        ":chunk_imports_placements",
+        ":chunk_imports_placements.outcomes.json",
+        ":chunk_imports_source",
+        _CHUNK_IMPORTS_FIXTURE + "/config.yaml",
         "//devinfra/js/debundle/lean/operations:operations_selector_corpus_oracle_runner",
     ],
     use_bash_launcher = True,

@@ -28,7 +28,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import (
     cluster_remote_data,
 )
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "haku-mailbox"
 NAMESPACE = "haku-mailbox"
@@ -48,11 +48,7 @@ _IMAGE = "git.allegedly.works/ducktape-ci/stalwart:unset"
 # Stalwart's SMTP listener, and the one the ingress's nginx.conf listens on too.
 _SMTP_PORT = 2525
 # Stalwart's HTTP listener: JMAP and the management API.
-HTTP = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+HTTP = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 _IMAP = ServiceRef(name=HTTP.name, port=Port(name="imap", number=1143), pods=HTTP.pods)
 SMTP = ServiceRef(name="smtp", port=Port(name="smtp", number=_SMTP_PORT), pods=HTTP.pods)
 _CONFIG_DIR = "/etc/stalwart"  # where CONFIG_MAP is mounted

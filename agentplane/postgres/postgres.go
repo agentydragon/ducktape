@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 )
 
@@ -86,6 +87,16 @@ func NamedTransaction(ctx context.Context, db *sql.DB, options sql.TxOptions, op
 			"succeeded", err == nil,
 		)
 	}
+	if err != nil && ctx.Err() != nil {
+		// PostgreSQL reports a canceled query as SQLSTATE 57014, which alone does
+		// not say whether the caller's deadline expired or which backend to find
+		// in lock-wait logs. Preserve both the driver and context errors.
+		if pid == 0 {
+			return fmt.Errorf("PostgreSQL transaction %s before backend identification: %w; %w", operation, ctx.Err(), err)
+		}
+		return fmt.Errorf("PostgreSQL transaction %s (backend PID %d, started %s, elapsed %s): %w; %w",
+			operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
+	}
 	return err
 }
 
@@ -109,4 +120,45 @@ func Notify(ctx context.Context, tx interface {
 ) error {
 	_, err := tx.ExecContext(ctx, "SELECT pg_notify($1, $2)", channel, payload)
 	return err
+}
+
+type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// QueryColumn scans one value per row in query order. Empty results return a nil slice.
+func QueryColumn[T any](ctx context.Context, db querier, query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var values []T
+	for rows.Next() {
+		var value T
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
+}
+
+// QueryVersions reads a UUID and its current version for each row in a watch query.
+func QueryVersions(ctx context.Context, db querier, query string, args ...any) (map[uuid.UUID]int64, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	versions := map[uuid.UUID]int64{}
+	for rows.Next() {
+		var id uuid.UUID
+		var version int64
+		if err := rows.Scan(&id, &version); err != nil {
+			return nil, err
+		}
+		versions[id] = version
+	}
+	return versions, rows.Err()
 }

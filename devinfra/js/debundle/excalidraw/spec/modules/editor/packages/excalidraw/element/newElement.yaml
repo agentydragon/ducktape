@@ -1,90 +1,6 @@
 # Original home: packages/excalidraw/element/newElement.ts
 source_matches:
   - match: |
-      var selected = AST_CONTAINS_STRING("New element size or position is too large");
-    bindings:
-      - local: selected
-        name: _newElementBase
-  - match: |
-      var selected = (element) => _newElementBase(element.type, element);
-    bindings:
-      - local: selected
-        name: newElement
-  - match: |
-      var selected = (opts) => {
-        let fontFamily = opts.fontFamily || EXPR,
-          fontSize = opts.fontSize || EXPR,
-          lineHeight = opts.lineHeight || EXPR,
-          text = EXPR(opts.text),
-          metrics = EXPR(
-            text,
-            EXPR({ fontFamily: fontFamily, fontSize: fontSize }),
-            lineHeight,
-          ),
-          textAlign = opts.textAlign || EXPR,
-          verticalAlign = opts.verticalAlign || EXPR,
-          offsets = EXPR(
-            { textAlign: textAlign, verticalAlign: verticalAlign },
-            metrics,
-          ),
-          textElementProps = {
-            ..._newElementBase("text", opts),
-            text: text,
-            fontSize: fontSize,
-            fontFamily: fontFamily,
-            textAlign: textAlign,
-            verticalAlign: verticalAlign,
-            x: opts.x - offsets.x,
-            y: opts.y - offsets.y,
-            width: metrics.width,
-            height: metrics.height,
-            containerId: opts.containerId || null,
-            originalText: opts.originalText ?? text,
-            autoResize: opts.autoResize ?? !0,
-            lineHeight: lineHeight,
-          };
-        return EXPR(textElementProps, {});
-      };
-    bindings:
-      - local: selected
-        name: newTextElement
-  - match: |
-      var selected = (opts) => _newElementBase("embeddable", opts);
-    bindings:
-      - local: selected
-        name: newEmbeddableElement
-  - match: |
-      var selected = (opts) => ({ ..._newElementBase("iframe", opts) });
-    bindings:
-      - local: selected
-        name: newIframeElement
-  - match: |
-      var selected = (opts) =>
-        EXPR(
-          {
-            ..._newElementBase("frame", opts),
-            type: "frame",
-            name: opts?.name || null,
-          },
-          {},
-        );
-    bindings:
-      - local: selected
-        name: newFrameElement
-  - match: |
-      var selected = (opts) =>
-        EXPR(
-          {
-            ..._newElementBase("magicframe", opts),
-            type: "magicframe",
-            name: opts?.name || null,
-          },
-          {},
-        );
-    bindings:
-      - local: selected
-        name: newMagicFrameElement
-  - match: |
       var selected = (element, metrics) => ({
         x: element.textAlign === "center" ? metrics.width / 2
           : element.textAlign === "right" ? metrics.width : 0,
@@ -93,170 +9,97 @@ source_matches:
     bindings:
       - local: selected
         name: getTextElementPositionOffsets
+
   - match: |
-      var selected = (opts) => ({
-        ..._newElementBase(opts.type, opts),
-        points: opts.points || [],
-        pressures: opts.pressures || [],
-        simulatePressure: opts.simulatePressure,
-        lastCommittedPoint: null
-      });
-    bindings:
-      - local: selected
-        name: newFreeDrawElement
+      var _deepCopyElement = (val, depth=0) => { STMT_LIST; };
+    bindings: [_deepCopyElement]
+
   - match: |
-      var selected = (opts) => ({
-        ..._newElementBase(opts.type, opts),
-        points: opts.points || [],
-        lastCommittedPoint: null,
-        startBinding: null,
-        endBinding: null,
-        startArrowhead: null,
-        endArrowhead: null
-      });
-    bindings:
-      - local: selected
-        name: newLinearElement
+      var __test__defineOrigId = (clonedObj,origId)=>{Object.defineProperty(clonedObj,ORIG_ID,{value:origId,writable:!1,enumerable:!1})};
+    bindings: [__test__defineOrigId]
+
   - match: |
-      var selected = (opts) => opts.elbowed ? {
-        ..._newElementBase(opts.type, opts),
-        points: opts.points || [],
-        lastCommittedPoint: null,
-        startBinding: null,
-        endBinding: null,
-        startArrowhead: opts.startArrowhead || null,
-        endArrowhead: opts.endArrowhead || null,
-        elbowed: !0,
-        fixedSegments: opts.fixedSegments || [],
-        startIsSpecial: !1,
-        endIsSpecial: !1
-      } : {
-        ..._newElementBase(opts.type, opts),
-        points: opts.points || [],
-        lastCommittedPoint: null,
-        startBinding: null,
-        endBinding: null,
-        startArrowhead: opts.startArrowhead || null,
-        endArrowhead: opts.endArrowhead || null,
-        elbowed: !1
-      };
-    bindings:
-      - local: selected
-        name: newArrowElement
+      var regenerateId = ()=>randomId();
+    bindings: [regenerateId]
+
   - match: |
-      var selected = (opts) => ({
-        ..._newElementBase("image", opts),
-        strokeColor: "transparent",
-        status: opts.status ?? "pending",
-        fileId: opts.fileId ?? null,
-        scale: opts.scale ?? [1, 1],
-        crop: opts.crop ?? null
-      });
-    bindings:
-      - local: selected
-        name: newImageElement
+      var duplicateElement = (editingGroupId, groupIdMapForOperation, element, overrides) => { let copy=deepCopyElement(element); STMT_LIST; };
+    bindings: [duplicateElement]
+
   - match: |
-      var selected = (value, depth = 0) => {
-        if (value == null || typeof value != "object") return value;
-        let objectType = Object.prototype.toString.call(value);
-        if (objectType === "[object Object]") {
+      var DECLARATORS_BEFORE = null,
+        regenerateId = ()=>randomId(),
+        duplicateElement = EXPR,
+        duplicateElements = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [duplicateElements]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _newElementBase = EXPR,
+        newElement = (opts) => _newElementBase(opts.type, opts),
+        newEmbeddableElement = (opts) => _newElementBase("embeddable", opts),
+        newIframeElement = (opts) => ({ ..._newElementBase("iframe", opts) }),
+        newFrameElement = (opts) =>
+          newElementWith({ ..._newElementBase("frame", opts), type: "frame", name: opts?.name || null }, {}),
+        newMagicFrameElement = (opts) =>
+          newElementWith(
+            { ..._newElementBase("magicframe", opts), type: "magicframe", name: opts?.name || null },
+            {},
+          ),
+        getTextElementPositionOffsets = EXPR,
+        newTextElement = (opts) => {
           STMT_LIST;
-        }
-        if (Array.isArray(value)) {
-          STMT_LIST;
-        }
-        return EXPR;
-      };
+        },
+        DECLARATORS_AFTER = null;
     bindings:
-      - local: selected
-        name: _deepCopyElement
+      [
+        _newElementBase,
+        newElement,
+        newEmbeddableElement,
+        newIframeElement,
+        newFrameElement,
+        newMagicFrameElement,
+        newTextElement,
+      ]
+
   - match: |
-      var selected = (element) => _deepCopyElement(element);
-    bindings:
-      - local: selected
-        name: deepCopyElement
+      var DECLARATORS_BEFORE = null,
+        newFreeDrawElement = (opts) => ({
+          ..._newElementBase(opts.type, opts),
+          points: opts.points || [],
+          pressures: opts.pressures || [],
+          simulatePressure: opts.simulatePressure,
+          lastCommittedPoint: null,
+        }),
+        newLinearElement = EXPR,
+        newArrowElement = EXPR,
+        newImageElement = AST_CONTAINS_STRING("pending"),
+        DECLARATORS_AFTER = null;
+    bindings: [newFreeDrawElement, newLinearElement, newArrowElement, newImageElement]
+
   - match: |
-      var selected = (clonedObj, origId) => {
-        Object.defineProperty(clonedObj, origIdSymbol, {
-          value: origId, writable: !1, enumerable: !1
-        });
-      };
-    bindings:
-      - local: selected
-        name: __test__defineOrigId
+      var DECLARATORS_BEFORE = null,
+        _deepCopyElement = AST_CONTAINS_STRING("[object "),
+        deepCopyElement = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [deepCopyElement]
+
   - match: |
-      var selected = () => EXPR();
-    bindings:
-      - local: selected
-        name: regenerateId
-  - match: |
-      var selected = (editingGroupId, groupIdMap, element, overrides) => {
-        let copy = deepCopyElement(element);
-        return EXPR() && __test__defineOrigId(copy, element.id),
-          copy.id = regenerateId(), copy.boundElements = null,
-          copy.updated = EXPR(), copy.seed = EXPR(),
-          copy.groupIds = EXPR(copy.groupIds, editingGroupId, (groupId) => (
-            groupIdMap.has(groupId) || groupIdMap.set(groupId, regenerateId()),
-            groupIdMap.get(groupId)
-          )), overrides && (copy = Object.assign(copy, overrides)), copy;
-      };
-    bindings:
-      - local: selected
-        name: duplicateElement
-  - match: |
-      var selected = (elements, options) => {
-        let copies = [], originalMap = EXPR(elements), newIds = new Map(),
-          maybeGetNewId = (id) => {
-            if (newIds.has(id)) return newIds.get(id);
-            if (originalMap.has(id)) {
-              let newId = regenerateId();
-              return newIds.set(id, newId), newId;
-            }
-            return null;
-          }, groupIds = new Map();
-        for (let element of elements) {
-          let copy = _deepCopyElement(element);
-          STMT_LIST;
-        }
-        return copies;
-      };
-    bindings:
-      - local: selected
-        name: duplicateElements
-  - match: |
-      var selected = (element, elementsMap, nextText) => {
-        let { width: width, height: height } = EXPR(nextText, EXPR(element), element.lineHeight);
-        element.autoResize || (width = element.width);
-        let { textAlign: textAlign, verticalAlign: verticalAlign } = element, x, y;
-        STMT_LIST;
-        return {
-          width: width,
-          height: height,
-          x: Number.isFinite(x) ? x : element.x,
-          y: Number.isFinite(y) ? y : element.y
-        };
-      };
-    bindings:
-      - local: selected
-        name: getAdjustedDimensions
-  - match: |
-      var selected = (sides, x, y, angle, deltaX1, deltaY1, deltaX2, deltaY2) => {
-        let cos = Math.cos(angle), sin = Math.sin(angle);
-        return sides.e && sides.w ? x += deltaX1 + deltaX2 : EXPR,
-          SEQ_EXPRS, [x, y];
-      };
-    bindings:
-      - local: selected
-        name: adjustXYWithRotation
-  - match: |
-      var selected = (textElement, container, elementsMap, text = textElement.text) => {
-        if (textElement.isDeleted) return;
-        (container || !textElement.autoResize) &&
-          (text = wrapText(text, EXPR(textElement),
-            container ? EXPR(container, textElement) : textElement.width));
-        let dimensions = getAdjustedDimensions(textElement, elementsMap, text);
-        return { text: text, ...dimensions };
-      };
-    bindings:
-      - local: selected
-        name: refreshTextDimensions
+      var DECLARATORS_BEFORE,
+        getAdjustedDimensions = (arg0, arg1, arg2) => { STMT_LIST; return ({ ANYTHING, x: EXPR, ANYTHING }); STMT_LIST; },
+        adjustXYWithRotation = (arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7) => { STMT_LIST; let DECLARATORS_BEFORE, value = EXPR.cos(ARGS), DECLARATORS_AFTER; STMT_LIST; },
+        refreshTextDimensions = (arg0, arg1, arg2, arg3 = EXPR) => { STMT_LIST; return ({ ANYTHING, text: EXPR, ANYTHING }); STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [adjustXYWithRotation]
+
+# Evaluate the random seed before the new-element helpers.
+imports:
+  - module: packages/excalidraw/random
+  - chunk: build_environment
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/fonts/fonts

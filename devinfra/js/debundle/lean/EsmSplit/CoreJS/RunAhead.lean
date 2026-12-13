@@ -1,8 +1,13 @@
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.PrefixProjection
+module
 
-/-! Which units the linked move check can use as a pivot. An adjacent exchange
-can use either unit as its pivot. -/
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.OrdinaryEnumMove
+public import EsmSplit.CoreJS.PrefixProjection
+
+@[expose] public section
+
+/-! Which units the linked move check can use as a pivot. A window can also be
+exchanged by checking each crossed unit as a pivot in the reverse direction. -/
 
 namespace CoreJS
 
@@ -34,7 +39,12 @@ into a pure one. A new arm in `checkMove` belongs here too. -/
 def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
   u.stmt.inert || (checkedLocal? promises u).isSome || (readingLocal? u).isSome ||
     match u.stmt with
-    | .decl _ _ e => PrefixProjection.rewritable e
+    | .decl .var self (.call (.func f) [.logical .or (.var name) fallback]) =>
+      let projected : LinkedUnit := (u.id, .decl .var self (.call (.func f) [.seq .undef fallback]), u.env)
+      self == name && ((checkedLocal? promises projected).isSome ||
+        (OrdinaryEnum.site? u).any fun ⟨site, _⟩ => (site.missingPromises promises).isEmpty)
+    | .decl _ _ e => PrefixProjection.rewritable e ||
+      (promises.contains .nativeArrayIteration && PrefixProjection.variableSpread e)
     | _ => false
 
 end LinkedBehavior

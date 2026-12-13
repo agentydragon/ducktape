@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -51,14 +53,14 @@ func TestSharedGitHubChangesWakeOnlyAffectedSessionWatches(t *testing.T) {
 	defer stopSettled()
 	for name, update := range map[string]func(){
 		"repository access": func() {
-			first.exec(t, `UPDATE github_repository_access SET checked_at=now() WHERE app_id=$1 AND installation_id=$2 AND repository_id=$3`, first.app, first.installation, first.repository)
+			postgres.Exec(t, first.db, `UPDATE github_repository_access SET checked_at=now() WHERE app_id=$1 AND installation_id=$2 AND repository_id=$3`, first.app, first.installation, first.repository)
 		},
 		"subject": func() {
-			first.exec(t, `UPDATE github_subject SET last_success_at=now() WHERE repository_id=$1 AND kind=$2 AND subject_key=$3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
+			postgres.Exec(t, first.db, `UPDATE github_subject SET last_success_at=now() WHERE repository_id=$1 AND kind=$2 AND subject_key=$3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 		},
 	} {
 		update()
-		first.exec(t, `SELECT pg_notify($1, '')`, barrier)
+		postgres.Exec(t, first.db, `SELECT pg_notify($1, '')`, barrier)
 		select {
 		case <-settled:
 		case <-time.After(awaitBound):

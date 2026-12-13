@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/testing/memoryrecords"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,7 +28,7 @@ func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, 
 
 // labelsOf reports the Sandbox labels the record carries.
 func labelsOf(record *workloadapi.WorkloadCredential) (name string, uid types.UID) {
-	return record.Labels[sandboxapi.SandboxLabel], types.UID(record.Labels[sandboxapi.SandboxUIDLabel])
+	return record.Labels[reference.SandboxLabel], types.UID(record.Labels[reference.SandboxUIDLabel])
 }
 
 func newRequester() Requester { return ForRecords(stored) }

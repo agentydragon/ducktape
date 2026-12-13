@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -77,7 +79,7 @@ func TestHeartbeatRenewsOnlyTheOwnersLeaseOfAnExecutionInFlight(t *testing.T) {
 	if !f.heartbeat(t, allowed.ID, claim.Lease) {
 		t.Fatal("the owner's heartbeat was refused")
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE request_id = $1 AND lease_expires_at > now()`, allowed.ID) != 1 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE request_id = $1 AND lease_expires_at > now()`, allowed.ID) != 1 {
 		t.Error("the lease was not renewed")
 	}
 	if expired := f.expire(t); len(expired) != 0 || f.get(t, allowed.ID).State != action_servicepb.ActionState_ACTION_STATE_RUNNING {
@@ -147,7 +149,7 @@ func TestFinishWithoutAResultOrAnErrorStoresNull(t *testing.T) {
 		ExecutionOutcome{State: ExecutionSucceeded, Result: json.RawMessage(`null`)}); err != nil {
 		t.Fatal(err)
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE state = 'succeeded' AND result IS NULL AND error IS NULL`) != 2 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE state = 'succeeded' AND result IS NULL AND error IS NULL`) != 2 {
 		t.Error("an absent result or error is not NULL")
 	}
 }
@@ -261,7 +263,7 @@ func TestTheSweepEndsALapsedLeaseAsUnknownAndNeverReplaysIt(t *testing.T) {
 				if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 					t.Fatal(err)
 				}
-				f.exec(t, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at - make_interval(secs => $1)`, test.heartbeat.Seconds())
+				postgres.Exec(t, f.db, `UPDATE action_executor_heartbeat SET heartbeat_at = heartbeat_at - make_interval(secs => $1)`, test.heartbeat.Seconds())
 			}
 
 			if expired := f.expire(t); !slices.Equal(expired, []uuid.UUID{allowed.ID}) {
@@ -314,11 +316,11 @@ func TestAnExecutorHeartbeatIsRecordedOnceAndRenewed(t *testing.T) {
 	if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE action_executor_heartbeat SET started_at = started_at - interval '1 hour', heartbeat_at = heartbeat_at - interval '1 hour'`)
+	postgres.Exec(t, f.db, `UPDATE action_executor_heartbeat SET started_at = started_at - interval '1 hour', heartbeat_at = heartbeat_at - interval '1 hour'`)
 	if err := f.RecordExecutorHeartbeat(t.Context(), testExecutor); err != nil {
 		t.Fatal(err)
 	}
-	if f.count(t, `SELECT count(*) FROM action_executor_heartbeat WHERE started_at < now() - interval '59 minutes' AND heartbeat_at > now() - interval '1 minute'`) != 1 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_executor_heartbeat WHERE started_at < now() - interval '59 minutes' AND heartbeat_at > now() - interval '1 minute'`) != 1 {
 		t.Error("the second heartbeat did not renew the first row alone")
 	}
 	if err := f.RecordExecutorHeartbeat(t.Context(), ""); !errors.Is(err, ErrInvalid) {
@@ -384,6 +386,44 @@ func TestASweepAndACompletionDoNotDeadlock(t *testing.T) {
 			got := f.get(t, allowed.ID)
 			if !slices.Equal(result.ids, wantSwept) || got.State != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || (got.Execution.ReconciledAt != nil) == finishFirst {
 				t.Errorf("sweep expired %v, request %s, reconciled %v", result.ids, got.State, got.Execution.ReconciledAt)
+			}
+		})
+	}
+}
+
+func TestActionPayloadRoundTripsWithoutReclaimingExecution(t *testing.T) {
+	f := newFixture(t)
+	for _, test := range []struct {
+		name string
+		wire string
+	}{
+		{"nul", `{ "output" : "before\u0000after", "count":9007199254740993 }`},
+		{"surrogate", `{ "output" : "before\ud800after", "count":9007199254740993 }`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := input(test.name)
+			body.Arguments = json.RawMessage(test.wire)
+			request := f.decide(t, f.submitInput(t, caller, body, Admission{RequestID: uuid.New()}), VerdictAllow)
+			claim := f.claim(t, request.ID)
+			if got := f.markRunning(t, request.ID); string(got.Arguments) != test.wire {
+				t.Fatalf("dispatch arguments = %q, want %q", got.Arguments, test.wire)
+			}
+			failure := &action_servicepb.ExecutionError{
+				Kind:    action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS,
+				Message: "before\x00after",
+			}
+			if err := f.FinishExecution(t.Context(), request.ID, claim.Lease, ExecutionOutcome{
+				State: ExecutionFailed, Result: body.Arguments, Error: failure,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := f.get(t, request.ID)
+			if string(got.Arguments) != test.wire || string(got.Execution.Result) != test.wire || !proto.Equal(got.Execution.Error, failure) {
+				t.Fatalf("arguments = %q, result = %q, error = %v", got.Arguments, got.Execution.Result, got.Execution.Error)
+			}
+			again, err := f.ClaimExecution(t.Context(), request.ID, testExecutor, leaseWindow, anywhere)
+			if err != nil || again != nil {
+				t.Fatalf("finished execution was claimed again: %v, %v", again, err)
 			}
 		})
 	}

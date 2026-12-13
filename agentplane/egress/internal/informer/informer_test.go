@@ -50,6 +50,8 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	allowed := func(substitution string) policy.Decision {
 		result := policy.Allowed{Binding: "test-grant", Policy: "test-egress", Rule: 0}
 		if substitution != "" {
+			result.Credential = "test-cred"
+			result.CredentialUID = credential.GetIdentity().GetUid()
 			result.Rewrites = substituted(substitution)
 		}
 		return result
@@ -119,7 +121,8 @@ func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	}
 	informer.putCredential(credential)
 	if got, want := decide(index, "test-cred"), (policy.Allowed{
-		Binding: "test-grant", Policy: "test-egress", Rewrites: substituted("test-value"),
+		Binding: "test-grant", Policy: "test-egress", Credential: "test-cred",
+		CredentialUID: credential.GetIdentity().GetUid(), Rewrites: substituted("test-value"),
 	}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("decision = %#v, want %#v", got, want)
 	}

@@ -1,0 +1,13 @@
+# Upstream: roughjs@4.6.4/bin/fillers/scan-line-hachure.js.
+source_matches:
+  - match: |
+      function polygonHachureLines(polygonList, o) {
+        STMT_LIST;
+        let angle = o.hachureAngle + 90,
+          gap = o.hachureGap;
+        STMT_LIST;
+        let skipOffset = 1;
+        STMT_LIST;
+        return (SEQ_EXPRS, hachureLines(polygonList, gap, angle, skipOffset || 1));
+      }
+    bindings: [polygonHachureLines]

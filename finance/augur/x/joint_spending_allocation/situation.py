@@ -14,7 +14,7 @@ from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
 from finance.augur.sim.fixed_point import currency_amount_to_quanta, quantity_scale_for_asset, quantity_to_quanta
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.jurisdictions import HYPOTHETICAL_FLAT_TAX, flat_income_tax
 from finance.augur.sim.market_path import MarketPath, Series
@@ -81,7 +81,7 @@ def compose(situation: Situation, rollout_id: int) -> World:
     )
     for name in (RETIREE, COUNTERPARTY, TAX_AUTHORITY):
         world.declare_account(
-            account=AccountRef(agent_id=name, account_id=AccountId("checking")),
+            account=AccountRef(agent_id=name, account_id=CHECKING),
             opening_balance=int(currency_amount_to_quanta(Decimal(10_000 if name == RETIREE else 0), quantum=QUANTUM)),
         )
     if situation.taxable:
@@ -99,13 +99,11 @@ def compose(situation: Situation, rollout_id: int) -> World:
         )
     for symbol in SECURITIES:
         scale = quantity_scale_for_asset(SecurityKey(symbol=symbol))
-        world.declare_pool(
-            agent_id=RETIREE, account_id=AccountId("checking"), asset_id=AssetId(symbol), quantity_scale=scale
-        )
+        world.declare_pool(agent_id=RETIREE, account_id=CHECKING, asset_id=AssetId(symbol), quantity_scale=scale)
         world.hold_lot(
             lot_id=LotId(f"test-opening-{symbol}"),
             agent_id=RETIREE,
-            account_id=AccountId("checking"),
+            account_id=CHECKING,
             asset_id=AssetId(symbol),
             purchase_month=-24,
             quantity_scale=scale,
@@ -118,8 +116,8 @@ def compose(situation: Situation, rollout_id: int) -> World:
                 schedule=Once(month=month),
                 obligation_id="test-committed-bill",
                 obligation_type=ObligationType.OUTSIDE_RENT,
-                from_account=AccountRef(agent_id=RETIREE, account_id=AccountId("checking")),
-                to_account=AccountRef(agent_id=COUNTERPARTY, account_id=AccountId("checking")),
+                from_account=AccountRef(agent_id=RETIREE, account_id=CHECKING),
+                to_account=AccountRef(agent_id=COUNTERPARTY, account_id=CHECKING),
                 amount_due=situation.annual_bill,
                 property_id=None,
                 deduction_category=None,

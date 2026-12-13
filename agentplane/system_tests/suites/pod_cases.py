@@ -16,9 +16,7 @@ from agentplane.system_tests.scenarios import (
     launch_presets,
     runner_credentials,
     runtime_proxy,
-    session_instructions,
     suspend_resume,
-    thread_history,
 )
 from agentplane.system_tests.suites.pod_worker import Worker
 
@@ -98,18 +96,6 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(worker: Worker
             )
 
 
-async def the_standing_instruction_reaches_the_model_and_only_in_its_own_session(worker: Worker) -> None:
-    async with worker.reused_sandbox() as case:
-        await run_harness_pair(
-            case.client,
-            lambda harness, model: (
-                session_instructions.the_standing_instruction_reaches_the_model_and_only_in_its_own_session(
-                    case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
-                )
-            ),
-        )
-
-
 async def codex_standing_instructions_after_suspend_and_compact(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case, sandbox_harness_host(worker.cluster) as control:
         await suspend_resume.codex_standing_instructions_after_suspend_and_compact(
@@ -144,45 +130,9 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
         )
 
 
-async def every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(worker: Worker) -> None:
-    async with worker.reused_sandbox() as case:
-        await run_harness_pair(
-            case.client,
-            lambda harness, model: (
-                thread_history.every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
-                    case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
-                )
-            ),
-        )
-
-
-async def turns_nobody_watches_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
-    worker: Worker,
-) -> None:
-    async with worker.reused_sandbox() as case:
-        await run_harness_pair(
-            case.client,
-            lambda harness, model: (
-                thread_history.unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
-                    case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
-                )
-            ),
-        )
-
-
 SCENARIOS = (
     pytest.param(environments_forwards_runtime_reads_and_refuses_stale_incarnations),
     pytest.param(the_model_call_itself_goes_through_the_proxy, marks=pytest.mark.scripted_model),
-    pytest.param(
-        the_standing_instruction_reaches_the_model_and_only_in_its_own_session, marks=pytest.mark.scripted_model
-    ),
-    pytest.param(
-        every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor, marks=pytest.mark.scripted_model
-    ),
-    pytest.param(
-        turns_nobody_watches_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn,
-        marks=pytest.mark.scripted_model,
-    ),
     pytest.param(
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],

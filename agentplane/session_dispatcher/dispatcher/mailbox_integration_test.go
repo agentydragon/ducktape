@@ -233,9 +233,9 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-dispatcher-mailbox-send"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
-	sender := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
+	policy := policyservicetesting.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
+	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
@@ -261,11 +261,16 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	// The Session's own Identity needs no grant, and its sender comes from its credential.
 	own, err := send(owner.URI, "own")
 	if err != nil || own.GetEntry().GetMessage().GetSender().GetUid() != ownerIdentity.GetUid() ||
-		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name {
+		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name || own.GetEntry().GetMessage().GetSenderSandboxUid() != string(owner.Sandbox.UID) {
 		t.Fatalf("own Identity's message: %v %v", own, err)
 	}
 	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another Identity without a grant: %v", err)
+	}
+	if _, err := dial(owner.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
+		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderSandboxUid: string(sender.Sandbox.UID)},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("a spoofed sender Sandbox UID: %v", err)
 	}
 	// A named sender is refused: the credential is the only sender.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
@@ -294,10 +299,10 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		t.Fatalf("grant check with unavailable policy: %v", err)
 	}
 	policyError = nil
-	// A Session that does not exist looks the same as one the sender may not reach.
+	// A missing Session is a recipient resolution failure, not a missing command.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
 		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
-	}); status.Code(err) != codes.NotFound {
+	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox" {
 		t.Fatalf("missing Session: %v", err)
 	}
 }

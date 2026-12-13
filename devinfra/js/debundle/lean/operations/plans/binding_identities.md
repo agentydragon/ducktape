@@ -1,6 +1,6 @@
 # Binding renames: remaining work
 
-Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`. Statements: [`PresentationDesign.lean`](../../x/corejs_research/CoreJSResearch/PresentationDesign.lean).
+Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`.
 
 Current behavior: [README](../README.md#renaming-bindings), [`Rename.lean`](../Operations/Rename.lean). Below: what it still refuses.
 
@@ -59,7 +59,9 @@ Before adding a local rename operation, land these proof and emitter contracts:
    destructuring, block and catch bindings, and class self-bindings. Reparse
    the output and verify every reference resolves to its original binding
    identity. Reject a requested name if it captures another binding or a
-   global at any edited reference site.
+   global at any edited reference site. Staged readback already compares the
+   partition of nested identifier sites into bindings, allowing binder ID
+   renumbering after a split.
 3. Preserve exposed observations explicitly. In particular, track
    the inferred `.name` of anonymous definitions named by the binding,
    and render caught TDZ diagnostics from binding identity. Preserve callable
@@ -81,5 +83,5 @@ proof that the output preserves those observations.
 
 ## Risks
 
-- Identifier rewriting inside copied callable text reparses the original source (`renamedIdentifiers`, `translation/print.mjs`). A wrong range is refused by the reparse check, not published.
+- Lean uses resolved identifier spans to rename bindings in copied callable text (`OutputCheck.Original.renderSlice`). The output checker compares the reread callable text with the planned edits before publication.
 - An opaque unit's text changes while the world's code identity does not. The delegation premise (README § opaque units) covers the renamed text only because the binding's spelling is not exposed. The model passes cells by position.

@@ -17,7 +17,7 @@ from starlette.routing import Mount
 from mcp_infra.authentik_auth.config import AuthentikAuthConfig
 from mcp_infra.authentik_auth.provider import build_authentik_auth
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import build_mock_oidc_app
 
 _CLIENT_CALLBACK = "http://127.0.0.1:19876/callback"
 _SCOPES = "openid email profile offline_access"
@@ -92,11 +92,10 @@ async def _complete_authorization(
 
 async def test_build_authentik_auth_requires_consent_for_every_authorization() -> None:
     """The same browser and DCR client must not silently reuse an earlier approval."""
-    private_key, public_key = generate_rsa_keypair()
     with bind_http_server() as oidc_endpoint, bind_http_server() as mcp_endpoint:
         oidc_url = oidc_endpoint.origin
         mcp_url = f"{mcp_endpoint.origin}/mcp"
-        idp = build_mock_oidc_app(issuer_url=oidc_url, private_key=private_key, public_key=public_key)
+        idp = build_mock_oidc_app(issuer_url=oidc_url)
 
         async with oidc_endpoint.serve(idp):
             auth = build_authentik_auth(

@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        loadLocale = EXPR,
+        completionThreshold = 85,
+        defaultLang = { code: "en", label: "English" },
+        DECLARATORS_AFTER = null;
+    bindings: [loadLocale]

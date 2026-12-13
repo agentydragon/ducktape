@@ -48,12 +48,16 @@ EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001"
 EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002"
 
 COMPACT_SCOPED_READS = {
+    "environments.list": ("Up to 12 environments",),
+    "environments.get": ("review-box", "agentplane", "UID environment-1"),
     "tana.read_node": ("Plan review", "Include descendants"),
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),
     "tana.list_tags": ("Product workspace and linked workspaces",),
-    "sessions.get": (EXAMPLE_SESSION,),
-    "sessions.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
+    "sessions.get_session": (EXAMPLE_SESSION,),
+    "sessions.list_sessions": ("Up to 20 Sessions",),
+    "history.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
+    "history.wait_for_turn": (EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"),
     "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),
     "orchestration_v1.list_sessions": ("Sandbox review-box",),
     "orchestration_v1.read_turns": ("Sandbox review-box", EXAMPLE_SESSION, "Up to 5 recent turns"),
@@ -80,7 +84,11 @@ async def _expect_live_preview(surface: Locator, example: ActionExample) -> None
     if example.live_preview is None:
         return
     _, payload, label = example.live_preview
-    if "workspace" in payload and "nodes" not in payload:
+    if "shellText" in payload:
+        # The service lays the recorded command out; label is one line of that layout, and the
+        # command block is CodeMirror, whose text is not reachable as an element of its own.
+        await expect(surface.locator(".cm-line").filter(has_text=label).first).to_be_visible()
+    elif "workspace" in payload and "nodes" not in payload:
         await expect(surface.get_by_text(label).first).to_be_visible()
     else:
         link = surface.get_by_role("link", name=label, exact=True).first
@@ -108,13 +116,26 @@ class ActionPresentationCases:
 
         page = view.page
         registered = await page.evaluate("window.agentplaneVisual.actionRendererKeys()")
-        keys = [item.key for item in self.examples]
+        family = {
+            "gmail": "gmail",
+            "grocy_sf": "grocy",
+            "github": "github",
+            "tana": "tana",
+            "google_calendar": "google_calendar",
+        }.get(example.group)
+        keys = [f"contract:{family}.{item.name}" if family else item.key for item in self.examples]
         assert len(keys) == len(set(keys)), "Duplicate Action visual example"
         assert set(keys) == set(registered), "Every registered Action renderer needs a named visual example"
 
         summaries: dict[str, object] | None = (
             {example.live_preview[0]: example.live_preview[1]} if example.live_preview else None
         )
+        shell_contract = {"ssh.exec": "shell.ssh_exec", "kubernetes_admin.pods_exec": "shell.pods_exec"}.get(
+            example.key, ""
+        )
+        if shell_contract and example.live_preview:
+            route, payload, _ = example.live_preview
+            summaries = {route: {"preview": payload}}
         if example.group == "grocy_sf" and summaries is None:
             summaries = {"grocy-reference-summaries": {"references": []}}
         if example.key == "github.push_files":
@@ -125,7 +146,7 @@ class ActionPresentationCases:
                 "gmail-resource-summaries": {"labels": [{"id": GMAIL_LABEL["id"], "title": GMAIL_LABEL["name"]}]}
             }
         # Native results are stored directly. MCP results use the actual wire envelope.
-        mcp = example.group not in {"environments", "orchestration_v1", "sandbox", "sessions"}
+        mcp = example.group not in {"environments", "history", "orchestration_v1", "sandbox", "sessions"}
         result = (
             example.result
             if not mcp
@@ -148,8 +169,13 @@ class ActionPresentationCases:
                 "isError": False,
             }
         )
-        await app.show_action_receipt(example.group, example.name, example.arguments, result)
-        await app.show_action_preview(example.group, example.name, example.arguments, summaries)
+        contract = f"{family}.{example.name}" if family else shell_contract
+        await app.show_action_receipt(
+            example.group, example.name, example.arguments, result, presentation_contract=contract
+        )
+        await app.show_action_preview(
+            example.group, example.name, example.arguments, summaries, presentation_contract=contract
+        )
         # The shell uses a 240px desktop sidebar and a full-width phone drawer. The queue
         # leaves 8px per side, and routed cards have two 16px content gutters.
         sidebar_width = (viewport.width if viewport == MOBILE else 240) - 16
@@ -240,6 +266,16 @@ class ActionPresentationCases:
         read_limit = TANA_READ_LIMITS.get(example.key)
         if read_limit is not None:
             await expect(sidebar).not_to_contain_text(read_limit)
+        if shell_contract and example.live_preview:
+            await expect(sidebar).to_contain_text("Formatted preview")
+            _, payload, _ = example.live_preview
+            program = payload.get("program")
+            if isinstance(program, str):
+                await expect(sidebar.get_by_text(program, exact=True)).to_be_visible()
+            lines = payload["shellText"]
+            assert isinstance(lines, str)
+            first_lines = "\n".join(lines.splitlines()[:3])
+            await expect(sidebar.locator(".agentplane-actions-sidebar-summary code").last).to_have_text(first_lines)
         await capture("sidebar-collapsed", sidebar)
         disclosure = sidebar.get_by_role("button", name="Expand ", exact=False)
         if example.compact_card_expands:
@@ -317,6 +353,19 @@ class ActionPresentationCases:
         await expect(pending.get_by_role("button", name="Approve", exact=True)).to_be_visible()
         await expect(pending).to_contain_text("Check the exact call before approving.")
         await _expect_live_preview(pending, example)
+        if example.key == "sessions.change_model":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(f"Use {example.arguments['model']} for future turns")
+        elif example.key == "sessions.change_reasoning_effort":
+            await expect(pending).to_contain_text("review-box in agentplane")
+            await expect(pending).to_contain_text(f"Sandbox UID {EXAMPLE_ENVIRONMENT['uid']}")
+            await expect(pending).to_contain_text(
+                f"Set reasoning effort to {example.arguments['effort']} for future turns"
+            )
+        if example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_link = pending.get_by_role("link", name="Open Session", exact=True)
+            await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         await expect(pending.get_by_text("Details shown as recorded data", exact=True)).to_have_count(0)
         if example.key == "gmail.threads_modify_labels":
             subject_link = pending.get_by_role("link", name="Deployment review", exact=True)
@@ -392,6 +441,14 @@ class ActionPresentationCases:
         if example.key == "home_assistant.ha_get_entity":
             await expect(receipt.get_by_role("link", name="Greenhouse fan", exact=True)).to_be_visible()
             await expect(receipt.get_by_text("fan.greenhouse", exact=True)).to_have_count(0)
+        if example.key == "sessions.list_sessions":
+            session_link = receipt.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
+            await expect(session_link).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
+        elif example.key in {"sessions.change_model", "sessions.change_reasoning_effort"}:
+            session_links = receipt.get_by_role("link", name="Open Session", exact=True)
+            await expect(session_links).to_have_count(2)
+            for index in range(2):
+                await expect(session_links.nth(index)).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
         if example.group not in {"google_calendar", "grocy_sf"}:
             await _expect_live_preview(receipt, example)
         if example.key == "google_calendar.list_events":

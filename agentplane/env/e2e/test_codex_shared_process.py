@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,10 +13,9 @@ import pytest_bazel
 
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
-from agentplane.env.e2e.testing.gateway import Gateway, serve_gateway
+from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, ShellCall, Text
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -27,18 +27,13 @@ SESSION_IDS = ("shared-first", "shared-second")
 
 
 @pytest.fixture
-async def runner_gateway(sandbox: SandboxCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
-    """Reoccupy the released default-loopback port before the production Runtime starts.
-
-    A port picked by bind-then-close is free for another listener before the Runtime binds it (CI failed with
-    `address already in use`). A Gateway on `127.0.0.1` fails here; `serve_gateway` uses a Sandbox-derived address.
-    """
-    async with serve_gateway(sandbox, tmp_path) as gateway:
-        _, port = gateway.target.rsplit(":", 1)
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
-            occupied.bind(("127.0.0.1", int(port)))
-            occupied.listen()
-            yield gateway
+def runner_gateway(runner_gateway: Gateway) -> Iterator[Gateway]:
+    """Keep the Runtime's port busy on default loopback throughout startup and recovery."""
+    # A Runtime that goes back to 127.0.0.1 must collide. Let the OS pick the competing
+    # listener's port so the test itself can run when another service already owns 9090.
+    address, _ = runner_gateway.target.rsplit(":", 1)
+    with socket.create_server(("127.0.0.1", 0)) as occupied:
+        yield replace(runner_gateway, target=f"{address}:{occupied.getsockname()[1]}")
 
 
 async def _open(driver: RunnerDriver, spec: session_pb2.SessionSpec, workspace: Path) -> dict[str, SessionFollow]:
@@ -66,14 +61,6 @@ async def _requests_by_session(model: ScriptedModel, count: int) -> dict[str, Mo
         (session_id,) = [session_id for session_id in SESSION_IDS if session_id in "\n".join(request.user_texts)]
         requests[session_id] = request
     return requests
-
-
-async def _codex_process(driver: RunnerDriver) -> session_pb2.HarnessProcessStatus:
-    runner = await driver.gateway.control.runner()
-    status: session_pb2.EnvironmentRuntimeStatus = await runner.GetStatus(session_pb2.GetStatusRequest())
-    (process,) = status.processes
-    assert process.harness == session_pb2.HARNESS_CODEX
-    return process
 
 
 async def test_codex_sessions_share_one_app_server_and_keep_their_own_turns_and_tools(
@@ -107,7 +94,7 @@ async def test_codex_sessions_share_one_app_server_and_keep_their_own_turns_and_
         events.assert_contiguous(session.seen)
         events.assert_sourced(session.seen)
     (pid,) = started_pids
-    process = await _codex_process(driver)
+    process = await driver.codex_process()
     assert process.pid == pid
     assert set(process.assigned_session_ids) == {session.attached.session_id for session in sessions.values()}
 
@@ -145,7 +132,7 @@ async def test_a_shared_app_server_crash_loses_every_hosted_turn_and_each_sessio
         await model.hold(request)
     for session in sessions.values():
         await session.until(events.is_kind("harness_user_message_confirmed"))
-    crashed = await _codex_process(driver)
+    crashed = await driver.codex_process()
 
     control = await driver.gateway.control.runner()
     await kill_harness(
@@ -167,7 +154,7 @@ async def test_a_shared_app_server_crash_loses_every_hosted_turn_and_each_sessio
         started = events.of_kind(session.seen, "harness_started")
         assert len(started) == 2
         assert started[-1].event.harness_started.resumed
-    resumed = await _codex_process(driver)
+    resumed = await driver.codex_process()
     assert resumed.process_id != crashed.process_id
     assert set(resumed.assigned_session_ids) == {session.attached.session_id for session in sessions.values()}
 

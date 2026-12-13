@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -70,7 +71,7 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
 	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
-	f.policy = policyservicetesting.New(t, apiClient, f.namespace, peertls.SandboxControllerURI)
+	f.policy = policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
 	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }
@@ -128,7 +129,7 @@ func (f fixture) target(name string, uid types.UID) *sandboxreader.Identity {
 
 func sandboxControllerReference(name string, uid types.UID, controller *bool) metav1.OwnerReference {
 	return metav1.OwnerReference{
-		APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind,
+		APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind,
 		Name: name, UID: uid, Controller: controller,
 	}
 }
@@ -163,7 +164,7 @@ func TestExecutionAccountRequiresTheExactLiveControllerOwnedAccount(t *testing.T
 			return sandboxControllerReference("sandbox-a", uid, nil)
 		}},
 		{"wrong API version", func(uid types.UID) metav1.OwnerReference {
-			return metav1.OwnerReference{APIVersion: "other/v1", Kind: sandboxapi.SandboxKind, Name: "sandbox-a", UID: uid, Controller: &controlled}
+			return metav1.OwnerReference{APIVersion: "other/v1", Kind: reference.SandboxKind, Name: "sandbox-a", UID: uid, Controller: &controlled}
 		}},
 		{"wrong kind", func(uid types.UID) metav1.OwnerReference {
 			return metav1.OwnerReference{APIVersion: sandboxapi.GroupVersion.String(), Kind: "Other", Name: "sandbox-a", UID: uid, Controller: &controlled}
@@ -371,6 +372,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
+	named.Spec.Identity.UID = identity.UID
 	for _, sandbox := range []*sandboxapi.Sandbox{named, dangling} {
 		recordstoretesting.Record(f.t, f.db, sandbox)
 	}

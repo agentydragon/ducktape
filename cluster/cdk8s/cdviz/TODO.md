@@ -2,6 +2,20 @@
 
 Broader dashboard requirements: [#14122](https://github.com/agentydragon/ducktape/issues/14122). Remove entries when done.
 
+## Check live feedback query latency
+
+On 2026-12-12 a temporary [feedback dashboard](commit_feedback.py) hit the verifier's 45-second read timeout on
+`/api/ds/query` at the default 24-hour range. [The table layout change](https://github.com/agentydragon/ducktape/pull/24086)
+left all seven query targets unchanged. At one hour all seven direct datasource checks passed, but two browser
+datasource requests remained pending after 45 seconds. The [isolated browser test](test_ingestion_visual.py)
+exercises a small event history and cannot establish query cost at production volume.
+
+With permission for the [Grafana verifier](../../../grafana/skill/SKILL.md), compare `--live-uid ci-commit-feedback`
+at `--from now-24h` and `--from now-1h`. Identify which requests are slow and where they spend time. Each query uses
+`ci_feedback`, which reads a day before the selected window to reconstruct head transitions. Check whether repeated
+replay dominates before changing the query or sharing results. Preserve supersession, both arrival clocks and
+historical policy changes. Verify every panel returns and renders at the default range under the existing timeouts.
+
 ## Evaluate trimming stored webhook payloads
 
 The webhook transformer currently copies the entire GitHub body into `customData.github`. On 2026-12-04, workflow and

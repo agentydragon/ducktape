@@ -1,0 +1,25 @@
+# Upstream owner: packages/excalidraw/components/Stats/Dimension.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STEP_SIZE = 10,
+        _shouldKeepAspectRatio = (element) => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STEP_SIZE
+        name: STEP_SIZE
+
+  - match: |
+      var _shouldKeepAspectRatio = element=>element.type==="image";
+    bindings:
+      - local: _shouldKeepAspectRatio
+        name: _shouldKeepAspectRatio
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        _shouldKeepAspectRatio = element=>element.type==="image",
+        handleDimensionChange = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: handleDimensionChange
+        name: handleDimensionChange

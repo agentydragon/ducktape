@@ -121,6 +121,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"environment_service.resolve_workloads_via_policy_service", "environment_service.runtime_proxy.audience"},
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)

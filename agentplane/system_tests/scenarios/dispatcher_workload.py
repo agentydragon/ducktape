@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 from uuid import uuid4
 
 from google.protobuf import json_format
@@ -12,7 +11,7 @@ from more_itertools import one
 from agentplane.app.testing.client import Client
 from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.system_tests.driver.action_cli import CLI
+from agentplane.system_tests.driver.action_cli import json_command
 from agentplane.system_tests.driver.agent import WORKING_DIRECTORY, Agent
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
@@ -49,26 +48,22 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
         view.target.name, view.target.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY
     )
     identity = await sandbox_identity(cluster, view)
-    create = shlex.join(
-        [
-            CLI,
-            "--json",
-            "session-dispatcher",
-            "create",
-            session_id,
-            "--sandbox",
-            view.target.name,
-            "--sandbox-uid",
-            view.target.uid,
-            "--identity",
-            identity.name,
-            "--identity-uid",
-            identity.uid,
-            "--spec",
-            json_format.MessageToJson(spec),
-        ]
+    create = json_command(
+        "session-dispatcher",
+        "create",
+        session_id,
+        "--sandbox",
+        view.target.name,
+        "--sandbox-uid",
+        view.target.uid,
+        "--identity",
+        identity.name,
+        "--identity-uid",
+        identity.uid,
+        "--spec",
+        json_format.MessageToJson(spec),
     )
-    list_sessions = shlex.join([CLI, "--json", "session-dispatcher", "list"])
+    list_sessions = json_command("session-dispatcher", "list")
     command = "\n".join(
         (
             "set -eu",
@@ -85,7 +80,7 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
     refused_create = json.loads(outputs[0])
     listed = json.loads(outputs[1])
     assert refused_create["error"]["code"] == "PERMISSION_DENIED", refused_create
-    assert refused_create["error"]["source"] == "service", refused_create
+    assert refused_create["error"]["source"] == "grpc", refused_create
 
     rows = listed["sessions"]
     assert not any(row["sessionId"] == session_id for row in rows), listed

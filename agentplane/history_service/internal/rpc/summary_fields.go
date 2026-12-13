@@ -21,7 +21,7 @@ func newSummaryFields(requested *fieldmaskpb.FieldMask) (summaryFields, error) {
 	if len(requested.GetPaths()) == 0 {
 		return summaryFields{}, status.Error(codes.InvalidArgument, "selected summaries need a field_mask naming the SessionSummary fields to watch")
 	}
-	mask := proto.Clone(requested).(*fieldmaskpb.FieldMask)
+	mask := proto.CloneOf(requested)
 	if !mask.IsValid(&historypb.SessionSummary{}) {
 		return summaryFields{}, status.Errorf(codes.InvalidArgument, "field_mask %q is not a set of SessionSummary field paths", mask.GetPaths())
 	}
@@ -37,4 +37,29 @@ func newSummaryFields(requested *fieldmaskpb.FieldMask) (summaryFields, error) {
 func (f summaryFields) apply(row *historypb.SessionSummary) *historypb.SessionSummary {
 	f.mask.Filter(row)
 	return row
+}
+
+// summaryDelta compares already filtered rows in descriptor order. The frame
+// shares immutable values with the next snapshot. A cleared field has a name
+// in ChangedFields but no value in Summary.
+func summaryDelta(before, after *historypb.SessionSummary) *historypb.SessionSummaryUpdate {
+	left, right := before.ProtoReflect(), after.ProtoReflect()
+	update := &historypb.SessionSummaryUpdate{Summary: &historypb.SessionSummary{SessionId: after.GetSessionId()}}
+	fields := right.Descriptor().Fields()
+	for i := 0; i < fields.Len(); i++ {
+		field := fields.Get(i)
+		if field.Name() == "session_id" {
+			continue
+		}
+		// An optional scalar can be present with its default value.
+		present := right.Has(field)
+		if left.Has(field) == present && (!present || left.Get(field).Equal(right.Get(field))) {
+			continue
+		}
+		update.ChangedFields = append(update.ChangedFields, string(field.Name()))
+		if present {
+			update.Summary.ProtoReflect().Set(field, right.Get(field))
+		}
+	}
+	return update
 }

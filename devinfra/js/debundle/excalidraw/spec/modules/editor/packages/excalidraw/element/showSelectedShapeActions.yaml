@@ -1,0 +1,6 @@
+# Upstream owner: packages/excalidraw/element/showSelectedShapeActions.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var showSelectedShapeActions = (appState, elements) => !!(!appState.viewModeEnabled && appState.openDialog?.name !== "elementLinkSelector" && EXPR);
+    bindings:
+      - showSelectedShapeActions

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
@@ -31,7 +33,7 @@ const (
 	tunnelHandleKey = "tunnel_handle"
 
 	proxyAuthorizationHeader = "Proxy-Authorization"
-	egressReasonHeader       = "X-Agentplane-Egress"
+	egressReasonHeader       = diagnostics.Header
 )
 
 // Options are the Agentplane authorities the adapter delegates to. Ready can add a component-local
@@ -417,7 +419,7 @@ func reject(statusCode int, reason decision.Reason) *transformv1.TransformReques
 			StatusCode: int32(statusCode),
 			Headers: map[string]*transformv1.HeaderValues{
 				"Content-Type":     {Values: []string{"text/plain; charset=utf-8"}},
-				egressReasonHeader: {Values: []string{"denied; reason=" + string(reason)}},
+				egressReasonHeader: {Values: []string{diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Egress, Reason: string(reason)})}},
 			},
 			Body: body,
 		},

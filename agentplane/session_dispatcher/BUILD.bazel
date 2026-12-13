@@ -1,16 +1,9 @@
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load(
-    "//agentplane/env/e2e/testing:exec_properties.bzl",
-    "NATIVE_RUNNER_DOCKER_ENV",
-    "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES",
-)
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
-
-# This target intentionally loads neutral pytest plugins instead of the App-backed package conftest.
-# gazelle:exclude test_gateway_continuity.py
 
 pkg_tar(
     name = "binary_layer",
@@ -58,70 +51,49 @@ py_library(
 )
 
 py_library(
-    name = "conftest",
+    name = "runner_client_fixtures",
     testonly = True,
-    srcs = ["conftest.py"],
+    srcs = ["runner_client_fixtures.py"],
     deps = [
-        "//agentplane/app/testing:gateway_fixtures",
-        "//agentplane/app/testing:runtime_fixtures",
-        "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:runtime_fixtures",
+        "//agentplane/testing:sandbox_fixtures",
         "//testing:postgres_fixtures",
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_client",
     size = "medium",
     srcs = ["test_client.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: runner config selects the pinned native harness
-        "@claude_code_cli_linux_x64//:claude",  # keep: runner config selects the pinned native harness
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":client",
-        ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:runner_client_fixtures",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_grpc_native",
     size = "large",
     srcs = ["test_grpc_native.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: both pinned native harnesses
-        "@claude_code_cli_linux_x64//:claude",  # keep: both pinned native harnesses
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: pinned native harness platforms
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         ":client",
-        ":conftest",
         "//:conftest",
+        "//agentplane:subjects",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
@@ -139,10 +111,11 @@ py_test(
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/session_dispatcher:runner_client_fixtures",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:scripted_model",
         "//testing:postgres",
@@ -155,45 +128,33 @@ py_test(
     ],
 )
 
-# keep: excluded so the Backend continuity test can omit the App-backed package conftest.
-py_test(
+runtime_integration_test(
     name = "test_gateway_continuity",
     size = "large",
     srcs = ["test_gateway_continuity.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":client",
-        "//:conftest",  # keep: root pytest config without the package conftest
-        "//agentplane:subjects",
+        "//:conftest",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:fixtures",
-        "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/env/e2e/testing:runtime_with_history",
         "//agentplane/env/runtime/execution:executor_pb2",
         "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/env/runtime/execution/testing:process_output",
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:fixtures",
-        "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:runtime_fixtures",
         "//agentplane/testing:tls",
         "@pypi//grpcio",
         "@pypi//protobuf",
@@ -222,7 +183,6 @@ py_test(
     name = "test_settings",
     srcs = ["test_settings.py"],
     deps = [
-        ":conftest",
         ":settings",
         "//:conftest",
         "@pypi//pydantic",

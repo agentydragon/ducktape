@@ -164,7 +164,7 @@ export { box, command, later };
             ],
         )
         .with_unassigned_mode(unassigned_mode_inline())
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
         &["value/box", "value/later"],
         &[],
     );

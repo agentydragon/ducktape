@@ -1,9 +1,36 @@
 # Agentplane TODOs
 
+- [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
+      `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
+      Kubernetes declarations and PolicyService clients together, including unknown future variants.
+      Today the CRD validates the string while generated clients expose only `string`.
+
+- [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
+      fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
+      rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
+      plan used it but still filtered 281,822 rows, read 66,901 shared blocks, and took 1.08s with
+      no matches. On 2026-12-12 staging had both indexes ready and valid. A read-only
+      `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)` of the single-repository
+      `issue_comment:created` fanout shape used the 00035 event index: one index search
+      constrained by app, repository, installation, event and start position; 944 rows removed
+      by the residual filter, zero returned (limit 128), 189 shared hits and 811 reads for
+      execution, 12.871 ms execution and 8.888 ms planning. The probe used the oldest retained
+      Ducktape PR subscription's start cursor and subject, and the production subject and
+      already-delivered predicates. This is one parameter set on a later dataset, not a paired
+      benchmark. Measure a default multi-event subscription before pursuing a subject-driven query. The recent one-hour log sample still had over a thousand fanout statements above 1s.
+      `pg_stat_statements` since 2026-11-28 records 9.4M `githubIngressLock` acquisitions, with
+      90ms mean and 40s maximum; a 10s live sample saw up to seven waiters. This measures time to
+      acquire the lock, not exact hold duration. Decide whether commit-ordered `position` and global
+      serialization are required to preserve the subscription start boundary and fanout behavior;
+      accepting weaker or unordered delivery ordering remains open. Sampler plans now use the
+      active-process, live-cell and intent indexes; collect post-index stats before adding more.
+
 - [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
-      caller-authorized Dispatcher RPCs. Decide how callers observe applied, no-op, and failed
-      changes in History; preserve the existing orchestration operations until they are replaced
-      or explicitly retired ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
+      Dispatcher RPCs. Resolve which execution profiles these Actions may use and how each is
+      authorized, and how callers observe applied, no-op, and failed changes in History
+      ([Session tool surface convergence](plans/task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)).
+      Preserve the existing orchestration operations until the review explicitly replaces or retires
+      their distinct authority path ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Decide the CI credential boundary before granting agents write access to `gaffer-private`.
@@ -23,7 +50,7 @@
       in the shared prompt.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
-      whether existing [`sessions/read_turns`](action_service/session_delegation/README.md) and
+      whether existing [`history/read_turns`](action_service/session_delegation/README.md) and
       [raw History reads](history_service/README.md#read-and-follow-one-session) provide the needed
       fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
       paging and make missing, unavailable or incomplete evidence explicit rather than presenting a
@@ -57,3 +84,15 @@
       Consider exponential backoff with jitter; show in-flight request state such as the attempt, next retry,
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
+
+- [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
+      Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
+      launcher, backing filesystem, and storage pool readings separate.
+- [ ] Verify that [staging's enabled Mimir queries](environments/SPEC.md#sandbox-resource-readings)
+      return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
+- [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
+- [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
+      Check which series Mimir already retains before adding guest or launcher exports through Alloy.
+      The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
+      volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
+      and show the lowest headroom per bucket.

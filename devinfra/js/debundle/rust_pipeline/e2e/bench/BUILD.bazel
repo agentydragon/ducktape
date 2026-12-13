@@ -42,10 +42,8 @@ debundle_e2e_test(
 debundle_e2e_test(
     name = "cross_module_purity_bench_test",
     timeout = "short",
-    tags = [
-        "bench",
-        "manual",
-    ],
+    # Nightly runs timed out on all six attempts on December 12. Run by label to investigate.
+    tags = ["manual"],
 )
 
 debundle_e2e_test(

@@ -1,0 +1,19 @@
+main_chunk_id: main
+module_roots: { main: main, editor: editor }
+inputs:
+  root: devinfra/js/debundle/excalidraw/fixtures/chunk_imports/chunks
+  js_list_path: devinfra/js/debundle/excalidraw/fixtures/chunk_imports/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+  editor: { kind: inline_in_entry }
+  empty: { kind: inline_in_entry }
+import_order:
+  main: [local/value]
+  editor: [generated/startup/continuation]
+  empty: []
+chunk_imports:
+  main:
+    - { chunk: editor, module: generated/startup/Continuation }
+    - { chunk: editor }
+    - { module: local/Value }
+  empty: []

@@ -360,7 +360,7 @@ Add unsafe controls for lexical/parameter aliases, earlier escaped/exported
 callbacks, actual receiver writes and descriptor/prototype changes, getters,
 replaced methods, recursion and truncation; test fresh/saved analysis parity.
 Re-run the identical full-pipeline checkpoint. Do not broaden accepted shapes
-or claim Excalidraw savings from the small case alone. If the existing shared
+or claim corpus-wide savings from the small case alone. If the existing shared
 facts cannot establish confinement within this slice, document the precise
 missing relation and stop instead of turning it into a whole-engine rewrite.
 
@@ -611,10 +611,9 @@ actual consumers. Verify structural work against the proof and measure optimized
 runs with real profilers. Do not infer polynomiality from a few timeouts or
 claim a whole-engine speedup from a reachability microbenchmark.
 
-Complete the unchanged canonical Excalidraw spec and upstream-icons candidate
-under the ordinary gate, with Node/browser evidence, then the private Claude CLI
-and Tana analyses plus apply/runtime checks. Compare frozen devel and each
-candidate directly; #16762 is an optional third comparison, never the only
+Complete the upstream-icons candidate under the ordinary gate, with Node/browser
+evidence, then the private Claude CLI and Tana analyses plus apply/runtime
+checks. Compare frozen devel and each candidate directly; #16762 is an optional third comparison, never the only
 baseline. Use identical source/package closure, semantic projection, compiler
 flags, thread count and machine. Verify the executable digest; a remote test does
 not necessarily refresh the local CLI artifact. Record completed artifacts, CPU,

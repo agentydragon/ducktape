@@ -1,20 +1,24 @@
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.Runtime
+
+@[expose] public section
 
 namespace CoreJS.StateMatch
 
 open SyntaxMatch (MatchEq scalarEq listEq optionEq)
 
-private def arrayMatch (element : MatchEq α) : MatchEq (Array α) := fun a b =>
+def arrayMatch (element : MatchEq α) : MatchEq (Array α) := fun a b =>
   (listEq element a.toList b.toList).map fun h => ⟨Array.toList_inj.mp h.down⟩
 
-private def fieldMatch : MatchEq (PropertyKey × Expr)
+def fieldMatch : MatchEq (PropertyKey × Expr)
   | (a, v), (b, w) => do
     let ⟨name⟩ ← scalarEq a b
     let ⟨initial⟩ ← SyntaxMatch.exprEq v w
     return ⟨name ▸ initial ▸ rfl⟩
 
-private def codeMatch : MatchEq Code
+def codeMatch : MatchEq Code
   | .derived, .derived => some ⟨rfl⟩
   | .derivedFields env fields, .derivedFields env' fields' => do
     let ⟨c⟩ ← scalarEq env env'
@@ -41,21 +45,25 @@ private def codeMatch : MatchEq Code
     return ⟨c ▸ p ▸ s ▸ t ▸ rfl⟩
   | _, _ => none
 
-private def objMatch : MatchEq Obj
-  | ⟨proto, props, code, array, rx, frozen, promise, setData, mapData, revision, snapshot⟩,
-    ⟨proto', props', code', array', rx', frozen', promise', setData', mapData', revision', snapshot'⟩ => do
+def objMatch : MatchEq Obj
+  | ⟨proto, props, code, array, view, rx, frozen, promise, setData, mapData, mapValueCursor, revision, snapshot, proxy⟩,
+    ⟨proto', props', code', array', view', rx', frozen', promise', setData', mapData', mapValueCursor', revision', snapshot', proxy'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
     let ⟨ps⟩ ← scalarEq props props'
     let ⟨c⟩ ← optionEq codeMatch code code'
     let ⟨a⟩ ← scalarEq array array'
+    let ⟨iv⟩ ← scalarEq view view'
+
     let ⟨r⟩ ← scalarEq rx rx'
     let ⟨f⟩ ← scalarEq frozen frozen'
     let ⟨pr⟩ ← scalarEq promise promise'
     let ⟨set⟩ ← scalarEq setData setData'
     let ⟨map⟩ ← scalarEq mapData mapData'
+    let ⟨cursor⟩ ← scalarEq mapValueCursor mapValueCursor'
     let ⟨rev⟩ ← scalarEq revision revision'
     let ⟨keys⟩ ← scalarEq snapshot snapshot'
-    return ⟨p ▸ ps ▸ c ▸ a ▸ r ▸ f ▸ pr ▸ set ▸ map ▸ rev ▸ keys ▸ rfl⟩
+    let ⟨exotic⟩ ← scalarEq proxy proxy'
+    return ⟨p ▸ ps ▸ c ▸ a ▸ iv ▸ r ▸ f ▸ pr ▸ set ▸ map ▸ cursor ▸ rev ▸ keys ▸ exotic ▸ rfl⟩
 
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/
@@ -80,3 +88,5 @@ def probe : MatchEq (State World.probe) := by
   exact state
 
 end CoreJS.StateMatch
+
+end

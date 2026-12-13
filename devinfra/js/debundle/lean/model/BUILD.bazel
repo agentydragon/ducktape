@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("//devinfra/js/debundle/lean:executable_test.bzl", "test_runner")
+load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 js_library(
@@ -8,7 +8,7 @@ js_library(
     visibility = ["//devinfra/js/debundle/lean/translation:__pkg__"],
     deps = [
         "//:node_modules/acorn",
-        "//devinfra/js/debundle/lean/translation:scope_metadata",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
     ],
 )
 
@@ -35,23 +35,194 @@ _DIFFERENTIAL_DATA = [
     "//devinfra/js/debundle/lean/translation/testing/gen:program_generator",
     "//devinfra/js/debundle/lean/translation:split_dump",
     "//devinfra/js/debundle/lean:corejs",
-    "//devinfra/js/debundle/lean:evalorder",
+    "//devinfra/js/debundle/lean/x/es_order:evalorder",
 ]
 
 _DIFFERENTIAL_ENV = {
     "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-    "EVALORDER": "$(rootpath //devinfra/js/debundle/lean:evalorder)",
+    "EVALORDER": "$(rootpath //devinfra/js/debundle/lean/x/es_order:evalorder)",
 }
+
+_TEST262_PROXY_GET_CASES = [
+    "@test262//:test/built-ins/Proxy/get/call-parameters.js",
+    "@test262//:test/built-ins/Proxy/get/return-is-abrupt.js",
+    "@test262//:test/built-ins/Proxy/get/return-trap-result.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-no-property.js",
+    "@test262//:test/built-ins/Proxy/get/trap-is-undefined-receiver.js",
+]
+
+_TEST262_PROXY_SET_CASES = [
+    "@test262//:test/built-ins/Proxy/set/boolean-trap-result-is-false-boolean-return-false.js",
+    "@test262//:test/built-ins/Proxy/set/boolean-trap-result-is-false-undefined-return-false.js",
+    "@test262//:test/built-ins/Proxy/set/call-parameters.js",
+    "@test262//:test/built-ins/Proxy/set/return-is-abrupt.js",
+    "@test262//:test/built-ins/Proxy/set/return-true-target-property-is-not-writable.js",
+    "@test262//:test/built-ins/Proxy/set/trap-is-undefined.js",
+]
+
+_TEST262_OBJECT_DEFINE_PROPERTY_CASES = [
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-14.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-15.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-19.js",
+    "@test262//:test/built-ins/Object/defineProperty/15.2.3.6-4-21.js",
+]
+
+_TEST262_STRING_CODE_POINT_AT_CASES = [
+    "@test262//:test/built-ins/String/prototype/codePointAt/return-single-code-unit.js",
+    "@test262//:test/built-ins/String/prototype/codePointAt/return-utf16-decode.js",
+]
+
+_TEST262_CATCH_CASES = [
+    "@test262//:test/language/statements/try/S12.14_A18_T6.js",
+    "@test262//:test/language/statements/try/S12.14_A9_T1.js",
+    "@test262//:test/language/statements/try/optional-catch-binding-throws.js",
+]
+
+_TEST262_ERROR_BASICS_CASES = [
+    "@test262//:test/built-ins/Error/name.js",
+    "@test262//:test/built-ins/Error/the-initial-value-of-errorprototypemessage-is-the-empty-string.js",
+]
+
+_TEST262_COMMON_DATA = [
+    ":test262_conformance",
+    "//devinfra/js/debundle/lean:corejs",
+    "//devinfra/js/debundle/lean/native_js",
+]
+
+_TEST262_COMMON_ENV = {
+    "TEST262_COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
+    "TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+}
+
+js_library(
+    name = "test262_conformance",
+    testonly = True,
+    srcs = ["test262_conformance.mjs"],
+)
+
+js_test(
+    name = "test262_proxy_get_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_PROXY_GET_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_PROXY_GET_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_proxy_get_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_proxy_set_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_PROXY_SET_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_PROXY_SET_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_proxy_set_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_catch_throw_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_CATCH_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_CATCH_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_catch_throw_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_error_basics_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_ERROR_BASICS_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_ERROR_BASICS_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_error_basics_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_object_define_property_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_OBJECT_DEFINE_PROPERTY_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_OBJECT_DEFINE_PROPERTY_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_object_define_property_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_string_codepoint_at_test",
+    args = ["$(rootpath %s)" % case for case in _TEST262_STRING_CODE_POINT_AT_CASES],
+    copy_data_to_bin = False,
+    data = _TEST262_STRING_CODE_POINT_AT_CASES + _TEST262_COMMON_DATA,
+    entry_point = "test262_string_codepoint_at_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "ast_ecmascript_test",
+    data = _TEST262_COMMON_DATA,
+    entry_point = "ast_ecmascript_test.mjs",
+    env = _TEST262_COMMON_ENV,
+)
+
+js_test(
+    name = "test262_conformance_diagnostics_test",
+    data = [":test262_conformance"],
+    entry_point = "test262_conformance_diagnostics_test.mjs",
+)
 
 js_test(
     name = "error_allocation_host_test",
     entry_point = "error_allocation_host_test.mjs",
 )
 
+js_test(
+    name = "proxy_set_node_test",
+    entry_point = "proxy_set_node_test.mjs",
+)
+
+test_runner(
+    name = "typed_arrays_test_runner",
+    src = "TypedArraysTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_typed_arrays"],
+)
+
+js_test(
+    name = "typed_arrays_differential_test",
+    data = [":typed_arrays_test_runner"],
+    entry_point = "typed_arrays_differential_test.mjs",
+    env = {"TYPED_ARRAYS_TEST": "$(rootpath :typed_arrays_test_runner)"},
+)
+
+executable_test(
+    name = "typed_array_metadata_state_test",
+    src = "TypedArrayMetadataStateTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
 test_runner(
     name = "array_constructor_test_runner",
     src = "ArrayConstructorTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "proxy_own_keys_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "proxy_own_keys_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
+js_test(
+    name = "reflect_get_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "reflect_get_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
 )
 
 js_test(
@@ -61,10 +232,381 @@ js_test(
     env = {"ARRAY_CONSTRUCTOR_TEST": "$(rootpath :array_constructor_test_runner)"},
 )
 
+js_test(
+    name = "reflect_set_differential_test",
+    data = [
+        "//devinfra/js/debundle/lean:corejs",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "reflect_set_differential_test.mjs",
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)"},
+)
+
+test_runner(
+    name = "apply_array_like_test_runner",
+    src = "ApplyArrayLikeTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_apply",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "apply_array_like_differential_test",
+    data = [
+        ":apply_array_like_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "apply_array_like_differential_test.mjs",
+    env = {"APPLY_ARRAY_LIKE_TEST": "$(rootpath :apply_array_like_test_runner)"},
+)
+
+test_runner(
+    name = "array_sort_test_runner",
+    src = "ArraySortTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
+    name = "world_interaction_history_test",
+    src = "WorldInteractionHistoryTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "array_sort_differential_test",
+    data = [":array_sort_test_runner"],
+    entry_point = "array_sort_differential_test.mjs",
+    env = {"ARRAY_SORT_TEST": "$(rootpath :array_sort_test_runner)"},
+)
+
+test_runner(
+    name = "regexp_constructor_test_runner",
+    src = "RegExpConstructorTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_constructor_differential_test",
+    data = [":regexp_constructor_test_runner"],
+    entry_point = "regexp_constructor_differential_test.mjs",
+    env = {"REGEXP_CONSTRUCTOR_TEST": "$(rootpath :regexp_constructor_test_runner)"},
+)
+
+test_runner(
+    name = "regexp_word_replace_test_runner",
+    src = "RegExpWordReplaceTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "regexp_word_replace_differential_test",
+    data = [":regexp_word_replace_test_runner"],
+    entry_point = "regexp_word_replace_differential_test.mjs",
+    env = {"REGEXP_WORD_REPLACE_TEST": "$(rootpath :regexp_word_replace_test_runner)"},
+)
+
+executable_test(
+    name = "window_environment_test",
+    src = "WindowEnvironmentTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_operators",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
+    ],
+)
+
+executable_test(
+    name = "dom_test",
+    src = "DOMTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_dom"],
+)
+
+executable_test(
+    name = "detached_canvas_image_startup_test",
+    src = "DetachedCanvasImageStartupTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
+    ],
+)
+
+test_runner(
+    name = "editor_bound_functions_test_runner",
+    src = "EditorBoundFunctionsTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_function_bind",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "editor_bound_functions_differential_test",
+    data = [
+        ":editor_bound_functions_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "editor_bound_functions_differential_test.mjs",
+    env = {"EDITOR_BOUND_FUNCTIONS_TEST": "$(rootpath :editor_bound_functions_test_runner)"},
+)
+
+test_runner(
+    name = "host_in_test_runner",
+    src = "HostInTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "host_in_differential_test",
+    data = [":host_in_test_runner"],
+    entry_point = "host_in_differential_test.mjs",
+    env = {"HOST_IN_TEST": "$(rootpath :host_in_test_runner)"},
+)
+
+executable_test(
+    name = "object_define_properties_test",
+    src = "ObjectDefinePropertiesTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+    ],
+)
+
+test_runner(
+    name = "inherited_typed_array_write_runner",
+    src = "InheritedTypedArrayWriteTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "inherited_typed_array_write_differential_test",
+    data = [":inherited_typed_array_write_runner"],
+    entry_point = "inherited_typed_array_write_differential_test.mjs",
+    env = {"TYPED_ARRAY_WRITE_TEST": "$(rootpath :inherited_typed_array_write_runner)"},
+)
+
+executable_test(
+    name = "ordinary_set_test",
+    src = "OrdinarySetTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
+    name = "own_property_descriptors_test",
+    src = "OwnPropertyDescriptorsTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+    ],
+)
+
+executable_test(
+    name = "host_property_assignment_test",
+    src = "HostPropertyAssignmentTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
+    name = "host_interaction_order_test",
+    src = "HostInteractionOrderTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+executable_test(
+    name = "inherited_native_apply_test",
+    src = "InheritedNativeApplyTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+    ],
+)
+
+executable_test(
+    name = "event_target_test",
+    src = "EventTargetTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_web_event_target"],
+)
+
+executable_test(
+    name = "message_channels_test",
+    src = "MessageChannelsTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_message_channels",
+    ],
+)
+
+executable_test(
+    name = "own_property_symbols_test",
+    src = "OwnPropertySymbolsTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+    ],
+)
+
+test_runner(
+    name = "own_enumeration_test_runner",
+    src = "OwnEnumerationTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_own_enumeration",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "own_enumeration_differential_test",
+    data = [
+        ":own_enumeration_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "own_enumeration_differential_test.mjs",
+    env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
+)
+
+test_runner(
+    name = "primitive_math_test_runner",
+    src = "PrimitiveMathTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+js_test(
+    name = "primitive_math_differential_test",
+    data = [":primitive_math_test_runner"],
+    entry_point = "primitive_math_differential_test.mjs",
+    env = {"PRIMITIVE_MATH": "$(rootpath :primitive_math_test_runner)"},
+)
+
 test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
+    ],
+)
+
+test_runner(
+    name = "array_callbacks_test_runner",
+    src = "ArrayCallbacksTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+js_test(
+    name = "array_callbacks_differential_test",
+    data = [":array_callbacks_test_runner"],
+    entry_point = "array_callbacks_differential_test.mjs",
+    env = {"ARRAY_CALLBACKS_TEST": "$(rootpath :array_callbacks_test_runner)"},
+)
+
+test_runner(
+    name = "array_includes_test_runner",
+    src = "ArrayIncludesTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
+    ],
+)
+
+js_test(
+    name = "array_includes_differential_test",
+    data = [":array_includes_test_runner"],
+    entry_point = "array_includes_differential_test.mjs",
+    env = {"ARRAY_INCLUDES_TEST": "$(rootpath :array_includes_test_runner)"},
+)
+
+test_runner(
+    name = "array_push_test_runner",
+    src = "ArrayPushTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
+    ],
+)
+
+js_test(
+    name = "array_push_differential_test",
+    data = [":array_push_test_runner"],
+    entry_point = "array_push_differential_test.mjs",
+    env = {"ARRAY_PUSH_TEST": "$(rootpath :array_push_test_runner)"},
+)
+
+test_runner(
+    name = "array_flat_test_runner",
+    src = "ArrayFlatTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
+    ],
+)
+
+js_test(
+    name = "array_flat_differential_test",
+    data = [":array_flat_test_runner"],
+    entry_point = "array_flat_differential_test.mjs",
+    env = {"ARRAY_FLAT_TEST": "$(rootpath :array_flat_test_runner)"},
+)
+
+test_runner(
+    name = "array_concat_test_runner",
+    src = "ArrayConcatTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_concat",
+    ],
+)
+
+js_test(
+    name = "array_concat_differential_test",
+    data = [":array_concat_test_runner"],
+    entry_point = "array_concat_differential_test.mjs",
+    env = {"ARRAY_CONCAT_TEST": "$(rootpath :array_concat_test_runner)"},
 )
 
 js_test(
@@ -77,6 +619,7 @@ js_test(
 test_runner(
     name = "primitive_map_test_runner",
     src = "PrimitiveMapTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -88,8 +631,23 @@ js_test(
 )
 
 test_runner(
+    name = "concat_spreadability_test_runner",
+    src = "ConcatSpreadabilityTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+)
+
+js_test(
+    name = "concat_spreadability_differential_test",
+    data = [":concat_spreadability_test_runner"],
+    entry_point = "concat_spreadability_differential_test.mjs",
+    env = {"CONCAT_SPREADABILITY_TEST": "$(rootpath :concat_spreadability_test_runner)"},
+)
+
+test_runner(
     name = "empty_weak_map_test_runner",
     src = "EmptyWeakMapTest.lean",
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_eval"],
 )
 
@@ -103,7 +661,26 @@ js_test(
 test_runner(
     name = "error_realm_test_runner",
     src = "ErrorRealmTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+test_runner(
+    name = "string_code_units_test_runner",
+    src = "StringCodeUnitsTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_primitive_calls"],
+)
+
+js_test(
+    name = "string_code_units_differential_test",
+    data = [":string_code_units_test_runner"],
+    entry_point = "string_code_units_differential_test.mjs",
+    env = {"STRING_CODE_UNITS": "$(rootpath :string_code_units_test_runner)"},
 )
 
 js_test(
@@ -114,9 +691,36 @@ js_test(
 )
 
 test_runner(
+    name = "object_assign_test_runner",
+    src = "ObjectAssignTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_object_assign",
+        "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+js_test(
+    name = "object_assign_differential_test",
+    data = [
+        ":object_assign_test_runner",
+        "//devinfra/js/debundle/lean/frontend:parser",
+    ],
+    entry_point = "object_assign_differential_test.mjs",
+    env = {"OBJECT_ASSIGN_TEST": "$(rootpath :object_assign_test_runner)"},
+)
+
+test_runner(
     name = "global_env_test_runner",
     src = "GlobalEnvTest.lean",
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
+    ],
 )
 
 js_test(
@@ -174,6 +778,7 @@ js_test(
 test_runner(
     name = "async_prefix_test_runner",
     src = "AsyncPrefixTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_async_prefix",
         "//devinfra/js/debundle/lean:corejs_eval",
@@ -190,11 +795,12 @@ js_test(
 test_runner(
     name = "linked_async_test_runner",
     src = "LinkedAsyncTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_scope",
         "//devinfra/js/debundle/lean:estree_decode",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_property_turn",
     ],
 )
 
@@ -204,73 +810,29 @@ js_test(
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
         "//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js",
-        "//devinfra/js/debundle/lean/translation:parser",
+        "//devinfra/js/debundle/lean/frontend:parser",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {"LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)"},
     no_copy_to_bin = ["//devinfra/js/debundle/cases:emission/syntactic_holes/memoized_sequence_tail/static/app.js"],
 )
 
-test_runner(
-    name = "primitive_await_test_runner",
-    src = "PrimitiveAwaitTest.lean",
+executable_test(
+    name = "proxy_test",
+    src = "ProxyTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
 
-js_test(
-    name = "primitive_await_differential_test",
-    data = [":primitive_await_test_runner"],
-    entry_point = "primitive_await_differential_test.mjs",
-    env = {"PRIMITIVE_AWAIT_TEST": "$(rootpath :primitive_await_test_runner)"},
-)
-
-test_runner(
-    name = "linked_primitive_await_test_runner",
-    src = "LinkedPrimitiveAwaitTest.lean",
+executable_test(
+    name = "proxy_set_test",
+    src = "ProxySetTest.lean",
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:estree_decode",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_primitive_await",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
-)
-
-js_test(
-    name = "linked_primitive_await_differential_test",
-    data = [
-        "linked_primitive_await_fixture.mjs",
-        ":linked_primitive_await_test_runner",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
-    entry_point = "linked_primitive_await_differential_test.mjs",
-    env = {"LINKED_PRIMITIVE_AWAIT_TEST": "$(rootpath :linked_primitive_await_test_runner)"},
-)
-
-test_runner(
-    name = "linked_async_method_test_runner",
-    src = "LinkedAsyncMethodTest.lean",
-    deps = [
-        "//devinfra/js/debundle/lean:estree_decode",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_linked_async_method",
-        "//devinfra/js/debundle/lean/x/corejs_research:corejs_primitive_await",
-    ],
-)
-
-js_test(
-    name = "linked_async_method_differential_test",
-    data = [
-        "linked_async_method_fixture.mjs",
-        ":linked_async_method_test_runner",
-        "//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
-    entry_point = "linked_async_method_differential_test.mjs",
-    env = {
-        "LINKED_ASYNC_METHOD_TEST": "$(rootpath :linked_async_method_test_runner)",
-        "SAVED_ASYNC_METHOD": "$(rootpath //devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js)",
-    },
-    no_copy_to_bin = ["//devinfra/js/debundle/cases:realizability/await_in_instance_class_field_is_allowed/static/app.js"],
 )

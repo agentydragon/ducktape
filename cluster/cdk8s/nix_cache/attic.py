@@ -51,9 +51,7 @@ NAMESPACE = "nix-cache"
 HOSTNAME = "cache.allegedly.works"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/nix-cache"
 SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", "attic-next"),)),
+    name=NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name="attic-next")
 )
 DATABASE = cluster.PostgresRef.generated(name="attic-db", namespace=NAMESPACE)
 _GITHUB_PAT = SecretRef(namespace=NAMESPACE, name="github-secrets-sync-pat")

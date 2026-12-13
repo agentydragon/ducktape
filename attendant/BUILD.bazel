@@ -21,6 +21,7 @@ py_library(
     deps = [
         ":runtime",
         "//platform_sessions/provider:interactive_browser",
+        "//util:async_cleanup",
         "@pypi//playwright",
         "@pypi//starlette",
     ],
@@ -48,6 +49,7 @@ py_test(
         ":host",
         ":runtime",
         "//:conftest",
+        "//testing:threaded_http",
         "//testing/browser:launcher",
         "@pypi//playwright",
         "@pypi//pytest",

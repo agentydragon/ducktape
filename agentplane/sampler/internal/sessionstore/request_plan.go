@@ -71,7 +71,7 @@ func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kin
 	var prefix pq.StringArray
 	err := tx.QueryRowContext(ctx, `SELECT mr.profile_id,mr.context_id,mr.prefix_ids FROM sampler_model_request mr
         JOIN sampler_intent i ON i.id=mr.id
-        WHERE mr.conversation_id=$1 AND ($2='' OR i.request->>'kind'=$2)
+        WHERE mr.conversation_id=$1 AND ($2='' OR i.effect_kind=$2)
         ORDER BY mr.position DESC LIMIT 1`, conversationID, string(kind)).Scan(&request.ProfileID, &context, &prefix)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProviderRequest{}, nil
@@ -83,12 +83,11 @@ func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kin
 	return request, err
 }
 
-// providerRoutes returns the distinct contracts of persisted sampling and compaction attempts.
-// It does not load request bodies or result evidence.
+// providerRoutes returns the distinct routes of persisted attempts without
+// loading provider bodies or result evidence. Parse the saved request in Go so
+// unrelated opaque fields cannot fail PostgreSQL Unicode conversion.
 func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]ProviderRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT
-		COALESCE(i.request->>'api',''), COALESCE(i.request->>'connection',''),
-		COALESCE(i.request->>'provider_model',''), COALESCE(i.request->>'url',''), mr.projection_key
+	rows, err := tx.QueryContext(ctx, `SELECT i.request_json,mr.projection_key
 		FROM sampler_model_request mr
 		JOIN sampler_intent i ON i.id=mr.id
 		WHERE mr.conversation_id=$1`, conversationID)
@@ -96,13 +95,23 @@ func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]P
 		return nil, err
 	}
 	defer rows.Close()
+	seen := make(map[[5]string]bool)
 	var routes []ProviderRequest
 	for rows.Next() {
-		var route ProviderRequest
-		if err := rows.Scan(&route.API, &route.Connection, &route.ProviderModel, &route.URL, &route.ProjectionKey); err != nil {
+		var raw []byte
+		var key providerrequest.ProjectionKey
+		if err := rows.Scan(&raw, &key); err != nil {
 			return nil, err
 		}
-		routes = append(routes, route)
+		var request ProviderRequest
+		if err := json.Unmarshal(raw, &request); err != nil {
+			return nil, err
+		}
+		routeKey := [5]string{string(request.API), request.Connection, request.ProviderModel, request.URL, string(key)}
+		if !seen[routeKey] {
+			seen[routeKey] = true
+			routes = append(routes, ProviderRequest{API: request.API, Connection: request.Connection, ProviderModel: request.ProviderModel, URL: request.URL, ProjectionKey: key})
+		}
 	}
 	return routes, rows.Err()
 }

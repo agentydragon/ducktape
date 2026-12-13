@@ -1,0 +1,24 @@
+source_matches:
+  - match: |
+      var contextReact = toESM(requireReact());
+      function reactContextCreateContextScope(scopeName, baseScope = []) {
+        let defaultContexts = [];
+        STMT_LIST;
+      }
+      function reactContextComposeContextScopes(...scopeName) {
+        let baseScope = scopeName[0];
+        STMT_LIST;
+      }
+    bindings: [reactContextCreateContextScope]
+
+  - match: |
+      function reactContextCreateContextScope(scopeName, baseScope = []) {
+        let defaultContexts = [];
+        STMT_LIST;
+      }
+      function reactContextComposeContextScopes(...scopeName) {
+        let baseScope = scopeName[0];
+        STMT_LIST;
+      }
+      var rovingFocusReact = toESM(requireReact());
+    bindings: [reactContextComposeContextScopes]

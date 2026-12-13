@@ -206,7 +206,7 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 		t.Fatalf("uncertain process state or output was lost: %+v", process)
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id DESC LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var evidence map[string]any
@@ -480,7 +480,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 	t.Run("intent result", func(t *testing.T) {
 		store, owner := claimedExecutorStore(t)
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT test_rejected_executor_intent CHECK (
-			result IS NULL OR request->>'method' <> 'process/start' OR result->>'outcome' <> 'rejected')`)
+			result_json IS NULL OR request_json->>'method' <> 'process/start' OR result_json->>'outcome' <> 'rejected')`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1021,7 +1021,7 @@ func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
 		t.Fatalf("completed read lost to caller cancellation: %v", err)
 	}
 	assertNoUnresolvedNestedIntents(t, store, owner)
-	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' AND result->>'outcome'='completed'`, owner.ConversationID)
+	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' AND result_json->>'outcome'='completed'`, owner.ConversationID)
 	if completed != 1 {
 		t.Fatalf("completed read intents=%d, want one", completed)
 	}
@@ -1073,7 +1073,7 @@ func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation
 	starts := 0
 	var startedWithSession string
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(request).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(request))
 		if len(resumes) == 1 {
 			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: &executorpb.ExecutionStatus{
 				Outcome: executorpb.ExecutionStatus_OUTCOME_REJECTED, UpstreamCode: new(int32(-32600)), Message: "unknown session id retained-executor",
@@ -1167,7 +1167,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	client := &execfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, r *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(r).(*executorpb.ReadProcessRequest))
+		reads = append(reads, proto.CloneOf(r))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "Gateway went away after read dispatch")
 		}
@@ -1184,7 +1184,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	routeUnavailableError := executionEnvironmentStatusError(t, executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		resumes = append(resumes, proto.Clone(r).(*executorpb.OpenSessionRequest))
+		resumes = append(resumes, proto.CloneOf(r))
 		if len(resumes) == 1 {
 			close(gatewayUnavailable)
 			return nil, status.Error(codes.Unavailable, "Gateway unavailable")
@@ -1376,6 +1376,32 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 	assertNoUnresolvedNestedIntents(t, store, owner)
 }
 
+func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	registerRunningModelProcess(t, store, owner, "lost", 1200, 7, "before ")
+	client := &execfake.Client{}
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		return &executorpb.ReadProcessResponse{
+			Status:  execfake.CompletedStatus(),
+			Chunks:  []*executorpb.ExecutionOutputChunk{{Seq: 8, Stream: "stdout", Data: []byte("close")}},
+			NextSeq: 9,
+			Closed:  true,
+		}, nil
+	}
+	e := newFakeExecutor(t, store, owner, client)
+	if progressed, err := e.ReconcileProcesses(t.Context(), time.Second); err != nil || !progressed {
+		t.Fatalf("progressed=%t error=%v", progressed, err)
+	}
+	process, err := store.Process(t.Context(), owner, "lost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if process.Status != "abandoned" || process.ExitCode != nil || process.AfterSequence == nil ||
+		*process.AfterSequence != 8 || string(process.BufferedOutput) != "before close" {
+		t.Fatalf("process lost output or claimed a confirmed exit: %+v", process)
+	}
+}
+
 func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	store, owner := claimedExecutorStore(t)
 	for _, id := range []string{"live-process-1", "live-process-2"} {
@@ -1425,7 +1451,7 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 		t.Fatalf("abandoned process remains scheduled: %+v", state.Processes)
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE conversation_id=$1 AND request->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE conversation_id=$1 AND request_json->>'method'='process/read' ORDER BY id LIMIT 1`, owner.ConversationID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var evidence map[string]any
@@ -1451,11 +1477,41 @@ func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner
 	return store, owner
 }
 
+func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
+	store, owner := claimedExecutorStore(t)
+	client := &execfake.Client{}
+	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 10 * time.Second})
+	if _, err := e.transport.EnsureSession(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", owner.ConversationID); err != nil {
+			return nil, err
+		}
+		go func() {
+			time.Sleep(5200 * time.Millisecond)
+			_ = tx.Rollback()
+		}()
+		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
+	}
+	result, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+	if err != nil || result.Outcome != transport.Completed {
+		t.Fatalf("read after lock release = %+v, %v; want completed", result, err)
+	}
+	assertNoUnresolvedNestedIntents(t, store, owner)
+}
+
 type fakeExecutorConfig struct {
-	scope             *executorpb.ExecutionScope
-	rpcTimeout        time.Duration
-	initializeTimeout time.Duration
-	reconnectTimeout  time.Duration
+	scope                *executorpb.ExecutionScope
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
 }
 
 func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, client *execfake.Client, configs ...fakeExecutorConfig) *Executor {
@@ -1516,6 +1572,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 		Client: client, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: config.scope, Lifetime: t.Context(), InitialSessionID: initialSessionID,
 		RPCTimeout: config.rpcTimeout, InitializeTimeout: config.initializeTimeout, ReconnectTimeout: config.reconnectTimeout,
+		EffectJournalTimeout: config.effectJournalTimeout,
 	})
 	t.Cleanup(func() { _ = executor.close() })
 	return executor
@@ -1539,7 +1596,7 @@ func establishFakeExecutorSession(t *testing.T, e *Executor, client *execfake.Cl
 
 func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
 	t.Helper()
-	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result IS NULL", owner.ConversationID)
+	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
 	if count != 0 {
 		t.Fatalf("unresolved nested intents=%d", count)
 	}

@@ -16,16 +16,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
@@ -85,8 +82,8 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 // An Identity subject resolves only for a verifier given the policy namespace, and only while the
 // Identity is the incarnation the record names.
 func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
-	policy := policyservice.NewFromConfig(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
+	policy := policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != workload.Subject {
@@ -142,7 +139,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 			c.URIs[0].Host = "another-domain"
 		}},
 		{"deleted subject", func(t *testing.T, policy *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
-			policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: w.Identity.Name, UID: string(w.Identity.UID)})
+			policy.DeleteOutOfBandAndWait(t, w.Identity)
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -165,19 +162,10 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	return parsed
 }
 
-func accountUID(t *testing.T, objects client.Client, sandbox *sandboxapi.Sandbox) string {
-	t.Helper()
-	var account corev1.ServiceAccount
-	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), &account); err != nil {
-		t.Fatal(err)
-	}
-	return string(account.UID)
-}
-
 func svidWorkload(t *testing.T) (*policyservice.Fixture, workloadauthtesting.Workload, *x509.Certificate) {
 	t.Helper()
-	policy := policyservice.NewFromConfig(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString()).Workload
+	policy := policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	return policy, workload, leaf
 }

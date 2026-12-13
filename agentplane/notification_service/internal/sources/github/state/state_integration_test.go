@@ -1,17 +1,17 @@
 package state
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/lib/pq"
 )
 
 func TestRefreshOfASharedRowIsSingleFlight(t *testing.T) {
@@ -64,7 +64,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if deferred := requireDeferredAcquire(t, g, key); !deferred.Until.Equal(claimUntil) {
 		t.Errorf("deferred until %v, want the lease's end, %v", deferred.Until, claimUntil)
 	}
-	g.exec(t, `UPDATE github_repository_access SET claim_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET claim_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
 
 	lease, err := g.state.Acquire(t.Context(), key)
 	if err != nil || lease == nil {
@@ -90,7 +90,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 		t.Errorf("deferred until %v, want the backoff's end, %v", deferred.Until, until)
 	}
 
-	g.exec(t, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
 	lease, err = g.state.Acquire(t.Context(), key)
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the backoff = %v, %v", lease, err)
@@ -102,7 +102,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	if !again.Failure.Since.Equal(initial.Failure.Since) || again.Failure.ObservedAt.Before(initial.Failure.ObservedAt) {
 		t.Errorf("failure %+v after %+v, want the same episode, observed again", again.Failure, initial.Failure)
 	}
-	g.exec(t, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
 	lease, err = g.state.Acquire(t.Context(), key)
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the second backoff = %v, %v", lease, err)
@@ -114,7 +114,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 		t.Errorf("failure %+v, want a new episode of another kind", other.Failure)
 	}
 
-	g.exec(t, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
 	lease, err = g.state.Acquire(t.Context(), key)
 	if err != nil || lease == nil {
 		t.Fatalf("lease after the third backoff = %v, %v", lease, err)
@@ -139,8 +139,8 @@ func TestFreshRowsAreNotLeasedUntilTheyAreStale(t *testing.T) {
 			t.Errorf("%s: lease = %v, %v, want none while fresh", name, lease, err)
 		}
 	}
-	g.exec(t, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
-	g.exec(t, `UPDATE github_subject SET last_success_at = now() - $2::interval WHERE repository_id = $1`, g.repository, "11 minutes")
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
+	postgres.Exec(t, g.db, `UPDATE github_subject SET last_success_at = now() - $2::interval WHERE repository_id = $1`, g.repository, "11 minutes")
 	for name, key := range map[string]RefreshKey{"access": g.access(), "subject": subject} {
 		if lease, err := g.state.Acquire(t.Context(), key); err != nil || lease == nil {
 			t.Errorf("%s: lease = %v, %v, want one once stale", name, lease, err)
@@ -166,7 +166,7 @@ func TestSubjectRefreshIsNotRecordedUnderAGrantThatMovedOn(t *testing.T) {
 		t.Fatalf("lease = %v, %v", lease, err)
 	}
 	requireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, []AccessFence{base}, SubjectObservation{Revisions: []githubmodel.HeadRevision{{Repository: githubmodel.Repository{ID: g.repository, Name: testRepositoryName}, SHA: commitA}}}))
-	if got := g.count(t, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
 		t.Errorf("%d revisions recorded under a stale fence, want none", got)
 	}
 }
@@ -189,7 +189,7 @@ func TestPullRequestObservationMayAdvanceItsSubjectGeneration(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("completing a changed pull request observation: %v", err)
 	}
-	if generation := g.count(t, `SELECT generation FROM github_subject WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
+	if generation := postgres.Count(t, g.db, `SELECT generation FROM github_subject WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
 		subject.RepositoryID, subject.Kind, subject.Key); generation != 1 {
 		t.Errorf("subject generation = %d, want the lifecycle observation to advance it once", generation)
 	}
@@ -230,11 +230,9 @@ func TestSharedFailureFieldsAreConstrained(t *testing.T) {
 				"a failure without its kind and times": "error = 'partial observation'",
 				"a kind that is not one":               `error = 'bad kind', error_kind = 'healthy', error_since = now(), error_observed_at = now()`,
 			} {
-				_, err := g.db.ExecContext(t.Context(), "UPDATE "+row.table+" SET "+set+" WHERE "+row.where, row.arg)
-				var violation *pq.Error
-				if !errors.As(err, &violation) || violation.Code != "23514" {
-					t.Errorf("%s: error = %v, want a check violation", name, err)
-				}
+				t.Run(name, func(t *testing.T) {
+					postgres.RejectWrite(t, g.db, "UPDATE "+row.table+" SET "+set+" WHERE "+row.where, row.arg)
+				})
 			}
 		})
 	}
@@ -291,7 +289,7 @@ func TestStatusNamesTheGrantsAHeadInAForkAdds(t *testing.T) {
 	if failed.Failure == nil || failed.Failure.Kind != model.FailureAccessDenied || failed.RetryAt == nil || !failed.RetryAt.Equal(until) {
 		t.Errorf("failed subject reads as %+v, want a retry at %v", failed, until)
 	}
-	g.exec(t, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1`, g.repository)
+	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() WHERE repository_id = $1`, g.repository)
 	g.refreshSubject(t, subject, g.validate(t, g.access()))
 	if healed := g.status(t, subject).Subject; healed.Failure != nil || healed.RetryAt != nil || healed.LastSuccessAt == nil {
 		t.Errorf("recovered subject reads as %+v", healed)

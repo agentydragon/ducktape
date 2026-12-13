@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +35,8 @@ type toolDefinition struct {
 
 // Options configures the /mcp handler.
 type Options struct {
+	DocsURL     string
+	DocsTimeout time.Duration
 	// MaxWaitSeconds bounds wait.wait_seconds.
 	MaxWaitSeconds float64
 	// DirectWaitSeconds is how long a direct tool call waits for its Action to finish before answering with the
@@ -45,14 +48,15 @@ type Options struct {
 }
 
 // NewHandler serves /mcp. A request needs a bearer the verifier accepts; Action tools call core with that request's
-// context, which carries the verified auth.TokenInfo, and attach no credential of their own. Guide reads use local
-// assets. Cross-origin browser requests are refused, and go-sdk's DNS-rebinding protection guards a loopback listener.
+// context, which carries the verified auth.TokenInfo, and attach no credential of their own. Guide reads use the shared documentation service. Cross-origin browser requests are refused, and go-sdk's DNS-rebinding protection guards a loopback listener.
 func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, options Options) http.Handler {
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
 	t := &tools{
 		core:              core,
+		docsURL:           options.DocsURL,
+		docsTimeout:       options.DocsTimeout,
 		maxWaitSeconds:    options.MaxWaitSeconds,
 		directWaitSeconds: min(options.DirectWaitSeconds, options.MaxWaitSeconds),
 	}
@@ -84,11 +88,11 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 }
 
 func instructions(maxWaitSeconds float64) string {
-	return "Read get_guide(name=\"index\") for workflow guides; read the session_delegation guide before delegating. " +
+	return "For workflow help, call get_guide with a path, e.g. get_guide(path=\"/actions/session_delegation.md\") for delegation. Omit the path for the index. " +
 		"Discover Action identifiers, fetch details only when needed, then submit each request once under a fresh " +
 		"idempotency key. A pending receipt is not execution success. A repeated key is refused; recover a lost " +
 		"response with get_action_request(idempotency_key=...), never with a replacement key. This instance allows " +
-		"wait.wait_seconds up to " + seconds(maxWaitSeconds) + " seconds."
+		fmt.Sprintf("wait.wait_seconds up to %g seconds.", maxWaitSeconds)
 }
 
 func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog *pb.ListActionGroupsResponse) (*mcp.Server, error) {
@@ -110,6 +114,8 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	addTool(server, known["list_actions"], logger, t.listActions)
 	addTool(server, known["get_action_group"], logger, t.getActionGroup)
 	addTool(server, known["get_action"], logger, t.getAction)
+	addTool(server, known["list_execution_profiles"], logger, t.listExecutionProfiles)
+	addTool(server, known["get_execution_profile"], logger, t.getExecutionProfile)
 	addTool(server, known["get_action_policy"], logger, t.getActionPolicy)
 	addTool(server, known["request_action"], logger, t.requestAction)
 	addTool(server, known["get_action_request"], logger, t.getActionRequest)

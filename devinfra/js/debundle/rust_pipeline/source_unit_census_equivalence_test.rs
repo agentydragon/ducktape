@@ -90,12 +90,12 @@ fn census_matches_collector_on_the_e2e_corpus() {
 #[test]
 fn census_matches_collector_on_excalidraw() {
     let runfiles = Runfiles::create().unwrap();
-    let inputs = std::env::var("EXCALIDRAW_INPUTS").unwrap();
-    let chunks = inputs
+    let outputs = std::env::var("EXCALIDRAW_OUTPUTS").unwrap();
+    let bundle = outputs
         .split(' ')
-        .find(|path| path.ends_with("/chunks"))
-        .expect("Excalidraw inputs include the chunks directory");
-    let mut pending = vec![rlocation!(runfiles, chunks).unwrap()];
+        .find(|path| path.ends_with("/bundle"))
+        .expect("Excalidraw outputs include the bundle directory");
+    let mut pending = vec![rlocation!(runfiles, bundle).unwrap()];
     let mut checked = 0;
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(directory).unwrap() {

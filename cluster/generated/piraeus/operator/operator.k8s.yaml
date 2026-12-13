@@ -6,6 +6,7 @@ metadata:
     pod-security.kubernetes.io/audit: privileged
     pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/warn: privileged
+    rbac.ducktape.io/agent-readable-logs: "true"
   name: piraeus-datastore
 spec: {}
 ---

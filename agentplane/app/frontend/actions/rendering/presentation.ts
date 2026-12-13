@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { z } from "zod";
 
+import type { ActionProfile } from "../presentation";
 import type { ArgumentsPreview, CallPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
@@ -17,6 +18,8 @@ export interface CardDecisionProps {
 }
 
 export interface ActionPresentation {
+  /** Also resolve this renderer by the recorded contract, regardless of the Action name. */
+  presentationContract?: string;
   /** The Action's interpretation of its returned value, separate from successful dispatch. */
   outcome?: (value: unknown) => ActionOutcome | undefined;
   /** A stable human-facing operation name used when `label` cannot decode the arguments. */
@@ -43,7 +46,8 @@ export interface ActionPresentation {
     nativeResult?: ResultPreview | null;
   };
   /** A custom view does not grant decision buttons. The Action checks whether the current card shows enough to decide. */
-  offersCardDecisionButtons?: (args: unknown) => boolean;
+  // A plain true covers unprofiled calls only. Profile-aware predicates must opt in explicitly.
+  offersCardDecisionButtons?: (args: unknown, profile: ActionProfile) => boolean | "with-profile";
   /** When a preview depends on live data, use that same lookup to gate the decisions. */
   liveCardDecision?: { component: ComponentType<CardDecisionProps>; collapsed?: boolean };
   /** Whether this invocation's compact card has an expanded version; omitted, it does. Return false only when the

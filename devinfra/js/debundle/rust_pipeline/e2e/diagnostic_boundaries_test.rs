@@ -4,7 +4,7 @@ use debundle_e2e_support::saved_analysis::{
     assert_ok, command, command_with, materializer_command, path, staged,
 };
 use debundle_e2e_support::{
-    FixtureOpts, Member, MemberPurity, logical_module, process, projector_path,
+    AdmissionCheck, FixtureOpts, Member, MemberPurity, logical_module, process, projector_path,
     write_validate_fixture_spec,
 };
 
@@ -16,7 +16,7 @@ fn hinted() -> FixtureOpts<'static> {
             &[Member::new("leaf").with_purity(MemberPurity::Pure)],
         )],
     )
-    .with_admission_overrides(&["a1_eval"])
+    .with_admission_overrides(&[AdmissionCheck::A1Eval])
 }
 
 fn assert_hint_warnings(stderr: &str) {

@@ -58,18 +58,7 @@ python3 inventory.py canonical_editor_placement.json selected_editor_placement.j
 ```
 
 Each inventory row carries the source ordinal, original canonical owner, available
-source-to-readable member map, status, and all relevant trial labels. For a fresh check,
-use the original hashed editor filename beside its providers and dynamic targets. Supply a
-valid deployment origin for that static tree and the browser-page host contract (the
-`window.Math` stable intrinsic these runs offered no longer exists):
-
-```sh
-echo '{"profile":"browser-page"}' > host.json
-jq --arg path "$(basename "$source")" --arg source "$source" \
-  '{entry:$path, chunks:[{logical_path:$path, source_file:$source}], placement:"placement.json", certificate:"certificate.json"}' proposal.json > deployment.json
-lowersplit deployment.json out --require normal-completion
-lowersplit deployment.json out --require normal-completion --check-output
-```
+source-to-readable member map, status, and all relevant trial labels.
 
 ## Units per canonical owner
 

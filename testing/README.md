@@ -3,6 +3,8 @@
 Use `testing.git_repo.init_git_repo()` to initialize an empty checkout with a
 local test identity and signing disabled. Tests that need a custom topology can
 run their own clone or bare repo commands through `testing.git_repo.git()`.
+It preserves stdout verbatim. Use `testing.git_repo.ref_oid(repo, ref)` to resolve
+a single ref (default `HEAD`) without the trailing newline.
 
 # Test TCP and HTTP servers
 
@@ -41,6 +43,13 @@ with bind_http_server() as idp, bind_http_server() as api:
     async with idp.serve(idp_app), api.serve_in_loop(api_app):
         await exercise_login(api.origin)
 ```
+
+# OIDC browser sessions
+
+For tests that start after login, `testing.oidc_session.login_cookie` returns the
+signed cookie value for the `user` session in `util.oidc_login`. Supply the app's
+test secret and identity, and set the cookie under the name the browser uses.
+Use `testing.mock_oidc` to exercise the login flow itself.
 
 # Docker tests
 

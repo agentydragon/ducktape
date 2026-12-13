@@ -16,3 +16,23 @@ source_matches:
       };
     bindings:
       - getContrastYIQ
+  - match: |
+      var getColorNameAndShadeFromColor = ({palette:palette,color:color}) => { STMT_LIST; };
+    bindings:
+      - local: getColorNameAndShadeFromColor
+        name: getColorNameAndShadeFromColor
+
+  - match: |
+      var isCustomColor = ({color:color,palette:palette}) => EXPR;
+    bindings:
+      - local: isCustomColor
+        name: isCustomColor
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        isCustomColor = ({color:color,palette:palette}) => EXPR,
+        getMostUsedCustomColors = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: getMostUsedCustomColors
+        name: getMostUsedCustomColors

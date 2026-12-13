@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 /-! # Opaque object and callback allocation
 
@@ -19,7 +23,18 @@ theorem frames_alloc (r R) (o : Obj) : Frames r R (alloc o : M W Addr) := by
   · intro s hr
     unfold alloc
     split
-    · exact ⟨by simp [hr], rfl, fun _ _ => rfl, rfl, fun _ h => h⟩
+    · rename_i objs entry
+      refine ⟨by simp [hr], rfl, (fun _ _ => rfl), rfl, (fun _ h => h), ?_, ?_,
+        fun _ h => h, ⟨by simp, rfl⟩⟩
+      · intro a outside _
+        rw [objAt_push entry]
+        split
+        · rename_i eq
+          exact (outside (congrArg Addr.region eq)).elim
+        · rfl
+      · intro active key _ _ ⟨root, found, proto, absent⟩
+        have different : objectProto ≠ ⟨s.region, objs.size⟩ := fun h => active ((congrArg Addr.region h).symm)
+        exact ⟨root, by simp only [objAt_push entry, different, ↓reduceIte, found], proto, absent⟩
     · exact Preserves.refl r R s
 
 private def withObject (A : HeapNode → Prop) (a : Addr) (node : HeapNode) : Prop :=
@@ -122,13 +137,13 @@ private theorem perform_newObject_eq (call : Call W) (construct : Val → List V
         let w ← toW (.obj a)
         pure (Told.value w)) := by
   have mapSome (m : M W Addr) : some <$> m = (m >>= fun a => pure (some a)) := rfl
-  cases proto <;> simp only [perform, parentOf, mapSome, M.bind_assoc, M.pure_bind]
+  cases proto <;> simp only [perform, parentOf, mapSome, bind_assoc, pure_bind]
 
-/-- The actual Object.create primitive returns a safe fresh object when it succeeds.
+/-- Object.create returns a safe fresh object when it succeeds.
 Its prototype can only be the supplied argument. -/
-theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
+theorem reachFrame_objectCreate {r R cells A} (args : List Val)
     (prototype : SafeVal A (args.getD 0 .undef)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) :
-    ReachFrame G r R cells A (SafeVal A) (prim call .create args) := by
+    ReachFrame G r R cells A (SafeVal A) (objectCreate (W := W) args) := by
   have fresh (parent : Option Addr) (hp : ∀ a ∈ parent, A (.obj a)) :
     ReachFrame G r R cells A (SafeVal A)
       (Val.obj <$> alloc { proto := parent, props := [] } : M W Val) := by
@@ -143,7 +158,7 @@ theorem reachFrame_create {r R cells A} (call : Call W) (args : List Val)
       exact eq ▸ hp a rfl
   have bad (why : String) : ReachFrame G r R cells A (SafeVal A) (throwErr .type why : M W Val) :=
     ReachFrame.of_frames (frames_throwVal r R _) fun s hs _ => ⟨by simp [SafeVal, Val.nodes], hs⟩
-  cases h : args.getD 0 .undef <;> simp only [prim, h, requireObj, M.pure_bind]
+  cases h : args.getD 0 .undef <;> simp only [objectCreate, h, requireObj, pure_bind]
   all_goals
     try
       first
@@ -197,7 +212,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
   intro supplied
   cases constructible with
   | false =>
-    simp only [perform, makeOpaque, Bool.false_eq_true, ↓reduceIte, M.bind_assoc, M.pure_bind]
+    simp only [perform, makeOpaque, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
     refine (reachFrame_alloc _ ?_ outside).bind fun a ha =>
       (reachFrame_toW r R cells A (.obj a) (safeVal_obj.2 ha)).bind fun w _ =>
         reachFrame_pure r R cells A (Told.value w) trivial
@@ -212,7 +227,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       subst node
       exact supplied a hslot
   | true =>
-    simp only [perform, makeOpaque, ↓reduceIte, addPrototype, M.bind_assoc, M.pure_bind]
+    simp only [perform, makeOpaque, ↓reduceIte, addPrototype, bind_assoc, pure_bind]
     refine (reachFrame_alloc _ ?_ outside).bind fun a ha => ?_
     · intro node hn
       simp [Obj.nodes, DisplayName.property, Property.nodes, Val.nodes] at hn
@@ -230,7 +245,7 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       rcases hn with rfl | rfl
       · exact objectRoot
       · exact ha
-    refine (reachFrame_modifyObj away a ha _ ?_).bind fun _ _ =>
+    refine (reachFrame_initializeObj away a ha _ ?_).bind fun _ _ =>
       (reachFrame_toW r R cells A (.obj a) (safeVal_obj.2 ha)).bind fun w _ =>
         reachFrame_pure r R cells A (Told.value w) trivial
     intro o node hn
@@ -240,3 +255,5 @@ theorem perform_newFunction (r R cells) {A} (away : Away r R A) (call : Call W)
       simp_all [Obj.nodes, Property.nodes, Val.nodes]
 
 end CoreJS
+
+end

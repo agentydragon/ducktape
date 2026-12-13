@@ -1,0 +1,14 @@
+# Source: scheduler@0.28.0 / scheduler/cjs/scheduler.production.js.
+source_matches:
+  - match: |
+      var requireSchedulerProduction = __commonJSMin((exports) => {
+        "use strict";
+        function push(heap, node) {
+          STMT_LIST;
+        }
+        function peek(heap) {
+          return heap.length === 0 ? null : heap[0];
+        }
+        STMT_LIST;
+      });
+    bindings: [requireSchedulerProduction]

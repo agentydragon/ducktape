@@ -1,3 +1,4 @@
+# Upstream owner: packages/excalidraw/data/encode.ts (v0.18.1)
 source_matches:
   - match: |
       var ANYTHING = ANYTHING,
@@ -21,25 +22,27 @@ source_matches:
       - byteStringToString
 
   - match: |
-      var ANYTHING = ANYTHING,
-        base64ToString = (base64, isByteString = EXPR) =>
-          isByteString
-            ? window.atob(base64)
-            : byteStringToString(window.atob(base64)),
-        ANYTHING = ANYTHING;
-    bindings:
-      - base64ToString
+      var DECLARATORS_BEFORE,
+        blobToArrayBuffer = AST_CONTAINS_STRING("arrayBuffer"),
+        toByteString = (arg0) => { STMT_LIST; let DECLARATORS_BEFORE, value = "", DECLARATORS_AFTER; STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [toByteString]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        decode = (data) => {
-          let decoded;
-          switch (data.encoding) {
-            case "bstring": STMT_LIST;
-            default: STMT_LIST;
-          }
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - decode
+      var DECLARATORS_BEFORE,
+        stringToBase64 = EXPR,
+        base64ToString = EXPR,
+        encode = AST_CONTAINS_STRING("encode: cannot deflate"),
+        decode = AST_CONTAINS_STRING("bstring"),
+        DECLARATORS_AFTER;
+    bindings: [stringToBase64, encode]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        base64ToString = (value, isByteString = !1) => isByteString ? window.atob(value) : byteStringToString(window.atob(value)),
+        encode = EXPR, decode = AST_CONTAINS_STRING("bstring"), DECLARATORS_AFTER;
+    bindings: [base64ToString, decode]
+
+imports:
+  - module: packages/excalidraw/element/index
+  - module: vendor/pako/dist/pako.esm

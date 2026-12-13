@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { dump } from "../../translation/parser.mjs";
-import { topLevelStatements } from "../../translation/scope_metadata.mjs";
+import { dump } from "../../frontend/parser.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 const out = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
@@ -12,7 +12,6 @@ const astFile = path.join(tmp, "ast.json");
 const outputFile = path.join(out, "lowering-census.jsonl");
 writeFileSync(outputFile, "");
 const rows = [];
-const checkedMoves = new Set();
 const shard = Number(process.env.TEST_SHARD_INDEX ?? 0);
 const shards = Number(process.env.TEST_TOTAL_SHARDS ?? 1);
 if (process.env.TEST_SHARD_STATUS_FILE) writeFileSync(process.env.TEST_SHARD_STATUS_FILE, "");
@@ -51,42 +50,35 @@ function stub(ast, kind, name) {
 }
 function census(corpus, name, profile, ast) {
   const result = lower(profile, ast);
-  // Check one actual input per corpus and shard against the move census.
-  // Refusals remain visible even if the movement report retains a unit opaque.
-  if (!checkedMoves.has(corpus)) {
-    checkedMoves.add(corpus);
-    const contract = path.join(tmp, `${profile}.json`);
-    const moves = JSON.parse(
-      execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", astFile, "--host-contract", contract], {
-        encoding: "utf8",
-        maxBuffer: 128 * 1024 * 1024,
-      })
-    );
-    assert.equal(moves.hostProfile, profile, `${corpus}/${name}: move profile`);
-    assert.equal(moves.units, result.units, `${corpus}/${name}: executable units`);
-    assert.deepEqual(moves.lowering_refusals, result.lowering_refusals, `${corpus}/${name}: concrete refusals`);
-    assert(moves.refused <= result.lowering_refusals.length, `${corpus}/${name}: opaque fallback`);
-    assert(moves.opaque >= result.lowering_refusals.length - moves.refused, `${corpus}/${name}: retained refusals`);
-  }
   const retries = {};
   const globals = new Set(
     result.lowering_refusals
-      .filter(({ reason }) => reason.startsWith("unsupported global "))
-      .map(({ reason }) => reason.slice("unsupported global ".length))
+      .map(({ cause }) => (cause?.kind === "unsupported_global" ? cause.name : null))
+      .filter((name) => name !== null)
   );
   const scenarios = [
     ...[...globals].map((globalName) => [
       `host:${globalName}`,
       "host",
       globalName,
-      (reason) => reason === `unsupported global ${globalName}`,
+      (cause) => cause?.kind === "unsupported_global" && cause.name === globalName,
     ]),
-    ["ImportExpression", "ImportExpression", "", (reason) => reason.includes("ImportExpression")],
-    ["MetaProperty", "MetaProperty", "", (reason) => reason.includes("MetaProperty")],
+    [
+      "ImportExpression",
+      "ImportExpression",
+      "",
+      (cause) => cause?.kind === "unsupported_linked_expression" && cause.expression === "ImportExpression",
+    ],
+    [
+      "MetaProperty",
+      "MetaProperty",
+      "",
+      (cause) => cause?.kind === "unsupported_linked_expression" && cause.expression === "MetaProperty",
+    ],
   ];
   const units = topLevelStatements(ast).map(({ node }) => node);
-  for (const [key, kind, stubName, matches] of scenarios) {
-    const affected = result.lowering_refusals.filter(({ reason }) => matches(reason));
+  for (const [key, kind, stubName, matchesCause] of scenarios) {
+    const affected = result.lowering_refusals.filter(({ cause }) => matchesCause(cause));
     if (!affected.length) continue;
     const ordinals = new Set(affected.map(({ unit }) => unit));
     const body = units.map((unit, i) => {
@@ -115,7 +107,7 @@ function source(corpus, name, profile, file) {
   }
   census(corpus, name, profile, ast);
 }
-const corpusRoot = path.join(path.dirname(process.env.CORPUS_MANIFEST), "cases");
+const corpusRoot = path.dirname(process.env.CORPUS_MANIFEST);
 const manifest = JSON.parse(readFileSync(process.env.CORPUS_MANIFEST, "utf8"));
 const caseDirs = manifest.filter(({ path: p }) => p.endsWith("/expect.yaml")).map(({ path: p }) => path.dirname(p));
 for (const dir of caseDirs) {

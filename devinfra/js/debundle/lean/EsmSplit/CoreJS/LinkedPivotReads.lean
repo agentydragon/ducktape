@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.KeptPivot
+module
+
+public import EsmSplit.CoreJS.KeptPivot
+
+public section
 
 /-! Move an allocating declaration that reads bindings of other units ahead of
 crossed code. Its own region gets the usual frame. Each region holding a read
@@ -11,34 +15,46 @@ TDZ is the caller's concern. -/
 namespace CoreJS.LinkedBehavior
 
 /-- Replacing a region keeps every edge from outside it. -/
-private theorem Access.put_outside {w q} {s : State w} (access : Access [] (Outside q) s) (H C) :
-    Access [] (Outside q) (s.put q H C) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm =>
-    rename_i a o
-    have hr : a.region ≠ q := hsrc
-    rw [State.objAt_put, ite_eq_right hr] at ho
-    exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm =>
-    rename_i a b
-    have hr : a.region ≠ q := hsrc.1
-    rw [State.cellAt_put, ite_eq_right hr] at hc
-    exact access.closed _ _ hsrc (.cell hc hm)
+private theorem Access.put_away {w q A} {s : State w} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ q) (H C) :
+    Access [] A (s.put q H C) :=
+  access.put (R := fun _ => False) ⟨away, fun _ _ h => h.elim⟩ H C
 
 /-- A unit that only replaces its own region. -/
 abbrev OwnsRegion (u : LinkedUnit) : Prop :=
   ∀ (w : World) n, ∃ R : Addr → Prop, Local (u.id + 1) R (execStmt n u.env u.stmt : M w Flow)
 
-/-- The locality lemma: a successful owner keeps other regions' pointers out of its region. -/
+/-- Local initialization can replace its excluded region without exposing
+it to the rest of the envelope. Every other region keeps its rows. -/
+theorem localRowsIn {w : World} {id : Nat} {m : M w Flow} {R : Addr → Prop}
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (step : Local (id + 1) R m)
+    (access : Access [] A s) (away : ∀ node, A node → node.addr.region ≠ id + 1)
+    (run : CoreJS.inRegion id m s = .ok f t) :
+    Access [] A t ∧ ∀ q, q ≠ id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨v, hv, rfl⟩ := inRegion_ok_state run
+  obtain ⟨H, C, rfl, _⟩ := step _ _ f v (Sees.refl rfl) hv
+  refine ⟨Access.withRegion (Access.put_away (Access.withRegion access _) away H C) 0, ?_⟩
+  intro q different
+  simp [State.put, different.symm]
+
+theorem OwnsRegion.rowsIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ u.id + 1)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
+    Access [] A t ∧ ∀ q, q ≠ u.id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨R, step⟩ := owns w n
+  exact localRowsIn step access away run
+
+theorem OwnsRegion.accessIn {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
+    {s t : State w} {f : Flow} {A : HeapNode → Prop} (access : Access [] A s)
+    (away : ∀ node, A node → node.addr.region ≠ u.id + 1)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] A t :=
+  (owns.rowsIn access away run).1
+
 theorem OwnsRegion.access {w : World} {n : Nat} {u : LinkedUnit} (owns : OwnsRegion u)
     {s t : State w} {f : Flow} (access : Access [] (Outside (u.id + 1)) s)
-    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside (u.id + 1)) t := by
-  obtain ⟨v, hv, rfl⟩ := runUnit_ok run
-  obtain ⟨R, localStep⟩ := owns w n
-  obtain ⟨H, C, rfl, _⟩ := localStep _ _ f v (Sees.refl rfl) hv
-  exact Access.withRegion (Access.put_outside (Access.withRegion access _) H C) 0
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside (u.id + 1)) t :=
+  owns.accessIn access (unprotected_away _ _).region run
 
 /-- An isolated unit frames the whole region `q`, including its fresh allocations. -/
 theorem isolatedFrame {w : World} {q : Nat} (hq : q ≠ 0) (n : Nat) {u : LinkedUnit}
@@ -56,11 +72,38 @@ theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
   obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
   exact frame.runUnit_access ⟨safe.1, trivial⟩ access run
 
-/-- Bindings the initializer reads outside its own region. -/
-def foreignReads : LinkedUnit → List Addr
+/-- A successful isolated unit leaves the protected region's existing objects
+and cells at exactly the same addresses, and keeps it inaccessible. -/
+theorem isolated_rows {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
+    (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
+    (run : runUnit n u.env u.id u.stmt s = .ok f t) :
+    Access [] (Outside q) t ∧ t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
+  obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe
+  have closed := frame.runUnit_access ⟨safe.1, trivial⟩ access run
+  obtain ⟨mid, executed, rfl⟩ := runUnit_ok run
+  have kept := frame.preserves { s with region := u.id + 1 } (Access.withRegion access _) ⟨safe.1, trivial⟩
+  rw [executed] at kept
+  exact ⟨closed, kept.heap, kept.cells⟩
+
+/-- Bindings the initializer reads outside its own region, with the names
+as resolved in the pivot's scope. -/
+@[expose] def foreignReadBindings : LinkedUnit → List RegionBinding
   | (id, .decl _ _ e, env) =>
-    (e.readsNow.filterMap fun z => env.vars.lookup z).filter (·.region != id + 1)
+    e.readsNow.filterMap fun name => do
+      let addr ← env.vars.lookup name
+      if addr.region = id + 1 then none else some ⟨name, addr⟩
   | _ => []
+
+@[expose] def foreignReads (pivot : LinkedUnit) : List Addr :=
+  (foreignReadBindings pivot).map (·.addr)
+
+theorem mem_foreignReads {id kind name e env z addr}
+    (reads : z ∈ e.readsNow) (found : env.vars.lookup z = some addr)
+    (foreignRegion : addr.region ≠ id + 1) :
+    addr ∈ foreignReads (id, .decl kind name e, env) := by
+  apply List.mem_map.mpr
+  exact ⟨⟨z, addr⟩, List.mem_filterMap.mpr ⟨z, reads, by
+    simp [found, foreignRegion]⟩, rfl⟩
 
 abbrev ReadsLocal (u : LinkedUnit) : Prop :=
   ∀ (w : World) n,
@@ -77,9 +120,7 @@ def readingLocal? : (u : LinkedUnit) → Option (PLift (ReadsLocal u))
         intro z hz c found
         by_cases own : c.region = id + 1
         · exact Or.inr own
-        · refine Or.inl ?_
-          simp only [foreignReads, List.mem_filter, List.mem_filterMap, bne_iff_ne, ne_eq]
-          exact ⟨⟨z, hz, found⟩, own⟩⟩
+        · exact Or.inl (mem_foreignReads hz found own)⟩
     else none
   | _ => none
 
@@ -90,7 +131,7 @@ def ownsRegion? (u : LinkedUnit) : Option (PLift (OwnsRegion u)) :=
     (readingLocal? u).map fun ⟨l⟩ => ⟨fun w n => ⟨_, l w n⟩⟩
 
 /-- A unit that runs before the pivot leaves the read region `q` alone, or owns it. -/
-def PrefixUnit (q : Nat) (u : LinkedUnit) : Prop :=
+@[expose] def PrefixUnit (q : Nat) (u : LinkedUnit) : Prop :=
   IsolatedUnit q u ∨ (u.id + 1 = q ∧ OwnsRegion u)
 
 /-- The frame checks for one region holding a binding the pivot reads. -/
@@ -123,17 +164,20 @@ private theorem Res.Preserves.withReads {α} {W : World} {result : Res W α} {r 
   | violated _ => trivial
   | ok _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
   | throw _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
   | unknown _ t =>
     exact ⟨own.heap, own.cells, fun c hc => by
-      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live⟩
+      unfold State.cellAt; rw [(regions c hc).cells], own.region, own.live, own.sealedProps,
+      own.rootOwnAbsent, own.writable, own.regions⟩
 
 /-- The invariant the reading-pivot proof carries: the window's envelope is
 closed, and no pointer leads into any read region. -/
-def ReadsAccess {W : World} (reads : List Addr) (A : HeapNode → Prop) (s : State W) : Prop :=
+@[expose] def ReadsAccess {W : World} (reads : List Addr) (A : HeapNode → Prop) (s : State W) : Prop :=
   Access [] A s ∧ ∀ a ∈ reads, Access [] (Outside a.region) s
 
 theorem CheckedReads.keep {W : World} {ready : State W} {pre crossed : List LinkedUnit}
@@ -192,42 +236,67 @@ theorem CheckedReads.frame {W : World} {ready : State W} {pre crossed : List Lin
   obtain ⟨_, frameQ⟩ := isolatedFrame (w := W) region.nonzero n (region.crossed u hu)
   exact frameQ.preserves _ (Access.withRegion (hs.2 a ha) _) ⟨(region.crossed u hu).1, trivial⟩
 
-theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
-    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} (n : Nat) (final : State W)
-    (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
+/-- Semantic window facts for a pivot that reads foreign cells. The invariant
+can protect individual cells without excluding every object in the same region. -/
+structure ReadWindow {W : World} (ready : State W) (pre crossed : List LinkedUnit)
+    (pivot : LinkedUnit) (reads : List Addr) (A : HeapNode → Prop) (P : State W → Prop) : Prop where
+  kept : KeptPivot ready pre crossed pivot A
+  access : ∀ s, P s → Access [] A s
+  start : ∀ n t, runUnits n pre ready = .ok () t → P t
+  keep : ∀ n u, u ∈ crossed → ∀ t t' f, P t → unitStep n u t = .ok f t' → P t'
+  frame : ∀ n u, u ∈ crossed → ∀ s, P s →
+    FramesAt (pivot.id + 1) (· ∈ reads) (execStmt n u.env u.stmt) { s with region := u.id + 1 }
+
+theorem CheckedReads.window {W : World} {ready : State W} {pre crossed pivot reads A}
     (checks : CheckedReads ready pre crossed pivot reads A) :
+    ReadWindow ready pre crossed pivot reads A (ReadsAccess reads A) :=
+  ⟨checks.pivot, fun _ h => h.1, checks.prefix, checks.keep, fun n _ hu => checks.frame n hu⟩
+
+theorem checkedReads_move {W : World} {ready : State W} {pre crossed suffix : List LinkedUnit}
+    {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop} {P : State W → Prop} (n : Nat) (final : State W)
+    (localStep : Local (pivot.id + 1) (· ∈ reads) (execStmt n pivot.env pivot.stmt : M W Flow))
+    (checks : ReadWindow ready pre crossed pivot reads A P) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
   have hcomm :
       ∀ u ∈ crossed,
-        CommuteOn (ReadsAccess reads A) (unitStep n pivot) (unitStep n u) ∧
-          CommuteOn (ReadsAccess reads A) (unitStep n u) (unitStep n pivot) :=
-    fun u hu => ⟨local_frame_units_commuteOn localStep (checks.frame n hu),
-      frame_local_units_commuteOn localStep (checks.frame n hu)⟩
-  exact (runUnits_pivot n pre crossed suffix pivot _ ready final (checks.prefix n) (checks.keep n)
+        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn P (unitStep n u) (unitStep n pivot) :=
+    fun u hu => ⟨local_frame_units_commuteOn localStep (checks.frame n u hu),
+      frame_local_units_commuteOn localStep (checks.frame n u hu)⟩
+  exact (runUnits_pivot n pre crossed suffix pivot _ ready final (checks.start n) (checks.keep n)
     hcomm).symm
 
 /-- Check one region holding a read binding, naming the obligation that fails. -/
 private def checkRegion {w : World} (ready : State w)
     (incoming : Thunk (Option (IncomingRegions ready))) (pre crossed : List PreparedUnit)
-    (pivot q : Nat) :
+    (pivot : Nat) (read : RegionBinding) :
     Except StructuralRefusal
-      (PLift (CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) q)) :=
+      (PLift (CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) read.addr.region)) :=
   do
+  let q := read.addr.region
   let owner := q - 1
   let binding := s!"the binding of unit {owner} that unit {pivot} reads"
+  let subject := ProtectedRegion.readBinding pivot read
+  let refuse (position : MovedRegionAccessPosition) (found : Option PreparedUnit)
+      (message : Nat → String) :=
+    let reason := message ((found.map (·.unit.id)).getD owner)
+    match found with
+    | some u =>
+      match unitRegionAccess? q u with
+      | some access => StructuralRefusal.region ⟨subject, .windowScope ⟨u.unit.id, position⟩ access⟩ reason
+      | none => StructuralRefusal.coded .movedRegionAccess reason
+    | none => StructuralRefusal.coded .movedRegionAccess reason
   unless (crossed.all (unitEnvOk q)) do
-    let offender := (crossed.find? (fun u => !(unitEnvOk q u))).map (·.unit.id)
-    throw (.coded .movedRegionAccess
-      s!"crossed unit {offender.getD owner} may write {binding}")
+    throw (refuse .wouldBeCrossed (crossed.find? (fun u => !(unitEnvOk q u)))
+      (fun id => s!"crossed unit {id} may write {binding}"))
   let preOk (u : PreparedUnit) :=
     unitEnvOk q u || (u.unit.id + 1 == q && (ownsRegion? u.unit).isSome)
   unless pre.all preOk do
-    let offender := (pre.find? (fun u => !(preOk u))).map (·.unit.id)
-    throw (.coded .movedRegionAccess
-      s!"unit {offender.getD owner} may let crossed code write {binding}")
+    throw (refuse .alreadyEvaluated (pre.find? (fun u => !(preOk u)))
+      (fun id => s!"unit {id} may let crossed code write {binding}"))
   let some ⟨hq⟩ := (if h : q ≠ 0 then some (PLift.up h) else none) |
-    throw (.unclassified s!"unit {pivot} reads a binding outside every unit")
+    throw (.region ⟨subject, .readOutsideUnits⟩ s!"unit {pivot} reads a binding outside every unit")
   if let some ⟨access⟩ := outsideAccess? ready incoming q then
     if crossedOk : crossed.all (unitEnvOk q) = true then
       if prefixOk : pre.all preOk = true then
@@ -238,20 +307,21 @@ private def checkRegion {w : World} (ready : State w)
           simp only [preOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
           rcases ok with isolated | ⟨owner, owns⟩
           · exact Or.inl
-              (isolatedUnits_of_check (units := [v]) (by simp [isolated]) v.unit (by simp))
+              (isolatedUnits_of_check (r := q) (units := [v]) (by simp [isolated]) v.unit (by simp))
           · exact Or.inr ⟨owner, ((ownsRegion? v.unit).get owns).down⟩,
           isolatedUnits_of_check crossedOk⟩
-  throw (.unclassified
+  throw (.region ⟨subject, .linkedState (linkedRegionExposure? ready q)⟩
     s!"the linked state may let crossed code write {binding}")
 
 def checkRegions {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed : List PreparedUnit) (pivot : Nat) :
-    (reads : List Addr) →
+    (reads : List RegionBinding) →
       Except StructuralRefusal
-        (PLift (∀ a ∈ reads, CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) a.region))
+        (PLift (∀ a ∈ reads.map RegionBinding.addr,
+          CheckedRegion ready (pre.map (·.unit)) (crossed.map (·.unit)) a.region))
   | [] => return ⟨by simp⟩
   | a :: rest => do
-    let ⟨head⟩ ← checkRegion ready incoming pre crossed pivot a.region
+    let ⟨head⟩ ← checkRegion ready incoming pre crossed pivot a
     let ⟨tail⟩ ← checkRegions ready incoming pre crossed pivot rest
     return ⟨by
       intro b hb
@@ -262,12 +332,13 @@ def checkRegions {w : World} (ready : State w) (incoming : Thunk (Option (Incomi
 /-- The frame checks for a pivot that reads bindings in other regions. -/
 def checkReads {w : World} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
     (pre crossed : List PreparedUnit)
-    (pivot : LinkedUnit) (reads : List Addr) :
+    (pivot : LinkedUnit) :
     Except StructuralRefusal
-      (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit)) pivot reads A)) :=
+      (PLift (∃ A, CheckedReads ready (pre.map (·.unit)) (crossed.map (·.unit))
+        pivot (foreignReads pivot) A)) :=
   do
   let ⟨own⟩ ← checkWindow ready incoming pre crossed pivot
-  let ⟨regions⟩ ← checkRegions ready incoming pre crossed pivot.id reads
+  let ⟨regions⟩ ← checkRegions ready incoming pre crossed pivot.id (foreignReadBindings pivot)
   return ⟨by obtain ⟨A, own⟩ := own; exact ⟨A, own, regions⟩⟩
 
 end CoreJS.LinkedBehavior

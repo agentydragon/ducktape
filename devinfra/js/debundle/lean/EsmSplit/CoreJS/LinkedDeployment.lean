@@ -1,5 +1,10 @@
-import EsmSplit.CoreJS.DynamicImports
-import EsmSplit.CoreJS.NativeRecord
+module
+
+public import EsmSplit.CoreJS.DynamicImports
+public import EsmSplit.CoreJS.NativeRecord
+public import Std.Data.HashMap
+
+@[expose] public section
 
 /-! Resolve what a checked dynamic-import target can name on the linked side
 of the module boundary. The resulting synthetic scope entries are capabilities
@@ -25,7 +30,7 @@ structure Access where
 
 /-- Check lazy targets from one referrer, including every static edge back to
 a linked module. The extra cells belong to this referrer's scope. -/
-private def checkSites (inputs : Input) (name : String) (linked : List String)
+def checkSites (inputs : Input) (name : String) (linked : List String)
     (sites : Array (Nat × ModuleLocation.Use)) : Except String ModuleAccess := do
   let resources (path : String) := inputs.before[path]?
   let mut requirements : Std.HashMap Nat (List (String × Name)) := {}
@@ -147,3 +152,5 @@ def Access.attach (access : Access) (program : Program) : Except String Program 
   return bound
 
 end CoreJS.LinkedDeployment
+
+end

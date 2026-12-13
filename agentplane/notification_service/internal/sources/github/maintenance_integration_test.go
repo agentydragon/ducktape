@@ -14,7 +14,7 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 	h := newHarness(t)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: new(3), PayloadHours: new(3)}}
 	repositoryID := seedMergeabilityHistory(t, h)
-	h.exec(`INSERT INTO github_delivery
+	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		VALUES (42, '00000000-0000-0000-0000-000000000001', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '4 hours'),
 		(42, '00000000-0000-0000-0000-000000000002', 42, 'issue_comment', 'digest', '{}', '{}', now() - interval '2 hours')`)
@@ -34,14 +34,14 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 	if snapshotState != "OPEN" {
 		t.Fatalf("pull request snapshot state = %q, want OPEN after transition cleanup", snapshotState)
 	}
-	h.exec(`DELETE FROM github_delivery WHERE app_id = 42`)
+	postgres.Exec(h.t, h.db, `DELETE FROM github_delivery WHERE app_id = 42`)
 }
 
 func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	h := newHarness(t)
 	repositoryID := seedMergeabilityHistory(t, h)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: new(7), PayloadHours: new(3)}}
-	h.exec(`INSERT INTO github_delivery
+	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, repository_id, event, digest, payload, fact, received_at)
 		VALUES
 		(44, '00000000-0000-0000-0000-000000000041', 44, $1, 'issue_comment', 'old-digest', '{"comment":"archive"}', '{"action":"created"}', now() - interval '4 hours'),
@@ -78,7 +78,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	if count := postgres.Count(t, h.db, `SELECT count(*) FROM github_mergeability_event WHERE repository_id = $1`, repositoryID); count != 1 {
 		t.Fatalf("retained %d mergeability transitions, want the seven-day fact lifetime", count)
 	}
-	h.exec(`DELETE FROM github_delivery WHERE app_id = 44`)
+	postgres.Exec(h.t, h.db, `DELETE FROM github_delivery WHERE app_id = 44`)
 }
 
 func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testing.T) {
@@ -86,7 +86,7 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: nil}}
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7), "retention")
-	h.exec(`INSERT INTO github_delivery
+	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', '{}', now() - interval '4000 days')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
@@ -98,7 +98,7 @@ func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testin
 	if count := postgres.Count(t, h.db, `SELECT count(*) FROM github_mergeability_event WHERE repository_id = $1`, repositoryID); count != 1 {
 		t.Fatalf("retained %d mergeability transitions with infinite retention, want 1", count)
 	}
-	h.exec(`DELETE FROM github_delivery WHERE app_id = 43`)
+	postgres.Exec(h.t, h.db, `DELETE FROM github_delivery WHERE app_id = 43`)
 }
 
 func seedMergeabilityHistory(t *testing.T, h *harness) int64 {
@@ -115,12 +115,12 @@ func seedMergeabilityHistory(t *testing.T, h *harness) int64 {
 			}
 		}
 	})
-	h.exec(`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, 'owner/retention')`, repositoryID)
-	h.exec(`INSERT INTO github_pull_request
+	postgres.Exec(h.t, h.db, `INSERT INTO github_repository (repository_id, full_name) VALUES ($1, 'owner/retention')`, repositoryID)
+	postgres.Exec(h.t, h.db, `INSERT INTO github_pull_request
 		(repository_id, number, base_ref, head_sha, base_sha, state, mergeability,
 		 last_settled_mergeability, snapshot_version, observed_at)
 		VALUES ($1, 7, 'main', repeat('a', 40), repeat('b', 40), 'OPEN', 'CONFLICTING', 'CONFLICTING', 1, now())`, repositoryID)
-	h.exec(`INSERT INTO github_mergeability_event
+	postgres.Exec(h.t, h.db, `INSERT INTO github_mergeability_event
 		(app_id, installation_id, repository_id, pull_request_number, payload, created_at)
 		VALUES (42, 42, $1, 7, '{"previousMergeability":"UNKNOWN","mergeability":"CONFLICTING"}',
 			now() - interval '4 hours')`, repositoryID)

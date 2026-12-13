@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 namespace CoreJS.LinkedBehavior
 
@@ -24,9 +28,9 @@ private theorem Access.afterUnits {w : World} {n i R A units} {s t : State w}
     obtain ⟨different, hg, cells, roots, hf⟩ := frames _ List.mem_cons_self
     have access :=
       hf.runUnit_access ⟨fun h => different (Nat.succ.inj h), hg⟩ (s := s)
-        ⟨ready.handed, roots, ready.closed⟩ step
+        (ready.withCells roots) step
     exact
-      ih (fun x hx => frames x (List.mem_cons_of_mem _ hx)) ⟨access.handed, by simp, access.closed⟩
+      ih (fun x hx => frames x (List.mem_cons_of_mem _ hx)) (access.withCells (by simp))
         tail
 
 /-- An earlier move preserves successful final states from the given linked state. -/
@@ -50,3 +54,5 @@ theorem runUnits_pivot_normal {W : World} {s : State W} {pre crossed suffix : Li
   exact ⟨Ne.symm different, hg, frames⟩
 
 end CoreJS.LinkedBehavior
+
+end

@@ -1,0 +1,35 @@
+# OpenAI Platform API key for my account, funded by monthly credits from my ChatGPT subscriptions.
+apiVersion: v1
+kind: Secret
+metadata:
+    name: llm-openai
+    namespace: ducktape-flux
+    annotations:
+        ducktape.allegedly.works/credential-class: external-llm
+type: Opaque
+stringData:
+    api-key: ENC[AES256_GCM,data:jXkQRgjNIJQaNbzZAKr7VtXtAuhXP/CbwcFh5+C95UtEHMf+LYcjNxCeNDfeCtYUy43l1+AuvuXhPV+wtgfRkRV9Mp2Gm4LdZyb3xVXQK6O2aheTNtPyFzFeeTOx7uaIAbpzedc2VWJsgaAfcnoD+lHk4W/KKUp/v2rvdYY3qPr3znid+lAwTKZZVP08QVtE3flXinVWHdR53YQVUmiACuu6N+M=,iv:jYWWCUcU6TMKa9YLjWRLI1yze5+Sor61GJP8lZBr3Jk=,tag:u2g59ON65FUQ73MQ2U1zkw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBPWHkxL0F2NElFRFdKQ1ht
+            LzBaUmNHMng2TTcyZ0FXREZHQmJBUW9OU3dvCjh4R0ljVDM0eXIraXNrUHMyMHJG
+            b0ZUKzlabEpzcTdiRTlPc0Z2VUhidXMKLS0tIEk0OXNHbmFoRVROK1NMZU5kdnRl
+            dXJUT0ZSZXJDVTBiaC8zajJBNUpEdWcK1V2J8GHqxc/GhsNoyEeZJzWs348NZZ1g
+            H0K8CeDWfDiCzTUFAoBz65Mn0rom/rSakBqoN0CUA3/4LlB6njf0/Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1u858fg7wyakvv5tj7dh3e04jc4hvj7l8880m4nhh9djtx8g04gxs8xyjh0
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAzaGZUS0V6SDJhNnFhL1hR
+            UkVJYnk1OEpNZ2FHbWVsMEpaaXYwRExocUFVCnN3ZTZ5TnIwbXJqY3Ywb09jZ2VY
+            T3c0Q3M0a0FuYW1JdlN0LzYwLzVxTDQKLS0tIHEzUU5aeEFmMSszRjhDVVFqTk5n
+            SVc0WkpWbUY0T1RLcVYxMEtmSzJKQ0kKWpp6IwpTUUgrijTzx3ARgJYuJ+w1GeRe
+            EMa/usKg58Tf7JSUrFGV2pIjvVvONI9It0Ycv9OZ7i/58e4eECH+uA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nywlwepsyfxvyhqwkjquzz02nmus65gf6qewfjju4alym8f7se5qnua8na
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-08T20:58:37Z"
+    mac: ENC[AES256_GCM,data:L4m54X6vMBPufBSLMfERfqIK+bn4y516YDrT4WEb+UwGOXd22jfXFgfEeLTwHCMK/haNjooEGopfYCuwb097/XUrHmBZOAUePZjQiSDYsHume/QrYGkr5Eiw5BsrSudxGg5rtPFGKhi0jCZ4GMb0gJgG99RcN5fev1rQkbcDP0E=,iv:DZn9PQTpAslcBiVK2b4jdKhsS6T700yXaP52UPaQ0E4=,tag:kroA1w1i9qxQMXkKYBNvdQ==,type:str]
+    version: 3.13.3

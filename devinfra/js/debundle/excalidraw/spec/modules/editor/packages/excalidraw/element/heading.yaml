@@ -21,17 +21,7 @@ source_matches:
         headingForPointIsHorizontal = (p, o) => headingIsHorizontal(headingForPoint(p, o)),
         compareHeading = (a, b) => a[0] === b[0] && a[1] === b[1],
         headingIsHorizontal = h => compareHeading(h, HEADING_RIGHT) || compareHeading(h, HEADING_LEFT),
-        headingForPointFromElement = (element, aabb, p) => {
-          let mid = EXPR(aabb);
-          if (element.type === "diamond") {
-            if (p[0] < element.x) return HEADING_LEFT;
-            if (p[1] < element.y) return HEADING_UP;
-            if (p[0] > element.x + element.width) return HEADING_RIGHT;
-            if (p[1] > element.y + element.height) return HEADING_DOWN;
-            STMT_LIST;
-          }
-          STMT_LIST;
-        },
+        headingForPointFromElement = EXPR,
         flipHeading = h => [
           h[0] === 0 ? 0 : h[0] > 0 ? -1 : 1,
           h[1] === 0 ? 0 : h[1] > 0 ? -1 : 1
@@ -45,8 +35,27 @@ source_matches:
       - headingForDiamond
       - vectorToHeading
       - headingForPoint
-      - headingForPointIsHorizontal
       - compareHeading
-      - headingIsHorizontal
       - headingForPointFromElement
       - flipHeading
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        headingForPointIsHorizontal = (p, o) => EXPR,
+        compareHeading = (a,b)=>a[0]===b[0]&&a[1]===b[1],
+        DECLARATORS_AFTER = null;
+    bindings: [headingForPointIsHorizontal]
+
+  - match: |
+      var headingIsHorizontal = a=>compareHeading(a,HEADING_RIGHT)||compareHeading(a,HEADING_LEFT);
+    bindings: [headingIsHorizontal]
+
+# Preserve the renderer's paths cache construction before the heading arrays.
+imports:
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/element/utils
+  - module: packages/math/angle
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/triangle
+  - module: packages/excalidraw/element/bounds

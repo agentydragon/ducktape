@@ -10,30 +10,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func TestOpenServesOnTheInheritedSocket(t *testing.T) {
-	original, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = original.Close() })
-
-	file, err := original.(*net.TCPListener).File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	inheritedFD, err := syscall.Dup(int(file.Fd()))
-	if err != nil {
-		_ = file.Close()
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		_ = syscall.Close(inheritedFD)
-		t.Fatal(err)
-	}
-
-	inherited, err := Open("fd:" + strconv.Itoa(inheritedFD))
+	original, address := listenertest.InheritedTCP(t)
+	inherited, err := Open(address)
 	if err != nil {
 		t.Fatal(err)
 	}

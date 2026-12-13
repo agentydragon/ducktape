@@ -37,4 +37,5 @@ build:rbe --bes_backend=grpcs://remote.buildbuddy.io
 common:rbe --remote_cache=grpcs://remote.buildbuddy.io
 common:rbe --remote_timeout=10m
 common:rbe --remote_cache_compression
+common:rbe --experimental_remote_cache_chunking
 build:rbe --noslim_profile --experimental_profile_include_target_label --experimental_profile_include_primary_output

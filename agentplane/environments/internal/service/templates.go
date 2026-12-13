@@ -9,9 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -138,7 +139,7 @@ func templateUID(raw string) (uuid.UUID, error) {
 }
 
 // templateSpec decodes a requested spec strictly and checks it can start a Sandbox.
-func templateSpec(raw *structpb.Struct) (*sandboxapi.SandboxTemplateSpec, error) {
+func templateSpec(raw *structpb.Struct) (*templatespec.SandboxTemplateSpec, error) {
 	if raw == nil {
 		return nil, status.Error(codes.InvalidArgument, "spec is required")
 	}
@@ -148,26 +149,22 @@ func templateSpec(raw *structpb.Struct) (*sandboxapi.SandboxTemplateSpec, error)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
-	var spec sandboxapi.SandboxTemplateSpec
+	var spec templatespec.SandboxTemplateSpec
 	if err := decoder.Decode(&spec); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "spec: %v", err)
 	}
-	if err := sandboxapi.ValidateTemplateSpec(&spec); err != nil {
+	if err := templatespec.ValidateTemplateSpec(&spec); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "spec: %v", err)
 	}
 	return &spec, nil
 }
 
 func templateMessage(template recordstore.Template) (*environmentpb.EnvironmentTemplate, error) {
-	encoded, err := json.Marshal(template.Spec)
+	spec, err := resourceproto.Encode(template.Spec, &structpb.Struct{})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
 	}
-	var spec structpb.Struct
-	if err := protojson.Unmarshal(encoded, &spec); err != nil {
-		return nil, status.Errorf(codes.Internal, "encode template %q: %v", template.Name, err)
-	}
-	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: &spec}, nil
+	return &environmentpb.EnvironmentTemplate{Name: template.Name, Uid: template.UID.String(), Spec: spec}, nil
 }
 
 func templateError(ctx context.Context, err error) error {

@@ -1,0 +1,23 @@
+# Upstream: packages/excalidraw/fonts/Excalifont/index.ts (Excalidraw v0.18.1).
+# The bundle lowers the WOFF2 default imports to URL strings.
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ExcalifontSubset0 = "./fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2",
+        ExcalifontSubset1 = "./fonts/Excalifont/Excalifont-Regular-be310b9bcd4f1a43f571c46df7809174.woff2",
+        ExcalifontSubset2 = "./fonts/Excalifont/Excalifont-Regular-b9dcf9d2e50a1eaf42fc664b50a3fd0d.woff2",
+        ExcalifontSubset3 = "./fonts/Excalifont/Excalifont-Regular-41b173a47b57366892116a575a43e2b6.woff2",
+        ExcalifontSubset4 = "./fonts/Excalifont/Excalifont-Regular-3f2c5db56cc93c5a6873b1361d730c16.woff2",
+        ExcalifontSubset5 = "./fonts/Excalifont/Excalifont-Regular-349fac6ca4700ffec595a7150a0d1e1d.woff2",
+        ExcalifontSubset6 = "./fonts/Excalifont/Excalifont-Regular-623ccf21b21ef6b3a0d87738f77eb071.woff2",
+        ExcalifontFontFaces = AST_CONTAINS_STRING("U+20-7e,U+a0-a3,U+a5-a6,U+a8-ab,U+ad-b1,U+b4,U+b6-b8,U+ba-ff,U+131,U+152-153,U+2bc,U+2c6,U+2da,U+2dc,U+304,U+308,U+2013-2014,U+2018-201a,U+201c-201e,U+2020,U+2022,U+2024-2026,U+2030,U+2039-203a,U+20ac,U+2122,U+2212"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - ExcalifontSubset0
+      - ExcalifontSubset1
+      - ExcalifontSubset2
+      - ExcalifontSubset3
+      - ExcalifontSubset4
+      - ExcalifontSubset5
+      - ExcalifontSubset6
+      - ExcalifontFontFaces

@@ -1,0 +1,19 @@
+# Published module: react-remove-scroll/dist/es2015/Combination.js.
+source_matches:
+  - match: |
+      var ReactRemoveScroll = scrollLockCombinationReact.forwardRef(function (props, ref) {
+        return scrollLockCombinationReact.createElement(
+          RemoveScroll,
+          __assign({}, props, { ref: ref, sideCar: scrollLockSidecar })
+        );
+      });
+    bindings: [ReactRemoveScroll]
+
+  - match: |
+      var ReactRemoveScroll = EXPR;
+      ReactRemoveScroll.classNames = RemoveScroll.classNames;
+    claim_statement: true
+
+  - match: |
+      var RemoveScrollCombination = ReactRemoveScroll;
+    bindings: [RemoveScrollCombination]

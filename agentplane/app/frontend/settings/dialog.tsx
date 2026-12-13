@@ -105,34 +105,36 @@ export function Settings({
   onClose: () => void;
 }): JSX.Element {
   return (
-    <Modal opened={opened} onClose={onClose} title="Settings" size="xl">
-      <Tabs
-        styles={{
-          list: { flexWrap: "nowrap", overflowX: "auto" },
-          tab: { paddingInline: "clamp(4px, 1.5vw, 16px)", flexShrink: 0 },
-        }}
-        value={tab}
-        onChange={(value) => isSettingsTab(value) && onTabChange(value)}
-      >
-        <Tabs.List>
-          <Tabs.Tab value="oauth-clients">OAuth clients</Tabs.Tab>
-          <Tabs.Tab value="mcp-servers">MCP servers</Tabs.Tab>
-          <Tabs.Tab value="notifications">Notifications</Tabs.Tab>
-          <Tabs.Tab value="storage">Storage</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="oauth-clients" pt="sm">
-          <Connections />
-        </Tabs.Panel>
-        <Tabs.Panel value="mcp-servers" pt="sm">
-          <McpServers />
-        </Tabs.Panel>
-        <Tabs.Panel value="notifications" pt="sm">
-          <PushSettings />
-        </Tabs.Panel>
-        <Tabs.Panel value="storage" pt="sm">
-          {opened && tab === "storage" && <StorageSettings />}
-        </Tabs.Panel>
-      </Tabs>
-    </Modal>
+    <Modal.Stack>
+      <Modal stackId="settings" opened={opened} onClose={onClose} title="Settings" size="xl">
+        <Tabs
+          styles={{
+            list: { flexWrap: "nowrap", overflowX: "auto" },
+            tab: { paddingInline: "clamp(4px, 1.5vw, 16px)", flexShrink: 0 },
+          }}
+          value={tab}
+          onChange={(value) => isSettingsTab(value) && onTabChange(value)}
+        >
+          <Tabs.List>
+            <Tabs.Tab value="oauth-clients">OAuth clients</Tabs.Tab>
+            <Tabs.Tab value="mcp-servers">MCP servers</Tabs.Tab>
+            <Tabs.Tab value="notifications">Notifications</Tabs.Tab>
+            <Tabs.Tab value="storage">Storage</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="oauth-clients" pt="sm">
+            <Connections />
+          </Tabs.Panel>
+          <Tabs.Panel value="mcp-servers" pt="sm">
+            <McpServers />
+          </Tabs.Panel>
+          <Tabs.Panel value="notifications" pt="sm">
+            <PushSettings />
+          </Tabs.Panel>
+          <Tabs.Panel value="storage" pt="sm">
+            {opened && tab === "storage" && <StorageSettings />}
+          </Tabs.Panel>
+        </Tabs>
+      </Modal>
+    </Modal.Stack>
   );
 }

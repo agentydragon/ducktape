@@ -8,7 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "effect_exchange");
 
 function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -109,21 +109,39 @@ function rejectMove(input, units, reason, extraFiles = {}, importOrder) {
 test("refuse an initializer that reads a cell an earlier effect writes", () => {
   // The source table holds 2; the moved one would hold 1. The hoisted `bump`
   // that the crossed call runs captures `shared`.
-  rejectMove(
+  const verdict = rejectMove(
     "let shared = 1; function bump() { shared = 2; } bump(); const table = [shared]; export { table };",
     [0, 1, 3],
     /cannot exchange units 2 and 3; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/
   );
+  const { cause, subject, pivotUnit, unit } = verdict.refusal.scheduleFailure.regionWitness;
+  assert.equal(pivotUnit, 3);
+  assert.equal(unit, 0);
+  assert.deepEqual(subject, {
+    kind: "read-binding",
+    binding: { name: "shared", address: { unit: 0, region: 1, index: 0 } },
+  });
+  assert.equal(cause.kind, "window-scope");
+  assert.equal(cause.position, "already-evaluated");
+  assert.equal(cause.unit, 1);
+  assert.deepEqual(cause.access.capture, { kind: "binding", binding: subject.binding });
 });
 
 test("refuse an initializer whose crossed unit writes the binding it reads", () => {
   // The source index holds 2; the moved one would read `undefined` from the
   // entry, which links `shared` before the worker runs.
-  rejectMove(
+  const verdict = rejectMove(
     "var shared = 1; shared = 2; const index = { shared: shared }; export { index, shared };",
     [2],
     /crossed unit 0 may write the binding of unit 0 that unit 2 reads/
   );
+  const { cause } = verdict.refusal.scheduleFailure.regionWitness;
+  assert.deepEqual(cause, {
+    kind: "window-scope",
+    position: "would-be-crossed",
+    unit: 0,
+    access: { kind: "runs-in-region" },
+  });
 });
 
 test("refuse an initializer that reads a binding in its TDZ", () => {
@@ -136,11 +154,21 @@ test("refuse an initializer that reads a binding in its TDZ", () => {
 });
 
 test("refuse to initialize a binding that an earlier effect reads in its TDZ", () => {
-  rejectMove(
+  const verdict = rejectMove(
     '!(function () { try { console.log(table.length); } catch (error) { console.log("before table"); } })(); const table = [1, 2]; export { table };',
     [1],
     /unit 0 has access to the moved region of unit 1; unit 1 would move ahead of unit 0/
   );
+  const { accessingUnit, cause, subject } = verdict.refusal.scheduleFailure.regionWitness;
+  assert.equal(accessingUnit, 0);
+  assert.equal(cause.position, "would-be-crossed");
+  const binding = { name: "table", address: { unit: 1, region: 2, index: 0 } };
+  assert.deepEqual(subject, { kind: "moved-allocation", bindings: [binding] });
+  assert.deepEqual(cause.access, {
+    kind: "capture",
+    node: { kind: "binding", address: binding.address },
+    capture: { kind: "binding", binding },
+  });
 });
 
 test("refuse to initialize a binding captured by an earlier opaque effect", () => {
@@ -163,11 +191,33 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
 
 test("refuse to initialize a binding whose hoisted observers a crossed unit hands to the host", () => {
   // The host may call `peek` before `table` exists; `peek` and `echo` capture each other.
-  rejectMove(
-    "globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };",
-    [1],
-    /the linked state already exposes the region of unit 1: the moved window reaches/
+  const verdict = rejectMove(
+    'import "./empty.mjs"; globalThis.hook = peek; const table = [1, 2]; function peek() { return table.length + echo(); } function echo() { return peek.length; } export { table };',
+    [2],
+    /the linked state already exposes the region of unit 2: the moved window reaches/,
+    { "empty.mjs": "" }
   );
+  const { cause } = verdict.refusal.scheduleFailure.regionWitness;
+  assert.equal(cause.kind, "linked-state");
+  const peek = { name: "peek", address: { unit: 3, region: 4, index: 0 } };
+  const table = { name: "table", address: { unit: 2, region: 3, index: 0 } };
+  assert.deepEqual(cause.path, {
+    root: {
+      kind: "unit-capture",
+      unit: 1,
+      position: "would-be-crossed",
+      node: { kind: "binding", address: peek.address },
+      capture: { kind: "binding", binding: peek },
+    },
+    steps: [
+      { kind: "record", node: { kind: "object", address: peek.address } },
+      {
+        kind: "closure-capture",
+        node: { kind: "binding", address: table.address },
+        capture: { kind: "binding", binding: table },
+      },
+    ],
+  });
 });
 
 test("report the direct schedule obligation and the units it would move across", () => {
@@ -186,6 +236,21 @@ test("report the direct schedule obligation and the units it would move across",
   assert.ok(crossedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
   assert.equal(regionWitness.unit, 3);
   assert.equal(regionWitness.region, 4);
+  assert.equal(regionWitness.pivotUnit, 3);
+  assert.equal(regionWitness.cause.kind, "linked-state");
+  const { path } = regionWitness.cause;
+  const table = { name: "table", address: { unit: 3, region: 4, index: 0 } };
+  assert.deepEqual(path, {
+    root: {
+      kind: "unit-capture",
+      unit: 1,
+      position: "would-be-crossed",
+      node: { kind: "binding", address: table.address },
+      capture: { kind: "binding", binding: table },
+    },
+    steps: [],
+  });
+  assert.deepEqual(regionWitness.subject.bindings, [table]);
   assert.ok(movedUnits.every(({ source, candidate }) => source.position > candidate.position));
   assert.ok(crossedUnits.every(({ source, candidate }) => source.position < candidate.position));
   for (const { source, candidate } of namedUnits) {
@@ -240,3 +305,38 @@ test("refuse a move that would change which uncaught exception escapes", () => {
     /may not complete ahead of crossed units/
   );
 });
+
+function hoistedReaders(effect) {
+  return [
+    "function read() { return dispatch(); }",
+    effect,
+    "const table = { value: 12 };",
+    "function dispatch() { return lookup(); }",
+    'function lookup() { return table["value"]; }',
+    "console.log(read());",
+  ].join("\n");
+}
+
+test("move a table across the inert steps of hoists that capture it transitively", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "hoisted-table-"));
+  const source = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, hoistedReaders('console.log("begin");'));
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "table.mjs", units: [0, 2, 3, 4] }]));
+  const verdict = move(source, log, out, 0);
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const observed = observeModule(source);
+  assert.deepEqual(observed, { output: "begin\n12\n", exports: {} });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
+});
+
+for (const [label, effect] of [
+  ["called", "read();"],
+  ["handed to the host", "register(read);"],
+  ["stored on a host object", "globalThis.exposed = read;"],
+]) {
+  test(`refuse the table move when its transitive reader is ${label}`, () => {
+    rejectMove(hoistedReaders(effect), [0, 2, 3, 4], /region/);
+  });
+}

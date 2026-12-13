@@ -1,67 +1,9 @@
 # Original home: packages/excalidraw/element/textMeasurements.ts
 source_matches:
   - match: |
-      var selected = (text, font, lineHeight) => {
-        let normalized = text.split(`\n`).map(EXPR).join(`\n`), fontSize = parseFloat(font), height = EXPR(normalized, fontSize, lineHeight);
-        return { width: EXPR(normalized, font), height };
-      };
-    bindings:
-      - local: selected
-        name: measureText
-
-  - match: |
-      var selected = (font, lineHeight) => {
-        let maxCharWidth = EXPR(font);
-        return maxCharWidth === 0 ? EXPR : maxCharWidth + EXPR * 2;
-      };
-    bindings:
-      - local: selected
-        name: getApproxMinLineWidth
-
-  - match: |
-      var selected = (font, lineHeight) => EXPR("", font, lineHeight).width + EXPR * 2;
-    bindings:
-      - local: selected
-        name: getMinTextElementWidth
-
-  - match: |
-      var selected = () => EXPR(EXPR, EXPR({fontSize: EXPR, fontFamily: EXPR})) > 0;
-    bindings:
-      - local: selected
-        name: isMeasureTextSupported
-
-  - match: |
-      var selected = (textElement) => {
-        let lineCount = EXPR(textElement.text).length;
-        return textElement.height / lineCount / textElement.fontSize;
-      };
-    bindings:
-      - local: selected
-        name: detectLineHeight
-
-  - match: |
       var selected = (fontSize, lineHeight) => getLineHeightInPx(fontSize, lineHeight) + EXPR * 2;
     bindings:
-      - local: selected
-        name: getApproxMinLineHeight
-      # A bare product, pinned by its use here.
       - getLineHeightInPx
-
-  - match: |
-      var selected = (font) => {
-        let cache = EXPR.getCache(font);
-        if (!cache) return 0;
-        let widths = cache.filter(EXPR);
-        return Math.max(...widths);
-      };
-    bindings:
-      - local: selected
-        name: getMaxCharWidth
-
-  - match: |
-      var DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase();
-    bindings:
-      - DUMMY_TEXT
 
   - match: |
       var normalizeText = (text) => normalizeEOL(text).replace(/\t/g, "        ");
@@ -72,39 +14,53 @@ source_matches:
       var splitIntoLines = (text) => normalizeText(text).split(`\n`);
     bindings:
       - splitIntoLines
+  - match: |
+      var getMinTextElementWidth = (font,lineHeight)=>measureText("",font,lineHeight).width+BOUND_TEXT_PADDING*2;
+    bindings: [getMinTextElementWidth]
 
   - match: |
-      var getLineWidth = (text, font) => (
-        textMetricsProvider || (textMetricsProvider = new CanvasTextMetricsProvider()),
-        textMetricsProvider.getLineWidth(text, font)
-      );
-    bindings:
-      - getLineWidth
-      # The lazily created provider and its default class, pinned by their use here.
-      - textMetricsProvider
-      - CanvasTextMetricsProvider
+      var detectLineHeight = (textElement) => { let lineCount=splitIntoLines(textElement.text).length; STMT_LIST; };
+    bindings: [detectLineHeight]
 
   - match: |
-      var getTextWidth = (text, font) => {
-        let lines = splitIntoLines(text),
-          width = 0;
-        return lines.forEach(EXPR), width;
-      };
-    bindings:
-      - getTextWidth
+      var getApproxMinLineHeight = (fontSize,lineHeight)=>getLineHeightInPx(fontSize,lineHeight)+BOUND_TEXT_PADDING*2;
+    bindings: [getApproxMinLineHeight]
+
+  # The shared lazy provider and class are identified through this unique use.
+  - match: |
+      var getLineWidth = (text,font)=>(textMetricsProvider||(textMetricsProvider=new CanvasTextMetricsProvider),textMetricsProvider.getLineWidth(text,font));
+    bindings: [getLineWidth, textMetricsProvider, CanvasTextMetricsProvider]
 
   - match: |
-      var getTextHeight = (text, fontSize, lineHeight) => {
-        let lineCount = splitIntoLines(text).length;
-        return getLineHeightInPx(fontSize, lineHeight) * lineCount;
-      };
-    bindings:
-      - getTextHeight
+      var DECLARATORS_BEFORE = null,
+        measureText = (text, font, lineHeight) => {
+          STMT_LIST;
+        },
+        DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase(),
+        getApproxMinLineWidth = (font, lineHeight) => {
+          STMT_LIST;
+        },
+        getMinTextElementWidth = (font, lineHeight) => EXPR,
+        isMeasureTextSupported = () => EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [measureText, DUMMY_TEXT, getApproxMinLineWidth, isMeasureTextSupported]
 
   - match: |
-      var charWidth = (() => {
-        let cachedCharWidth = {};
-        return { calculate: EXPR, getCache: EXPR, clearCache: EXPR };
-      })();
-    bindings:
-      - charWidth
+      var DECLARATORS_BEFORE = null,
+        CanvasTextMetricsProvider = AST_CONTAINS_STRING("canvas"),
+        getLineWidth = (text, font) => (
+          textMetricsProvider || (textMetricsProvider = new CanvasTextMetricsProvider()),
+          textMetricsProvider.getLineWidth(text, font)
+        ),
+        getTextWidth = (text, font) => {
+          STMT_LIST;
+        },
+        getTextHeight = (text, fontSize, lineHeight) => {
+          STMT_LIST;
+        },
+        charWidth = EXPR,
+        getMaxCharWidth = (font) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [getTextWidth, getTextHeight, charWidth, getMaxCharWidth]

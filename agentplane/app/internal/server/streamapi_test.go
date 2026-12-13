@@ -49,7 +49,7 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 		})
 	}
 	for _, route := range []struct{ method, path string }{
-		{http.MethodPost, "/upstream/policy/v1/sandboxes/tools/demo/policy-bindings"},
+		{http.MethodPost, "/upstream/policy/v1/identities/demo/policy-bindings"},
 		{http.MethodDelete, "/upstream/policy/v1/sandboxes/tools/demo/policy-bindings/grant?sandboxUid=sandbox-uid&bindingUid=binding-uid"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
@@ -299,6 +299,37 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 	if gotMethod != http.MethodGet || gotPath != "v1/environments/team-a/sandbox-1" ||
 		gotQuery != "target.uid=22222222-2222-4222-8222-222222222222" {
 		t.Fatalf("forwarded get = %s %s?%s", gotMethod, gotPath, gotQuery)
+	}
+}
+
+func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
+	authentication := testauth.New(t)
+	server := newHTTPServer(authentication.Auth)
+	upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, _ context.Context, path, _ string) error {
+		t.Fatalf("unexpected forwarding to %s", path)
+		return nil
+	}}
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstream})
+	handler := server.Handler(authentication.Auth)
+	for _, test := range []struct {
+		method, path string
+		status       int
+	}{
+		// Reject unversioned paths even when the backend is unavailable.
+		{http.MethodGet, "/upstream/history/internal", http.StatusNotFound},
+		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
+		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
+		// A valid bearer token can watch Environments, but resource reads require a browser session.
+		{http.MethodGet, "/upstream/environments/v1/environments/team-a/demo:resources", http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments/v1/environments:batchGetResourceSummaries", http.StatusForbidden},
+	} {
+		request := httptest.NewRequest(test.method, test.path, nil)
+		authentication.Authorize(request)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != test.status {
+			t.Errorf("%s %s = %d %s, want %d", test.method, test.path, response.Code, response.Body.String(), test.status)
+		}
 	}
 }
 

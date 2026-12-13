@@ -1,0 +1,6 @@
+# React namespace initialized before the inlined Floating UI dependencies.
+source_matches:
+  - match: |
+      var popperReact = toESM(requireReact(), 1);
+      var sides = ["top", "right", "bottom", "left"], DECLARATORS_AFTER = null;
+    bindings: [popperReact]

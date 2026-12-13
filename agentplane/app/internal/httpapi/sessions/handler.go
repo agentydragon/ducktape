@@ -14,12 +14,12 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -80,7 +80,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 }
 
 func validateSessionIdentity(name, id string) (uuid.UUID, error) {
-	if !sandboxapi.IsValidSandboxName(name) {
+	if !reference.IsValidSandboxName(name) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	parsed, err := uuid.Parse(id)
@@ -119,10 +119,13 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
-	// The browser knows only the Identity's name; its live UID comes from PolicyService, never from the browser.
+	// Confirm the recorded binding against PolicyService before creating Thread metadata.
 	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: request.GetIdentityName()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
+	}
+	if sandbox.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetUid() != sandbox.GetIdentityUid() {
+		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.sandboxPresets, h.threadPresets, sandbox, request.GetSetupScript() != nil, setupScript)
 	if err != nil {

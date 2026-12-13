@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { Line } from "../../ui/line";
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
 import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
@@ -14,6 +15,7 @@ import {
   displayRef,
   GrocyReview,
   type GrocyReferenceKind,
+  listArguments,
   objectLink,
   reference,
   useGrocyReferences,
@@ -24,7 +26,6 @@ import { grocyEntityRenderers } from "./grocy_entities";
 import { grocyShoppingRenderers } from "./grocy_shopping";
 import { grocyStockRenderers } from "./grocy_stock";
 
-const listArguments = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const noArguments = z.strictObject({});
 const namedRow = z.object({ id: z.number().int(), name: z.string() });
 
@@ -107,12 +108,13 @@ const systemInfoResult = defineResultPreview(systemInfo, ({ result }) => {
       {result.os && <Line>Operating system · {result.os}</Line>}
       {result.client && <Line>Client · {result.client}</Line>}
       {diagnostics.length > 0 && (
-        <details>
-          <summary>Dependency versions</summary>
-          {diagnostics.map((item) => (
-            <Line key={String(item)}>{item}</Line>
-          ))}
-        </details>
+        <Disclosure summary="Dependency versions">
+          <DisclosureBody>
+            {diagnostics.map((item) => (
+              <Line key={String(item)}>{item}</Line>
+            ))}
+          </DisclosureBody>
+        </Disclosure>
       )}
       {!result.grocy_version && !result.os && !result.client && diagnostics.length === 0 && (
         <Line>No system details returned.</Line>
@@ -501,10 +503,7 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       },
       details: { arguments: edits, pendingPreviewOnly: true, result: editProductReceipt },
       liveCardDecision: { component: ProductEditDecision },
-      outcome: (result) => {
-        const parsed = editProductResult.safeParse(result);
-        return parsed.success ? batchOutcome(parsed.data) : undefined;
-      },
+      outcome: batchOutcome(editProductResult),
     },
   ],
   [
@@ -518,4 +517,4 @@ const grocyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ],
 ]);
 
-export const grocyPresentationGroup: readonly [string, typeof grocyRenderers] = ["grocy_sf", grocyRenderers];
+export const grocyPresentationGroup: readonly [string, typeof grocyRenderers] = ["contract:grocy", grocyRenderers];

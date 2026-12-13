@@ -11,10 +11,8 @@ go_library(
         "//agentplane/sampler/providers:__subpackages__",
     ],
     deps = [
-        "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
-        "//agentplane/testing/jsonassert",
     ],
 )

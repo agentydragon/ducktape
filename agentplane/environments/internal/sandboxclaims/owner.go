@@ -98,6 +98,17 @@ func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 	return o.claims.Release(ctx, identityUID, key)
 }
 
+// ClaimedUID reads the exact claim a legacy record already holds. A name match alone is no evidence.
+func (o *Owner) ClaimedUID(ctx context.Context, sandbox *sandboxapi.Sandbox) (string, error) {
+	if !o.Enabled() || sandbox.Spec.Identity == nil {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	uid, _, err := o.claims.ClaimedUID(ctx, sandbox.Spec.Identity.Name, Key(sandbox))
+	return uid, err
+}
+
 // Hold makes the claim of an existing Sandbox the one on identity, which the Identity view says is what it names. It
 // registers when the Sandbox is not already held on it and then releases the claim it held before, so a failed
 // release is retried by the next call.

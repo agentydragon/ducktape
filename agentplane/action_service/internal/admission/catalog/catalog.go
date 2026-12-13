@@ -18,11 +18,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"gopkg.in/yaml.v3"
 )
 
 // keyPattern is what a group or Action key matches: a stable lowercase identifier.
-var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	keyPattern                  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	presentationContractPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+)
 
 const maxKeyLength = 200
 
@@ -32,7 +36,9 @@ const DirectToolSeparator = "__"
 
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
-	Description string
+	Description           string
+	PresentationContract  string
+	PresentationBindingID string
 	// InputSchema is the JSON Schema a submission's arguments are validated against: a JSON object.
 	InputSchema json.RawMessage
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
@@ -45,6 +51,8 @@ type ActionDefinition struct {
 	// Annotations are the MCP tool's behavior hints; nil when it gives none. They shape how a client presents the
 	// Action as a direct tool, never what the service allows.
 	Annotations *ToolAnnotations
+	// AllowedProfiles is nil for an unprofiled Action. A non-nil list is explicit and non-empty.
+	AllowedProfiles []string
 }
 
 // ToolAnnotations are an MCP tool's behavior hints. Each is nil where the tool does not give it.
@@ -57,7 +65,7 @@ type ToolAnnotations struct {
 }
 
 // Binding is where a group's Actions run: an MCPBinding, a PodBinding, an OrchestrationBinding or a
-// SessionDelegationBinding.
+// ServiceBinding.
 type Binding interface{ isBinding() }
 
 // MCPBinding reaches a reviewed upstream MCP server.
@@ -65,7 +73,18 @@ type MCPBinding struct {
 	// Description is the executor as a caller sees it, such as whose account it acts as.
 	Description string
 	// Config is the MCP server's configuration, a JSON object the MCP executor reads. No caller sees it.
-	Config json.RawMessage
+	Config                json.RawMessage
+	PresentationBindingID string
+	PresentationContracts map[string]string
+}
+
+// WithPresentation attaches only the contract reviewed for this tool on the binding.
+func (b MCPBinding) WithPresentation(name string, definition ActionDefinition) ActionDefinition {
+	if contract := b.PresentationContracts[name]; contract != "" {
+		definition.PresentationContract = contract
+		definition.PresentationBindingID = b.PresentationBindingID
+	}
+	return definition
 }
 
 // PodBinding runs the sandbox Actions in this service, as their caller, in boxes stamped from PodTemplates.
@@ -81,8 +100,9 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// OrchestrationBinding launches Session Sandboxes and drives their Sessions in this service, on the Decision of each
-// request.
+// OrchestrationBinding launches Session Sandboxes and drives their Sessions, on the Decision of each request. Its
+// caller_identity profile forwards normal Session operations to the owning APIs; broker-only launch remains a
+// service-authorized operation.
 type OrchestrationBinding struct {
 	// Description is the executor as a caller sees it.
 	Description string
@@ -92,16 +112,22 @@ type OrchestrationBinding struct {
 	Presets json.RawMessage
 }
 
-// SessionDelegationBinding runs same-principal Session operations in this service, forwarding the verified caller
-// identity to the owning Discovery, Session Dispatcher and History APIs on each RPC.
-type SessionDelegationBinding struct {
+// ServiceBinding selects the executor for one native service.
+type ServiceBinding struct {
+	Kind        string
 	Description string
 }
 
-func (MCPBinding) isBinding()               {}
-func (PodBinding) isBinding()               {}
-func (OrchestrationBinding) isBinding()     {}
-func (SessionDelegationBinding) isBinding() {}
+const (
+	Environments      = "environments"
+	SessionDispatcher = "session_dispatcher"
+	History           = "history"
+)
+
+func (MCPBinding) isBinding()           {}
+func (PodBinding) isBinding()           {}
+func (OrchestrationBinding) isBinding() {}
+func (ServiceBinding) isBinding()       {}
 
 // Group is the unit of discovery and ownership: one executor binding, many Actions.
 type Group struct {
@@ -111,9 +137,13 @@ type Group struct {
 	// Available is whether the group is offered now.
 	Available bool
 	Actions   map[string]ActionDefinition
+	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
+	ActionProfileOverrides map[string][]string
+	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
+	HiddenActions map[string]struct{}
 	// DirectTools are the Actions a Connection also sees as MCP tools of its own, named
 	// `<group>__<action>`; nil when the group offers none.
-	DirectTools map[string]struct{}
+	DirectTools map[string]*string
 	// Health is this replica's view of an MCP group's connection, as its executor reports it; nil for a group without
 	// one.
 	Health *action_servicepb.McpHealth
@@ -125,11 +155,15 @@ type Group struct {
 // never changes under its reader.
 type Catalog struct {
 	// mu guards which group each key holds, and changed.
-	mu     sync.RWMutex
-	groups map[string]*Group
+	mu       sync.RWMutex
+	groups   map[string]*Group
+	profiles map[string]executionprofile.Profile
 	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
 }
+
+// ExecutionProfiles are the server-configured profiles keyed by stable ID.
+type ExecutionProfiles map[string]executionprofile.Profile
 
 // Groups are the catalog's groups in key order, as they stood when the iteration began.
 func (c *Catalog) Groups() iter.Seq2[string, *Group] {
@@ -149,12 +183,37 @@ func (c *Catalog) Groups() iter.Seq2[string, *Group] {
 	}
 }
 
+// Group reads one configured ActionGroup without applying its current availability.
+func (c *Catalog) Group(key string) (*Group, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	group, found := c.groups[key]
+	return group, found
+}
+
 // Changed is closed by the next Update. A reader takes it before it reads the groups, so that a change made while it
 // reads still wakes it.
 func (c *Catalog) Changed() <-chan struct{} {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.changed
+}
+
+// Profiles are the configured execution profiles in stable ID order.
+func (c *Catalog) Profiles() iter.Seq2[string, executionprofile.Profile] {
+	return func(yield func(string, executionprofile.Profile) bool) {
+		for _, id := range slices.Sorted(maps.Keys(c.profiles)) {
+			if !yield(id, c.profiles[id]) {
+				return
+			}
+		}
+	}
+}
+
+// Profile reads one configured profile by ID.
+func (c *Catalog) Profile(id string) (executionprofile.Profile, bool) {
+	profile, found := c.profiles[id]
+	return profile, found
 }
 
 // Update changes the group under key while the catalog serves, as the group's executor learns its backend's Actions
@@ -185,6 +244,16 @@ var (
 // Resolve returns the Action and its group. An unavailable group's Actions are ErrUnavailable whether or not it
 // lists them, as it lists none while it is unavailable.
 func (c *Catalog) Resolve(group, action string) (*Group, ActionDefinition, error) {
+	return c.resolve(group, action, false)
+}
+
+// ResolveForExecution also resolves hidden historical Actions so requests admitted before a migration keep their
+// original executor route. Submit and discovery must use Resolve.
+func (c *Catalog) ResolveForExecution(group, action string) (*Group, ActionDefinition, error) {
+	return c.resolve(group, action, true)
+}
+
+func (c *Catalog) resolve(group, action string, includeHidden bool) (*Group, ActionDefinition, error) {
 	c.mu.RLock()
 	g, known := c.groups[group]
 	c.mu.RUnlock()
@@ -194,6 +263,11 @@ func (c *Catalog) Resolve(group, action string) (*Group, ActionDefinition, error
 	var definition ActionDefinition
 	if known {
 		definition, known = g.Actions[action]
+	}
+	if known {
+		if _, hidden := g.HiddenActions[action]; hidden && !includeHidden {
+			known = false
+		}
 	}
 	if !known {
 		return nil, ActionDefinition{}, fmt.Errorf("%w %s/%s", ErrUnknownAction, group, action)
@@ -207,12 +281,13 @@ func (c *Catalog) Resolve(group, action string) (*Group, ActionDefinition, error
 type Settings map[string]groupSettings
 
 type groupSettings struct {
-	Title       string                    `yaml:"title"`
-	Description string                    `yaml:"description"`
-	Executor    *executorSettings         `yaml:"executor"`
-	Available   *bool                     `yaml:"available"`
-	Actions     map[string]actionSettings `yaml:"actions"`
-	DirectTools []string                  `yaml:"direct_tools"`
+	Title         string                    `yaml:"title"`
+	Description   string                    `yaml:"description"`
+	Executor      *executorSettings         `yaml:"executor"`
+	Available     *bool                     `yaml:"available"`
+	Actions       map[string]actionSettings `yaml:"actions"`
+	DirectTools   []string                  `yaml:"direct_tools"`
+	HiddenActions []string                  `yaml:"hidden_actions"`
 }
 
 // executorSettings is an executor's settings, decoded as the kind its `kind` names.
@@ -228,9 +303,11 @@ type executorKind interface {
 }
 
 type mcpExecutorSettings struct {
-	Description string               `yaml:"description"`
-	Config      map[string]any       `yaml:"config"`
-	Unknown     map[string]yaml.Node `yaml:",inline"`
+	PresentationBindingID string               `yaml:"presentation_binding_id"`
+	PresentationContracts map[string]string    `yaml:"presentation_contracts"`
+	Description           string               `yaml:"description"`
+	Config                map[string]any       `yaml:"config"`
+	Unknown               map[string]yaml.Node `yaml:",inline"`
 }
 
 type podExecutorSettings struct {
@@ -250,15 +327,16 @@ type orchestrationExecutorSettings struct {
 	Unknown     map[string]yaml.Node `yaml:",inline"`
 }
 
-type sessionDelegationExecutorSettings struct {
+type serviceExecutorSettings struct {
+	Kind        string               `yaml:"kind"`
 	Description string               `yaml:"description"`
 	Unknown     map[string]yaml.Node `yaml:",inline"`
 }
 
-func (s *mcpExecutorSettings) unknownKeys() map[string]yaml.Node               { return s.Unknown }
-func (s *podExecutorSettings) unknownKeys() map[string]yaml.Node               { return s.Unknown }
-func (s *orchestrationExecutorSettings) unknownKeys() map[string]yaml.Node     { return s.Unknown }
-func (s *sessionDelegationExecutorSettings) unknownKeys() map[string]yaml.Node { return s.Unknown }
+func (s *mcpExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
+func (s *podExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
+func (s *orchestrationExecutorSettings) unknownKeys() map[string]yaml.Node { return s.Unknown }
+func (s *serviceExecutorSettings) unknownKeys() map[string]yaml.Node       { return s.Unknown }
 
 // UnmarshalYAML decodes node as the executor kind its `kind` names, refusing a key that kind has no field for. Its
 // errors are yaml.TypeErrors, which the decoder reports with its own.
@@ -276,11 +354,11 @@ func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
 		s.kind = &podExecutorSettings{}
 	case "orchestration_v1":
 		s.kind = &orchestrationExecutorSettings{}
-	case "session_delegation":
-		s.kind = &sessionDelegationExecutorSettings{}
+	case Environments, SessionDispatcher, History:
+		s.kind = &serviceExecutorSettings{}
 	default:
 		return &yaml.TypeError{Errors: []string{
-			fmt.Sprintf("line %d: executor kind must be mcp, pod, orchestration_v1 or session_delegation", node.Line),
+			fmt.Sprintf("line %d: executor kind must be mcp, pod, orchestration_v1, environments, session_dispatcher or history", node.Line),
 		}}
 	}
 	if err := node.Decode(s.kind); err != nil {
@@ -300,10 +378,12 @@ func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type actionSettings struct {
-	Description string              `yaml:"description"`
-	InputSchema map[string]any      `yaml:"input_schema"`
-	Title       *string             `yaml:"title"`
-	Annotations *annotationSettings `yaml:"annotations"`
+	Description         *string             `yaml:"description"`
+	InputSchema         map[string]any      `yaml:"input_schema"`
+	Title               *string             `yaml:"title"`
+	Annotations         *annotationSettings `yaml:"annotations"`
+	AllowedProfiles     *[]string           `yaml:"allowed_profiles"`
+	DirectToolProfileID *string             `yaml:"direct_tool_profile_id"`
 }
 
 // annotationSettings are an MCP tool's hints as the Python MCP SDK's model reads them: by the protocol's camel-case
@@ -327,22 +407,46 @@ type annotationSettings struct {
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
 // patternBudget bounds each Action input schema's regex matches, as CompileSchema takes it.
-func New(settings Settings, patternBudget time.Duration) (*Catalog, error) {
-	c := &Catalog{groups: make(map[string]*Group, len(settings)), changed: make(chan struct{})}
+func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Duration) (*Catalog, error) {
+	c := &Catalog{
+		groups: make(map[string]*Group, len(settings)), profiles: make(map[string]executionprofile.Profile, len(profiles)),
+		changed: make(chan struct{}),
+	}
+	for _, id := range slices.Sorted(maps.Keys(profiles)) {
+		if !IsKey(id) {
+			return nil, fmt.Errorf("execution profile ID %q is not a lowercase identifier of at most %d characters", id, maxKeyLength)
+		}
+		profile := profiles[id]
+		if !profile.Mode.Known() {
+			return nil, fmt.Errorf("execution_profiles.%s.mode must be caller_identity or action_service", id)
+		}
+		if err := checkLength("description", profile.Description, 1, 2000); err != nil {
+			return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
+		}
+		profile.ID = id
+		c.profiles[id] = profile
+	}
+	presentationBindings := make(map[string]string)
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		if !IsKey(key) {
 			return nil, fmt.Errorf("group key %q is not a lowercase identifier of at most %d characters", key, maxKeyLength)
 		}
-		group, err := newGroup(key, settings[key], patternBudget)
+		group, err := newGroup(key, settings[key], c.profiles, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
+		}
+		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
+			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
+				return nil, fmt.Errorf("group %s: presentation_binding_id already used by group %s", key, previous)
+			}
+			presentationBindings[mcp.PresentationBindingID] = key
 		}
 		c.groups[key] = group
 	}
 	return c, nil
 }
 
-func newGroup(key string, s groupSettings, patternBudget time.Duration) (*Group, error) {
+func newGroup(key string, s groupSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (*Group, error) {
 	if err := checkLength("title", s.Title, 1, 200); err != nil {
 		return nil, err
 	}
@@ -356,6 +460,12 @@ func newGroup(key string, s groupSettings, patternBudget time.Duration) (*Group,
 	if err != nil {
 		return nil, fmt.Errorf("executor: %w", err)
 	}
+	if binding, ok := executor.(ServiceBinding); ok {
+		expected := map[string]string{"environments": Environments, "sessions": SessionDispatcher, "history": History}[key]
+		if binding.Kind != expected {
+			return nil, fmt.Errorf("executor %q cannot serve group %q", binding.Kind, key)
+		}
+	}
 	// The operator settings page joins a group to its MCP server's linkage by this key.
 	if mcp, ok := s.Executor.kind.(*mcpExecutorSettings); ok {
 		if serverID, set := mcp.Config["server_id"]; set && serverID != nil {
@@ -365,36 +475,65 @@ func newGroup(key string, s groupSettings, patternBudget time.Duration) (*Group,
 		}
 	}
 	g := &Group{
-		Title:       s.Title,
-		Description: s.Description,
-		Executor:    executor,
-		Available:   s.Available == nil || *s.Available,
-		Actions:     make(map[string]ActionDefinition, len(s.Actions)),
+		Title:                  s.Title,
+		Description:            s.Description,
+		Executor:               executor,
+		Available:              s.Available == nil || *s.Available,
+		Actions:                make(map[string]ActionDefinition, len(s.Actions)),
+		ActionProfileOverrides: make(map[string][]string),
+		HiddenActions:          make(map[string]struct{}, len(s.HiddenActions)),
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Actions)) {
 		if !IsKey(name) {
 			return nil, fmt.Errorf("Action key %q is not a lowercase identifier of at most %d characters", name, maxKeyLength)
 		}
-		if g.Actions[name], err = newAction(s.Actions[name], patternBudget); err != nil {
+		if s.Actions[name].DirectToolProfileID != nil && !slices.Contains(s.DirectTools, name) {
+			return nil, fmt.Errorf("Action %s sets direct_tool_profile_id but is not in direct_tools", name)
+		}
+		definition, err := newAction(s.Actions[name], profiles, patternBudget)
+		if err != nil {
 			return nil, fmt.Errorf("Action %s: %w", name, err)
 		}
+		if definition.AllowedProfiles != nil {
+			g.ActionProfileOverrides[name] = slices.Clone(definition.AllowedProfiles)
+		}
+		if s.Actions[name].Description != nil {
+			if mcp, ok := executor.(MCPBinding); ok {
+				definition = mcp.WithPresentation(name, definition)
+			}
+			g.Actions[name] = definition
+		}
 	}
-	if s.DirectTools == nil {
-		return g, nil
+	for _, name := range s.HiddenActions {
+		if !IsKey(name) {
+			return nil, errors.New("hidden_actions must be a list of Action keys")
+		}
+		if _, duplicate := g.HiddenActions[name]; duplicate {
+			return nil, fmt.Errorf("hidden_actions lists %q more than once", name)
+		}
+		g.HiddenActions[name] = struct{}{}
 	}
-	if len(s.DirectTools) == 0 {
+	if s.DirectTools != nil && len(s.DirectTools) == 0 {
 		return nil, errors.New("direct_tools must name an Action when it is set")
 	}
-	if strings.Contains(key, DirectToolSeparator) {
+	if len(s.DirectTools) > 0 && strings.Contains(key, DirectToolSeparator) {
 		return nil, fmt.Errorf("offers direct tools, so its key must not contain %q: a direct tool's name is split at the first one",
 			DirectToolSeparator)
 	}
-	g.DirectTools = make(map[string]struct{}, len(s.DirectTools))
+	g.DirectTools = make(map[string]*string, len(s.DirectTools))
 	for _, tool := range s.DirectTools {
 		if !IsKey(tool) {
 			return nil, errors.New("direct_tools must be a list of Action keys")
 		}
-		g.DirectTools[tool] = struct{}{}
+		if _, hidden := g.HiddenActions[tool]; hidden {
+			return nil, fmt.Errorf("direct_tools names hidden Action %s", tool)
+		}
+		// A direct MCP tool has no profile selector and only submits decided-only requests.
+		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], s.Actions[tool].DirectToolProfileID)
+		if err != nil {
+			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", tool, err)
+		}
+		g.DirectTools[tool] = profileID
 	}
 	return g, nil
 }
@@ -407,7 +546,21 @@ func (s *mcpExecutorSettings) binding() (Binding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config %w", err)
 	}
-	return MCPBinding{Description: s.Description, Config: config}, nil
+	if (s.PresentationBindingID == "") != (len(s.PresentationContracts) == 0) {
+		return nil, errors.New("presentation_binding_id and presentation_contracts must be set together")
+	}
+	if s.PresentationBindingID != "" && !IsKey(s.PresentationBindingID) {
+		return nil, errors.New("invalid presentation_binding_id")
+	}
+	for name, contract := range s.PresentationContracts {
+		if !IsKey(name) || len(contract) > maxKeyLength || !presentationContractPattern.MatchString(contract) {
+			return nil, errors.New("presentation_contracts must map tool keys to family.operation contract IDs")
+		}
+	}
+	return MCPBinding{
+		Description: s.Description, Config: config,
+		PresentationBindingID: s.PresentationBindingID, PresentationContracts: maps.Clone(s.PresentationContracts),
+	}, nil
 }
 
 func (s *podExecutorSettings) binding() (Binding, error) {
@@ -453,15 +606,40 @@ func (s *orchestrationExecutorSettings) binding() (Binding, error) {
 	}, nil
 }
 
-func (s *sessionDelegationExecutorSettings) binding() (Binding, error) {
+func (s *serviceExecutorSettings) binding() (Binding, error) {
 	if err := checkLength("description", s.Description, 1, 2000); err != nil {
 		return nil, err
 	}
-	return SessionDelegationBinding{Description: s.Description}, nil
+	return ServiceBinding{Kind: s.Kind, Description: s.Description}, nil
 }
 
-func newAction(s actionSettings, patternBudget time.Duration) (ActionDefinition, error) {
-	if err := checkLength("description", s.Description, 1, 20_000); err != nil {
+func newAction(s actionSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (ActionDefinition, error) {
+	var allowedProfiles []string
+	if s.AllowedProfiles != nil {
+		if len(*s.AllowedProfiles) == 0 {
+			return ActionDefinition{}, errors.New("allowed_profiles must name at least one execution profile when set")
+		}
+		allowedProfiles = slices.Clone(*s.AllowedProfiles)
+		slices.Sort(allowedProfiles)
+		for i, id := range allowedProfiles {
+			if !IsKey(id) {
+				return ActionDefinition{}, fmt.Errorf("allowed_profiles contains invalid profile ID %q", id)
+			}
+			if i > 0 && allowedProfiles[i-1] == id {
+				return ActionDefinition{}, fmt.Errorf("allowed_profiles lists %q more than once", id)
+			}
+			if _, configured := profiles[id]; !configured {
+				return ActionDefinition{}, fmt.Errorf("allowed_profiles names unconfigured profile %q", id)
+			}
+		}
+	}
+	if s.Description == nil {
+		if s.InputSchema != nil || s.Title != nil || s.Annotations != nil || len(allowedProfiles) == 0 {
+			return ActionDefinition{}, errors.New("description is required except for an allowed_profiles-only Action override")
+		}
+		return ActionDefinition{AllowedProfiles: allowedProfiles}, nil
+	}
+	if err := checkLength("description", *s.Description, 1, 20_000); err != nil {
 		return ActionDefinition{}, err
 	}
 	schema, err := jsonObject(s.InputSchema)
@@ -470,7 +648,8 @@ func newAction(s actionSettings, patternBudget time.Duration) (ActionDefinition,
 	}
 	validation, compiled := inspectSchema(schema, patternBudget)
 	action := ActionDefinition{
-		Description: s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: validation, Arguments: compiled,
+		Description: *s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: validation,
+		Arguments: compiled, AllowedProfiles: allowedProfiles,
 	}
 	if a := s.Annotations; a != nil {
 		action.Annotations = &ToolAnnotations{
@@ -482,6 +661,29 @@ func newAction(s actionSettings, patternBudget time.Duration) (ActionDefinition,
 		}
 	}
 	return action, nil
+}
+
+// ApplyActionProfileOverrides adds the configured per-Action profile allowlists to an executor's offered definitions.
+// A configuration naming an Action its executor does not offer is invalid, never silently ignored.
+func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
+	result := make(map[string]ActionDefinition, len(actions))
+	for name, definition := range actions {
+		result[name] = definition
+	}
+	for name, profiles := range group.ActionProfileOverrides {
+		definition, offered := result[name]
+		if !offered {
+			return nil, fmt.Errorf("profile configuration names Action %s that this executor does not offer", name)
+		}
+		definition.AllowedProfiles = slices.Clone(profiles)
+		result[name] = definition
+	}
+	for name := range group.HiddenActions {
+		if _, offered := result[name]; !offered {
+			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
+		}
+	}
+	return result, nil
 }
 
 // jsonObject is a decoded YAML mapping as JSON; an empty object when it is absent.

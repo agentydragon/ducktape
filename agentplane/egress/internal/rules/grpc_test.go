@@ -60,7 +60,7 @@ type rulesCaller struct {
 func rulesWorkload(t *testing.T, name string) rulesCaller {
 	t.Helper()
 	namespace := "rules-" + uuid.NewString()[:8]
-	policy := policyservice.NewFromConfig(t, kube.Config, namespace, peertls.SessionsURI)
+	policy := policyservice.New(t, namespace, peertls.SessionsURI)
 	return rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, namespace, name), policy: policy}
 }
 
@@ -147,6 +147,53 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 		t.Errorf("response = %v, want %v", got, want)
 	}
 	for _, forbidden := range []string{secretValue, "vault-entry", "credential-key", "secretRef", workload.URI} {
+		if strings.Contains(got.String(), forbidden) {
+			t.Errorf("%q reached a sandbox-readable response", forbidden)
+		}
+	}
+}
+
+func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) {
+	workload := rulesWorkload(t, "db-reader")
+	index := policy.NewIndex()
+	index.Rules.PutIdentity(workload.Identity)
+	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "database", policyapi.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader"},
+		Postgres: &policyapi.PostgresRule{
+			Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
+			Username: "app-reader", ClusterInternal: true,
+		},
+	}))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), "db-reader", "b-db", "database"))
+	index.PutCredential(resources.Credential{
+		UID: "credential-uid", Name: "db-reader", Description: "read-only database login",
+		Source:  resources.SecretKey{Name: "private-secret", Key: "private-password"},
+		Targets: []resources.Target{resources.PostgresPassword{}},
+	})
+	index.PutSecret(resources.NewSecret("private-secret", map[string]string{"private-password": "do-not-disclose"}))
+	fixture := serveGRPC(t, workload, index)
+
+	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.GetPolicies()) != 1 || len(got.GetPolicies()[0].GetRules()) != 1 {
+		t.Fatalf("rules response = %v", got)
+	}
+	rule := got.GetPolicies()[0].GetRules()[0]
+	wantPostgres := &egressrulespb.PostgresRule{
+		Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
+		Username: "app-reader", ClusterInternal: true,
+	}
+	if !proto.Equal(rule.GetPostgres(), wantPostgres) {
+		t.Errorf("PostgresRule = %v, want %v", rule.GetPostgres(), wantPostgres)
+	}
+	credential := rule.GetCredential()
+	if credential == nil || credential.GetPlaceholder() != resources.Placeholder("db-reader") || len(credential.GetTargets()) != 1 ||
+		credential.GetTargets()[0].GetMethod() != egressrulespb.Target_METHOD_POSTGRES_PASSWORD {
+		t.Errorf("credential presentation = %v", credential)
+	}
+	for _, forbidden := range []string{"do-not-disclose", "private-secret", "private-password", "secretRef"} {
 		if strings.Contains(got.String(), forbidden) {
 			t.Errorf("%q reached a sandbox-readable response", forbidden)
 		}

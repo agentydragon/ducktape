@@ -439,6 +439,14 @@
       # One binding, because `system` is dynamic: Nix merges repeated *static* attribute paths but
       # rejects a repeated dynamic one, so a second `checks.${system}.…` is an eval error.
       checks.${system} = {
+        agentplane-vm-shell-path = import ./agentplane/env/images/vm_shell_path_check.nix {
+          inherit pkgs;
+          guests = [
+            self.nixosConfigurations.agentplane-environment-vm.config
+            self.nixosConfigurations.agentplane-environment-firecracker.config
+          ];
+        };
+
         environment-tools = import ./agentplane/env/images/ducktape_tools_check.nix {
           inherit pkgs;
           tools = self.packages.${system}.environment-tools;
@@ -450,7 +458,7 @@
 
         codex-execpolicy-evaluation = import ./nix/home/tests/codex-execpolicy-evaluation.nix {
           inherit pkgs;
-          inherit (pkgsMaster) codex;
+          codex = pkgs.callPackage ./nix/packages/codex-cli.nix { };
         };
 
         gemini-cli-integration = import ./nix/home/tests/gemini-cli-integration.nix {

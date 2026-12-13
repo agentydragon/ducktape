@@ -70,13 +70,13 @@ func TestLoadConfigDefaultsAndEnvironmentOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsNonObjectsUnknownNullAndTrailingJSON(t *testing.T) {
+func TestLoadConfigRejectsNonObjectsNullAndExtraDocuments(t *testing.T) {
 	clearConfigEnvironment(t)
 	for _, contents := range []string{
 		`[]`,
-		strings.TrimSuffix(validConfigJSON, "}") + `, "unknown": true}`,
 		strings.Replace(validConfigJSON, `"memory_mib": 512`, `"memory_mib": null`, 1),
 		validConfigJSON + `{}`,
+		validConfigJSON + "\n---\n{}\n",
 	} {
 		t.Run(contents, func(t *testing.T) {
 			if _, err := LoadConfig(writeConfig(t, contents)); err == nil {
@@ -113,5 +113,14 @@ func TestLoadConfigRejectsInvalidEnvironmentNumber(t *testing.T) {
 	t.Setenv("FIRECRACKER_MEMORY_MIB", "large")
 	if _, err := LoadConfig(writeConfig(t, validConfigJSON)); err == nil {
 		t.Fatal("invalid numeric environment override was accepted")
+	}
+}
+
+func TestLoadConfigAcceptsAdditiveYAMLSettings(t *testing.T) {
+	clearConfigEnvironment(t)
+	yaml := strings.TrimSuffix(validConfigJSON, "}") + `, "future_setting": null}` + "\n# YAML comment\n"
+	config, err := LoadConfig(writeConfig(t, yaml))
+	if err != nil || config.MemoryMiB != 512 {
+		t.Fatalf("YAML launcher settings = %+v, %v", config, err)
 	}
 }

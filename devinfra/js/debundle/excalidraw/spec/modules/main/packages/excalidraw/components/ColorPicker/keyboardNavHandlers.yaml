@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/ColorPicker/keyboardNavHandlers.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var arrowHandler = (eventKey, currentIndex, length) => { let rows=Math.ceil(length/COLORS_PER_ROW); STMT_LIST; };
+    bindings:
+      - local: arrowHandler
+        name: arrowHandler

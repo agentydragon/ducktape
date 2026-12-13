@@ -62,14 +62,6 @@ def Expr.literalArithmetic : Expr → Bool
   | .binary op a b => op.numberArithmetic && a.literalArithmetic && b.literalArithmetic
   | _ => false
 
-/-- An object literal key whose evaluation reads at most one binding and
-whose `ToPropertyKey` calls no user code: in the model it converts a primitive
-and gives up on an object or host value. -/
-def Expr.propertyKey : Expr → Bool
-  | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
-  | e@(.binary ..) => e.literalArithmetic
-  | _ => false
-
 def Expr.isLiteral : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ => true
   | _ => false
@@ -78,6 +70,15 @@ def Expr.isLiteral : Expr → Bool
 evaluator depth of a member read in `PrefixProjection`. -/
 def Expr.padded : Expr → Bool
   | .seq .undef b => b.isLiteral || b.padded
+  | _ => false
+
+/-- An object literal key whose evaluation reads at most one binding and
+whose `ToPropertyKey` calls no user code: in the model it converts a primitive
+and gives up on an object or host value. -/
+def Expr.propertyKey : Expr → Bool
+  | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
+  | e@(.binary ..) => e.literalArithmetic
+  | e@(.seq ..) => e.padded
   | _ => false
 
 def Expr.paddingDepth : Expr → Nat

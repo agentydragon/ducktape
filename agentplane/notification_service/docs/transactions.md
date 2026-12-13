@@ -76,9 +76,64 @@ A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
 wakeups before commit. Quiet workers wait on committed notifications or a real due
 deadline; retry timers cover storage failures only.
 
+### GitHub wake selection
+
+`github.wake_mode` chooses which live subscriptions a publication schedules. Workers always
+apply installation grants, event and action filters, creation boundaries and checkpoints.
+
+- `app` schedules all active followers of the App. This is the fallback for older settings.
+  Startup also makes existing followers due in transactions of at most 100 rows, preserving
+  error backoff. This lets a rollback recover a missed wake even if the source stays quiet.
+- `shadow` keeps broad scheduling and records whether any change since the last complete drain
+  would have selected each subscription. An already-due, unclaimed row needs a write only to
+  start a comparison window or to record its first candidate. A committed worker page increments
+  `agentplane_notifications_github_shadow_pages_total` with boolean `candidate` and `matched`
+  attributes. A nonempty page without a candidate logs the subscription ID and generation.
+  Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
+  also provide work. Multiple changes can coalesce, so this comparison is per drain window and
+  cannot prove coverage for each individual webhook.
+- `targeted` schedules named subjects and followers of CI revisions qualified by head repository
+  and SHA. A newly learned association wakes its own followers even when they filter out the
+  triggering event. A base change also includes open PRs on that base and PRs with an unknown
+  or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
+  Webhooks and polled observations use the same adapter.
+
+In both shadow and targeted modes, the publisher locks the selected rows in ID order before
+checking their claims. An unclaimed, already-due row can read the committed facts on its next
+pass. A claimed row gets a generation bump so its older read cannot put it to sleep. A publication
+sends a work notification only if it changed a row.
+
+Roll out periodic PR repair and verify that idle PRs have deadlines before enabling targeted
+scheduling. Compare shadow pages, actual matches, database lock times and overdue work across
+representative CI bursts and branch moves. Require no unexplained nonempty pages without a
+candidate. To roll back, set `wake_mode` to `app` and restart the replicas for catch-up.
+
+## Transaction and matching measurements
+
+The runner names write transactions with a closed operation set in PostgreSQL's
+`application_name`. `agentplane_notifications_transaction_setup_seconds` measures
+client time from transaction start through backend naming, before participant work.
+The existing lock-wait histogram includes the operation label. The lock-hold
+histogram starts when `pg_advisory_xact_lock` returns successfully and ends after
+commit or rollback returns, so it is client-observed lock duration rather than a
+server-side estimate. Transaction outcomes distinguish committed work, callback
+rollbacks, and transaction setup or finalization errors. Invalidated PR subject
+rows and wake selection/rescheduling counts are added only after commit.
+
+The GitHub phase histogram uses the fixed `pr_invalidation`, `receipt`, `wake`,
+`raw_matching`, and `checkpoint` phases with the transaction operation. Matching
+records delivery counts and empty results by bounded event family. Worker lag
+records the overdue age of the oldest claimable subscription when work is claimed.
+Coordinator receipt storage records `new`, `duplicate`, and `storage_error` outcomes
+by bounded event family after the transaction completes. Mailbox append results use
+normalized gRPC codes. These measurements use the service's existing OpenTelemetry
+export path; IDs, repository names, backend PIDs, and error text are not metric dimensions.
+
 Webhook ingress verifies and digests the complete signed request before its transaction.
 The receipt identity, digest, compact fact and subject/revision links commit together; with
 zero body retention the transaction stores no request body. Body cleanup nulls only expired bodies.
+It takes row locks with `SKIP LOCKED` outside the GitHub advisory lock. A concurrent deletion
+serializes on the receipt row. A later batch revisits skipped rows through the partial body index.
 Migration 00033 marks legacy receipts without a compact fact as JSON null, which is not matchable.
 Body cleanup leaves the receipt's position, digest, links and delivery checkpoint intact. Receipt
 cleanup at fact retention later removes the whole receipt and its links.

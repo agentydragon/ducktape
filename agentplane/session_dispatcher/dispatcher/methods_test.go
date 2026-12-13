@@ -31,7 +31,7 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	}
 	methods := Methods(rule)
 	maps.Copy(methods, AdmissionMethods(appOnly))
-	serve := func(methods auth.Methods) grpc.ClientConnInterface {
+	serve := func(methods auth.Methods) *grpcmethods.TLSServer {
 		t.Helper()
 		return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, registerStandIn,
 			peertls.AppURI, peertls.NotificationsURI, peertls.ActionsURI)

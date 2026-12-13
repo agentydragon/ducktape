@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 )
@@ -76,7 +78,7 @@ func TestClaimReservesTheOnlyExecutionAndGrantsItsLease(t *testing.T) {
 		got.Execution.StartedAt != nil || got.Execution.CompletedAt != nil {
 		t.Errorf("request %+v, execution %+v", got, got.Execution)
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution
 		WHERE request_id = $1 AND executor_id = $2 AND lease_token = $3 AND lease_expires_at BETWEEN $4 AND $5`,
 		allowed.ID, claim.ExecutorID, claim.Token, before.Add(leaseWindow).Add(-time.Millisecond), after.Add(leaseWindow)) != 1 {
 		t.Error("the claim's lease was not recorded for the lease window")
@@ -95,7 +97,7 @@ func TestClaimReservesTheOnlyExecutionAndGrantsItsLease(t *testing.T) {
 	if err != nil || second != nil {
 		t.Errorf("second claim = %+v, %v", second, err)
 	}
-	if len(f.events(t, allowed.ID)) != 3 || f.count(t, `SELECT count(*) FROM action_execution WHERE lease_token = $1`, claim.Token) != 1 {
+	if len(f.events(t, allowed.ID)) != 3 || postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE lease_token = $1`, claim.Token) != 1 {
 		t.Error("the second claim wrote")
 	}
 }
@@ -104,7 +106,7 @@ func TestClaimRefusesWhatItCannotReserve(t *testing.T) {
 	f := newFixture(t)
 	pending := f.submit(t, caller, "pending")
 	stranded := f.allowed(t, caller, "stranded")
-	f.exec(t, `UPDATE action_request SET state = 'cancelled' WHERE id = $1`, stranded.ID)
+	postgres.Exec(t, f.db, `UPDATE action_request SET state = 'cancelled' WHERE id = $1`, stranded.ID)
 
 	for name, test := range map[string]struct {
 		id       uuid.UUID
@@ -125,7 +127,7 @@ func TestClaimRefusesWhatItCannotReserve(t *testing.T) {
 			t.Errorf("%s: claim %+v, %v", name, claim, err)
 		}
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE state = 'pending_dispatch'`) != 1 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE state = 'pending_dispatch'`) != 1 {
 		t.Error("a refused claim changed an execution")
 	}
 }
@@ -174,7 +176,7 @@ func TestTwoClaimersHaveOneWinner(t *testing.T) {
 	if winner == nil {
 		winner = b
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution WHERE executor_id = $1 AND lease_token = $2`, winner.ExecutorID, winner.Token) != 1 ||
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE executor_id = $1 AND lease_token = $2`, winner.ExecutorID, winner.Token) != 1 ||
 		len(f.events(t, allowed.ID)) != 3 {
 		t.Error("the execution does not hold exactly the winner's claim")
 	}
@@ -245,7 +247,7 @@ func TestPendingDispatchesAreTheAllowedRequestsNobodyClaimedOldestFirst(t *testi
 	var waiting []uuid.UUID
 	for i, key := range []string{"newest", "oldest", "middle"} {
 		allowed := f.allowed(t, caller, key)
-		f.exec(t, `UPDATE action_execution SET created_at = $2 WHERE request_id = $1`, allowed.ID, base.Add([]time.Duration{2, 0, 1}[i]*time.Minute))
+		postgres.Exec(t, f.db, `UPDATE action_execution SET created_at = $2 WHERE request_id = $1`, allowed.ID, base.Add([]time.Duration{2, 0, 1}[i]*time.Minute))
 		waiting = append(waiting, allowed.ID)
 	}
 	claimed, cancelled := f.allowed(t, caller, "claimed"), f.allowed(t, caller, "cancelled")

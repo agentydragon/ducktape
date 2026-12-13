@@ -12,11 +12,10 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import { type JSX, act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import { listThreadMetadata } from "../sessions/client";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
@@ -44,17 +43,15 @@ vi.mock("../sessions/client", async (importOriginal) => ({
 }));
 
 const fetchMock = vi.hoisted(() => {
-  const fetch = vi.fn<(request: Request) => Promise<Response>>();
+  const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal("fetch", fetch);
   return fetch;
 });
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -221,9 +218,12 @@ async function render(
   const eventFetch = globalThis.fetch;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://test");
+    if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
+      return Promise.resolve(Response.json({ items: [] }));
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       if (
         url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
+        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
         url.pathname === "/upstream/app/v1/threads:watch" ||
         url.pathname === "/upstream/history/v1/session-summaries:watch"
       ) {
@@ -236,6 +236,8 @@ async function render(
                 watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
             }
             watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
+            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
           } else if (url.pathname === "/upstream/app/v1/threads:watch") {
             watch.send({ changed: {}, updatesConnected: true });
           } else {
@@ -257,7 +259,8 @@ async function render(
   vi.mocked(listThreadMetadata).mockImplementation(
     async () => new Map(listedThreads.map((row) => [row.metadata.threadId, row.metadata]))
   );
-  fetchMock.mockImplementation((request: Request) => {
+  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
     if (url.pathname === "/upstream/app-config/v1/models") {
       return Promise.resolve(
@@ -270,39 +273,32 @@ async function render(
         })
       );
     }
-    if (/^\/upstream\/app\/v1\/threads\/[^/]+\/(un)?archive$/.test(url.pathname)) {
+    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
       return Promise.resolve(new Response(null, { status: 204 }));
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
   });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
-  await act(async () =>
-    root.render(
-      <ActionRenderingContext.Provider value={appActionRendering}>
-        <MantineProvider env="test">
-          <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-            <RoutedThreadsLiveProvider>
-              <SandboxesLiveProvider>
-                <ConnectionIndicator />
-                <Sidebar
-                  settingsOpen={options.settingsOpen ?? false}
-                  onOpenSettings={onOpenSettings}
-                  open={options.open ?? false}
-                  onClose={onClose}
-                />
-                <Routes>
-                  <Route path="*" element={<LocationProbe />} />
-                </Routes>
-              </SandboxesLiveProvider>
-            </RoutedThreadsLiveProvider>
-          </MemoryRouter>
-        </MantineProvider>
-      </ActionRenderingContext.Provider>
-    )
+  container = await renderWithMantine(
+    <ActionRenderingContext.Provider value={appActionRendering}>
+      <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+        <RoutedThreadsLiveProvider>
+          <SandboxesLiveProvider>
+            <ConnectionIndicator />
+            <Sidebar
+              settingsOpen={options.settingsOpen ?? false}
+              onOpenSettings={onOpenSettings}
+              open={options.open ?? false}
+              onClose={onClose}
+            />
+            <Routes>
+              <Route path="*" element={<LocationProbe />} />
+            </Routes>
+          </SandboxesLiveProvider>
+        </RoutedThreadsLiveProvider>
+      </MemoryRouter>
+    </ActionRenderingContext.Provider>
   );
   return {
     onOpenSettings,
@@ -368,6 +364,43 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(container.querySelector('a[href="/sandboxes/test-sandbox"]')).toBeNull();
   await act(async () => row(renamed.metadata.name!).click());
   expect(location()).toBe("/threads/t-1");
+});
+
+it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
+  vi.useFakeTimers();
+  const {
+    sandboxStream: { served, pathname },
+  } = await render([], { original: sandbox("original") });
+  const mark = () => container.querySelector("button.agentplane-thread-list-state-icon")?.getAttribute("aria-label");
+  const first = latestOn(served, pathname);
+  const label = mark();
+  expect(label).toMatch(/^Sandbox status: /);
+  await act(async () => first.drop());
+  const stale = label?.replace("Sandbox status: ", "Sandbox status: Last seen: ");
+  expect(mark()).toBe(stale);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  const partial = latestOn(served, pathname);
+  const snapshot = { snapshot: { environments: [toJson(EnvironmentDescriptorSchema, sandbox("replacement"))] } };
+  await act(async () => partial.send(snapshot));
+  expect(mark()).toBe(stale);
+  expect(container.textContent).not.toContain("replacement");
+  await act(async () =>
+    partial.send({ removed: { namespace: "agentplane-test", name: "original", uid: sandbox("original").target!.uid } })
+  );
+  expect(mark()).toBe(stale);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  const complete = latestOn(served, pathname);
+  await act(async () => {
+    complete.send(snapshot);
+    complete.send({ snapshotComplete: {} });
+  });
+  expect(mark()).toBe(label);
+  expect(container.textContent).toContain("replacement");
+  expect(container.textContent).not.toContain("original");
 });
 
 it("shows chevrons in the shared status indicator when a fresh sidebar thread has an active turn", async () => {
@@ -659,10 +692,15 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
-    ([request]) => new URL((request as Request).url).pathname === "/upstream/app/v1/threads/t-1/archive"
+    ([input, init]) =>
+      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
+      "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
-  expect((archiveCall?.[0] as Request).method).toBe("POST");
+  if (!archiveCall) throw new Error("missing archive request");
+  expect(
+    (archiveCall[0] instanceof Request ? archiveCall[0] : new Request(archiveCall[0], archiveCall[1])).method
+  ).toBe("POST");
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -770,7 +808,9 @@ it.each([
   expect(archiveButton.disabled).toBe(false);
   await act(async () => archiveButton.click());
   const archiveCall = fetchMock.mock.calls.find(
-    ([request]) => new URL((request as Request).url).pathname === "/upstream/app/v1/threads/t-1/archive"
+    ([input, init]) =>
+      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
+      "/upstream/dispatcher/v1/sessions/t-1:archive"
   );
   expect(archiveCall).toBeDefined();
 });
@@ -883,8 +923,7 @@ it("persists the resized width across a remount", async () => {
   );
   expect(sidebarWidth()).toBe(256);
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {});
   expect(sidebarWidth()).toBe(256);
 });
@@ -915,8 +954,7 @@ it("applies the open class only while open is true", async () => {
   await render([], {}, { open: false });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).not.toContain("agentplane-sidebar-open");
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {}, { open: true });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).toContain("agentplane-sidebar-open");
 });
@@ -929,8 +967,7 @@ it("closes on its own close button regardless of width, but on Escape only at ph
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(desktopClose).toHaveBeenCalledOnce();
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   stubPhoneWidth(true);
   const { onClose: phoneClose } = await render([], {}, { open: true });
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
@@ -948,14 +985,12 @@ it("closes the phone-width overlay, but leaves the desktop column open, on openi
     await act(async () => row("First thread").click());
     expect(closeOnOpenThread).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
     const { onClose: closeOnFooter } = await render([], {}, { open: true });
     await act(async () => footerButton("Sandboxes").click());
     expect(closeOnFooter).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
   }
 });
 
@@ -1028,5 +1063,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Delivery-failed thread")).toEqual(["error", "1"]);
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
-  expect(fetchMock.mock.calls.map(([request]) => request.method)).not.toContain("POST");
+  expect(
+    fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)).method)
+  ).not.toContain("POST");
 });

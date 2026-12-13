@@ -2,12 +2,14 @@ package runtimeproxy
 
 import (
 	"sync"
+	"sync/atomic"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const runtimeConnectionUnavailable = "Environment Runtime connection is not available on this replica"
@@ -15,6 +17,7 @@ const runtimeConnectionUnavailable = "Environment Runtime connection is not avai
 var errSupersededConnection = status.Error(codes.Aborted, "superseded by a newer connection")
 
 type runtimeConnection struct {
+	resources   atomic.Pointer[environmentruntimepb.RuntimeResources]
 	identity    *sandboxreader.Identity
 	podUID      string
 	bootID      string
@@ -25,6 +28,10 @@ type runtimeConnection struct {
 	ended       chan struct{}
 	endMu       sync.Mutex
 	endErr      error
+}
+
+func (c *runtimeConnection) matches(target *sandboxreader.Identity, incarnationUID string) bool {
+	return c.podUID == incarnationUID && proto.Equal(c.identity, target)
 }
 
 func (c *runtimeConnection) end(err error) {

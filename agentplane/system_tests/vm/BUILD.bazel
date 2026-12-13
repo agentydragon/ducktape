@@ -1,5 +1,7 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
+# Compiled by :tcg_vmi_shutdown_tests for the manual and fast targets.
+# gazelle:exclude test_tcg_vmi_shutdown.py
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
@@ -10,10 +12,11 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load(
     "//agentplane/system_tests/k3s:defs.bzl",
-    "K3S_BINARY",
-    "K3S_BINARY_RLOCATION",
     "K3S_EXEC_PROPERTIES",
     "K3S_TAGS",
+    "K3S_TOOL",
+    "KUBEVIRT_INSTALL",
+    "fixture_runfiles",
     "k3s_tcg_vm_image_manifest",
 )
 load("//devinfra/erofs:defs.bzl", "erofs_image")
@@ -264,7 +267,6 @@ py_library(
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/k3s:release_manifests",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -381,230 +383,69 @@ py_test(
     ],
 )
 
+TCG_VMI_POLICY = fixture_runfiles({"TCG_VMI_POLICY_RLOCATION": ":tcg_vmi_shutdown_policy_manifest"})
+
+TCG_VMI_INPUTS = fixture_runfiles(K3S_TOOL | KUBEVIRT_INSTALL | {
+    "K3S_IMAGE_MANIFEST_RLOCATION": ":test_tcg_vmi_shutdown_image_manifest",
+})
+
+# keep: The manual probe and fast checks run the same module on different executors.
+# Compile it once so their PyCompile actions cannot collide on the same .pyc.
+py_library(
+    name = "tcg_vmi_shutdown_tests",
+    srcs = ["test_tcg_vmi_shutdown.py"],
+    deps = [
+        ":block_storage",
+        ":boot_interrupts",
+        ":boot_rcu",
+        ":env_flags",
+        ":guest_logs",
+        ":host_qemu",
+        ":infrastructure",
+        ":shutdown_diagnostic",
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/k3s:baseline",
+        "//agentplane/system_tests/k3s:image_manifest",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+TCG_TEST_MODULE = "agentplane.system_tests.vm.test_tcg_vmi_shutdown"
+
+TCG_CGROUP_FILES = [
+    "//agentplane/system_tests/vm/guest:agentplane-cgroup-pilot-resident.service",
+    "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.service",
+    "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.timer",
+    "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-resident.service",
+    "//agentplane/system_tests/vm/guest:cgroup_pilot_probe",
+    "//agentplane/system_tests/vm/guest:pilot.slice",
+    "//agentplane/system_tests/vm/guest:stress.slice",
+]
+
 py_test(
     name = "test_tcg_vmi_shutdown",
     size = "enormous",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    data = [
-        K3S_BINARY,
-        ":tcg_vmi_shutdown_policy_manifest",
-        ":test_tcg_vmi_shutdown_image_manifest",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-pilot-resident.service",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.service",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.timer",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-resident.service",
-        "//agentplane/system_tests/vm/guest:cgroup_pilot_probe",
-        "//agentplane/system_tests/vm/guest:pilot.slice",
-        "//agentplane/system_tests/vm/guest:stress.slice",
-        "@kubevirt_operator_bundle//file",
-        "@kyverno_install//file",
-    ],
-    env = {
-        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
-        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :test_tcg_vmi_shutdown_image_manifest)",
-        "KUBEVIRT_OPERATOR_RLOCATION": "$(rlocationpath @kubevirt_operator_bundle//file)",
-        "KYVERNO_INSTALL_RLOCATION": "$(rlocationpath @kyverno_install//file)",
-        "TCG_VMI_POLICY_RLOCATION": "$(rlocationpath :tcg_vmi_shutdown_policy_manifest)",
-        "AGENTPLANE_K3S_REQUIRE_KVM": "0",
-    },
+    data = TCG_VMI_INPUTS.data + TCG_VMI_POLICY.data + TCG_CGROUP_FILES,
+    env = TCG_VMI_INPUTS.env | TCG_VMI_POLICY.env | {"AGENTPLANE_K3S_REQUIRE_KVM": "0"},
     exec_properties = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"},
-    main = "test_tcg_vmi_shutdown.py",
+    main_module = TCG_TEST_MODULE,
     tags = K3S_TAGS + ["manual"],
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
+    deps = [":tcg_vmi_shutdown_tests"],
 )
 
 py_test(
-    name = "test_tcg_vmi_shutdown_policy",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = [
-        "-k",
-        "policy",
-    ],
-    data = [":tcg_vmi_shutdown_policy_manifest"],
-    env = {"TCG_VMI_POLICY_RLOCATION": "$(rlocationpath :tcg_vmi_shutdown_policy_manifest)"},
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_tcg_vmi_shutdown_proof_progress",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=shutdown_proof_progress"],
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_tcg_vmi_shutdown_synthetic_slice",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=synthetic_slice"],
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_tcg_vmi_shutdown_cgroup_stress",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=cgroup_stress"],
-    data = [
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-pilot-resident.service",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.service",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-probe.timer",
-        "//agentplane/system_tests/vm/guest:agentplane-cgroup-stress-resident.service",
-        "//agentplane/system_tests/vm/guest:cgroup_pilot_probe",
-        "//agentplane/system_tests/vm/guest:pilot.slice",
-        "//agentplane/system_tests/vm/guest:stress.slice",
-    ],
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_tcg_vmi_shutdown_cgroup_pilot",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=cgroup_pilot"],
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_tcg_vmi_shutdown_delegated_cgroup_stress",
-    size = "small",
-    srcs = ["test_tcg_vmi_shutdown.py"],
-    args = ["-k=delegated_cgroup_stress"],
-    main = "test_tcg_vmi_shutdown.py",
-    deps = [
-        ":block_storage",
-        ":boot_interrupts",
-        ":boot_rcu",
-        ":env_flags",
-        ":guest_logs",
-        ":host_qemu",
-        ":infrastructure",
-        ":shutdown_diagnostic",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/k3s:baseline",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//tenacity",
-        "@rules_python//python/runfiles",
-    ],
+    name = "test_tcg_vmi_shutdown_checks",
+    args = ["--deselect=agentplane/system_tests/vm/test_tcg_vmi_shutdown.py::test_ci_guest_shutdown_via_standalone_kubevirt_vmi"],
+    data = TCG_VMI_POLICY.data + TCG_CGROUP_FILES,
+    env = TCG_VMI_POLICY.env,
+    main_module = TCG_TEST_MODULE,
+    deps = [":tcg_vmi_shutdown_tests"],
 )
 
 py_test(

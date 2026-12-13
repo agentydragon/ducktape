@@ -13,7 +13,6 @@ from uuid import uuid4
 import grpc
 from pydantic import SecretStr
 from python.runfiles import Runfiles
-from sqlalchemy.engine import make_url
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -23,6 +22,7 @@ from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig, Settings
 from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from util.net import listen_tcp
 
@@ -177,12 +177,7 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
         )
         fd = bound.socket.fileno()
         values = config.model_dump(mode="json", exclude_none=True)
-        values["database_url"] = (
-            make_url(config.database_url)
-            .set(drivername="postgresql")
-            .update_query_dict({"sslmode": "disable"})
-            .render_as_string(hide_password=False)
-        )
+        values["database_url"] = go_postgres_url(config.database_url)
         values["health_listen"] = f"fd:{health_fd}"
         values["listen_tls"] = {
             "listen": f"fd:{fd}",

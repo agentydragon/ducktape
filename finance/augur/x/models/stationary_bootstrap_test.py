@@ -8,7 +8,6 @@ trusting the sampler's account of it.
 from __future__ import annotations
 
 import math
-from datetime import date
 
 import numpy as np
 import pytest
@@ -20,6 +19,7 @@ from finance.augur.model.exogenous import ExogenousSamplingRequest, Sampler
 from finance.augur.model.historical_windows import HistoricalWindowsModel, MacroHistory
 from finance.augur.model.market_paths import MarketPaths
 from finance.augur.model.series import SecuritySymbol
+from finance.augur.synthetic_months import month_sequence
 from finance.augur.x.models.stationary_bootstrap import StationaryBootstrapModel, _compounded_growth
 from finance.calendar_months import is_next_calendar_month
 
@@ -35,7 +35,7 @@ def _record(months: int) -> MacroHistory:
 
     index = np.arange(months, dtype=np.float64)
     return MacroHistory(
-        months=tuple(date(1900 + month // 12, month % 12 + 1, 1) for month in range(months)),
+        months=tuple(month_sequence(months)),
         short_rate=0.01 + index * RATE_STEP,
         term_spread=0.005 + index * RATE_STEP,
         corporate_aaa_yield=0.02 + index * RATE_STEP,

@@ -167,7 +167,7 @@ def _gallery_bundle(tmp_path: Path) -> tuple[Path, str]:
         base_sha=BASE_SHA,
         baseline_source=_BaselineSource(baseline_objects),
     )
-    return bundle, high.slug
+    return bundle.directory, high.slug
 
 
 async def _assert_images_decode(view: VisualPage) -> None:

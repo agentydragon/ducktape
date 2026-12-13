@@ -31,7 +31,7 @@ from devinfra.claude.session_export.store import SessionStore
 from devinfra.claude.session_export.supervisor import SyncSupervisor
 from devinfra.claude.session_export.web import create_app, create_control_app, create_web_app
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair
+from testing.mock_oidc import build_mock_oidc_app
 
 OWNER = "test-owner-subject"
 REFUSAL_BODY = "test-refusal-body"
@@ -40,13 +40,8 @@ Serve = Callable[..., AbstractAsyncContextManager[str]]
 
 
 def _mock_idp(issuer_url: str, *, subject: str = OWNER) -> Starlette:
-    private_key, public_key = generate_rsa_keypair()
     return build_mock_oidc_app(
-        issuer_url=issuer_url,
-        private_key=private_key,
-        public_key=public_key,
-        subject=subject,
-        extra_id_token_claims={"preferred_username": "test-owner"},
+        issuer_url=issuer_url, subject=subject, extra_id_token_claims={"preferred_username": "test-owner"}
     )
 
 

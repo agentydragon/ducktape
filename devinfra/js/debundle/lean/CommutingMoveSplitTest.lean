@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.CommutingMoveSplit
+
+public section
 
 open CoreJS CoreJS.CommutingMoveSplit
 
@@ -77,3 +81,5 @@ def main : IO Unit := do
     pure ()
   | .ok _ =>
     throw (IO.userError "a changed export binding passed the output check")
+
+end

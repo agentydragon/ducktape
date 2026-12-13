@@ -12,6 +12,7 @@ go_library(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/reader",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/proto/resourceproto",
         "//agentplane/watchhealth",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -19,7 +20,6 @@ go_library(
         "@io_k8s_client_go//informers/core/v1:core",
         "@io_k8s_client_go//kubernetes",
         "@io_k8s_client_go//rest",
-        "@org_golang_google_protobuf//encoding/protojson",
     ],
 )
 

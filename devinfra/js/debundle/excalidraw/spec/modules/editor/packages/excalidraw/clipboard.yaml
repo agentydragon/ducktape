@@ -7,72 +7,19 @@ source_matches:
     bindings:
       - local: selected
         name: clipboardContainsElements
+
   - match: |
       var selected = AST_CONTAINS_STRING("createPasteEvent: no types or files provided");
     bindings:
       - local: selected
         name: createPasteEvent
+
   - match: |
       var selected = AST_CONTAINS_STRING("copyToClipboard: attempting to file element(s) without providing associated `files` object.");
     bindings:
       - local: selected
         name: serializeAsClipboardJSON
-  - match: |
-      var selected = async (elements, files, event) => {
-        await copyTextToSystemClipboard(serializeAsClipboardJSON({elements: elements, files: files}), event);
-      };
-    bindings:
-      - local: selected
-        name: copyToClipboard
-  - match: |
-      var selected = (text) => {
-        let result = EXPR(text);
-        return result.type === EXPR ? {spreadsheet: result.spreadsheet} : null;
-      };
-    bindings:
-      - local: selected
-        name: parsePotentialSpreadsheet
-  - match: |
-      function selected(element) {
-        let result = [];
-        for (let node of element.childNodes) STMT;
-        return result;
-      }
-    bindings:
-      - local: selected
-        name: parseHTMLTree
-  - match: |
-      var selected = (event) => {
-        let html = event.clipboardData?.getData(EXPR.html);
-        if (!html) return null;
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: maybeParseHTMLPaste
-  - match: |
-      var selected = AST_CONTAINS_STRING("No clipboard data found from clipboard.read().");
-    bindings:
-      - local: selected
-        name: readSystemClipboard
-  - match: |
-      var selected = async (event, isPlainPaste = !1) => {
-        try {
-          let content = !isPlainPaste && event && maybeParseHTMLPaste(event);
-          STMT_LIST;
-        } catch { return {type: "text", value: ""}; }
-      };
-    bindings:
-      - local: selected
-        name: parseClipboardEventTextData
-  - match: |
-      var selected = async (event, isPlainPaste = !1) => {
-        let data = await parseClipboardEventTextData(event, isPlainPaste);
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: parseClipboard
+
   - match: |
       var selected = async (blob) => {
         try {
@@ -82,13 +29,54 @@ source_matches:
     bindings:
       - local: selected
         name: copyBlobToClipboardAsPng
+
   - match: |
-      var selected = AST_CONTAINS_STRING("Error copying to clipboard.");
-    bindings:
-      - local: selected
-        name: copyTextToSystemClipboard
+      var copyToClipboard = async (elements, files, clipboardEvent) => { STMT_LIST; };
+    bindings: [copyToClipboard]
+
   - match: |
-      var selected = AST_CONTAINS_STRING("-9999px");
-    bindings:
-      - local: selected
-        name: copyTextViaExecCommand
+      var parsePotentialSpreadsheet = (text) => { STMT_LIST; return result.type===VALID_SPREADSHEET?{spreadsheet:result.spreadsheet}:null; };
+    bindings: [parsePotentialSpreadsheet]
+
+  - match: |
+      function parseHTMLTree(el){let result=[];for(let node of el.childNodes)if(node.nodeType===3){let url=node.textContent?.trim();url&&result.push({type:"text",value:url})}else if(node instanceof HTMLImageElement){let url=node.getAttribute("src");url&&url.startsWith("http")&&result.push({type:"imageUrl",value:url})}else result=result.concat(parseHTMLTree(node));return result}
+    bindings: [parseHTMLTree]
+
+  - match: |
+      var maybeParseHTMLPaste = AST_CONTAINS_STRING("error in parseHTMLFromPaste: ");
+    bindings: [maybeParseHTMLPaste]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        readSystemClipboard = async () => { STMT_LIST; },
+        parseClipboardEventTextData = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [parseClipboardEventTextData]
+
+  - match: |
+      var parseClipboard = async (event, isPlainPaste=!1) => { STMT_LIST; return{text:parsedEventData.value}; };
+    bindings: [parseClipboard]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        copyTextToSystemClipboard = AST_CONTAINS_STRING("Error copying to clipboard."),
+        copyTextViaExecCommand = AST_CONTAINS_STRING("12pt"),
+        DECLARATORS_AFTER;
+    bindings: [copyTextToSystemClipboard, copyTextViaExecCommand]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        probablySupportsClipboardReadText = "clipboard" in navigator && "readText" in navigator.clipboard,
+        probablySupportsClipboardWriteText = "clipboard" in navigator && "writeText" in navigator.clipboard,
+        probablySupportsClipboardBlob = "clipboard" in navigator && "write" in navigator.clipboard &&
+          "ClipboardItem" in window && "toBlob" in HTMLCanvasElement.prototype, DECLARATORS_AFTER;
+    bindings: [probablySupportsClipboardReadText, probablySupportsClipboardWriteText, probablySupportsClipboardBlob]
+
+imports:
+  - module: packages/excalidraw/charts
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/newelement
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/mutateelement

@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.OrderedRegion
 import EsmSplit.CoreJS.StateMatch
+
+public section
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.OrderedRegion
 
@@ -71,3 +75,5 @@ private def test : IO Unit := do
 
 def main : IO Unit :=
   test
+
+end

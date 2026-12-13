@@ -1,0 +1,12 @@
+# Published module: react-remove-scroll-bar/dist/es2015/component.js.
+source_matches:
+  - match: |
+      var scrollLockEffectReact = toESM(requireReact());
+      var scrollbarReact = toESM(requireReact());
+      var styleSingletonReact = toESM(requireReact());
+      var currentNonce;
+      var getNonce = function () {
+        if (currentNonce) return currentNonce;
+        STMT_LIST;
+      };
+    bindings: [scrollbarReact]

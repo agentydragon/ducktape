@@ -1,17 +1,27 @@
-# Original home: packages/excalidraw/element/linearElementEditor.ts
+# Original home: packages/excalidraw/element/linearElementEditor.ts (Excalidraw v0.18.1).
 source_matches:
   - match: |
-      var linearEditorImplementation = class linearEditorClass {
-        ANYTHING;
-        static handleBoxSelection(ANYTHING, ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-        ANYTHING;
-        static getPointGlobalCoordinates(ANYTHING, ANYTHING, ANYTHING) { STMT_LIST; }
-        static getPointsGlobalCoordinates(ANYTHING, ANYTHING) { STMT_LIST; }
-        ANYTHING;
-        static getNormalizedPoints(ANYTHING) { STMT_LIST; }
-        static normalizePoints(ANYTHING) { STMT_LIST; }
-        ANYTHING;
-      };
-    bindings:
-      - local: linearEditorImplementation
-        name: LinearElementEditor
+      var editorMidPointsCache = {version:null,points:[],zoom:null};
+    bindings: [editorMidPointsCache]
+
+  - match: |
+      var _LinearElementEditor = AST_CONTAINS_STRING("lastUncommittedPoint");
+    bindings: [_LinearElementEditor]
+
+  - match: |
+      var LinearElementEditor = _LinearElementEditor,
+        normalizeSelectedPoints = points => {
+          let indices = [...new Set(points.filter(index => index !== null && index !== -1))];
+          return indices = indices.sort((a, b) => a - b), indices.length ? indices : null;
+        }, DECLARATORS_AFTER;
+    bindings: [LinearElementEditor, normalizeSelectedPoints]
+
+  - match: |
+      publicField(_LinearElementEditor, "POINT_HANDLE_SIZE", 10),
+      publicField(_LinearElementEditor, "getEditorMidPoints", EXPR),
+      publicField(_LinearElementEditor, "updateEditorMidPointsCache", EXPR),
+      publicField(_LinearElementEditor, "getSegmentMidpointHitCoords", EXPR),
+      publicField(_LinearElementEditor, "getBoundTextElementPosition", EXPR),
+      publicField(_LinearElementEditor, "getMinMaxXYWithBoundText", EXPR),
+      publicField(_LinearElementEditor, "getElementAbsoluteCoords", EXPR);
+    claim_statement: true

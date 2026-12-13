@@ -2,14 +2,16 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "environmentruntimeclient",
-    srcs = ["client.go"],
+    srcs = [
+        "client.go",
+        "proxy.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/grpc/bearer",
         "//agentplane/net/peertls",
-        "//agentplane/sandboxes/api",
         "@org_golang_google_grpc//metadata",
     ],
 )
@@ -21,7 +23,6 @@ go_test(
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/proto:session_go_proto",
-        "//agentplane/sandboxes/api",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//metadata",

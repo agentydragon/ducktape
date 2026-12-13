@@ -191,20 +191,8 @@ func TestNetworkDisableLeavesRejectPolicyAndIPv6NeighborDiscovery(t *testing.T) 
 		t.Fatalf("disabled policy chains = %v, want %v", got, want)
 	}
 	for key, rules := range want {
-		if !equalRules(got[key], rules) {
+		if !slices.EqualFunc(got[key], rules, slices.Equal[[]string]) {
 			t.Errorf("%s rules = %v, want %v", key, got[key], rules)
 		}
 	}
-}
-
-func equalRules(got, want [][]string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range got {
-		if !slices.Equal(got[i], want[i]) {
-			return false
-		}
-	}
-	return true
 }

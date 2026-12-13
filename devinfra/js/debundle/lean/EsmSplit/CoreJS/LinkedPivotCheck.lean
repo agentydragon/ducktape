@@ -1,11 +1,17 @@
-import EsmSplit.CoreJS.LinkedPivot
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Request.Allocation
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.IntrinsicInitializer
-import EsmSplit.CoreJS.StringInitializer
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.CoreJS.SyntaxMatch
+module
+
+public import EsmSplit.CoreJS.LinkedPivot
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.IntrinsicInitializer
+public import EsmSplit.CoreJS.StringInitializer
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.CoreJS.SyntaxMatch
+public import Std.Data.HashSet
+
+public section
 
 /-! Compare linked units and check the frame conditions
 for moving one allocating unit earlier. The evaluator supplies the generic
@@ -13,7 +19,7 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
-def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
+@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
   (env.vars.lookup name).all fun a => a.region == region
 
 theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
@@ -23,7 +29,7 @@ theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
 closure declaration has the same property when its written cells are local. -/
-def localPivotOk (pivot : LinkedUnit) : Bool :=
+@[expose] def localPivotOk (pivot : LinkedUnit) : Bool :=
   let owns := inRegion (pivot.id + 1) pivot.env
   match pivot.stmt with
   | .decl _ name e => e.allocOnly && owns name && e.readsNow.all owns
@@ -55,7 +61,7 @@ theorem localPivotOk_sound {W : World} {pivot : LinkedUnit} (ok : localPivotOk p
 abbrev Outside (q : Nat) :=
   Unprotected q (fun _ => False)
 
-def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
+@[expose] def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
   u.id + 1 ≠ q ∧ ∀ node ∈ (u.env.capture u.stmt.free).nodes, Outside q node
 
 abbrev PivotLocal (w : World) (n : Nat) (u : LinkedUnit) :=
@@ -147,7 +153,7 @@ def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
   | _ =>
     none
 
-def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
+@[expose] def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
   node.addr.region != r
 
 theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
@@ -162,10 +168,10 @@ structure PreparedUnit where
   nodes : Thunk (List HeapNode)
   exactNodes : ∀ n, n ∈ nodes.get ↔ n ∈ (unit.env.capture unit.stmt.free).nodes
 
-def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
+@[expose] def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
   ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), fun _ => Iff.rfl⟩
 
-def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
+@[expose] def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)
 
 theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
@@ -257,6 +263,32 @@ private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.
   else
     none
 
+/-- Identify the first reason two linked unit lists fail `sameUnits?`. The
+check is diagnostic only; `sameUnits?` remains the proof-producing authority. -/
+private def firstLinkedScheduleDifferenceFrom (position : Nat)
+    (cu cv : Option ScopeIndex) : List LinkedUnit → List LinkedUnit → Option LinkedScheduleDifference
+  | [], [] => none
+  | source :: sources, candidate :: candidates => Id.run do
+    let ⟨is, _⟩ := ScopeIndex.of source.env.vars cu
+    let ⟨ic, _⟩ := ScopeIndex.of candidate.env.vars cv
+    if source.id != candidate.id then
+      return some (.unitOrder position source.id candidate.id)
+    if (SyntaxMatch.stmtEq source.stmt candidate.stmt).isNone then
+      return some (.statement position source.id)
+    if !(isModuleReceiver source.env.this && isModuleReceiver candidate.env.this) then
+      return some (.receiver position source.id)
+    if source.env.home != candidate.env.home then
+      return some (.homeObject position source.id)
+    if let some name := source.stmt.free.find? (fun name => is.map[name]? != ic.map[name]?) then
+      return some (.scopeBinding position source.id name)
+    firstLinkedScheduleDifferenceFrom (position + 1) (some is) (some ic) sources candidates
+  | sources, candidates =>
+    some (.unitCount (position + sources.length) (position + candidates.length))
+
+def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
+    Option LinkedScheduleDifference :=
+  firstLinkedScheduleDifferenceFrom 0 none none source candidate
+
 private def sameUnitsFrom (cu cv : Option ScopeIndex) :
     (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
   | [], [] => some ⟨.nil⟩
@@ -270,6 +302,27 @@ private def sameUnitsFrom (cu cv : Option ScopeIndex) :
 
 def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
   sameUnitsFrom none none u v
+
+/-- Compare proposals by their original graph-unit identities. Cache the
+scope indices in each schedule's own order, where module units share them. -/
+def unmatchedUnitIds (source candidate : List LinkedUnit) : Std.HashSet Nat := Id.run do
+  let mut byId : Std.HashMap Nat (Σ u : LinkedUnit, { i : ScopeIndex // i.vars = u.env.vars }) := {}
+  let mut prev : Option ScopeIndex := none
+  for u in source do
+    let ⟨i, exactScope⟩ := ScopeIndex.of u.env.vars prev
+    byId := byId.insert u.id ⟨u, i, exactScope⟩
+    prev := some i
+  let mut unmatched : Std.HashSet Nat := {}
+  prev := none
+  for v in candidate do
+    let ⟨iv, hv⟩ := ScopeIndex.of v.env.vars prev
+    prev := some iv
+    let matched := match byId[v.id]? with
+      | none => false
+      | some ⟨u, iu, hu⟩ => (sameUnit? u v iu iv hu hv).isSome
+    unless matched do
+      unmatched := unmatched.insert v.id
+  return unmatched
 
 /-- The frame checks for moving a unit ahead of a block in the current
 schedule. The prefix must also preserve the frame from the initial linked state. -/
@@ -331,32 +384,92 @@ def outsideAccess? {w : World} (ready : State w) (incoming : Thunk (Option (Inco
     else
       none
 
-inductive MovedRegionAccessPosition where
-  | alreadyEvaluated
-  | wouldBeCrossed
-  deriving DecidableEq, Repr
+/-- Match the actual captured node to a binding, receiver, or home object. -/
+private def envCaptureOf? (env : Env) (node : HeapNode) : Option RegionCapture :=
+  match node with
+  | .cell addr =>
+    (env.vars.find? (·.2 == addr)).map fun (name, _) => .binding ⟨name, addr⟩
+  | .obj addr =>
+    if env.home == some addr then some (.homeObject addr)
+    else if env.this.nodes.contains node then some (.receiver addr)
+    else none
 
-/-- Locate the first unit that can reach a moved region. `pre` has already run
-in the candidate schedule; `crossed` is the source-order window this pivot
-would move ahead of. -/
+def _root_.CoreJS.LinkedUnit.captureOf? (u : LinkedUnit) (node : HeapNode) : Option RegionCapture :=
+  envCaptureOf? (u.env.capture u.stmt.free) node
+
+/-- The root-to-region path keeps the exact nodes traversed by the checker.
+When an object edge comes from its closure, also identify the capture. -/
+def regionAccessPath {w : World} (ready : State w) (root : RegionPathRoot)
+    (nodes : List HeapNode) : RegionAccessPath :=
+  let rec steps (src : HeapNode) : List HeapNode → List RegionPathStep
+    | [] => []
+    | node :: rest =>
+      let capture : Option RegionPathStep := do
+        let .obj addr := src | none
+        let code ← (ready.objAt addr).bind (·.code)
+        match code with
+        | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ =>
+          (envCaptureOf? env node).map .closureCapture
+        | .opaque _ _ cells _ => do
+          let .cell addr := node | none
+          let slot ← cells.findIdx? (· == some addr)
+          return .opaqueCapture slot addr
+        | .derived | .host _ => none
+      capture.getD (.record node) :: steps node rest
+  { root, steps := steps root.node nodes }
+
+/-- Produce an exact witness for the whole-region frame failure. The source
+record may be outside the current window, which has its own reachability check. -/
+def linkedRegionExposure? {w : World} (ready : State w) (r : Nat) :
+    Option RegionAccessPath := do
+  let enters (node : HeapNode) := node.addr.region == r
+  if let some addr := ready.world.handed.find? (fun addr => enters (.obj addr)) then
+    return regionAccessPath ready (.handedObject addr) []
+  for (row, q) in ready.heap.zipIdx do
+    if q != r then
+      for (obj, i) in row.zipIdx do
+        if let some dst := obj.nodes.find? enters then
+          return regionAccessPath ready (.linkedRecord (.obj ⟨q, i⟩)) [dst]
+  for (row, q) in ready.cells.zipIdx do
+    if q != r then
+      for (cell, i) in row.zipIdx do
+        if let some dst := cell.nodes.find? enters then
+          return regionAccessPath ready (.linkedRecord (.cell ⟨q, i⟩)) [dst]
+  none
+
+def movedRegionSubject (pivot : LinkedUnit) : ProtectedRegion :=
+  let names : List Name := match pivot.stmt with
+    | .decl _ name _ => [name]
+    | .opaque _ decls _ _ (.closures _) => decls.map (fun (name, _) => name)
+    | _ => []
+  .movedAllocation pivot.id (names.filterMap fun name => do
+    let addr ← pivot.env.vars.lookup name
+    guard (addr.region == pivot.id + 1)
+    return ⟨name, addr⟩)
+
+def unitRegionAccess? (r : Nat) (u : PreparedUnit) : Option UnitRegionAccess :=
+  if u.unit.id + 1 == r then some .runsInRegion
+  else (u.nodes.get.find? (fun node => !(outsideRegion r node))).map fun node =>
+    .captures node (u.unit.captureOf? node)
+
+/-- Locate the first way a unit enters the protected region. The prefix
+remains ahead of this pivot in both schedules for the current check. -/
 def firstMovedRegionAccess? (r : Nat) (pre crossed : List PreparedUnit) :
-    Option (MovedRegionAccessPosition × Nat) :=
-  match pre.find? (fun u => !(unitEnvOk r u)) with
-  | some u => some (.alreadyEvaluated, u.unit.id)
-  | none => (crossed.find? (fun u => !(unitEnvOk r u))).map fun u =>
-      (.wouldBeCrossed, u.unit.id)
+    Option (RegionWindowUnit × UnitRegionAccess) :=
+  let find (position : MovedRegionAccessPosition) (units : List PreparedUnit) :=
+    units.findSome? fun u =>
+      (unitRegionAccess? r u).map fun access => (⟨u.unit.id, position⟩, access)
+  (find .alreadyEvaluated pre).orElse fun _ => find .wouldBeCrossed crossed
 
 /-- Preserve the existing refusal prefix while stating where the implicated
-unit sits relative to the current pivot. The pivot is known to move ahead only
-when the implicated unit is in `crossed`. -/
-def movedRegionAccessReason (ordinal : Nat)
-    (offender : Option (MovedRegionAccessPosition × Nat)) : String :=
-  let offenderId := (offender.map Prod.snd).getD ordinal
+unit sits relative to the current pivot. -/
+def movedRegionAccessReason (ordinal : Nat) (offender : Option RegionWindowUnit) : String :=
+  let offenderId := (offender.map (·.id)).getD ordinal
   let existing := s!"unit {offenderId} has access to the moved region of unit {ordinal}"
   match offender with
-  | some (.alreadyEvaluated, _) =>
+  | some ⟨_, .alreadyEvaluated⟩ =>
     s!"{existing}; unit {offenderId} is already evaluated in the candidate prefix before unit {ordinal}"
-  | some (.wouldBeCrossed, id) =>
+  | some ⟨id, .wouldBeCrossed⟩ =>
     s!"{existing}; unit {ordinal} would move ahead of unit {id}"
   | none => existing
 
@@ -368,19 +481,23 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
   do
   let ordinal := pivot.id
   let r := ordinal + 1
-  let exposed := StructuralRefusal.unclassified
+  let exposed (_ : Unit) := StructuralRefusal.region
+    ⟨movedRegionSubject pivot, .linkedState none⟩
     s!"the linked state already exposes the region of unit {ordinal}"
   let offender (_ : Unit) :=
-    let offender := firstMovedRegionAccess? r pre crossed
-    StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal offender)
+    match firstMovedRegionAccess? r pre crossed with
+    | some (unit, access) => StructuralRefusal.region
+        ⟨movedRegionSubject pivot, .windowScope unit access⟩
+        (movedRegionAccessReason ordinal (some unit))
+    | none => StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal none)
   if (incoming.get).isNone then
     if ok : pivotFrameOk ready pre crossed pivot = true then
       return ⟨pivotFrameOk_sound ok⟩
     else if accessOk ready [] (outsideRegion r) then
       throw (offender ())
     else
-      throw exposed
-  let some ⟨access⟩ := outsideAccess? ready incoming r | throw exposed
+      throw (exposed ())
+  let some ⟨access⟩ := outsideAccess? ready incoming r | throw (exposed ())
   if scopes : (pre ++ crossed).all (unitEnvOk r) = true then
     return ⟨access, by simpa only [List.map_append] using isolatedUnits_of_check scopes⟩
   else

@@ -1,9 +1,11 @@
 """Load the pinned YAML releases installed into the k3s system-test stack."""
 
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
+from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.tracing import tracer
 
@@ -15,3 +17,7 @@ def load_release_manifest(path: Path, name: str) -> list[dict[str, Any]]:
         span.set_attribute("manifest.bytes", path.stat().st_size)
         span.set_attribute("manifest.documents", len(objects))
     return objects
+
+
+def release_manifest(variable: str) -> list[dict[str, Any]]:
+    return load_release_manifest(Runfiles.CreateOrRaise().root() / os.environ[variable], variable)

@@ -113,18 +113,6 @@ func eventStates(events []Event) []action_servicepb.ActionState {
 	return states
 }
 
-func (f fixture) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	if _, err := f.db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	return postgres.Count(t, f.db, query, args...)
-}
-
 // storedError is the `action_execution.error` document of a request's Execution.
 func (f fixture) storedError(t *testing.T, id uuid.UUID) []byte {
 	t.Helper()
@@ -162,7 +150,7 @@ func (f fixture) awaitBlocked(t *testing.T, n int) {
 	t.Helper()
 	deadline := time.After(awaitBound)
 	for {
-		blocked := f.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+		blocked := postgres.Count(t, f.db, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
 		if blocked >= n {
 			return
 		}

@@ -103,6 +103,10 @@ def run_pr_with_probe(tmp_path: Path, run_ci: RunCI) -> RunCI:
     ("changed_file", "graph_wide"),
     [
         ("devinfra/ci/test_bazel_ci.py", False),
+        ("agentplane/app/app_service.proto", False),
+        ("agentplane/system_tests/deployment/render_fixture.py", False),
+        ("agentplane/sampler/providers/responses/responses.go", False),
+        ("agentplane/system_tests/vm/guest/agentplane-workspace.service", False),
         ("MODULE.bazel", True),
         ("devinfra/bazel/oci.MODULE.bazel", True),
         ("devinfra/bazel/oci.MODULE.bazel.notes", False),
@@ -163,10 +167,23 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
     [
         ({}, 0, ["test", "build"]),
         ({"FAKE_TESTS": ""}, 0, ["build"]),
-        ({"FAKE_TEST_EXIT": "1"}, 1, ["test"]),
+        ({"FAKE_TEST_EXIT": "1"}, 1, ["test", "build"]),
+        ({"FAKE_TEST_EXIT": "1", "FAKE_BUILD_EXIT": "2"}, 1, ["test", "build"]),
         ({"FAKE_TEST_EXIT": "3"}, 3, ["test", "build"]),
         ({"FAKE_TEST_EXIT": "3", "FAKE_BUILD_EXIT": "1"}, 3, ["test", "build"]),
+        ({"FAKE_TEST_EXIT": "34"}, 34, ["test"]),
+        ({"GITHUB_EVENT_NAME": "workflow_dispatch", "FAKE_TEST_EXIT": "1"}, 1, ["test"]),
         ({"GITHUB_EVENT_NAME": "workflow_dispatch", "FAKE_TEST_EXIT": "3"}, 3, ["test"]),
+        (
+            {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "PR_HEAD_SHA": "pr-head",
+                "CHANGED_FILE": "a.py",
+                "FAKE_TEST_EXIT": "1",
+            },
+            1,
+            ["test"],
+        ),
         (
             {
                 "GITHUB_EVENT_NAME": "pull_request",
@@ -256,7 +273,7 @@ def test_module_lockfile_cache_saves_lockfile_after_test_failure(tmp_path: Path,
 
     assert result.returncode == 1, result.stderr + result.stdout
     assert cache_lockfile.read_text() == lockfile_contents
-    assert (tmp_path / "phases.log").read_text().splitlines() == ["test"]
+    assert (tmp_path / "phases.log").read_text().splitlines() == ["test", "build"]
 
 
 def test_module_lockfile_cache_failure_preserves_test_status(tmp_path: Path, run_ci: RunCI) -> None:
@@ -269,7 +286,7 @@ def test_module_lockfile_cache_failure_preserves_test_status(tmp_path: Path, run
 
     assert result.returncode == 1, result.stderr + result.stdout
     assert "Could not save Bazel module lockfile cache" in result.stderr
-    assert (tmp_path / "phases.log").read_text().splitlines() == ["test"]
+    assert (tmp_path / "phases.log").read_text().splitlines() == ["test", "build"]
 
 
 def test_selected_test_labels_are_archived_with_source_and_invocation_identity(

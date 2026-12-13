@@ -1,3 +1,4 @@
+import { DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { FocusTrap, Popover, Stack, Text } from "@mantine/core";
 import { IconCheck } from "../ui/icons";
 import { type JSX, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
@@ -46,12 +47,24 @@ const stageLights: Record<CommandStage, readonly [step: number, state: LightStat
 const deliveryAttemptError =
   /^runner (?:Canceled|Unknown|InvalidArgument|NotFound|AlreadyExists|PermissionDenied|ResourceExhausted|FailedPrecondition|OutOfRange|Unimplemented|Internal|DataLoss|Unauthenticated): /;
 
-export function unknownDeliveryStage(
+const receiptStage: Partial<Record<DeliveryState, CommandStage>> = {
+  [DeliveryState.QUEUED_IN_DISPATCHER]: "queued",
+  [DeliveryState.DELIVERING_TO_RUNNER]: "delivering",
+  [DeliveryState.RUNNER_ADMITTED]: "admitted",
+  [DeliveryState.FAILED]: "dispatch_failed",
+  [DeliveryState.CANCELLED_IN_DISPATCHER]: "cancelled",
+};
+
+export function receiptProgressStage(
+  state: DeliveryState | undefined,
   reason: string | undefined,
   admitted: boolean
-): "unknown" | "delivery_error_unknown" | "admitted_unknown" {
-  if (admitted) return "admitted_unknown";
-  return reason && deliveryAttemptError.test(reason) ? "delivery_error_unknown" : "unknown";
+): CommandStage {
+  if (state === DeliveryState.UNKNOWN) {
+    if (admitted) return "admitted_unknown";
+    return reason && deliveryAttemptError.test(reason) ? "delivery_error_unknown" : "unknown";
+  }
+  return state === undefined ? "unknown" : (receiptStage[state] ?? "unknown");
 }
 
 /** Reasons the Dispatcher gives as `<reason>: <detail>`, where the detail names the failure it met. */
@@ -61,10 +74,12 @@ export function waitingReasonLabel(reason: string | null | undefined): string | 
   const deadline = detailOf("wake_deadline_expired");
   if (deadline !== null) return `Sandbox did not become Ready within 10 minutes: ${deadline}`;
   const wake = detailOf("sandbox_wake_failed");
-  if (wake !== null) return `Dispatcher could not wake the Sandbox through Kubernetes and keeps retrying: ${wake}`;
+  if (wake !== null) return `Dispatcher could not wake the Sandbox and keeps retrying: ${wake}`;
   const runner = detailOf("runner_unreachable");
   if (runner !== null) return `Dispatcher could not reach the runner and keeps retrying: ${runner}`;
   switch (reason) {
+    case "sandbox_wake_failed":
+      return "Dispatcher could not wake the Sandbox and keeps retrying";
     case "sandbox_resuming":
       return "Sandbox is waking; message is queued";
     case "wake_on_send_disabled":
@@ -247,7 +262,6 @@ function CommandDetails({
   return (
     <Popover
       position="bottom-start"
-      shadow="md"
       width="min(22rem, calc(100vw - 2rem))"
       opened={mode !== null}
       onDismiss={dismiss}

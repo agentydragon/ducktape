@@ -29,10 +29,74 @@ const node = Array.from(
     inherited[0] = 7;
     const setter = [!Object.hasOwn(inherited, "0"), inherited.length === 3];
     delete Array.prototype[0];
+    Array.prototype.length = 0;
     const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
-    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
+    const ranges = [rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
       rangeError(() => new Array(4294967296))];
+    const xs = [5, 6];
+    const proto = Array.prototype;
+    const originalMethod = typeof proto.at === "function" && proto.at === xs.at;
+    const replacement = function(index) { return this[index] + 100; };
+    proto.at = replacement;
+    const methodDescriptor = Object.getOwnPropertyDescriptor(proto, "at");
+    proto[4294967295] = 1;
+    const prototype = [proto === Object.getPrototypeOf(xs), Array.isArray(proto), originalMethod,
+      Array.prototype.at === replacement, xs.at === replacement, xs.at(0) === 105,
+      methodDescriptor.writable && !methodDescriptor.enumerable && methodDescriptor.configurable,
+      proto[4294967295] === 1, proto.length === 0, xs.length === 2];
+    delete proto.at;
+    const revoked = Proxy.revocable([], {});
+    revoked.revoke();
+    const typeError = (f) => {try { f(); return false; } catch (e) {return e instanceof TypeError;}};
+    const brands = [Array.isArray([1]) === true, Array.isArray([1], {}) === true,
+      Array.isArray({length: 1}) === false, Array.isArray(Object.create([1])) === false,
+      Array.isArray(null) === false, Array.isArray() === false,
+      Array.isArray(new Proxy([], {})) === true, Array.isArray(new Proxy({}, {})) === false,
+      typeError(() => Array.isArray(revoked.proxy))];
+    const window = globalThis;
+    const objectProto = Object.prototype;
+    const alias = window.Object.prototype;
+    const instance = {};
+    alias.extraProperty = 42;
+    const objectPrototype = [objectProto === Object.getPrototypeOf(instance), alias === objectProto,
+      objectProto.extraProperty === 42, instance.extraProperty === 42];
+    const native = Array;
+    globalThis.Array = 0;
+    const array = [];
+    const saved = array.constructor;
+    const inheritedLength = [].constructor(2).length;
+    native.prototype.constructor = 7;
+    const constructors = [saved === native, Array === 0, inheritedLength === 2, array.constructor === 7, saved(3).length === 3];
+    function PrimitiveBase() { return 7; }
+    const primitiveBase = new PrimitiveBase();
+    const constructorReplacement = {};
+    function ObjectBase() { return constructorReplacement; }
+    function HostBase() { return native; }
+    const baseConstructors = [
+      Object.getPrototypeOf(primitiveBase) === PrimitiveBase.prototype,
+      new ObjectBase() === constructorReplacement,
+      new HostBase() === native,
+    ];
+    function OpaquePrimitive() { return 7; }
+    function OpaqueHost() { return native; }
+    const returnedError = new TypeError("returned error");
+    function OpaqueError() { return returnedError; }
+    const opaqueConstructors = [
+      Object.getPrototypeOf(new OpaquePrimitive()) === OpaquePrimitive.prototype,
+      new OpaqueHost() === native,
+      new OpaqueError() === returnedError,
+    ];
+    function ClosureProto() {}
+    ClosureProto.prototype = native;
+    function OpaqueProto() {}
+    OpaqueProto.prototype = native;
+    const opaquePrototypes = [
+      Object.getPrototypeOf(new ClosureProto()) === native,
+      Object.getPrototypeOf(new OpaqueProto()) === native,
+    ];
+    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
+      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype, ...constructors,
+      ...baseConstructors, ...opaqueConstructors, ...opaquePrototypes];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");

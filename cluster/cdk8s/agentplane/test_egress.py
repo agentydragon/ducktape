@@ -25,6 +25,7 @@ from cluster.cdk8s.agentplane import (
     kubernetes_account_ref,
     launcher_relay,
     llm_ingress,
+    mounted_settings,
     notifications,
     platform_routes,
     runner_gateway,
@@ -52,7 +53,19 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     }
     database = proxy_env[EgressSettings.database_url_env]["valueFrom"]["secretKeyRef"]
     assert database == {"name": "postgres-egress", "key": "uri"}
-    config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    legacy_config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    assert "postgres" not in legacy_config
+    config = mounted_settings.egress(staging_manifests)
+    assert config["postgres"] == {
+        "cancel_capacity": 2000,
+        "cancel_workers": 8,
+        "cancel_timeout_seconds": 10,
+        "setup_timeout_seconds": 30,
+        "drain_grace_seconds": 3,
+    }
+    assert {**legacy_config, "postgres": config["postgres"]} == config
+    settings_volumes = [volume.get("configMap", {}).get("name") for volume in pod["volumes"] if "configMap" in volume]
+    assert "egress-go-settings" not in settings_volumes
     assert config["rules_namespace"] == staging.ENV.namespace
     assert sorted(config["allowed_service_account_namespaces"]) == sorted(
         [staging.ENV.namespace, *staging.ENV.egress.external_workload_namespaces]
@@ -73,7 +86,7 @@ def test_staging_requires_the_tls_hop(staging_manifests: list[dict[str, Any]]) -
     )
     ports = {port["containerPort"] for port in proxy["ports"]}
     assert admin(staging.ENV.namespace).pod_port in ports
-    settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    settings = mounted_settings.egress(staging_manifests)
     assert settings["forward"]["listen_address"] == f"0.0.0.0:{PROXY_PORT}"
     assert {method["mode"] for method in settings["forward"]["auth"]} == {"spiffe"}
     api = admin(staging.ENV.namespace)
@@ -116,24 +129,39 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     catalog_manifests: list[dict[str, Any]],
 ) -> None:
     basic = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
-    action_rules = [rule for rule in basic["spec"]["forProvider"]["rules"] if rule["type"] == "action_auto_approve"]
-    assert [rule["policy"] for rule in action_rules] == [
-        {
-            "type": "exact_actions",
-            "actions": {
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            },
+    settings = mounted_settings.actions(catalog_manifests)
+    profiles = settings["execution_profiles"]
+    grants = [r["policy"] for r in basic["spec"]["forProvider"]["rules"] if r["type"] == "action_auto_approve"]
+    grant = one(grants)
+    assert grant["type"] == "exact_actions"
+    caller_profile = grant["executionProfileId"]
+    assert profiles[caller_profile]["mode"] == "caller_identity"
+    service_profile = one(key for key, profile in profiles.items() if profile["mode"] == "action_service")
+    # Each delegation group names one owning service, so the standing caller grant spans the
+    # History reads next to the Environment and Dispatcher reads.
+    assert set(grant["actions"]) == {"environments", "sessions", "history"}
+    for group, names in grant["actions"].items():
+        definitions = settings["action_groups"][group]["actions"]
+        assert set(names) == {
+            name for name, action in definitions.items() if caller_profile in action["allowed_profiles"]
         }
+        for name in names:
+            action = definitions[name]
+            assert set(action["allowed_profiles"]) == {caller_profile, service_profile}
+            assert action["direct_tool_profile_id"] == caller_profile
+    assert settings["action_groups"]["orchestration_v1"]["actions"]["launch_sandbox"]["allowed_profiles"] == [
+        service_profile
     ]
+
+    # Any other standing grant selecting service authority for these groups would bypass operator review.
+    for obj in catalog_manifests:
+        if obj["kind"] == "PolicySet":
+            for rule in obj["spec"]["forProvider"]["rules"]:
+                if (
+                    rule["type"] == "action_auto_approve"
+                    and rule["policy"].get("executionProfileId") == service_profile
+                ):
+                    assert grant["actions"].keys().isdisjoint(rule["policy"]["actions"])
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):
@@ -171,10 +199,10 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
         item["kind"] == "EgressCredential" and item["metadata"]["name"] == "agentplane-notifications-workload"
         for item in catalog_manifests
     )
-    proxy_settings = config_map_yaml(catalog_manifests, "egress-go-settings", "settings.yaml")
+    proxy_settings = mounted_settings.egress(catalog_manifests)
     endpoint = notifications.service(staging.ENV.namespace)
     assert endpoint.authority in proxy_settings["tls_passthrough_targets"]
-    notification_settings = config_map_yaml(catalog_manifests, f"{notifications.NAME}-settings", "settings.yaml")
+    notification_settings = mounted_settings.notifications(catalog_manifests)
     assert notification_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"
 
 
@@ -182,11 +210,11 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     llm_service = find_resource(staging_manifests, "Service", "llm-ingress")
     llm_port = one(port["port"] for port in llm_service["spec"]["ports"])
 
-    settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    settings = mounted_settings.egress(staging_manifests)
     workload = llm_ingress.service(staging.ENV.namespace)
     assert workload.authority in settings["tls_passthrough_targets"]
 
-    llm_settings = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
+    llm_settings = mounted_settings.llm_ingress(staging_manifests)
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"
     assert {mode["mode"] for mode in llm_settings["rpc"]["auth"]} == {"spiffe"}
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
@@ -236,7 +264,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     environments = environment_service.environments_service(namespace)
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(sessions.fqdn not in rule.get("hosts", []) for rule in basic["spec"]["forProvider"]["rules"])
-    proxy_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    proxy_settings = mounted_settings.egress(staging_manifests)
     assert {sessions_authority, history.authority, environments.authority} <= set(
         proxy_settings["tls_passthrough_targets"]
     )

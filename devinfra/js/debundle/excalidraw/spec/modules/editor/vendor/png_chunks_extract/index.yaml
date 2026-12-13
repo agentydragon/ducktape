@@ -1,0 +1,8 @@
+# Upstream: png-chunks-extract@1.0.0 index.js, wrapped as a CommonJS loader by esbuild.
+source_matches:
+  - match: |
+      var require_png_chunks_extract = __commonJSMin((exports, module) => {
+        var crc32 = AST_CONTAINS_BINDING(require_crc32);
+        STMT_LIST;
+      });
+    bindings: [require_png_chunks_extract]

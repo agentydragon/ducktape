@@ -823,6 +823,6 @@ const googleCalendarRenderers: ReadonlyMap<string, ActionPresentation> = new Map
 ]);
 
 export const googleCalendarPresentationGroup: readonly [string, typeof googleCalendarRenderers] = [
-  "google_calendar",
+  "contract:google_calendar",
   googleCalendarRenderers,
 ];

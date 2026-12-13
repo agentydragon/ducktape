@@ -1,7 +1,7 @@
 # CPAP
 
 Nightly sync of ResMed CPAP data from the ez Share WiFi SD card into the
-private Forgejo repo `cpap-data/cpap-data`, plus the `cpap` analysis skill
+private GitLab repo `datasets/cpap-data`, plus the `cpap` analysis skill
 (`skill/`).
 
 For direct AirSense 11 Bluetooth access from wyrm2, see [Bluetooth pairing](bluetooth.md).
@@ -76,31 +76,30 @@ card's WiFi).
   tagged `devel-*` for Flux image automation.
 - [Cluster resources](../cluster/cdk8s/cpap_sync.py) — CronJob and KubeVirt gateway
   VM on `optiplex`, a selector-backed `cpap-card` Service, and a Cilium egress policy
-  that grants the sync workload only DNS, the card bridge, and Forgejo's
-  cluster-facing ports. The WiFi credential is consumed only by the gateway VM's
+  that grants the sync workload only DNS, the card bridge, and HTTPS to
+  cluster nodes for the GitLab gateway. The WiFi credential is consumed only by the gateway VM's
   NetworkManager bootstrap service.
 
 ## Credentials
 
-`tf/gitops/cpap-data/` provisions the Forgejo repo, a `cpap-data` writer user,
-a `cpap-data-reader` read-only collaborator, and two Secrets in the `forgejo`
-namespace, which ESO copies into `cpap-sync`:
+`tf/gitops/gitlab/` provisions the private GitLab project and rotates its project tokens.
+Reflector copies two Secrets into `cpap-sync`:
 
-- `cpap-data-git-write` — used by the CronJob (`GIT_USERNAME`/`GIT_PASSWORD` +
+- `cpap-data-gitlab-writer` — used by the CronJob (`GIT_USERNAME`/`GIT_PASSWORD` +
   `repo_url`).
-- `cpap-data-git-read` — for analysis (Claude Code); reflected into
+- `cpap-data-gitlab-reader` — for analysis (Claude Code); reflected into
   `claude-sandbox`. See `skill/SKILL.md` for clone recipes.
 
 ## Manual sync or reseed
 
-Use a laptop with Forgejo write access and routes to both the archive and the card.
+Use a laptop with GitLab write access and routes to both the archive and the card.
 For a direct connection, join the card's WiFi before running the command. The CLI defaults
 to `http://192.168.4.1`. Set `--base-url` to use a different HTTP endpoint. Use the `username`, `password`, and `repo_url` values from the
-`cpap-sync/cpap-data-git-write` Secret through your existing authorized access.
+`cpap-sync/cpap-data-gitlab-writer` Secret through your existing authorized access.
 
 ```bash
-GIT_USERNAME=cpap-data GIT_PASSWORD=... bb run //cpap:sync_bin -- \
-  --git-url https://git.allegedly.works/cpap-data/cpap-data.git
+GIT_USERNAME=oauth2 GIT_PASSWORD=... bb run //cpap:sync_bin -- \
+  --git-url https://gitlab.allegedly.works/datasets/cpap-data.git
 ```
 
 The manual run uses the same archive and manifest as the CronJob. It can seed an

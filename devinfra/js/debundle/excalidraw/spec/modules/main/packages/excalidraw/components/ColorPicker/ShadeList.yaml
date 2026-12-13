@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var shadeListReact = toESM(requireReact()), hotkeyLabelJsx = toESM(requireJsx()), shadeListJsx = toESM(requireJsx());
+      var pickerColorListReact = toESM(requireReact()), pickerColorListJsx = toESM(requireJsx());
+    bindings: [shadeListJsx]

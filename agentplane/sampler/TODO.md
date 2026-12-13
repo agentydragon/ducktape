@@ -1,21 +1,5 @@
 # TODO — sampler
 
-## Fix JSONB persistence of agent-controlled JSON
-
-**PostgreSQL `jsonb` cannot store every valid JSON value.** In particular, a JSON string can
-contain `\u0000`, but `jsonb` rejects it. Agent output, tool results and other external data can
-contain this value; do not assume JSON serialization makes them safe for `jsonb`.
-
-On 2026-12-04, [this staging Session](https://agentplane-staging.allegedly.works/#/threads/7c0ab87e-c982-4a49-8923-7c8c71bf4b91)
-printed the `gazelle` executable with `cat | head`. Its ELF output included NUL; saving the nested
-tool result to `sampler_intent.result` failed with `22P05`, failing the turn and leaving the cell
-and tool outcomes unresolved. A new sampler owner abandoned them without replay and unblocked the
-Session. The command was read-only; its exit status was not durably recorded.
-
-Fix the representation and audit other agent-controlled persistence boundaries, with lossless
-round-trip and recovery coverage. Track the work in
-[`AGENT_JSON_PERSISTENCE`](../plans/task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
-
 ## Decide how to represent blocked Session causes
 
 Decide whether the sampler should persist a machine-readable block cause and evidence, or derive
@@ -68,3 +52,18 @@ conversation to History. How much of that overlap do we need? If the sampler onl
 current context window to continue a conversation, could it discard superseded items after
 successful compaction? If the sampler keeps the full conversation, could History read older
 items from it on demand, or could the two services share one retained copy?
+
+## Consider notifying the agent when the Action catalog changes
+
+Decide whether to tell the agent when tools appear, disappear or change schema during a
+Session. Compare a concise delta on the next model request with an immediate notification.
+Avoid repeating unchanged snapshots after reconnects or waking idle agents for health noise.
+
+## Reuse the encoded Action catalog across Code Mode executions
+
+Cache `enabled_tools` per immutable catalog snapshot, caller visibility and enabled built-ins.
+Refresh on either Action group or execution profile changes. Keep authorization checks at
+submission and verify byte-for-byte wire and journal replay across updates and removals.
+A [synthetic 923,503-byte benchmark](https://app.buildbuddy.io/invocation/bf7a89b2-58ea-4a0d-8027-c1fbaa8a2bc2)
+reduced median preparation time from 43.7 ms to 12.0 ms with warm wire reuse and 3.5 ms with
+journal reuse too. Measure hit rate, retained memory and end-to-end latency under watch churn.

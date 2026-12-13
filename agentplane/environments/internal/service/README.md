@@ -62,8 +62,8 @@ it does not depend on `wakeOnSend`. Automatic Identity wake has its own assessme
 and uses the shared lifecycle manager under the `wakeOnSend` and existing
 `resumePolicy.allowOwnServiceAccount` opt-in. Environments' configured `wake_service_callers`
 remain automatic-only broker grants for its own assessments and `WakeEnvironment` service
-requesters. Dispatcher configures its own broker list for in-process wake execution, including
-Actions for rows carrying Action proof, and keys service wake budgets by exact SPIFFE ID.
+requesters. Dispatcher preserves the Actions service as requester for Action-attributed rows
+and keys service wake budgets by exact SPIFFE ID.
 
 `WakeEnvironment` admits only exact service SVIDs in `wake_executors`. The request names the target,
 the requester whose delivery waits (a live Identity or a service SPIFFE ID) and the wake generation
@@ -108,6 +108,6 @@ Service SVID role grants and delegation: [SPEC.md](SPEC.md#resume-and-ownership)
 
 The implementation is internal to Environments. Consumer tests use the wire interface through
 `environments/testing/servicetest`; production consumers use gRPC. Explicit resume and `WakeEnvironment` are internal at
-`environments/internal/resume`; in-process automatic wake execution and its budget contract live at
-`session_dispatcher/dispatcher/wake`. Both use the shared authorization and
-guarded-write implementation at `environments/lifecycle`.
+`environments/internal/resume`. Both RPCs use the same guarded-write implementation in
+`environments/lifecycle`. The Dispatcher reserves budget and calls the RPC through
+[`dispatcher/wake`](../../../session_dispatcher/dispatcher/wake/manager.go).

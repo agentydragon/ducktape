@@ -1,8 +1,13 @@
-import EsmSplit.CoreJS.Decode
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Fragment
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.Decode
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-!
 # CoreJS: the `corejs` executable
@@ -20,17 +25,24 @@ resolved filename, which may import the entry back. The entry point in
 `CoreJSMain.lean` lowers them through `LinkedInput.program`, the lowering that certification uses.
 An unsupported AST produces a `malformed` result with its reason.
 
-**The world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
+`corejs --ast-ecmascript dumps.jsonl` instead reads ambient bindings from the standalone ECMAScript
+world. No recording is needed or accepted. Unsupported operations stop with `unknown`.
+
+**The default world of a run** is a recording. A program may come with `"world": [call, …]`, the calls of host functions that
 a run of the program in Node made, in order, each with how it ended. The model runs in the world that answers exactly
 those calls: the next call of the model has to be the next one of the recording, the same function with the same
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
 recording, if they did, and `left` how many recorded calls the model did not make. A call of a host value that hands
 the world objects follows `"hostScripts"` (`hostLeft`: those it did not reach), and `"hostMembers"` lists the members of
 host values the world reads as host values, `"hostBindings"` the globals it reads as host values, and `"hostTypes"`
-what `typeof` gives for host values. A recording with
+what `typeof` gives for host values. `"hostInObjects"` classifies identities whose property presence can be observed;
+`"hostIn"` records the actual true or false result for each named string key, with missing pairs left unknown. A recording with
 `"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
 `"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
 `"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
+
+The runner applies the standard ECMAScript host premises before replaying recorded observations and calls. This maps
+known built-in references to their modeled identities; other host reads and calls still use the recording.
 
 `corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
 world about. `corejs --footprints` checks footprints against a program (`checkFootprints`).
@@ -88,9 +100,13 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .delete o k => .delete (v o) (v k)
   | .has k o => .has (v k) (v o)
   | .keys o => .keys (v o)
+  | .stringKeys o => .stringKeys (v o)
+  | .numericArray o => .numericArray (v o)
+  | .setEntry receiver index => .setEntry (v receiver) index
   | .call f this args => .call (v f) (v this) (args.map v)
   | .construct f args => .construct (v f) (args.map v)
   | .newObject proto => .newObject (proto.map v)
+  | .newIntegerView name backing length target => .newIntegerView name backing length (v target)
   | .newFunction part name length constructor => .newFunction part name length constructor
   | .prim p args => .prim p (args.map v)
 
@@ -146,6 +162,8 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
       else (.unknown s!"model: own keys {repr keys}, expected {repr expected}", st)
     | [] => (.unknown "model: own keys have no Node expectation", st)
   | .threw v, _ :: rest => (.throw v, { st with talks := rest })
+  | .numbers _, _ => (.unknown "model: a numeric array snapshot has no Node expectation", st)
+  | .setEntry _, _ => (.unknown "model: a Set entry has no Node expectation", st)
   | _, [] => (.unknown "world: no conversation is under way", st)
 
 def samePrimitive : Primitive → Primitive → Bool
@@ -173,13 +191,16 @@ def showCall (fn : String) (this : Primitive) (args : List Primitive) : String :
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
     (refs : List (HostRef × String) := []) (hostScripts : List (String × Script) := [])
-    (hostTypes : List (String × String) := []) : World
+    (hostTypes : List (String × String) := []) (hostInObjects : List String := [])
+    (hostIn : List ((String × String) × Bool) := []) : World
     where
   σ := Replay
   init := { left := calls, scripts, hostScripts }
   talk := Replay.told
   hostTypeof name := hostTypes.lookup name
   hostRef ref st := (refs.lookup ref).map fun identity => (.identity identity, st)
+  hostInObject := hostInObjects.contains
+  hostIn name key st := (hostIn.lookup (name, key)).map fun present => (present, st)
   step fn this args st :=
     let stop (why : String) : HostResult × Replay :=
       (.throw (.str "world: not the recorded call"),
@@ -232,9 +253,22 @@ def errorKind : String → Except String ErrorKind
   | "URIError" => pure .uri
   | name => throw s!"an error the model has no kind for: {name}"
 
+/-- A replay can supply its own host identity named, for example, "Object.assign".
+Only prototype methods and cataloged namespace members use intrinsic handles here.
+Scripted host values retain the names used by hostScripts and hostTypes. -/
+private def recordedMemberHandle (owner key : String) : String :=
+  if owner.endsWith ".prototype" || owner == "Reflect" ||
+      ((hostNamespaces.lookup owner).getD []).contains key then
+    (IntrinsicIdentity.member owner key).handle
+  else owner ++ "." ++ key
+
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
-  let fn ← j.getObjValAs? String "fn"
+  let name ← j.getObjValAs? String "fn"
+  let fn := match name.splitOn "." with
+    | [owner, "prototype", key] => recordedMemberHandle (owner ++ ".prototype") key
+    | [owner, key] => recordedMemberHandle owner key
+    | _ => name
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
   let result ←
@@ -265,8 +299,12 @@ def wval (j : Json) : Except String WVal :=
 
 def primName : String → Except String Prim
   | "log" => pure .log
+  | "valueTypeof" => pure .valueTypeof
+  | "isConcatSpreadable" => pure .isConcatSpreadable
+  | "defineProperties" => pure .defineProperties
   | "defineProperty" => pure .defineProperty
   | "getOwnPropertyDescriptor" => pure .getOwnPropertyDescriptor
+  | "hasOwnProperty" => pure .hasOwnProperty
   | "create" => pure .create
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
@@ -361,6 +399,24 @@ def hostTypes (j : Json) : Except String (List (String × String)) :=
         | _ => throw s!"not a host type: {t.compress}"
   | .error _ => pure []
 
+/-- `"hostInObjects": [name, …]` classifies host identities whose `in` may be observed. -/
+def hostInObjects (j : Json) : Except String (List String) :=
+  match j.getObjVal? "hostInObjects" with
+  | .ok all => do
+    (← all.getArr?).toList.mapM Json.getStr?
+  | .error _ => pure []
+
+/-- `"hostIn": [[receiver, key, present], …]` records actual property presence, including absence. -/
+def hostIn (j : Json) : Except String (List ((String × String) × Bool)) :=
+  match j.getObjVal? "hostIn" with
+  | .ok all => do
+    (← all.getArr?).toList.mapM fun item => do
+      match (← item.getArr?).toList with
+      | [receiver, key, present] =>
+        pure ((← receiver.getStr?, ← key.getStr?), ← present.getBool?)
+      | _ => throw s!"not a host in observation: {item.compress}"
+  | .error _ => pure []
+
 /-- The recording that comes with a program, if one does. -/
 def world (j : Json) : Except String (List Recorded) :=
   match j.getObjVal? "world" with
@@ -381,14 +437,20 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
   let symbolRefs :=
     symbols.flatMap fun sym =>
       (.property "Symbol" sym.member, sym.description) ::
-        (if sym.inEveryRealm then [] else [(.property "intrinsic.Symbol" sym.member, sym.description)])
+        (if sym.inEveryRealm then [] else [(.property IntrinsicName.symbol sym.member, sym.description)])
   -- `"hostMembers": [[receiver, key], …]`: a member of a host value that reads as the host value `receiver.key`.
   let members ←
     match j.getObjVal? "hostMembers" with
     | .ok all =>
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
-        | [.str receiver, .str key] => pure (HostRef.property receiver key, s!"{receiver}.{key}")
+        | [.str receiver, .str key] =>
+          let owner :=
+            if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
+              IntrinsicName.math
+            else if receiver == "Reflect" then IntrinsicName.reflect
+            else receiver
+          pure (HostRef.property owner key, recordedMemberHandle receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
@@ -399,8 +461,8 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
         pure (HostRef.binding name, name)
     | .error _ => pure []
   return symbolRefs ++
-      (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else []) ++
-      registry.map (fun key => (.property "intrinsic.Symbol" key, s!"intrinsic.Symbol.{key}")) ++ members ++ bindings
+      (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
+      registry.map (fun key => (.property IntrinsicName.symbol key, (IntrinsicIdentity.member "Symbol" key).handle)) ++ members ++ bindings
 
 end Decode
 
@@ -479,7 +541,7 @@ def showObj (o : Obj) : String :=
     | some .pending => " promise: pending"
     | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
     | some (.rejected reason) => s!" promise: rejected {showVal reason}"
-  s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.regexp}{promise}"
+  s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"
 
 def showBinding (b : Binding) : String :=
   s!"{b.value.map showVal} {b.mutable}"
@@ -492,35 +554,49 @@ def showState {W : World} (s : State W) : String :=
 
 /-- `s`: the state the run ended in. Its region says where: 0 outside every statement, `i + 1` in the statement
 with identity `i`. `state` is a hash of `showState`. -/
-def report {calls : List Recorded} {scripts : Scripts} {refs : List (HostRef × String)}
-    {hostScripts : List (String × Script)} {hostTypes : List (String × String)}
-    (order : List String) (s : State (replay calls scripts refs hostScripts hostTypes)) (ending detail : String) :
-    String :=
+def report {W : World} (order : List String) (s : State W) (world : Replay)
+    (ending detail : String) : String :=
   (Json.mkObj
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
-        ("world", s.world.state.problem.getD ""), ("left", s.world.state.left.length),
-        ("hostLeft", s.world.state.hostScripts.length),
+        ("world", world.problem.getD ""), ("left", world.left.length),
+        ("hostLeft", world.hostScripts.length),
         ("handed", s.world.handed.size), ("state", toString (hash (showState s)))]).compress
 
+private def runAndReport (fuel : Nat) (program : Program) (W : World) (status : W.σ → Replay) : String :=
+  let order := program.evalOrder
+  let finish (s : State W) := report order s (status s.world.state)
+  match runProgram W [] fuel program with
+  | .ok () s => finish s "normal" ""
+  | .throw v s => finish s "throw" (describe s v)
+  | .unknown why s => finish s "unknown" why.message
+  | .fuel => finish (initialState W 0 []) "fuel" ""
+  | .violated promise => finish (initialState W 0 []) "violated" promise
+
 def runLine (fuel : Nat) (line : String)
-    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j) : String :=
+    (decode : Json → Scripts → Except String Program := fun j _ => Decode.program j)
+    (runtime : Option World := none) : String :=
+  let malformed (msg : String) :=
+    let state := initialState (replay [] []) 0 []
+    report [] state state.world.state "malformed" msg
   match
     Json.parse line >>= fun j => do
       let scripts ← Decode.scripts j
       pure
         (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
-          ← Decode.hostTypes j) with
-  | .error msg => report [] (initialState (replay [] []) 0 []) "malformed" msg
-  | .ok (program, calls, scripts, refs, hostScripts, hostTypes) =>
-    let order := program.evalOrder
-    let recorded := replay calls scripts refs hostScripts hostTypes
-    match runProgram recorded [] fuel program with
-    | .ok () s => report order s "normal" ""
-    | .throw v s => report order s "throw" (describe s v)
-    | .unknown why s => report order s "unknown" why
-    | .fuel => report order (initialState recorded 0 []) "fuel" ""
-    | .violated promise => report order (initialState recorded 0 []) "violated" promise
+          ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
+  | .error msg => malformed msg
+  | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
+    match runtime with
+    | some W =>
+      if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
+          hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
+        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+      else malformed "a standalone runtime cannot use a recording"
+    | none =>
+      let recorded := HostPremises.ecmascript.specialize
+        (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
+      runAndReport fuel program recorded (id (α := Replay))
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)
@@ -571,14 +647,15 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--host-names"] =>
     let ownStringNames (o : Obj) := strings (o.props.filterMap fun (k, _) => k.string?)
+    let paths := qualifiedMembers fun owner key => s!"{owner}.{key}"
     IO.println
         (Json.mkObj
             [("prototypes",
                 Json.mkObj
-                  [("Object.prototype", strings ("__proto__" :: objectProtoNames)),
+                  [("Object.prototype", strings ("__proto__" :: "constructor" :: objectProtoMethods)),
                     ("Function.prototype",
-                      strings (["length", "name", "arguments", "caller"] ++ functionProtoNames)),
-                    ("Array.prototype", strings ("length" :: arrayProtoNames)),
+                      strings ["length", "name", "arguments", "caller", "apply", "bind", "call", "constructor", "toString"]),
+                    ("Array.prototype", strings ("length" :: "constructor" :: arrayProtoMethods)),
                     ("ArrayIterator.prototype", ownStringNames arrayIteratorPrototype),
                     ("Iterator.prototype", ownStringNames iteratorPrototype),
                     ("Generator.prototype", ownStringNames generatorPrototype),
@@ -592,8 +669,8 @@ def main (args : List String) : IO UInt32 := do
                     ("String.prototype", strings stringProtoNames),
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
-              ("methods", strings (qualified worldMethodNames)),
-              ("functions", strings (hostFunctions ++ qualified hostNamespaces)),
+              ("methods", strings (paths worldMethodNames)),
+              ("functions", strings (hostFunctions ++ paths hostNamespaces)),
               ("globals", strings (hostFunctions ++ hostNamespaces.map (·.1)).eraseDups)]).compress
     pure 0
   | ["--footprints", programFile, footprintsFile] =>

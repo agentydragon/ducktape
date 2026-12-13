@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Syntax
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-! Binding names and module requests read from the typed ESTree. -/
 
@@ -33,3 +37,5 @@ def exportSpecifier (sp : ESTree.ExportSpecifier) : Except String (Name × Name)
   return (← moduleExportName sp.exported, ← identifier l)
 
 end CoreJS.ESTreeName
+
+end

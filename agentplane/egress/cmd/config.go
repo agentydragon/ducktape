@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -40,6 +41,10 @@ type config struct {
 	Forward                         listener.Config    `mapstructure:"forward"`
 	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
 	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
+	Postgres                        *postgresConfig    `mapstructure:"postgres"`
+	FeatureGates                    proxy.FeatureGates `mapstructure:"feature_gates"`
+	GitHubAuthorTimeoutSeconds      int64              `mapstructure:"github_author_timeout_seconds"`
+	GitHubStackPRLookupParallelism  int                `mapstructure:"github_stack_pr_lookup_parallelism"`
 	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
 	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
 	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
@@ -66,6 +71,15 @@ type apiServerConfig struct {
 	TokenFile string `mapstructure:"token_file"`
 }
 
+// postgresConfig enables PostgreSQL egress with explicit setup and cancellation limits.
+type postgresConfig struct {
+	CancelCapacity       int   `mapstructure:"cancel_capacity"`
+	CancelWorkers        int   `mapstructure:"cancel_workers"`
+	CancelTimeoutSeconds int64 `mapstructure:"cancel_timeout_seconds"`
+	SetupTimeoutSeconds  int64 `mapstructure:"setup_timeout_seconds"`
+	DrainGraceSeconds    int64 `mapstructure:"drain_grace_seconds"`
+}
+
 func defaultConfig() config {
 	return config{
 		AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
@@ -80,6 +94,7 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	settings, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+		IgnoreUnknownFields: true, ForbiddenPaths: []string{"resolve_workloads_via_policy_service", "database_url", "listen_port"},
 		ExactFieldNames: true,
 	})
 	if err != nil {
@@ -101,6 +116,54 @@ func loadConfig() (config, error) {
 		}
 		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
 			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
+		}
+	}
+	if _, present := settings["postgres"]; present && c.Postgres == nil {
+		return config{}, errors.New("postgres must be an object when set")
+	}
+	if c.Postgres != nil {
+		value, ok := settings["postgres"].(map[string]any)
+		if !ok {
+			return config{}, errors.New("postgres must be an object")
+		}
+		for _, key := range []string{"cancel_capacity", "cancel_workers", "cancel_timeout_seconds", "setup_timeout_seconds", "drain_grace_seconds"} {
+			switch value[key].(type) {
+			case int, int64:
+			default:
+				return config{}, fmt.Errorf("postgres.%s is required and must be an integer", key)
+			}
+		}
+		if c.Postgres.CancelCapacity < 1 || c.Postgres.CancelCapacity > 100000 ||
+			c.Postgres.CancelWorkers < 1 || c.Postgres.CancelWorkers > 32 || c.Postgres.CancelWorkers > c.Postgres.CancelCapacity ||
+			c.Postgres.CancelTimeoutSeconds < 1 || c.Postgres.CancelTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.SetupTimeoutSeconds < 1 || c.Postgres.SetupTimeoutSeconds > maxTimeoutSeconds ||
+			c.Postgres.DrainGraceSeconds < 1 || c.Postgres.DrainGraceSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("postgres capacity or timeout out of range")
+		}
+	}
+	if v, present := settings["github_author_timeout_seconds"]; present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, errors.New("github_author_timeout_seconds must be an integer")
+		}
+		if c.GitHubAuthorTimeoutSeconds < 1 || c.GitHubAuthorTimeoutSeconds > maxTimeoutSeconds {
+			return config{}, errors.New("github_author_timeout_seconds out of range")
+		}
+	}
+	const parallelismKey = "github_stack_pr_lookup_parallelism"
+	v, present := settings[parallelismKey]
+	if !present && c.FeatureGates.GitHubAPI {
+		return config{}, fmt.Errorf("%s is required when enabling the GitHub API gate", parallelismKey)
+	}
+	if present {
+		switch v.(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s must be an integer", parallelismKey)
+		}
+		if c.GitHubStackPRLookupParallelism < 1 || c.GitHubStackPRLookupParallelism > 16 {
+			return config{}, fmt.Errorf("%s must be between 1 and 16", parallelismKey)
 		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)

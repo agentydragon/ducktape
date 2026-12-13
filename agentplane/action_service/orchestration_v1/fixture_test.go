@@ -11,11 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,7 +24,6 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -84,7 +84,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	// Launches read Sandbox records and their Identities only; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
-	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
+	identities := policyservice.New(t, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "egress", Hosts: []string{"test.invalid"},
@@ -92,6 +92,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	policy := identities.Policy()
 	records := servicetest.NewRecords(t)
+	records.SeedTemplate(t, "test-template")
 	environment := servicetest.Launcher(t, namespace, objects, identities, records)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
@@ -109,14 +110,36 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
-// sandbox reads the record of the fixture's Sandbox name, which must exist.
-func (f fixture) sandbox(t *testing.T, name string) *sandboxapi.Sandbox {
+func (f fixture) serviceBackend() backendClients {
+	return backendClients{
+		environment: f.executor.environment,
+		dispatcher:  f.executor.dispatcher,
+		history:     f.executor.history,
+	}
+}
+
+// sandbox reads the Environment from the same service the executor uses.
+func (f fixture) sandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
 	t.Helper()
-	sandbox, found := f.records.Get(t, types.NamespacedName{Namespace: f.namespace, Name: name})
-	if !found {
+	sandbox := f.findSandbox(t, name)
+	if sandbox == nil {
 		t.Fatalf("Sandbox %s has no record", name)
 	}
 	return sandbox
+}
+
+func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
+	t.Helper()
+	response, err := f.executor.environment.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sandbox := range response.GetItems() {
+		if sandbox.GetTarget().GetName() == name {
+			return sandbox
+		}
+	}
+	return nil
 }
 
 // serve starts the registered in-memory services and returns a ready connection.
@@ -138,22 +161,15 @@ func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.Serv
 	return connection
 }
 
-// attempted is how one attempt ended.
-type attempted struct {
-	t       *testing.T
-	outcome store.ExecutionOutcome
-	err     error
-}
-
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes.
-func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) attempted {
+func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) executortest.Attempt {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
 		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
 	})
-	return attempted{t, outcome, err}
+	return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 }
 
 // launch launches a Sandbox of name as the fixture's caller, granting it grants.
@@ -163,7 +179,7 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+	return executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
 }
 
 // sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
@@ -238,28 +254,6 @@ func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.P
 	return owned[0]
 }
 
-// resultOf is the result of an attempt that succeeded.
-func resultOf[T any](a attempted) T {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionSucceeded {
-		a.t.Fatalf("attempt = %s %s, %v; want it to succeed", a.outcome.State, a.outcome.Error, a.err)
-	}
-	var result T
-	if err := json.Unmarshal(a.outcome.Result, &result); err != nil {
-		a.t.Fatal(err)
-	}
-	return result
-}
-
-// failure is the kind of an attempt that failed with a reason the caller can act on.
-func (a attempted) failure() action_servicepb.ExecutionErrorKind {
-	a.t.Helper()
-	if a.err != nil || a.outcome.State != store.ExecutionFailed {
-		a.t.Fatalf("attempt = %s %s, %v; want it to fail", a.outcome.State, a.outcome.Result, a.err)
-	}
-	return a.outcome.Error.GetKind()
-}
-
 // recordingDispatcher is a Session Dispatcher that records each command and answers with a Dispatch of it, or with
 // refusal while that is set. Its reads answer from the openings and Dispatches a test has it hold.
 type recordingDispatcher struct {
@@ -299,6 +293,7 @@ func (d *recordingDispatcher) CreateSession(_ context.Context, request *dispatch
 		SessionId: request.GetSessionId(), Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
 	}
 	opening.Placement = request.GetSpec().GetPlacement()
+	d.hold(opening)
 	return &dispatcherpb.CreateSessionResponse{Session: opening}, nil
 }
 
@@ -308,7 +303,7 @@ func (d *recordingDispatcher) SubmitInput(_ context.Context, request *dispatcher
 	}
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
 		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
-		SandboxUid: request.GetExpectedSandboxUid(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
 }
 

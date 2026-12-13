@@ -144,8 +144,8 @@ spec:
         - grocy-sf
         - grocy-vallejo
         - ha-mcp
-        - haku-ci
         - haku-console
+        - haku-gitlab-ci
         - haku-mailbox
         - home-assistant
         - litellm

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 	"github.com/google/uuid"
 )
 
@@ -14,20 +15,27 @@ import (
 type Reason string
 
 const (
-	TokenMissing          Reason = "token-missing"
-	TokenRejected         Reason = "token-rejected"
-	PodMismatch           Reason = "pod-mismatch"
-	NoBinding             Reason = "no-binding"
-	NoRule                Reason = "no-rule"
-	InvalidBody           Reason = "invalid-body"
-	PlaceholderUnresolved Reason = "placeholder-unresolved"
-	CredentialUnavailable Reason = "credential-unavailable"
+	TokenMissing                       Reason = "token-missing"
+	TokenRejected                      Reason = "token-rejected"
+	PodMismatch                        Reason = "pod-mismatch"
+	NoBinding                          Reason = "no-binding"
+	NoRule                             Reason = "no-rule"
+	InvalidBody                        Reason = "invalid-body"
+	ProtocolRuleForbidden              Reason = "protocol-rule-forbidden"
+	ProtocolContentEncodingUnsupported Reason = "protocol-content-encoding-unsupported"
+	GitPushInvalidCommands             Reason = "git-push-invalid-commands"
+	GitPushUnsupportedCapability       Reason = "git-push-unsupported-capability"
+	GitPushRefNotAllowed               Reason = "git-push-ref-not-allowed"
+	GitPushOperationNotAllowed         Reason = "git-push-operation-not-allowed"
+	GitPushFastForwardUnverified       Reason = "git-push-fast-forward-unverified"
+	PlaceholderUnresolved              Reason = "placeholder-unresolved"
+	CredentialUnavailable              Reason = "credential-unavailable"
 	// ImpersonationForbidden is a request decided by a kubernetesServiceAccount credential that
 	// carried impersonation headers of its own.
 	ImpersonationForbidden Reason = "impersonation-forbidden"
 	AddressForbidden       Reason = "address-forbidden"
-	HostUnresolved         Reason = "host-unresolved"
-	Unavailable            Reason = "unavailable"
+	HostUnresolved         Reason = diagnostics.HostUnresolved
+	Unavailable            Reason = diagnostics.Unavailable
 )
 
 type Outcome string
@@ -40,8 +48,9 @@ const (
 type Phase string
 
 const (
-	Connect     Phase = "connect"
-	HTTPRequest Phase = "http_request"
+	Connect         Phase = "connect"
+	HTTPRequest     Phase = "http_request"
+	PostgresStartup Phase = "postgres_startup"
 )
 
 // Subject is who a request authenticated as: a ServiceAccount or an Identity.
@@ -54,10 +63,11 @@ type ServiceAccount struct {
 	Name      string
 }
 
-// Identity is an Identity in the proxy's policy namespace, by name. Like a ServiceAccount, a name
-// spans every incarnation that has held it.
+// Identity records the authenticated incarnation. An empty UID denotes a legacy
+// record or a filter requesting every incarnation of the name.
 type Identity struct {
 	Name string
+	UID  string
 }
 
 func (ServiceAccount) isSubject() {}
@@ -111,7 +121,7 @@ func (r Record) LogValue() slog.Value {
 		attrs = append(attrs, slog.String("subject_kind", "ServiceAccount"),
 			slog.String("subject_namespace", subject.Namespace), slog.String("subject_name", subject.Name))
 	case Identity:
-		attrs = append(attrs, slog.String("subject_kind", "Identity"), slog.String("subject_name", subject.Name))
+		attrs = append(attrs, slog.String("subject_kind", "Identity"), slog.String("subject_name", subject.Name), slog.String("subject_uid", subject.UID))
 	}
 	if r.Impersonated != nil {
 		attrs = append(attrs, slog.String("impersonated", r.Impersonated.Namespace+"/"+r.Impersonated.Name))

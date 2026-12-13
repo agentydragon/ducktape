@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-! Check the location-dependent inputs of a proposed split in a static-file deployment.
 The caller supplies the effective URL and JavaScript source served at each requested path in each
@@ -32,20 +36,12 @@ inductive Use where
   | dynamicImport (request target : String)
   deriving Repr, BEq
 
-/-- Conservative ASCII subset of bare module names. No URL scheme delimiter,
-relative path prefix, absolute path, or URL parser whitespace/control. A native
-browser with an empty import map cannot resolve such a name. -/
-def packageSpecifier (request : String) : Bool :=
-  let start := fun (c : Char) => c.toNat < 128 && (c.isAlphanum || c == '@')
-  request.toList.head?.any start &&
-    request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
-
-private def importMeta : ESTree.Expr → Bool
+def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
 /-- Whether an assignment target writes a member of `import.meta`, at any depth of a destructuring pattern. -/
-private partial def targetsImportMeta : ESTree.Pattern → Bool
+partial def targetsImportMeta : ESTree.Pattern → Bool
   | .member m => importMeta m.object
   | .object properties => properties.any fun
     | .property _ value _ => targetsImportMeta value
@@ -80,45 +76,45 @@ partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
   if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
 
-/-- The same value from every module of the deployment: `ModuleInput.baseIndependentUrl`, or a read
-`import.meta.<key>` for a key a host promise makes absent there (`absent`). -/
-def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
-  ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
-
-/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. A
-`new URL("<origin-relative URL>", import.meta.url)` does not count: it is the same from every module of the
-deployment (`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
-(`FromESTree`'s `Lowering.absent`). -/
-partial def dependent (absent : List String) (n : ESTree.Node) : Bool :=
+/-- Whether a parsed node contains `import()` or `import.meta` outside a read of a known-absent key.
+By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/
+partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
+  let below := fun c => dependent absent c includeFunctionBodies
   match n with
+  | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) =>
+    includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
   | .expr e =>
-    !locationFree absent e && (importMeta e || n.children.any (dependent absent))
-  | _ => n.children.any (dependent absent)
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any below)
+  | _ => n.children.any below
 
-/-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
-resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
-each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). -/
-partial def unresolved (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
+/-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
+requests against `location.path`, classifies bare requests the browser's empty import map rejects, and
+lowers non-optional `import.meta.url` reads to the module's URL. With `stopAtUnresolvedLiterals := true`,
+any unresolved option-free literal request is deferred to its `import()` call. -/
+partial def unresolved (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node)
+    (stopAtUnresolvedLiterals := false) : Bool :=
   match n with
   | .expr e =>
-    if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e ||
-        locationFree absent e then false
-    else e matches .importCall .. || importMeta e || n.children.any (unresolved absent importer)
-  | _ => n.children.any (unresolved absent importer)
+    if (ModuleInput.literalImportTarget location.path e).isSome ||
+        (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
+        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
+        (ModuleInput.absentImportMetaKey? absent e).isSome then false
+    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
+  | _ => n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
 
-/-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
-nested function bodies. -/
+/-- Whether a parsed node contains `import.meta` outside a read of a known-absent key, including in nested functions. -/
 partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
   match n with
-  | .expr e => !locationFree absent e && (importMeta e || n.children.any (readsImportMeta absent))
+  | .expr e =>
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any (readsImportMeta absent))
   | _ => n.children.any (readsImportMeta absent)
 
-/-- A unit at `importer` that uses `import()`, each with a relative string literal and no options, and never
-`import.meta`. It can move to another module path: its requests lower to the module paths they resolve to, and
-the emitter rewrites each specifier so it resolves to the same path from the new module. -/
-def relocatable (absent : List String) (importer : String) (n : ESTree.Node) : Bool :=
-  dependent absent n && !readsImportMeta absent n && !unresolved absent importer n
+/-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move
+when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
+rejection from any referrer. -/
+def relocatable (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
+  dependent absent n && !readsImportMeta absent n && !unresolved absent location n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
@@ -140,7 +136,7 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
         throw "unsupported dynamic import options"
       let .literal l := source | throw "expected a string literal"
       let request ← ESTreeName.stringLiteral l
-      if options.emptyMap && packageSpecifier request then
+      if options.emptyMap && ModuleInput.packageSpecifier request then
         return #[.rejectedImport request]
       let target ← ModuleInput.resolve entry request
       return #[.dynamicImport request target]
@@ -150,7 +146,7 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
     out := out ++ (← uses entry child options)
   return out
 
-private def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
+def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
     (options : BrowserOptions) : Except String (Nat × Array (Nat × Use)) := do
   EsmSplit.validateModulePaths [sourceEntry]
   unless source.sourceText == some sourceText do
@@ -215,3 +211,5 @@ def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.Plan)
   return sites
 
 end CoreJS.ModuleLocation
+
+end

@@ -1,0 +1,11 @@
+# npm package react-dom 19.3.0, file index.js.
+source_matches:
+  - match: |
+      var require_react_dom = __commonJSMin((exports, module) => {
+        "use strict";
+        function checkDCE() { STMT_LIST; }
+        checkDCE(), module.exports = AST_CONTAINS_BINDING(reactDomRequireReactDomProduction);
+      });
+    bindings:
+      - local: require_react_dom
+        name: reactDomRequireReactDom

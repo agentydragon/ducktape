@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
+import { checkMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
 function importsOf(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((spec) => spec.local.name)]);
 }
@@ -18,7 +19,9 @@ test("move scale and its computed consumer into successive workers", () => {
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
-  const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [source, path.join(fixture, "operation.json"), out]));
+  const verdict = JSON.parse(
+    execFileSync(process.env.OPERATIONS, ["--placement-only", source, path.join(fixture, "operation.json"), out])
+  );
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);
   const entry = path.join(out, "entry.mjs");
@@ -28,18 +31,6 @@ test("move scale and its computed consumer into successive workers", () => {
   assert.deepEqual(original, { output: "[42]\n", exports: { result: 42 } });
   assert.deepEqual(observeModule(entry, host), original);
 });
-
-function checkMove(source, units, expectedExit) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-"));
-  const ast = path.join(tmp, "input.json");
-  const operation = path.join(tmp, "move.json");
-  writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [ast, operation], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
-}
 
 test("accept unary, logical and conditional initializers without a retained expression", () => {
   const source =
@@ -68,7 +59,7 @@ function declarationsInEvaluationOrder(entry) {
   function visit(file) {
     if (seen.has(file)) return [];
     seen.add(file);
-    const body = dump(readFileSync(file, "utf8")).body;
+    const body = parseModule(file).body;
     return [
       ...body
         .filter((stmt) => stmt.type === "ImportDeclaration")
@@ -80,9 +71,13 @@ function declarationsInEvaluationOrder(entry) {
 }
 
 function runExchange(source, log, out, expectedStatus) {
-  const run = spawnSync(process.env.OPERATIONS, [path.join(exchange, source), path.join(exchange, log), out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--placement-only", path.join(exchange, source), path.join(exchange, log), out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
@@ -104,7 +99,25 @@ for (const log of ["operations", "successive"]) {
   });
 }
 
+for (const [name, first, expected] of [
+  ["closure", "mockDateTime", true],
+  ["capture", "getDateTime", true],
+  ["functions", "second", [true, true, true, true, true]],
+]) {
+  test(`exchange closure creation in ${name} at every fuel`, () => {
+    const out = path.join(process.env.TEST_TMPDIR, name);
+    const verdict = runExchange(name + ".mjs", name + ".json", out, 0);
+    assert.equal(verdict.guarantee, "all-outcomes");
+    const emitted = path.join(out, name + ".mjs");
+    assert.equal(declarationsInEvaluationOrder(emitted)[0], first);
+    const original = observeModule(path.join(exchange, name + ".mjs"), host);
+    assert.deepEqual(original.exports.result, expected);
+    assert.deepEqual(observeModule(emitted, host), original);
+  });
+}
+
 for (const [name, refusedPair] of [
+  ["eager", /units 0 and 1/],
   ["tdz", /units 0 and 2/],
   ["calls", /units 0 and 1/],
 ]) {

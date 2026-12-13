@@ -16,8 +16,8 @@ from zoneinfo import ZoneInfo
 import asyncpg
 import httpx
 import pytest
-import pytest_asyncio
 import pytest_bazel
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from finance.plaid.spend import service
@@ -65,6 +65,7 @@ from finance.plaid.spend.rules import (
 )
 from finance.plaid.spend.service import SpendService
 from finance.plaid.spend.sustainability import SustainabilityDisplay, SustainabilityPolicy
+from finance.plaid.spend.testing import portfolio_rows as rows
 from finance.plaid.spend.transaction_views import summarize_excluded_flows
 
 
@@ -126,7 +127,7 @@ def test_excluded_flows_keep_categories_and_uncategorized_rows() -> None:
     assert summarize_excluded_flows([]) == []
 
 
-@pytest_asyncio.fixture
+@pytest.fixture
 async def connection(postgres_url: str) -> AsyncGenerator[asyncpg.Connection]:
     conn = await asyncpg.connect(postgres_url)
     try:
@@ -432,6 +433,50 @@ async def test_read_view_uses_statement_cycle_and_normalizes_transactions(
     assert late_card.spend_minor_units == 3_884
     assert late_card.spend_percent == Decimal("3.884")
     assert late_card.model_dump(mode="json")["spend_percent"] == "3.884"
+
+
+async def test_relinked_card_alerts_require_a_complete_cycle(connection: asyncpg.Connection, postgres_url: str) -> None:
+    now = datetime.now(UTC)
+    today = now.date()
+    cutoff = today - timedelta(days=3)
+    await add_link(connection, "relinked", synced=now)
+    await add_account(connection, "current", "relinked", type="credit")
+    await add_transaction(connection, "current", "relinked", "purchase", cutoff, Decimal(80))
+    config = SpendConfiguration(
+        time_zone=_UTC_ZONE,
+        cards=[
+            CardConfig(
+                account_id="card", label="Card", limit_minor_units=10_000, alert_threshold_percent=80, enabled=True
+            )
+        ],
+        account_mappings={
+            "card": AccountMapping(
+                current_plaid_account_id="current",
+                prior_transaction_sources=[
+                    PriorTransactionSource(plaid_account_id="missing", transactions_before=cutoff)
+                ],
+            )
+        },
+    )
+    service = SpendService(postgres_url, config, dashboard_url="https://spend.test")
+    async with service.lifespan():
+        # One day of the current statement belongs to the missing prior source.
+        await add_liability(connection, "current", "relinked", cutoff - timedelta(days=2))
+        (incomplete,) = (await service.read_view()).cards
+        assert incomplete.statement_period.kind == "unavailable"
+        assert incomplete.spend_minor_units is None
+        assert incomplete.alert_state == AlertState.UNAVAILABLE
+
+        # At the exact cutoff the whole cycle belongs to the current source.
+        await add_liability(connection, "current", "relinked", cutoff - timedelta(days=1))
+        (warning,) = (await service.read_view()).cards
+        assert warning.spend_percent == 80
+        assert warning.alert_state == AlertState.WARNING
+
+        await add_transaction(connection, "current", "relinked", "pending", today, Decimal(20), pending=True)
+        (at_limit,) = (await service.read_view()).cards
+        assert at_limit.spend_percent == 100
+        assert at_limit.alert_state == AlertState.EXCEEDED
 
 
 async def test_card_without_statement_reports_observed_spend_not_a_statement_cycle(
@@ -916,93 +961,46 @@ async def test_net_worth_uses_dated_account_history(
 
 
 async def test_portfolio_reads_complete_snapshots_through_sqlalchemy(
-    connection: asyncpg.Connection, postgres_url: str
+    postgres_engine: Engine, postgres_url: str
 ) -> None:
     now = datetime.now(UTC)
     captured_at = now - timedelta(minutes=2)
-    previous_capture_at = captured_at - timedelta(hours=1)
-    await add_link(connection, "portfolio-item", synced=captured_at)
-    await add_account(connection, "portfolio-brokerage", "portfolio-item", type="investment")
-    await connection.execute(
-        """INSERT INTO public.balance_snapshots
-           (account_id, item_id, captured_at, current, iso_currency_code)
-           VALUES ($1, $2, $3, 900, 'USD'), ($1, $2, $4, 1100, 'USD')""",
-        "portfolio-brokerage",
-        "portfolio-item",
-        captured_at - timedelta(minutes=1),
-        captured_at + timedelta(minutes=1),
-    )
-    for security_id in ("portfolio-sold", "portfolio-held", "portfolio-zero"):
-        await connection.execute(
-            """INSERT INTO public.securities
-               (security_id, name, type, iso_currency_code, raw_json, updated_at)
-               VALUES ($1, $1, 'equity', 'USD', '{}'::json, $2)""",
-            security_id,
-            captured_at,
+    item = "portfolio-item"
+    account = "portfolio-brokerage"
+    with postgres_engine.begin() as connection:
+        rows.add_link(connection, item)
+        rows.add_account(connection, item, account)
+        rows.add_balance(connection, item, account, captured_at=captured_at - timedelta(minutes=1), current=900)
+        rows.add_balance(connection, item, account, captured_at=captured_at + timedelta(minutes=1), current=1100)
+        for security_id in ("portfolio-sold", "portfolio-held", "portfolio-zero"):
+            rows.add_security(connection, security_id)
+        rows.add_capture(
+            connection,
+            item,
+            captured_at=captured_at - timedelta(hours=1),
+            balances={account: 1500},
+            holdings=[(account, "portfolio-sold", 500)],
         )
-
-    async def add_holding_capture(capture_time: datetime, current: int) -> int:
-        api_event_id = await connection.fetchval(
-            """INSERT INTO public.plaid_api_events
-               (endpoint, item_id, status, request_json, response_json, created_at)
-               VALUES ('investments/holdings/get', $1, 'ok', '{}'::jsonb, '{}'::jsonb, $2)
-               RETURNING id""",
-            "portfolio-item",
-            capture_time,
+        rows.add_capture(
+            connection,
+            item,
+            captured_at=captured_at,
+            balances={account: 1000},
+            holdings=[(account, "portfolio-held", 1000), (account, "portfolio-zero", 0)],
         )
-        capture_id: int = await connection.fetchval(
-            """INSERT INTO public.holding_captures (item_id, captured_at, api_event_id)
-               VALUES ($1, $2, $3) RETURNING id""",
-            "portfolio-item",
-            capture_time,
-            api_event_id,
+        rows.add_link(connection, "revoked-portfolio-item", status="revoked")
+        rows.add_account(connection, "revoked-portfolio-item", "revoked-portfolio-account")
+        rows.add_balance(
+            connection, "revoked-portfolio-item", "revoked-portfolio-account", captured_at=captured_at, current=500
         )
-        await connection.execute(
-            """INSERT INTO public.holding_capture_accounts
-               (capture_id, account_id, item_id, current, iso_currency_code)
-               VALUES ($1, 'portfolio-brokerage', 'portfolio-item', $2, 'USD')""",
-            capture_id,
-            current,
-        )
-        return capture_id
-
-    previous_capture_id = await add_holding_capture(previous_capture_at, 1500)
-    capture_id = await add_holding_capture(captured_at, 1000)
-    for security_id, holdings_time, value, row_capture_id in (
-        ("portfolio-sold", previous_capture_at, 500, previous_capture_id),
-        ("portfolio-held", captured_at, 1000, capture_id),
-        ("portfolio-zero", captured_at, 0, capture_id),
-    ):
-        await connection.execute(
-            """INSERT INTO public.holding_snapshots
-               (account_id, security_id, item_id, captured_at, institution_value, iso_currency_code, raw_json,
-                capture_id)
-               VALUES ($1, $2, $3, $4, $5, 'USD', '{}'::json, $6)""",
-            "portfolio-brokerage",
-            security_id,
-            "portfolio-item",
-            holdings_time,
-            value,
-            row_capture_id,
-        )
-
-    await add_link(connection, "revoked-portfolio-item", synced=captured_at)
-    await add_account(connection, "revoked-portfolio-account", "revoked-portfolio-item", type="investment")
-    await connection.execute("UPDATE public.links SET status = 'revoked' WHERE item_id = 'revoked-portfolio-item'")
-    await connection.execute(
-        """INSERT INTO public.balance_snapshots
-           (account_id, item_id, captured_at, current, iso_currency_code)
-           VALUES ('revoked-portfolio-account', 'revoked-portfolio-item', $1, 500, 'USD')""",
-        captured_at,
-    )
 
     policy = PortfolioPolicy(
         sources=PortfolioSources(
             plaid=PlaidSourcePolicy(
-                asset_account_ids=["portfolio-brokerage"],
+                asset_account_ids=[account],
                 holding_value_corrections=[
                     HoldingValueCorrection(
-                        account_id="portfolio-brokerage",
+                        account_id=account,
                         security_ids=["portfolio-held", "portfolio-zero"],
                         value_multiplier=Decimal(1),
                     )

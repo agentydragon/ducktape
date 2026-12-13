@@ -1,0 +1,486 @@
+module
+
+import Operations.Deployment
+import Operations.DeploymentStartup
+import Operations.Graph
+import Operations.GraphTrace
+import EsmSplit.CoreJS.EntryExports
+import EsmSplit.CoreJS.LinkedBehavior
+import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.OpenCall
+import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.ESTree.Node
+import NativeJs.Input
+
+
+open CoreJS CoreJS.LinkedBehavior ESTree
+
+namespace EsmSplit.Approaches.Operations
+
+private def declarationNode (name : String) (init : Option ESTree.Expr) : ESTree.TopLevel :=
+  { span := none
+    item := .statement (.declaration (.variable
+      { kind := .let_
+        declarations := #[{
+          span := none
+          id := .identifier { name, declares := true }
+          init
+        }] })) }
+
+private def completedNode : ESTree.TopLevel := declarationNode "completed" none
+
+private def failedNode : ESTree.TopLevel :=
+  declarationNode "failed" (some (.identifier { name := "missing" }))
+
+private def sourceModule : CoreJS.Module :=
+  { name := "trace.mjs"
+    imports := []
+    body := [
+      (0, .decl .let_ "completed" .undef),
+      (1, .decl .let_ "failed" (.var "missing")),
+    ]
+    exports := [] }
+
+private def graphInput : GraphInput := Id.run do
+  let nodes := #[completedNode, failedNode]
+  let source := "let completed; let failed = missing;"
+  let file : GraphModule :=
+    { name := "trace.mjs"
+      ast := { body := nodes, sourceType := .module, sourceText := some source }
+      source
+      nodes }
+  return { files := #[(file, sourceModule, [])] }
+
+def test : IO Unit := do
+  let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
+  let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
+  let link := original.link
+  let units := linkedUnitsOf link
+  let traced := traceUnits 1000 0 units link.ready
+  let report ← IO.ofExcept (graph.reportTrace units traced)
+  match traced with
+  | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")
+  | .stopped count _ failed _ =>
+    unless report.count == count && report.count == 1 do
+      throw (IO.userError "trace did not retain the completed unit count")
+    unless report.completed.size == 1 do
+      throw (IO.userError "trace did not record exactly the completed prefix")
+    let some completed := report.completed[0]? | throw (IO.userError "missing completed source unit")
+    unless completed.id == GraphUnitId.ofNat 0 && completed.module == "trace.mjs" &&
+        completed.ordinal == FileUnitOrdinal.ofNat 0 && completed.declarations == ["completed"] &&
+        completed.node == completedNode do
+      throw (IO.userError "completed source unit did not retain its source identity")
+    let some failure := report.failed | throw (IO.userError "trace omitted the failing source unit")
+    unless failure.id == GraphUnitId.ofNat failed.id && failure.id == GraphUnitId.ofNat 1 &&
+        failure.module == "trace.mjs" && failure.ordinal == FileUnitOrdinal.ofNat 1 &&
+        failure.declarations == ["failed"] && failure.node == failedNode do
+      throw (IO.userError "failing source unit did not retain its module and node identity")
+  -- Extract the completed prefix even though the reference execution stops.
+  let moved ← IO.ofExcept ((graph.apply (.phases "trace.mjs" [⟨"start.mjs", [0]⟩]) []).mapError (·.reason))
+  let .ordered links := moved.layout.proof | throw (IO.userError "phase extraction lost its ordered links")
+  have _same : ∀ w display fuel, runProgram w display fuel moved.installed =
+      runProgram w display fuel moved.layout.installed := links.equalRuns
+  pure ()
+
+/-- The same two providers can keep executable order, exchange independent
+initializers, or supply the wrong cell to an unchanged statement. -/
+private def scheduleTest : IO Unit := do
+  let flag : Nat × CoreJS.Stmt := (0, .varDecl "flag")
+  let a : Nat × CoreJS.Stmt := (1, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (2, .decl .const "b" (.num 7))
+  let result : Nat × CoreJS.Stmt := (3, .decl .const "result" (.var "a"))
+  let names := [("result", "result")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], [flag, a, b, result], names⟩]⟩
+  let split (imports : List CoreJS.Import) : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", imports, [flag, result], names⟩,
+    ⟨"first", [], [a], [("a", "a")]⟩,
+    ⟨"second", [], [b], [("b", "b")]⟩]⟩
+  let first : CoreJS.Import := ⟨"first", [("a", "a")]⟩
+  let second : CoreJS.Import := ⟨"second", []⟩
+  -- Unit 0 moves behind both initializers, but only runs at link time.
+  for swaps in [false, true] do
+    unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
+      throw (IO.userError "an inert declaration obscured preserved executable order")
+  let exchanged := split [second, first]
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
+    | throw (IO.userError "expected an exact exchange of the independent initializers")
+  if exactRun : proof.strength = .runs then
+    match normal : runProgram World.probe [] 16 source with
+    | .ok () final =>
+      have _matched : StartupMatch source exchanged World.probe [] 16 final := by
+        have runs := proof.holds
+        rw [exactRun] at runs
+        have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+        exact certifiedStartup runs admitted normal
+      pure ()
+    | _ => throw (IO.userError "the exchange source did not complete")
+  else throw (IO.userError "the exchange lost equal runs")
+  let refuse (candidate : CoreJS.Program) (expected : LinkedScheduleDifference) : IO Unit := do
+    let .error refusal := checkMoveSchedule [] source candidate
+      | throw (IO.userError "accepted a changed executable schedule without exchanges")
+    unless refusal.scheduleFailure.bind (·.scheduleDifference) == some expected &&
+        refusal.reason.contains expected.reason do
+      throw (IO.userError s!"expected {repr expected}, got {refusal.reason}")
+  refuse exchanged (.unitOrder 0 1 2)
+  -- The result still reads 7. Only its capture has changed, at executable
+  -- position 2 (position 3 in the unfiltered schedule).
+  let retargeted := split [⟨"first", []⟩, ⟨"second", [("b", "a")]⟩]
+  for p in [source, retargeted] do
+    let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
+    let .ok () final := runProgram World.probe [] 16 p | throw (IO.userError "expected normal completion")
+    unless (final.cellAt cell).bind Binding.value == some (.num 7) do
+      throw (IO.userError "the capture edit should preserve the observed value")
+  refuse retargeted (.scopeBinding 2 3 "a")
+  if (checkMoveSchedule [] source retargeted true).isOk then
+    throw (IO.userError "allowing exchanges admitted a changed capture")
+
+private def throwTest : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 7))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 8))
+  let write (n : Float) : CoreJS.Stmt := .expr (.assign (.var "progress") (.num n))
+  let tail : List (Nat × CoreJS.Stmt) :=
+    [(2, .decl .let_ "progress" (.num 0)), (3, .decl .const "token" (.obj [])),
+     (4, write 1), (5, .throw (.var "token")), (6, write 2)]
+  let names := [("progress", "progress"), ("token", "token")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let candidate : CoreJS.Program := ⟨"entry", [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
+  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
+    | throw (IO.userError "expected an exchange before the throw")
+  let original ← IO.ofExcept (checkLink source)
+  match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+  | .stopped _ _ _ (.threw value) =>
+    if exactRun : proof.strength = .runs then
+      have runs : Strength.Holds .runs (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
+      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+      have _transfer := certifiedThrow runs admitted original trace
+      pure ()
+    else throw (IO.userError "the throwing exchange lost equal runs")
+    let .obj token := value | throw (IO.userError "expected a thrown object")
+    for p in [source, candidate] do
+      let .throw (.obj thrown) s := runProgram World.probe [] 32 p
+        | throw (IO.userError "expected an uncaught object")
+      let some cells := exports World.probe p | throw (IO.userError "missing exports")
+      let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
+      unless thrown == token && read "token" == some (.obj thrown) && read "progress" == some (.num 1) do
+        throw (IO.userError "throw changed identity or ran the wrong writes")
+  | _ => throw (IO.userError "expected a throwing source trace")
+
+/-- Exchange the first two units. The last binding aliases the first
+only on normal completion. Retargeting its export would mask the failed
+initialization on a throw, even though both values agree on success. -/
+private def endingReadTest (raises : Bool) : IO Unit := do
+  let a : Nat × CoreJS.Stmt := (0, .decl .const "a" (.num 1))
+  let b : Nat × CoreJS.Stmt := (1, .decl .const "b" (.num 2))
+  let branch : CoreJS.Stmt := if raises then .throw (.var "a") else .expr (.var "a")
+  let tail : List (Nat × CoreJS.Stmt) := [(2, branch), (3, .decl .const "late" (.var "a"))]
+  let names := [("early", "a"), ("late", "late")]
+  let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
+  let split := fun exports => CoreJS.Program.mk "entry" [
+    ⟨"entry", [⟨"first", []⟩], a :: tail, exports⟩, ⟨"first", [], [b], []⟩]
+  let candidate := split names
+  let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
+  unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
+  let original ← IO.ofExcept (checkLink source)
+  if exactRun : checked.proof.strength = .runs then
+    have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+    match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+    | .normal _ final =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .ok ()) ⟨_, trace⟩
+      if raises then throw (IO.userError "source lost the throw")
+    | .stopped _ final _ (.threw value) =>
+      have _transfer := checked.startupTraceRead exactRun admitted original
+        (fuel := 32) (final := final) (ending := .error value) ⟨_, _, trace⟩
+      unless raises do throw (IO.userError "unexpected source throw")
+    | _ => throw (IO.userError "source stopped")
+  else throw (IO.userError "lost exact exchange evidence")
+  for p in [source, candidate] do
+    let some cells := exports World.probe p | throw (IO.userError "missing exports")
+    let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
+    let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
+    if early == late then throw (IO.userError "aliased the export cells")
+    let final ← match runProgram World.probe [] 32 p with
+      | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
+      | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
+      | _ => throw (IO.userError "wrong ending")
+    unless readCell early final matches .ok (.num 1) _ do throw (IO.userError "missing early value")
+    if raises then
+      unless readCell late final matches .throw .. do throw (IO.userError "late binding initialized")
+    else unless readCell late final matches .ok (.num 1) _ do throw (IO.userError "missing late value")
+  if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
+    throw (IO.userError "accepted the early cell for the late export")
+
+private def publicationTest : IO Unit := do
+  let name := "main.js"
+  let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let state ← IO.ofExcept (GraphState.init [] name input)
+  let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
+  let startup ← IO.ofExcept (state.checkDeploymentStartup deployment)
+  unless (SyntaxMatch.programEq startup.candidate state.installed).isSome do
+    throw (IO.userError "wrong installed program in the deployment startup witness")
+  let refuse (state : GraphState) (reason : String) : IO Unit := do
+    match state.checkDeploymentStartup deployment with
+    | .error actual => unless actual == reason do throw (IO.userError actual)
+    | .ok _ => throw (IO.userError s!"expected refusal: {reason}")
+  refuse {state with parts := state.parts.map fun p => {p with standIn := true}}
+    "deployment startup requires a fully lowered graph"
+  refuse {state with parts := state.parts.map fun p => {p with modules := []}}
+    "published layout differs from the checked installed program"
+
+/-- Exercise a host target directly; its owning realm supplies `push`, but
+no test needs to promise a separate property lookup for `push.apply`. -/
+private def hostApplyTest : IO Unit := do
+  let world := Startup.world
+  let target := WVal.host "Array.prototype.push"
+  let receiver := WVal.handle 1
+  let list := WVal.handle 2
+  let (.get (.handle 2) (.prim (.str "length")), pending) :=
+    world.talk (.host Function.prototypeApplyHandle target [receiver, list] false) world.init |
+    throw (IO.userError "apply did not recognize the standard Array.push identity")
+  let (.throw (.prim (.str "getter threw")), after) :=
+    world.talk (.threw (.prim (.str "getter threw"))) pending |
+    throw (IO.userError "apply swallowed the argument list's throwing getter")
+  let (.call (.host "Array.prototype.push") (.handle 1) [], _) :=
+    world.talk (.host Function.prototypeApplyHandle target [receiver] false) after |
+    throw (IO.userError "apply did not recover for the next call")
+
+private def parseGraph (text : String) : IO GraphState := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  IO.ofExcept (GraphState.init [] file.name input)
+
+open CoreJS.HoistedFunctionLink in
+/-- Move both hoisted functions to a provider. The entry still calls the
+same function with the same callback, even before dispatch has replied. -/
+private def orderedGraphTest : IO Unit := do
+  let graph ← parseGraph
+    "function invoke(fn) { return fn(); } function callback() { return 7; } export const result = invoke(callback);"
+  let original ← IO.ofExcept graph.originalLink
+  match found : terminalCall? original.link with
+  | none => throw (IO.userError "the graph did not link the callback argument")
+  | some site =>
+    let op := Operation.move ⟨graph.entry, "worker.mjs", [0, 1], .exact []⟩
+    match accepted : graph.apply op [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok moved =>
+      if ordered : (moved.layout.proof matches .ordered _) = true then
+        have links := GraphState.apply_orderedLinks accepted ordered
+        have _replies := links.terminalReplies found [] (w := World.probe) callFn 96
+        let output := moved.layout.installed
+        let .ok () final := runProgram World.probe [] 100 output
+          | throw (IO.userError "the moved callback did not complete")
+        let .ok (.num 7) _ := readCell site.result final
+          | throw (IO.userError "the reply missed the original result cell")
+        -- Point the callback import at invoke itself. The program still links
+        -- and has the same direct call syntax and order.
+        let wrong := { output with modules := output.modules.map fun m =>
+          if m.name != graph.entry then m else
+            { m with imports := [⟨"worker.mjs", [("invoke", "invoke"), ("invoke", "callback")]⟩] } }
+        let some changed := terminalCall? (← IO.ofExcept (checkLink wrong))
+          | throw (IO.userError "the changed callback failed to link")
+        unless changed.callee == site.callee && changed.argument != site.argument do
+          throw (IO.userError "expected only the callback argument to change")
+        if (checkMoveSchedule [] graph.installed wrong true).isOk then
+          throw (IO.userError "accepted a different callback capture")
+      else throw (IO.userError "the graph move lost its ordered links")
+
+open CoreJS.HoistedFunctionLink in
+/-- The second argument is unavailable at link time. Use the first reply
+to reach the call on the source, then transfer it through the checked move. -/
+private def reachedCallTest : IO Unit := do
+  let graph ← parseGraph
+    ("function save(fn) { return fn; } function read() { return 7; } function invoke(fn) { return fn(); } " ++
+      "const saved = save(read); export const result = invoke(saved);")
+  let original ← IO.ofExcept graph.originalLink
+  let op := Operation.move ⟨graph.entry, "provider.mjs", [0, 1, 2], .exact []⟩
+  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let output := moved.layout.installed
+  let checked ← IO.ofExcept ((checkMoveSchedule [] graph.installed output).mapError (·.reason))
+  let links := checked.orderedLinks
+  match units : executableUnits original.link with
+  | [first, second] =>
+    if (directInitializer? original.link.ready second).isSome then
+      throw (IO.userError "reached invoke before initializing saved")
+    if root : original.link.ready.region = 0 then
+      have start : AfterPrefix graph.installed [] callFn 96 [first, second] original.link.ready := by
+        rw [← units]
+        exact .start original.link root
+      match initial : directInitializer? original.link.ready first with
+      | none => throw (IO.userError "missing save call")
+      | some save =>
+        match reply : save.pending.invoke (callFn 98) { original.link.ready with region := save.id + 1 } with
+        | .ok () after =>
+          match found : directInitializer? after second with
+          | none => throw (IO.userError "missing invoke after saving callback")
+          | some site =>
+            have hit := (start.resume initial reply).reaches found
+            have transferred := links.openCall hit
+            have _run : runProgram World.probe [] 100 output =
+                (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
+              transferred.runProgram
+            unless site.argument == save.argument do throw (IO.userError "lost saved callback")
+            let .ok () final := runProgram World.probe [] 100 output
+              | throw (IO.userError "moved callback did not finish")
+            let .ok (.num 7) _ := readCell site.result final
+              | throw (IO.userError "missing callback result")
+        | _ => throw (IO.userError "saving callback did not return")
+    else throw (IO.userError "link did not finish at the root")
+  | _ => throw (IO.userError "expected two executable calls")
+  -- Import save as invoke: both calls still return, but the second now
+  -- returns the callback itself instead of calling it.
+  let wrong := { output with modules := output.modules.map fun m =>
+    if m.name != graph.entry then m else
+      { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
+  let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
+  let .ok () final := runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
+  if (checkMoveSchedule [] graph.installed wrong).isOk then
+    throw (IO.userError "accepted a retargeted second callee")
+
+open CoreJS.HoistedFunctionLink in
+/-- The first phase supplies the functions, the second owns the call.
+The entry re-exports two different cells holding the very same function. -/
+private def terminalExportTest : IO Unit := do
+  let graph ← parseGraph
+    "function identity(fn) { return fn; } export function callback() { return 7; } export const result = identity(callback);"
+  let original ← IO.ofExcept graph.originalLink
+  let ops := [Operation.phases graph.entry [⟨"functions.mjs", [0, 1]⟩],
+    .phases graph.entry [⟨"call.mjs", [2]⟩]]
+  match accepted : applyAll (·.apply · []) graph ops, found : terminalCall? original.link,
+      resolved : EntryExports.resolve graph.installed.entry original.link.linked with
+  | .error why, _, _ => throw (IO.userError (toString why))
+  | .ok moved, some site, .ok cells =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
+      | throw (IO.userError "the last phase lost ordered evidence")
+    let .isTrue exported := (inferInstance : Decidable (("result", site.result) ∈ cells))
+      | throw (IO.userError "the entry did not export the terminal call")
+    have _delivery := GraphState.applyAll_terminalExport accepted ordered found resolved exported
+      [] (w := World.probe) callFn 96
+    let output := moved.layout.installed
+    let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
+    unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [site.id] &&
+        units output.entry == some [] do
+      throw (IO.userError "expected two extracted phases and an empty entry body")
+    let wrong := { output with modules := output.modules.map fun m =>
+      if m.name != output.entry then m else
+        { m with exports := m.exports.map fun (name, localName) =>
+          (name, if name == "result" then "callback" else localName) } }
+    let some callback := cells.lookup "callback" | throw (IO.userError "missing exported callback")
+    if callback == site.result then throw (IO.userError "expected distinct live cells")
+    for (p, expected) in [(output, site.result), (wrong, callback)] do
+      let some names := exports World.probe p | throw (IO.userError "the entry did not link")
+      unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
+      let .ok () final := runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
+      let .ok value _ := readCell expected final | throw (IO.userError "uninitialized export")
+      unless value == site.argument do throw (IO.userError "expected the same callback value")
+    let .error refusal := checkMoveSchedule [] graph.installed wrong true
+      | throw (IO.userError "accepted the callback cell in place of the result cell")
+    unless refusal.reason.startsWith "entry exports do not resolve to the same live cells" do
+      throw (IO.userError refusal.reason)
+  | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
+
+/-- A refused batch has already planned its first move. Neither it nor a
+trailing stale request contributes a level. Moving the second literal
+instead of the first gives equal runs by exchange, without ordered links. -/
+private def keepGoingTest : IO Unit := do
+  let graph ← parseGraph "const a = 1; const b = 2; export const result = a + b;"
+  let some [("result", cell)] := exports World.probe graph.installed | throw (IO.userError "missing result")
+  let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+  for unit in [0, 1] do
+    let move : MoveOperation := ⟨graph.entry, "kept.mjs", [unit], .exact []⟩
+    let stale := { move with target := "stale.mjs" }
+    let ops := [Operation.batch [move, stale] [], .move move, .move stale]
+    match run : applyKeepGoing step (graph, #[]) ops with
+    | ((next, levels), refused) =>
+      have _replay := applyKeepGoing_replay run
+      let [first, last] := refused | throw (IO.userError "expected two refusals")
+      unless first.operation == 1 && first.refusal.implicated == some [2] && last.operation == 3 &&
+          acceptedNumbers ops.length refused == [2] && levels.toList == [some (.runs, [move])] do
+        throw (IO.userError "the failed batch leaked into the accepted steps")
+      if ordered : (next.layout.proof matches .ordered _) = true then
+        unless unit == 0 do throw (IO.userError "the exchange gained ordered evidence")
+        have links := GraphState.applyKeepGoing_orderedLinks run ordered
+        have _exports := links.sameExports
+        pure ()
+      else unless unit == 1 do throw (IO.userError "the stale request lost ordered evidence")
+      let output := next.layout.installed
+      unless (output.find stale.target).isNone && exports World.probe output == some [("result", cell)] do
+        throw (IO.userError "the refused move changed the graph or the public cell")
+      let .ok () final := runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
+      let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
+
+/-- A dependency moves its tag, then its site. The middle request omits
+the new dependency. The template registry exists only in the installed
+program, and the entry observes just one of the library's two sevens. -/
+private def checkedLayoutTest : IO Unit := do
+  let add (input : GraphInput) (name text : String) : Except String GraphInput := do
+    let parsed ← NativeJs.resolveSource text
+    input.push (← GraphModule.fromAST name parsed.program)
+  let entry := "entry.mjs"
+  let library := "library.mjs"
+  let input ← IO.ofExcept (add {} entry "import { answer } from './library.mjs'; export const result = answer;")
+  let input ← IO.ofExcept (add input library
+    "export function tag(strings) { return 7; } export const answer = tag`x`; export const twin = 7;")
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let tag : MoveOperation := ⟨library, "tag.mjs", [0], .exact []⟩
+    let site : MoveOperation := ⟨library, "site.mjs", [1], .exact [tag.target]⟩
+    let bad := { site with target := "missing-import.mjs", importOrder := .exact [] }
+    let ops := [Operation.move tag, .move bad, .move site]
+    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+    match run : applyKeepGoing step (graph, #[]) ops with
+    | ((next, levels), refused) =>
+      let [failure] := refused | throw (IO.userError "expected just the middle refusal")
+      unless failure.operation == 2 && failure.refusal.reason.contains "dependency import order" &&
+          levels.toList == [some (.runs, [tag]), some (.runs, [site])] do
+        throw (IO.userError failure.refusal.reason)
+      let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the retained steps lost their ordered schedule")
+      have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
+      let raw := next.checked.program
+      let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
+          (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
+          (SyntaxMatch.programEq output next.layout.installed).isSome do
+        throw (IO.userError "the accepted layout did not reconstruct the installed program")
+      let cells (p : CoreJS.Program) : IO EntryExports.Bindings := do
+        let link ← IO.ofExcept (checkLink p)
+        IO.ofExcept (EntryExports.resolve library link.linked)
+      let original ← cells graph.installed
+      let some answer := original.lookup "answer" | throw (IO.userError "missing answer")
+      let some twin := original.lookup "twin" | throw (IO.userError "missing twin")
+      let actual ← cells output
+      unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
+        throw (IO.userError "the library lost a public cell")
+      let .ok () final := runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      for addr in [answer, twin] do
+        let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
+      -- Redirect only the unused export. Even ordered links for the entry
+      -- do not suffice to establish the graph-wide public cell property.
+      let wrong := { output with modules := output.modules.map fun m =>
+        if m.name != library then m else
+          { m with exports := m.exports.map fun (name, localName) =>
+            (name, if name == "twin" then "answer" else localName) } }
+      unless (← cells wrong).lookup "twin" == some answer &&
+          (checkMoveSchedule [] graph.installed wrong matches .ok (.ordered _)) do
+        throw (IO.userError "the control did not isolate the non-entry export")
+
+end EsmSplit.Approaches.Operations
+
+public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.test
+  EsmSplit.Approaches.Operations.scheduleTest
+  EsmSplit.Approaches.Operations.throwTest
+  EsmSplit.Approaches.Operations.endingReadTest false
+  EsmSplit.Approaches.Operations.endingReadTest true
+  EsmSplit.Approaches.Operations.publicationTest
+  EsmSplit.Approaches.Operations.hostApplyTest
+  EsmSplit.Approaches.Operations.orderedGraphTest
+  EsmSplit.Approaches.Operations.reachedCallTest
+  EsmSplit.Approaches.Operations.terminalExportTest
+  EsmSplit.Approaches.Operations.keepGoingTest
+  EsmSplit.Approaches.Operations.checkedLayoutTest

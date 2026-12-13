@@ -41,7 +41,6 @@ py_library(
         "//finance/augur/sim:jurisdictions",
         "//finance/augur/sim:market_path",
         "//finance/augur/sim:money",
-        "//finance/augur/sim:pricing",
         "//finance/augur/sim:private_equity",
         "//finance/augur/sim:private_equity_series",
         "//finance/augur/sim:property",

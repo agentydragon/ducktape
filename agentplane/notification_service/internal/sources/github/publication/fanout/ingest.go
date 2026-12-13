@@ -2,14 +2,51 @@ package fanout
 
 import (
 	"context"
+	"slices"
 	"time"
 
+	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
-// Ingest stores a delivery and wakes every Session following the App, and reports whether the delivery was
+// CatchUp revisits existing followers when rolling back to broad scheduling. Page by ID so
+// a worker finishing early cannot cause us to revisit the same subscription indefinitely.
+func (c *Coordinator) CatchUp(ctx context.Context, appID int64) error {
+	var after string
+	for {
+		var last string
+		err := c.runner.Run(ctx, func(tx transaction.Tx) error {
+			if err := githubstate.Lock(ctx, tx); err != nil {
+				return err
+			}
+			if err := tx.QueryRowContext(ctx, `
+				WITH batch AS (
+					SELECT id FROM subscription WHERE github_app_id = $1 AND NOT cancelled
+						AND expires_at > now() AND error IS NULL
+						AND (id > nullif($2, '')::uuid OR $2 = '')
+						AND (claim IS NOT NULL OR next_attempt IS NULL OR next_attempt > now())
+					ORDER BY id LIMIT 100 FOR UPDATE
+				), updated AS (
+					UPDATE subscription s SET next_attempt = least(next_attempt, now()), generation = generation + 1,
+						github_shadow_candidate = NULL FROM batch WHERE s.id = batch.id RETURNING s.id
+				)
+				SELECT coalesce((SELECT id::text FROM updated ORDER BY id DESC LIMIT 1), '')`, appID, after).Scan(&last); err != nil || last == "" {
+				return err
+			}
+			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
+		})
+		if err != nil || last == "" {
+			return err
+		}
+		after = last
+	}
+}
+
+// Ingest stores a delivery and schedules affected followers, and reports whether the delivery was
 // new. A redelivery with the same content stores nothing and wakes nothing; with other content it fails with
 // githubstate.ErrDeliveryReused.
 //
@@ -18,25 +55,67 @@ import (
 // recorded.
 func (c *Coordinator) Ingest(ctx context.Context, ingest githubstate.Ingest) (bool, error) {
 	var created bool
-	err := c.runner.Run(ctx, func(tx transaction.Tx) error {
+	err := c.runner.RunNamed(ctx, transaction.OperationIngest, func(tx transaction.Tx) error {
 		// Source facts commit under the GitHub lock before generic subscriptions are woken.
+		started := time.Now()
 		newDelivery, err := githubstate.IngestTx(ctx, tx, ingest, now())
+		tx.Phase(ctx, transaction.PhaseReceipt, time.Since(started))
 		if err != nil || !newDelivery {
 			return err
 		}
 		created = true
-		return (publication.Adapter{}).Publish(ctx, tx, ingest.AppID)
+		return c.publication.Publish(ctx, tx, ingest.AppID, deliveryChanges(ingest))
 	})
+	outcome := transaction.ReceiptStorageNew
+	if err != nil {
+		outcome = transaction.ReceiptStorageError
+	} else if !created {
+		outcome = transaction.ReceiptStorageDuplicate
+	}
+	transaction.RecordReceiptStorage(ctx, githubEventFamily(ingest.Event), outcome)
 	return created && err == nil, err
 }
 
-// CleanupPayloads removes the optional webhook body from bounded batches. JSON null facts mark receipts that
-// predate compact projection; those receipts remain stored but are deliberately not matchable.
-func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
-		if err := githubstate.Lock(ctx, tx); err != nil {
-			return err
+func githubEventFamily(event string) transaction.EventFamily {
+	switch githubmodel.EventName(event) {
+	case githubmodel.EventPullRequest, githubmodel.EventPullRequestReview,
+		githubmodel.EventPullRequestReviewComment, githubmodel.EventMergeabilityChanged:
+		return transaction.EventFamilyPullRequest
+	case githubmodel.EventPush, githubmodel.EventCreate, githubmodel.EventDelete:
+		return transaction.EventFamilyPush
+	case githubmodel.EventIssues:
+		return transaction.EventFamilyIssue
+	case githubmodel.EventIssueComment:
+		return transaction.EventFamilyOther
+	case githubmodel.EventCheckRun, githubmodel.EventCheckSuite, githubmodel.EventStatus,
+		githubmodel.EventWorkflowRun, githubmodel.EventWorkflowJob:
+		return transaction.EventFamilyCI
+	case "installation", "installation_repositories", "repository":
+		return transaction.EventFamilyOther
+	default:
+		return transaction.EventFamilyUnknown
+	}
+}
+
+func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
+	changes := publication.Changes{All: ingest.Event == "installation" || ingest.Event == "installation_repositories"}
+	for _, key := range ingest.Subjects {
+		subject := publication.Subject(key)
+		changes.Subjects = append(changes.Subjects, subject)
+		if key.Kind == "branch" && (ingest.Event == "push" || ingest.Event == "create" || ingest.Event == "delete") {
+			changes.Bases = append(changes.Bases, subject)
 		}
+	}
+	if ingest.Repository != nil && ingest.HeadSHA != nil && slices.Contains(githubmodel.CIEvents(), githubmodel.EventName(ingest.Event)) {
+		changes.Revisions = []publication.Revision{{RepositoryID: ingest.Repository.ID, SHA: *ingest.HeadSHA}}
+	}
+	return changes
+}
+
+// CleanupPayloads changes only the optional body. Matching reads the fact and redelivery reads the digest.
+// Row locks serialize with receipt deletion and let other cleaners skip our batch without blocking ingress.
+func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) error {
+	return c.runner.RunNamed(ctx, transaction.OperationCleanupPayloads, func(tx transaction.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			WITH expired AS (
 				SELECT position FROM github_delivery
@@ -54,7 +133,7 @@ func (c *Coordinator) CleanupPayloads(ctx context.Context, cutoff time.Time) err
 // Expired transition rows are removed even if no mailbox consumed them. Mailbox entries and current pull-request
 // snapshots have independent lifetimes. The GitHub lock serializes this with ingestion and recording.
 func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+	return c.runner.RunNamed(ctx, transaction.OperationCleanup, func(tx transaction.Tx) error {
 		if err := githubstate.Lock(ctx, tx); err != nil {
 			return err
 		}

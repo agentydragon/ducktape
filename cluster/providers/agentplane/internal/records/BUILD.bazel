@@ -16,7 +16,6 @@ go_library(
         "@agentplane_provider_grpc//codes",
         "@agentplane_provider_grpc//status",
         "@agentplane_provider_k8s_apimachinery//pkg/runtime/schema",
-        "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",
     ],
 )

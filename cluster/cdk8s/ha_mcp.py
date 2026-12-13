@@ -51,7 +51,7 @@ from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 NAME = "ha-mcp"
@@ -72,11 +72,7 @@ _APP_CONFIG_MAP_NAME = "config"
 # The ha-mcp server, which the facade reaches over the Pod's loopback.
 _UPSTREAM = Port(name="upstream", number=8086)
 # The facade clients call, and its metrics port on the same Service and Pods.
-FACADE = ServiceRef(
-    name=_APP_NAME,
-    port=Port(name="http", number=8765),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _APP_NAME),)),
-)
+FACADE = ServiceRef.for_app(namespace=_NAMESPACE, name=_APP_NAME, port=Port(name="http", number=8765))
 _METRICS = ServiceRef(name=FACADE.name, port=Port(name="metrics", number=9090), pods=FACADE.pods)
 _APP_DATA_DIR = "/data"
 

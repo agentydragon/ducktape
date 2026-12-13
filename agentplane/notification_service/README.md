@@ -4,15 +4,10 @@ Notification Service provides Actions and GitHub App subscriptions and their sta
 each subscription and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
-- [Agent workflows](docs/agents/llms.txt) are embedded in the CLI as `agentplane notifications guide`.
+- [Agent workflows](docs/agents/index.md) are available from the shared guide service through `agentplane guide /notifications/index.md`.
 - [API](docs/api.md) covers caller authentication, subscription ownership and source outcomes.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
-
-**Inbox names that stay on purpose:** the migrations and their tests, which describe the tables they changed;
-the Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
-Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`). Migration `00032`
-stops the old wake channel `agentplane_notification_inbox`; an image older than `00031` needs it back.
 
 ## Running and deployment
 
@@ -36,7 +31,7 @@ See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-c
 Retry uncertain creations with the original idempotency key.
 
 The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
-write. Watches revalidate the credential and send heartbeats every 15 seconds.
+write. Watches revalidate credentials and, for workload callers, Session ownership every 15 seconds.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
@@ -49,15 +44,20 @@ when the provider is enabled. The App owns the browser facade.
 An unexpectedly stopped worker ends the process and logs error types without values. Source events
 are appended to the Session's Dispatcher mailbox, which owns notices, acknowledgement and quotas.
 
+Branch-head reconciliation logs changed observations with repository, branch, previous and current head, and
+whether a matching push was visible since the previous poll. The counter
+`agentplane_notifications_github_branch_observations_total` uses only the `webhook` attribute: `seen`,
+`not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
+webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
+
 ### Rollback
 
-[Migration 22](migrations/notifications/00022_session_inbox_key_contract.sql) drops the Sandbox key, destination and owner columns that
-images predating it read; it deletes no subscription, entry, acknowledgement or notice. An image rolled back alone
-would query columns that no longer exist: restore a database backup taken before migration 22 beside the paired
-prior API and CLI images (their send and subscribe requests differ by the destination field).
+[Baseline 36](migrations/notifications/00036_baseline.sql) creates a fresh database or adds branch
+observations and checkpoints to staging version 35. Before upgrading version 35 it checks
+the repository and subscription tables and both delivery matching indexes. If that check fails,
+repair the incomplete schema before retrying. Roll back the service image with the schema in place. Mailbox event keys can outlive the observation tables, so never reset the version sequence.
 
-For a partial pre-v13 schema, first finish migrating with the predecessor image. Rollback requires a
-native-schema-capable service image. Restore a backup only before admitting
+Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
 readiness, authorization, new writes, expiry and replay deduplication. Staging
 verification also includes a fresh Action subscription and a real GitHub webhook delivery;
@@ -125,10 +125,9 @@ YAML `null` for infinite body retention. It cannot exceed fact retention, and nu
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies without backfilling. Migration 00033 marks old receipts without a compact fact as JSON null;
-matching skips those receipts, while the receipt and body remain intact until their configured
-retention expires. Receipt cleanup at the configured fact
-retention later deletes the whole receipt and its links; `fact_retention_hours: null`
+bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+column contains JSON null. The same body and fact retention settings apply to them.
+Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
 disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
 
@@ -143,17 +142,9 @@ For a rollback across the [hourly settings change](https://github.com/agentydrag
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
 newer binaries reject day keys. Convert custom windows when switching binaries (24 hours per day).
 
-Before shortening or disabling raw body retention, verify every replica writes and matches compact
-facts. Receipts predating compact facts are marked JSON null and are not matched; their raw bodies
-still expire at the configured raw-body cutoff, while the receipts remain until fact retention.
-PostgreSQL makes deleted space available for page reuse.
-
-Migration 00033 requires a writer that inserts compact facts. It safely overlaps the current
-Notification Service image, which does so. Do not roll back to an image from before compact-fact
-ingestion; those writers omit the now-required column. The immediately previous compact-fact image
-can roll back against the verified staging state, which had no legacy markers at preflight. On a
-database with markers, that image does not filter them and could publish a JSON-null payload; it
-cannot restore matching for those receipts.
+Use a rollback image that writes compact facts and skips JSON-null markers. Writers that omit
+the required fact column cannot insert receipts. Readers that treat a marker as a fact could
+publish a JSON-null payload.
 
 ### GitHub source work and mailbox delivery
 
@@ -162,6 +153,27 @@ idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observati
 reused by that work. Expiry alone schedules no repair. See
 [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
 [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
+
+The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
+
+- `notification.github.subscription.reconciliation.attempts` counts each due GitHub subscription read started.
+- `notification.github.subscription.reconciliation.completed` counts finished reads with one `outcome` attribute:
+  `success`, `deferred`, `error`, `superseded` (the claim was lost), or `canceled` (the caller was canceled).
+- `notification.github.subscription.reconciliation.duration` records processing time in seconds for each finished read.
+- `notification.github.subscription.reconciliation.start_delay` records seconds from the persisted scheduled attempt
+  time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
+  subscription; it does not measure webhook delivery gaps or branch-head recovery.
+
+Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
+Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
+error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
+current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
+
+The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
+GitHub-state advisory lock, including deadline and canceled attempts. Its only attribute is the fixed `outcome`.
+The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges and
+`agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
+counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
 
 ## GitHub App setup
 
@@ -197,6 +209,26 @@ resource and ordinary webhook processing continue.
 See [current source-processing observations](docs/api.md#current-source-processing-observations)
 and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for review and lifecycle events.
 
+### Periodic pull request repair
+
+Active PR subscriptions keep a durable source deadline at the earliest of the next repair, mergeability
+settling, and explicit resource retries. The next repair follows the last successful read by
+`github.pr_repair_interval_seconds` plus up to 20% jitter shared by followers of the same PR. Set the interval
+at or above `github.freshness_seconds`. Staging sets both to 600 seconds. Maintenance seeds up to 100 older idle
+PR subscriptions on startup and each minute, spreading their first deadlines over the interval.
+
+Staging allots `github.pr_api_requests_per_hour` of 3,600 and `github.pr_api_request_burst` of 32 to each
+installation's PR reconciliation traffic across replicas. An App-authenticated installation lookup uses a
+separate App bucket. Token mints and subsequent pages count against their request scope. Once admitted, a
+leased multi-page read can consume future credit to finish its collection. GitHub's rate-limit reset and
+`Retry-After` suspend requests within that scope. Ordinary PR reconciliation and periodic repair share
+the pacing budget. The budget applies to worker reconciliation of PRs.
+
+The added budget table and YAML keys support overlapping old and new replicas. An image rollback leaves the
+table in place. Check that webhook-triggered reconciliation still delivers and use a current image to resume
+periodic repair. The current image inherits the freshness setting for the repair interval when reading a
+settings file from before periodic repair.
+
 ### GitHub API transport overrides
 
 The `github` settings also own `api_url` (default `https://api.github.com`),
@@ -209,6 +241,24 @@ and use fixture credentials for local mock services. These are deployment-owned 
 not subscription-controlled destinations, and do not alter egress authorization.
 
 ## GitHub webhook troubleshooting
+
+The deployment sets `source_workers` (4), `database_max_open` (16) and `database_max_idle` (8)
+per replica. Workers, gRPC and webhook requests share the pool. Under `github`, `webhook_concurrency`
+(8) bounds buffered bodies through commit. Up to `webhook_queue_size` (16) additional requests wait
+up to `webhook_queue_wait_ms` (500) before a body read. The wait counts against `webhook_timeout_ms`
+(10000) from handler entry through commit. Set queue size to zero for immediate overflow rejection.
+Older configuration files omit the queue and keep immediate rejection.
+
+Compare `agentplane_notifications_github_webhook_attempts_total` with `accepted_total` (outcomes
+`new`, `duplicate`, `ping`) and `failures_total` under the same prefix. The `active` and `waiting`
+series show occupancy. `ingress_busy` means queue overflow, `admission_timeout` means time ran out
+while waiting, and `admission_cancelled` means the caller disconnected while waiting. Check
+`body_timeout` and `ingest_timeout` separately for stalls after admission.
+
+Webhook failures log a bounded event header, a parsed delivery UUID when valid, HTTP status, and a fixed reason.
+The `agentplane_notifications_github_webhook_failures_total` counter has only the fixed `reason` attribute.
+Failures before signature validation (including `body_too_large`, `body_timeout`, and `ingress_busy`) can carry
+untrusted headers. Backend errors use `ingest_unavailable` or `ingest_failed` without logging the payload or error text.
 
 HTTP 400/401 rejection logs include a parsed delivery UUID (or null for a malformed/missing ID),
 a JSON-escaped event header capped at 64 characters, and a stable reason: `invalid_delivery_id`,

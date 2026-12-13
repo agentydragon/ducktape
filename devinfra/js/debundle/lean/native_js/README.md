@@ -29,20 +29,26 @@ operations fixtures, and targeted positive and negative cases. Binder numbers ar
 The reference scope traversal also visits dynamic import options so references
 in those expressions participate in comparison.
 
-`operations` and `lowersplit` load JavaScript source directly into the checker's
-typed syntax by default. This covers entry modules and full dependency reads.
-Resolved placements check the SHA-256 of the bytes being parsed. Set
-`DEBUNDLE_LEAN_JS_FRONTEND=acorn` to use Acorn for source loading.
+`operations` uses this frontend for entry modules, dependencies, stand-in
+summaries and staged output. Resolved placements check the SHA-256 of the
+bytes being parsed. The parser targets the project's module inputs and has
+partial coverage of ECMAScript early errors.
 
-The Unicode identifier ranges are generated from the pinned Acorn. After
-changing that pin, regenerate and check them from the repository root:
+The Unicode identifier ranges and regular-expression property aliases are
+generated from the pinned Acorn. Regenerate and check both after changing the pin.
 
 ```sh
-bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/Unicode.lean"
+bb run //devinfra/js/debundle/lean/native_js:update_unicode_tables -- --write \
+  "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/Unicode.lean" \
+  "$PWD/devinfra/js/debundle/lean/native_js/NativeJs/RegExp.lean"
 bbr test //devinfra/js/debundle/lean/native_js:unicode_tables_test
 ```
 
-Both modes accept annotated ESTree JSON snapshots where the splitter accepts
-them today. The Node frontend also handles printing, output checks, and
-opaque stand-in summaries. The native parser targets the project's module
-inputs and has partial coverage of ECMAScript early errors.
+`native_js constructor-sites FILE` reports the syntax positions of all constructor
+expressions in a physical module. Each row has the file-local Operations unit
+ordinal, the occurrence within that unit (both zero-based), the UTF-16 offset
+of the `new` keyword, and its one-based line and UTF-16 column. Nested captures
+appear in lexical order. Reading the original and emitted files separately
+gives their physical presentations; the emitted unit ordinal is **not** an
+original unit ID. A placement check still has to establish the correspondence,
+and call dispatch has to establish whether the constructor is the realm's Error.

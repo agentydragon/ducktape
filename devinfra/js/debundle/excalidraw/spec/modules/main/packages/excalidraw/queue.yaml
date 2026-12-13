@@ -1,0 +1,14 @@
+# Upstream owner: packages/excalidraw/queue.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var Queue = class {
+        constructor() { EXPR(this, "jobs", []), EXPR(this, "running", !1); }
+        tick() {
+          if (this.running) return;
+          let job = this.jobs.shift();
+          STMT_LIST;
+        }
+        push(jobFactory, ...args) { STMT_LIST; }
+      };
+    bindings:
+      - Queue

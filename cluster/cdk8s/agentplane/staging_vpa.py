@@ -7,7 +7,7 @@ Haku CI opts out because it runs dynamically created Jobs.
 from cdk8s import App, Chart
 
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
-from cluster.cdk8s.haku_ci import egress_gateway, runner as haku_ci_runner
+from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.providers.vpa.policy import requests_only_vpa
 
@@ -47,5 +47,5 @@ def chart(app: App) -> Chart:
             max_memory_mib=memory_ceiling,
         )
     # The staging Deployment artifact already owns and health-checks the Haku relay.
-    egress_gateway.add_vpa(chart, haku_ci_runner.NAMESPACE)
+    egress_gateway.add_vpa(chart, haku_gitlab_ci.NAMESPACE)
     return chart

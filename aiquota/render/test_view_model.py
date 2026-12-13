@@ -249,6 +249,10 @@ def test_window_presentation_updates_from_one_snapshot() -> None:
     assert (first.display_windows[0].pace, first.summary_tint, first.summary_index) == ("+10 pp", "warn", 0)
     assert (later.display_windows[0].pace, later.summary_tint) == ("+8 pp", "warn")
     assert (first.display_windows[0].reset, later.display_windows[0].reset) == ("2h 30m", "2h 25m")
+    assert (first.display_windows[0].forecast, first.display_windows[0].exhaustion_duration) == (
+        "0% left in ~1h 40m",
+        "1h 40m",
+    )
     assert (first.display_windows[0].elapsed, later.display_windows[0].elapsed) == (0.5, 31 / 60)
 
 
@@ -392,7 +396,7 @@ def test_reset_boundary_keeps_last_usage_without_predicting_renewal() -> None:
     shown = refreshed.display_windows[0]
     assert refreshed.summary_index == 0
     assert (shown.used, shown.exhausted, shown.reset_pending, shown.reset) == (100, True, True, "awaiting update")
-    assert (shown.pace, shown.forecast) == (None, None)
+    assert (shown.pace, shown.forecast, shown.exhaustion_duration) == (None, None, None)
     assert refreshed.status == "Reset time passed · awaiting updated usage"
     assert refreshed.display.result is not None
     assert refreshed.display.result.windows[0].reset_seconds == 60
@@ -405,7 +409,11 @@ def test_old_success_and_offline_views_suppress_forecasts_without_reselecting() 
     old = refresh_view(original, _NOW + timedelta(minutes=11)).providers[0]
     assert old.display.source == "current"
     assert old.stale_since == _NOW
-    assert (old.display_windows[0].pace, old.display_windows[0].forecast) == (None, None)
+    assert (
+        old.display_windows[0].pace,
+        old.display_windows[0].forecast,
+        old.display_windows[0].exhaustion_duration,
+    ) == (None, None, None)
     offline = refresh_view(original, _NOW + timedelta(minutes=1), connection_error="offline")
     assert offline.connection_error == "offline"
     assert offline.providers[0].stale_since is None

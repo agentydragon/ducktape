@@ -44,7 +44,7 @@ source_matches:
         flushBatch = EXPR,
         buildStore = EXPR,
         deriveDevStoreRev4 = EXPR,
-        createStore = AST_CONTAINS_STRING("Atom is undefined or null"),
+        createJotaiStore = AST_CONTAINS_STRING("Atom is undefined or null"),
         defaultStore,
         getDefaultStore = AST_CONTAINS_STRING(
           "Detected multiple Jotai instances. It may cause unexpected behavior with the default store. https://github.com/pmndrs/jotai/discussions/2044"
@@ -70,6 +70,6 @@ source_matches:
       - flushBatch
       - buildStore
       - deriveDevStoreRev4
-      - createStore
+      - createJotaiStore
       - defaultStore
       - getDefaultStore

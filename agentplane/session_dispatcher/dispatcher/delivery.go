@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
@@ -64,12 +67,14 @@ type SessionDelivery interface {
 }
 
 type DeliveryWorker struct {
-	Store    *store.Store
-	Catalog  SandboxCatalog
-	Wake     WakeRequester
-	Delivery SessionDelivery
-	Hub      *wakeups.Hub
-	Logger   *slog.Logger
+	SessionRules *reader.Index[sessionaccess.Rule]
+	PolicyReady  func() error
+	Store        *store.Store
+	Catalog      SandboxCatalog
+	Wake         WakeRequester
+	Delivery     SessionDelivery
+	Hub          *wakeups.Hub
+	Logger       *slog.Logger
 	// Claims releases the Identity claims of the Sessions a deleted Sandbox ends; nil when `identity_claims` is disabled.
 	Claims *SessionClaims
 	// Ready closes after the first complete inventory and pending-work scan.
@@ -110,13 +115,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[SandboxKey]())
 	var workers sync.WaitGroup
 	defer func() { cancel(); w.queue.ShutDown(); reconciles.ShutDown(); workers.Wait() }()
-	generation := w.Hub.Generation()
-	changed, unsubscribe, err := w.Hub.Subscribe(store.NotifyChannel)
-	if err != nil {
-		return err
-	}
-	defer unsubscribe()
-	stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
+	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
 		if id == "" {
 			// Pre-keyed replicas still send empty invalidations during a rolling deploy.
 			reconciles.Add(SandboxKey{})
@@ -179,13 +178,9 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
-			if current := w.Hub.Generation(); current != generation {
-				// Loss invalidates the generation; reconnect establishes LISTEN
-				// before its nil wakeup requests the recovery snapshot.
-				if w.Hub.Connected() {
-					generation = current
-					reconciles.Add(SandboxKey{})
-				}
+			// LISTEN is re-established before lib/pq signals the recovery snapshot.
+			if w.Hub.Connected() {
+				reconciles.Add(SandboxKey{})
 			}
 		}
 	}
@@ -432,6 +427,9 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 			w.enqueue(sessionID)
 		}
 	} else {
+		if allowed, err := w.checkControl(ctx, head, owner, principalSession); !allowed || err != nil {
+			return err
+		}
 		ready, err := w.prepareDispatch(ctx, head, sandbox, owner)
 		if err != nil || !ready {
 			return err
@@ -598,6 +596,27 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		),
 	)
 	defer span.End()
+	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	if identityErr != nil {
+		w.retryStorage(ctx, func() error {
+			return w.Store.NoteWaiting(ctx, head.CommandID, owner, "execution_identity_unavailable")
+		})
+		w.backoff(head.SessionID, head.CommandID)
+		return true
+	}
+	if !current {
+		w.retryStorage(ctx, func() error {
+			return w.failExecutionIdentity(ctx, session, head, owner)
+		})
+		return true
+	}
+	if allowed, err := w.checkControl(ctx, head, owner, session); !allowed || err != nil {
+		if err != nil {
+			w.Logger.Error("cannot check Session control", "error", err)
+			w.backoff(head.SessionID, head.CommandID)
+		}
+		return true
+	}
 	claimed, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.DeliveringState, "", nil)
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "dispatch claim failed")
@@ -607,29 +626,6 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 	}
 	if claimed == nil {
 		return false
-	}
-	if session != nil {
-		current, identityErr := w.executionCurrent(ctx, session, sandbox)
-		if identityErr != nil {
-			w.retryStorage(ctx, func() error {
-				_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.DeliveringState}, store.QueueState, "execution_identity_unavailable", nil)
-				return err
-			})
-			w.backoff(head.SessionID, head.CommandID)
-			return true
-		}
-		if !current {
-			w.retryStorage(ctx, func() error {
-				state := store.FailedState
-				if head.DeliveryAttempted {
-					state = store.UnknownState
-				}
-				_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.DeliveringState}, state, "execution_identity_changed", nil)
-				return err
-			})
-			w.clearRetry(head.SessionID)
-			return true
-		}
 	}
 	var marked bool
 	w.retryStorage(ctx, func() error {
@@ -673,6 +669,22 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 	)
 	defer span.End()
 	key := "session:" + session.SessionID
+	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	if identityErr != nil {
+		w.retryStorage(ctx, func() error {
+			return w.Store.NoteSessionWaiting(ctx, session.SessionID, owner, "execution_identity_unavailable")
+		})
+		w.backoff(session.SessionID, key)
+		return true
+	}
+	if !current {
+		w.retryStorage(ctx, func() error {
+			return w.failExecutionIdentity(ctx, session, nil, owner)
+		})
+		return true
+	}
+	// The claim is ordered with admission changes and may be followed by a
+	// CreateSession RPC even if a close commits before the host receives it.
 	claimed, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionInProgressState, "")
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "Session claim failed")
@@ -680,25 +692,8 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		w.backoff(session.SessionID, "session:"+session.SessionID)
 		return false
 	}
-	if claimed == nil {
+	if claimed == nil || ctx.Err() != nil {
 		return false
-	}
-	current, identityErr := w.executionCurrent(ctx, session, sandbox)
-	if identityErr != nil {
-		w.retryStorage(ctx, func() error {
-			_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionInProgressState}, store.SessionWaitingState, "execution_identity_unavailable")
-			return err
-		})
-		w.backoff(session.SessionID, key)
-		return true
-	}
-	if !current {
-		w.retryStorage(ctx, func() error {
-			_, err := w.Store.SettleSession(ctx, session.SessionID, owner, []dispatcherpb.SessionStatus_Materialization{store.SessionInProgressState}, store.SessionFailedState, "execution_identity_changed")
-			return err
-		})
-		w.clearRetry(session.SessionID)
-		return true
 	}
 	callErr := w.Delivery.CreateSession(ctx, sandbox, session.SessionID, session.Spec, session.SetupScript, session.Execution())
 	if callErr != nil {
@@ -721,4 +716,28 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		w.clearRetry(session.SessionID)
 	}
 	return true
+}
+
+// checkControl runs before wake and again before claiming a queued command.
+// A service acting for an Identity needs the same authority as its subject.
+func (w *DeliveryWorker) checkControl(ctx context.Context, head *store.Dispatch, owner store.SessionOwner, session *store.Session) (bool, error) {
+	var subject *identitypb.Identity
+	switch a := head.Attribution.(type) {
+	case *store.IdentityAttribution:
+		subject = a.Identity
+	case *store.ServiceAttribution:
+		subject = a.Identity
+	}
+	if subject == nil || store.SameIdentity(subject, session.ExecutionIdentity) {
+		return true, nil
+	}
+	if w.PolicyReady == nil || w.PolicyReady() != nil {
+		w.backoff(head.SessionID, head.CommandID)
+		return false, w.Store.NoteWaiting(ctx, head.CommandID, owner, "session_policy_unavailable")
+	}
+	if sessionaccess.Resolve(w.SessionRules, identityKey(subject)).Allows(identityKey(session.ExecutionIdentity), sessionaccess.Control) {
+		return true, nil
+	}
+	_, err := w.Store.Settle(ctx, head.CommandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, "session_access_revoked", nil)
+	return false, err
 }

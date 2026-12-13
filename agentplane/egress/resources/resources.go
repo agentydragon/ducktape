@@ -6,8 +6,13 @@ package resources
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -20,7 +25,10 @@ const (
 	// CredentialsPlural is the plural of the EgressCredential kind.
 	CredentialsPlural = "egresscredentials"
 	// EgressRuleType is the PolicySet rule type this proxy enforces.
-	EgressRuleType = "egress"
+	EgressRuleType       = "egress"
+	GitSmartHTTPRuleType = "gitSmartHttp"
+	GitHubAPIRuleType    = "githubApi"
+	PostgresRuleType     = "postgres"
 	// PlaceholderPrefix starts every placeholder; see Placeholder.
 	PlaceholderPrefix = "agentplane-credential-"
 
@@ -28,6 +36,12 @@ const (
 	maxHostLength   = 256
 	maxFieldLength  = 256
 )
+
+// EgressRuleTypes is the complete set of PolicySet rule types parsed by egress enforcement and
+// PolicyService diagnostics. It returns a fresh slice so callers cannot change the shared catalog.
+func EgressRuleTypes() []string {
+	return []string{EgressRuleType, GitSmartHTTPRuleType, GitHubAPIRuleType, PostgresRuleType}
+}
 
 // Placeholder is what a sandbox sends where the credential goes. It is derived and never
 // authored, so one placeholder means one credential without anything having to check that two
@@ -62,12 +76,20 @@ type BasicWhole struct{ Header string }
 // JSONField is an exact string value in one top-level JSON object field; no paths or templates.
 type JSONField struct{ Field string }
 
-func (WholeValue) isTarget()    {}
-func (SchemeToken) isTarget()   {}
-func (BasicUsername) isTarget() {}
-func (BasicPassword) isTarget() {}
-func (BasicWhole) isTarget()    {}
-func (JSONField) isTarget()     {}
+// PostgresPassword is a placeholder password used in a PostgreSQL authentication exchange.
+type PostgresPassword struct{}
+
+func (WholeValue) isTarget()       {}
+func (SchemeToken) isTarget()      {}
+func (BasicUsername) isTarget()    {}
+func (BasicPassword) isTarget()    {}
+func (BasicWhole) isTarget()       {}
+func (JSONField) isTarget()        {}
+func (PostgresPassword) isTarget() {}
+
+func (PostgresPassword) ToAPI() egressapi.Target {
+	return egressapi.Target{Method: egressapi.PostgresPassword}
+}
 
 func (t WholeValue) ToAPI() egressapi.Target {
 	return egressapi.Target{Method: egressapi.WholeValue, Header: t.Header}
@@ -205,6 +227,12 @@ func sourceFromAPI(source egressapi.CredentialSource) (Source, error) {
 }
 
 func targetFromAPI(target egressapi.Target) (Target, error) {
+	if target.Method == egressapi.PostgresPassword {
+		if target.Header != "" || target.Field != "" || target.Scheme != "" {
+			return nil, errors.New("postgresPassword takes no arguments")
+		}
+		return PostgresPassword{}, nil
+	}
 	if target.Method == egressapi.JSONField {
 		if target.Header != "" || target.Scheme != "" {
 			return nil, errors.New("jsonField takes only a field")
@@ -251,11 +279,16 @@ type Rule struct {
 	// Paths are globs: `*` within one segment, `**` across segments. Nil admits any; a present
 	// empty list admits none.
 	Paths []PathGlob
-	// CredentialRef names the EgressCredential in the policy's namespace this rule substitutes.
-	CredentialRef *string
+	// CredentialRef identifies the EgressCredential this rule substitutes.
+	CredentialRef *policyapi.CredentialRef
 	// ClusterInternal declares the hosts are inside the cluster and meant to be, so the proxy's
 	// refusal of private addresses does not apply to them.
-	ClusterInternal bool
+	ClusterInternal   bool
+	Endpoint          *url.URL
+	GitSmartHTTP      *gitsmarthttp.SmartHTTPPolicy
+	GitHubAPI         *githubapi.PullRequestPolicy
+	GitHubGraphQLPath string
+	Postgres          *policyapi.PostgresRule
 }
 
 // PathGlob is a path pattern compiled once.
@@ -298,6 +331,38 @@ func (g PathGlob) Matches(path string) bool {
 
 // ParseRule validates one egress rule of a PolicySet.
 func ParseRule(rule policyapi.Rule) (Rule, error) {
+	if rule.Type == PostgresRuleType {
+		cfg := rule.Postgres
+		if cfg == nil || rule.CredentialRef == nil || rule.CredentialRef.Name == "" ||
+			rule.GitSmartHTTP != nil || rule.GitHubAPI != nil || rule.Hosts != nil ||
+			rule.Methods != nil || rule.Paths != nil || rule.ClusterInternal || rule.Role != nil ||
+			rule.Namespaces != nil || rule.ClusterRole != "" || rule.Policy != nil ||
+			rule.Operations != nil || rule.Targets != nil || rule.Environments != nil ||
+			cfg.Host == "" || len(cfg.Host) > maxHostLength || len(validation.IsDNS1123Subdomain(cfg.Host)) != 0 ||
+			cfg.Port < 1 || cfg.Port > 65535 || !validPostgresName(cfg.Username) || len(cfg.Databases) == 0 {
+			return Rule{}, errors.New("invalid postgres rule")
+		}
+		seenDatabases := make(map[string]struct{}, len(cfg.Databases))
+		for _, database := range cfg.Databases {
+			if !validPostgresName(database) {
+				return Rule{}, errors.New("postgres database must be 1 to 63 bytes and contain no NUL")
+			}
+			if _, duplicate := seenDatabases[database]; duplicate {
+				return Rule{}, fmt.Errorf("postgres database %q is repeated", database)
+			}
+			seenDatabases[database] = struct{}{}
+		}
+		return Rule{CredentialRef: rule.CredentialRef, Postgres: cfg}, nil
+	}
+	if rule.Postgres != nil {
+		return Rule{}, errors.New("postgres settings must match the rule type")
+	}
+	if rule.Type == GitSmartHTTPRuleType || rule.Type == GitHubAPIRuleType {
+		return parseProtocolRule(rule)
+	}
+	if rule.GitSmartHTTP != nil || rule.GitHubAPI != nil {
+		return Rule{}, errors.New("protocol settings must match the rule type")
+	}
 	if len(rule.Hosts) == 0 || len(rule.Hosts) > maxHostsPerRule {
 		return Rule{}, fmt.Errorf("hosts needs 1 to %d entries", maxHostsPerRule)
 	}
@@ -319,9 +384,118 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 		}
 	}
 	if rule.CredentialRef != nil {
-		parsed.CredentialRef = &rule.CredentialRef.Name
+		parsed.CredentialRef = rule.CredentialRef
 	}
 	return parsed, nil
+}
+
+// PostgreSQL role and database identifiers have a 63-byte limit with the default
+// NAMEDATALEN, and protocol startup fields are NUL-terminated.
+func validPostgresName(value string) bool {
+	return len(value) > 0 && len(value) <= 63 && !strings.ContainsRune(value, '\x00')
+}
+
+func parseProtocolRule(raw policyapi.Rule) (Rule, error) {
+	if raw.CredentialRef == nil || raw.CredentialRef.Name == "" || raw.Hosts != nil ||
+		raw.Methods != nil || raw.Paths != nil || raw.ClusterInternal || raw.Role != nil ||
+		raw.Namespaces != nil || raw.ClusterRole != "" || raw.Policy != nil ||
+		raw.Operations != nil || raw.Targets != nil || raw.Environments != nil {
+		return Rule{}, errors.New("protocol rule requires a credentialRef and its protocol settings")
+	}
+	rule := Rule{CredentialRef: raw.CredentialRef}
+	var err error
+	switch raw.Type {
+	case GitSmartHTTPRuleType:
+		cfg := raw.GitSmartHTTP
+		if cfg == nil || raw.GitHubAPI != nil {
+			return Rule{}, errors.New("expected gitSmartHttp settings")
+		}
+		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryURL, Fetch: cfg.Fetch}
+		for _, push := range cfg.Push {
+			permission := gitsmarthttp.PushPermission{Refs: push.Refs}
+			for _, action := range push.Operations {
+				switch action {
+				case "create":
+					permission.Create = true
+				case "forcePush":
+					permission.ForcePush = true
+				case "delete":
+					permission.Delete = true
+				default:
+					return Rule{}, errors.New("unsupported Git push operation")
+				}
+			}
+			p.Push = append(p.Push, permission)
+		}
+		rule.Endpoint, err = p.Endpoint()
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.GitSmartHTTP = &p
+		path := strings.TrimRight(rule.Endpoint.Path, "/")
+		rule.Methods = []string{"GET", "POST"}
+		rule.Paths = []PathGlob{NewPathGlob(path + "/info/refs"), NewPathGlob(path + "/git-upload-pack"), NewPathGlob(path + "/git-receive-pack")}
+	case GitHubAPIRuleType:
+		cfg := raw.GitHubAPI
+		if cfg == nil || raw.GitSmartHTTP != nil {
+			return Rule{}, errors.New("expected githubApi settings")
+		}
+		pr := cfg.PullRequests
+		var principalID int64
+		if cfg.CredentialPrincipalID != "" {
+			principalID, err = strconv.ParseInt(cfg.CredentialPrincipalID, 10, 64)
+			if err != nil || principalID <= 0 || strconv.FormatInt(principalID, 10) != cfg.CredentialPrincipalID {
+				return Rule{}, errors.New("invalid GitHub credential principal ID")
+			}
+		}
+		p := githubapi.PullRequestPolicy{
+			APIBaseURL: cfg.APIBaseURL, Repository: cfg.Repository,
+			CredentialPrincipalID: principalID,
+		}
+		if pr != nil {
+			p.Read = pr.Read
+			if pr.Create != nil {
+				if len(pr.Create.HeadRefs) == 0 {
+					return Rule{}, errors.New("creating PRs requires headRefs")
+				}
+				p.CreateHeadRefs = pr.Create.HeadRefs
+			}
+			for _, auth := range []*policyapi.GitHubPRAuthor{pr.Edit, pr.Close} {
+				if auth != nil && auth.Author != "credentialPrincipal" {
+					return Rule{}, errors.New("unsupported PR author selector")
+				}
+			}
+			p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
+		}
+		if stacks := cfg.Stacks; stacks != nil {
+			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack}
+			if members := stacks.MemberPullRequests; members != nil {
+				p.Stacks.MemberPullRequests = &githubapi.StackMemberSelector{Author: members.Author, HeadRefs: members.HeadRefs}
+			}
+		}
+		rule.Endpoint, err = p.Endpoint()
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.GitHubAPI = &p
+		path := strings.TrimRight(rule.Endpoint.Path, "/") + "/repos/" + p.Repository
+		rule.Methods = []string{"GET", "POST", "PATCH"}
+		if pr != nil {
+			rule.Paths = []PathGlob{NewPathGlob(path + "/pulls"), NewPathGlob(path + "/pulls/*")}
+		}
+		if p.EditOwn {
+			rule.GitHubGraphQLPath = githubapi.GraphQLPath(rule.Endpoint.Path)
+			rule.Paths = append(rule.Paths, NewPathGlob(rule.GitHubGraphQLPath))
+		}
+		if p.Stacks != nil {
+			rule.Paths = append(rule.Paths, NewPathGlob(path+"/stacks"), NewPathGlob(path+"/stacks/*"), NewPathGlob(path+"/stacks/*/add"))
+			if p.Stacks.Unstack {
+				rule.Paths = append(rule.Paths, NewPathGlob(path+"/stacks/*/unstack"))
+			}
+		}
+	}
+	rule.Hosts = []string{rule.Endpoint.Hostname()}
+	return rule, nil
 }
 
 // Secret is one Secret's data, never logged: it holds credential values.

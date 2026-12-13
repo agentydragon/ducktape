@@ -22,6 +22,7 @@ go_test(
     srcs = ["decision_test.go"],
     embed = [":runtimecredentials"],
     deps = [
+        "//agentplane/environments/reference",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
         "//agentplane/sandboxes/api",

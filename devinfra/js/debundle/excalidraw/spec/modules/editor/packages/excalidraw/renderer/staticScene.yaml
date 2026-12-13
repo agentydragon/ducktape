@@ -39,30 +39,20 @@ source_matches:
       - linkIconCanvasCache
 
   - match: |
-      var ANYTHING = ANYTHING,
-        renderLinkIcon = (element, context, appState, elementsMap) => {
-          if (element.link && !appState.selectedElementIds[element.id]) { STMT_LIST; }
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - renderLinkIcon
+      var DECLARATORS_BEFORE, renderLinkIcon = AST_CONTAINS_STRING("elementLink"),
+        _renderStaticScene = EXPR, renderStaticSceneThrottled = throttle(config => { _renderStaticScene(config); }, {trailing: !0}),
+        DECLARATORS_AFTER;
+    bindings: [renderLinkIcon, _renderStaticScene, renderStaticSceneThrottled]
 
-  - match: |
-      var ANYTHING = ANYTHING,
-        _renderStaticScene = ({ canvas, rc, elementsMap, allElementsMap, visibleElements, scale, appState, renderConfig }) => {
-          if (canvas === null) return;
-          STMT_LIST;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - _renderStaticScene
-
-  - match: |
-      var ANYTHING = ANYTHING,
-        renderStaticScene = (renderConfig, throttle) => {
-          if (throttle) { ANYTHING(renderConfig); return; }
-          _renderStaticScene(renderConfig);
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - renderStaticScene
+imports:
+  - module: packages/excalidraw/renderer/helpers
+  - module: packages/excalidraw/components/hyperlink/helpers
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/elementlink
+  - chunk: editor

@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/actions/actionElementLock.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var shouldLock = elements=>elements.every(el=>!el.locked);
+    bindings:
+      - local: shouldLock
+        name: shouldLock

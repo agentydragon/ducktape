@@ -191,13 +191,18 @@ async def test_calendar_source_time_touch(view: VisualPage, app: AgentplaneFixtu
         "calendar_id": CALENDAR_ID,
     }
     await app.show_action_preview(
-        "google_calendar", "create_event", args, {"google-calendar-event-preview": calendar_preview()[1]}
+        "google_calendar",
+        "create_event",
+        args,
+        {"google-calendar-event-preview": calendar_preview()[1]},
+        presentation_contract="google_calendar.create_event",
     )
     await app.show_action_receipt(
         "google_calendar",
         "create_event",
         args,
         {"content": [{"type": "text", "text": json.dumps(CALENDAR_SERIES)}], "structuredContent": CALENDAR_SERIES},
+        presentation_contract="google_calendar.create_event",
     )
     await app.mount_action_presentations(sidebar_width=viewport.width - 16, detail_width=viewport.width - 32, mcp=True)
     sidebar = view.page.locator("[data-action-visual=sidebar]")

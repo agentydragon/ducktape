@@ -74,11 +74,7 @@ func testDelegatedActor(t *testing.T, svid bool) {
 			t.Fatal(err)
 		}
 		serverOptions = append(serverOptions, grpc.Creds(creds))
-		clientConfig := ca.Issue(t, peertls.MCPEdgeURI)
-		transport = &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: clientConfig.CertFile, KeyFile: clientConfig.KeyFile, ClientURI: peertls.MCPEdgeURI,
-		}
+		transport = ca.IssueClientTLS(t, peertls.MCPEdgeURI, peertls.ActionsURI)
 	}
 	server := grpc.NewServer(serverOptions...)
 	healthpb.RegisterHealthServer(server, seen)

@@ -49,7 +49,7 @@ func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.Pu
 		ack = &ingresspb.Acknowledgement{}
 		h.acks[key] = ack
 	}
-	snapshot := proto.Clone(ack).(*ingresspb.Acknowledgement)
+	snapshot := proto.CloneOf(ack)
 	h.mu.Unlock()
 	if err := stream.Send(snapshot); err != nil {
 		return err
@@ -90,7 +90,7 @@ func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.Pu
 			h.mu.Unlock()
 			return fmt.Errorf("unexpected History ingress frame")
 		}
-		snapshot = proto.Clone(ack).(*ingresspb.Acknowledgement)
+		snapshot = proto.CloneOf(ack)
 		h.mu.Unlock()
 		if err := stream.Send(snapshot); err != nil {
 			return err

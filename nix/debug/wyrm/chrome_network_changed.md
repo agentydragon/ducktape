@@ -26,7 +26,7 @@ networking events in the host network namespace are visible to Chrome.
 Two issues compounded to create ~1326 rtnetlink events/hr:
 
 1. **Operator restart cascades**: etcd instability (from pve-cp-0 kernel stalls — see
-   <../../../debug/kernel_6_18_amd_kvm_stall.md>) caused API timeouts → operator leader election
+   <../../../debug/kvm_stalls/2026_03_atlas_guests.md>) caused API timeouts → operator leader election
    losses → restart loops across 7+ operators.
 
 2. **Tofu-controller tf-runners**: 7 of 24 Terraform resources stuck on stale Kubernetes
@@ -70,6 +70,6 @@ interface-creation log counts also are not counts of Chrome resets.
 
 ## Related
 
-- <../../../debug/kernel_6_18_amd_kvm_stall.md> — the kernel bug causing the pod churn
+- <../../../debug/kvm_stalls/2026_03_atlas_guests.md> — the kernel bug causing the pod churn
 - <../../../docs/atlas_network.md> — atlas physical link flaps (different issue)
 - <../wyrm2/wyrm2_freezes.md> — wyrm2 UI freezes (QXL TTM, resolved)

@@ -9,6 +9,7 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -200,7 +201,6 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	}
 	defer stop()
 	for {
-		generation := rows.Generation()
 		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
 		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
 			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
@@ -215,12 +215,10 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 		}); err != nil {
 			return err
 		}
-		for rows.Generation() == generation {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-reconnected:
-			}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-reconnected:
 		}
 	}
 }
@@ -235,7 +233,7 @@ func observedSandbox(obj any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	name := pod.Labels[sandboxapi.SandboxLabel]
+	name := pod.Labels[reference.SandboxLabel]
 	return name, name != ""
 }
 
@@ -247,8 +245,10 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(),
-		grpc.WithDisableRetry(), observability.GRPCClientOption())
+	conn, err := grpc.NewClient(destination.target, observability.GRPCClientOptions(creds,
+		grpc.WithNoProxy(),
+		grpc.WithDisableRetry(),
+	)...)
 	if err != nil {
 		return err
 	}
@@ -261,7 +261,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		_ = conn.Close()
 	}()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID,
+		SandboxUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
 	})
 	if err != nil {
 		return err
@@ -303,6 +303,9 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 					attribute.String("sandbox.incarnation_uid", destination.podUID),
 					attribute.String("runtime.boot_id", response.EnvironmentRuntimeBootId),
 				))
+			}
+			if err == nil {
+				connection.resources.Store(response.Resources)
 			}
 			release()
 			return err

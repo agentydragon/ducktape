@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"net/netip"
 	"os"
 	"slices"
@@ -198,6 +197,43 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 	}
 }
 
+func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
+	config, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig,
+		environment(t, validSettings+"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n"))
+	if err != nil || config.Postgres == nil || config.Postgres.CancelCapacity != 10 || config.Postgres.CancelWorkers != 4 || config.Postgres.SetupTimeoutSeconds != 5 || config.Postgres.DrainGraceSeconds != 3 {
+		t.Fatalf("valid PostgreSQL settings: %+v, %v", config.Postgres, err)
+	}
+	for _, block := range []string{
+		"postgres: null\n", "postgres: {}\n", "postgres:\n  cancel_capacity: 10\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 1.5\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 33\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
+		"postgres:\n  cancel_capacity: 2\n  cancel_workers: 3\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 0\n  drain_grace_seconds: 3\n",
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+block)); err == nil {
+			t.Errorf("accepted incomplete PostgreSQL settings %q", block)
+		}
+	}
+}
+
+func TestGitHubStackPRLookupParallelism(t *testing.T) {
+	const key = "github_stack_pr_lookup_parallelism"
+	const settings = validSettings + "feature_gates:\n  github_api: true\n"
+	for _, value := range []string{"", "0", "17", "2.5", `"4"`} {
+		contents := settings
+		if value != "" {
+			contents += key + ": " + value + "\n"
+		}
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("expected an error for %s with value %q, got %v", key, value, err)
+		}
+	}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings+key+": 4\n"))
+	if err != nil || c.GitHubStackPRLookupParallelism != 4 {
+		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.GitHubStackPRLookupParallelism, err)
+	}
+}
+
 func TestConfigFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	for name, environ := range map[string][]string{
 		"missing": {databaseURLEnv + "=" + databaseURL},
@@ -223,17 +259,16 @@ func TestConfigFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	}
 }
 
-func TestUnknownFileKeysAreRefusedAtEverySettingsLevel(t *testing.T) {
+func TestSettingsIgnoreAdditions(t *testing.T) {
 	unknown := []string{
 		validSettings + "ignored: value\n",
 		withForward(validSettings, strings.Replace(forwardSettings, "forward:\n", "forward:\n  ignored: value\n", 1)),
 		withForward(validSettings, strings.Replace(forwardSettings, "    key_file: /svid/tls.key\n", "    key_file: /svid/tls.key\n    ignored: value\n", 1)),
-		withForward(validSettings, strings.Replace(forwardSettings, "      ca_file: /svid/ca.crt\n", "      ca_file: /svid/ca.crt\n      ignored: value\n", 1)),
 	}
 	for i, contents := range unknown {
 		t.Run(string(rune('a'+i)), func(t *testing.T) {
-			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
-				t.Fatal("accepted unknown setting")
+			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
@@ -413,37 +448,9 @@ func TestAdminGRPCRequiresTLSAndSPIFFETrust(t *testing.T) {
 }
 
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
-	block := func(target, clientURI, serverURI string) string {
-		return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /etc/agentplane/tls/ca.crt
-    server_uri: %s
-    cert_file: /etc/agentplane/tls/tls.crt
-    key_file: /etc/agentplane/tls/tls.key
-    client_uri: %s
-`, target, serverURI, clientURI)
-	}
-	proxy, policy := peertls.EgressProxyURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("policy-controller:8443", proxy, policy), true},
-		{"no target", block("", proxy, policy), false},
-		{"another caller identity", block("policy-controller:8443", peertls.MCPEdgeURI, policy), false},
-		{"another server", block("policy-controller:8443", proxy, peertls.ActionsURI), false},
-		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /etc/agentplane/tls/ca.crt\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, strings.Replace(validSettings, policyServiceSettings, tc.settings, 1)))
-			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
-	}
+	configtest.CheckPolicyService(t, peertls.EgressProxyURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
+		settings := strings.Replace(validSettings, policyServiceSettings, block, 1)
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings))
+		return c.PolicyService.Target, err
+	})
 }

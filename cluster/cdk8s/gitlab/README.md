@@ -7,6 +7,8 @@ Crossplane Workspace are both named `gitlab`. Its OpenTofu CLI workspace and Pos
 backend schema are also named `gitlab`. The SSO providers Workspace owns the separate Authentik client,
 application, callback and reflected `gitlab-oidc` Secret.
 
+See the [repository migration tracker](../../docs/plans/forgejo_to_gitlab_migration.md) for cutovers, outstanding checks and the Haku handoff.
+
 ## Rollout order
 
 1. Finish spike retirement before deploying this configuration. In particular, verify the

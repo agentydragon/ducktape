@@ -119,7 +119,7 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 		}
 	}
 	appendEntries(t, reader, sessionID, prefix[31:39]...)
-	changed := proto.Clone(prefix[32]).(*eventlogpb.EventEntry)
+	changed := proto.CloneOf(prefix[32])
 	changed.Event.Observation = &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "changed", Text: "conflict"}}
 	if _, err := reader.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{changed}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("conflicting packed replay: %v", err)

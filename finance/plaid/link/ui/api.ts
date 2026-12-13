@@ -1,6 +1,4 @@
-import type { components } from "./schema";
-
-type Schema = components["schemas"];
+import type { CompleteLinkUpdateRequest, ExchangePublicTokenRequest, LinkSummary } from "./schema";
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -53,7 +51,7 @@ export function accountPath(itemId: string, accountId: string): string {
 }
 
 export type PendingLink =
-  | (Omit<Schema["ExchangePublicTokenRequest"], "public_token"> & { mode: "new"; link_token: string })
+  | (Omit<ExchangePublicTokenRequest, "public_token"> & { mode: "new"; link_token: string })
   | { mode: "update"; item_id: string; products: string[]; link_token: string };
 
 interface PlaidMetadata {
@@ -107,11 +105,11 @@ export function openPlaid(
 
 export async function finishPlaid(pending: PendingLink, token: string, metadata: PlaidMetadata): Promise<string> {
   if (pending.mode === "update") {
-    const request = { products: pending.products, sync: true } satisfies Schema["CompleteLinkUpdateRequest"];
-    await post<Schema["LinkSummary"]>(`${linkPath(pending.item_id)}/complete-update`, request);
+    const request = { products: pending.products, sync: true } satisfies CompleteLinkUpdateRequest;
+    await post<LinkSummary>(`${linkPath(pending.item_id)}/complete-update`, request);
     return metadata.institution?.name ? `Updated ${metadata.institution.name}.` : "Link updated and synced.";
   }
-  const request: Schema["ExchangePublicTokenRequest"] = {
+  const request: ExchangePublicTokenRequest = {
     public_token: token,
     products: pending.products,
     transaction_days_requested: pending.transaction_days_requested,
@@ -119,6 +117,6 @@ export async function finishPlaid(pending: PendingLink, token: string, metadata:
     institution_id: metadata.institution?.institution_id ?? pending.institution_id,
     institution_name: metadata.institution?.name ?? pending.institution_name,
   };
-  await post<Schema["LinkSummary"]>("/api/exchange-public-token", request);
+  await post<LinkSummary>("/api/exchange-public-token", request);
   return "Link connected and synced.";
 }

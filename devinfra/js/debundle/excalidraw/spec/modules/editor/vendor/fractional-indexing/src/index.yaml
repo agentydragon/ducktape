@@ -1,0 +1,24 @@
+# Upstream: fractional-indexing@3.2.0 src/index.js.
+source_matches:
+  - match: |
+      var BASE_62_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+      function midpoint(a, b, digits) { STMT_LIST; }
+      function validateInteger(int) { STMT_LIST; }
+      function getIntegerLength(head) { STMT_LIST; }
+      function getIntegerPart(key) { STMT_LIST; }
+      function validateOrderKey(key, digits) { STMT_LIST; }
+      function incrementInteger(x, digits) { STMT_LIST; }
+      function decrementInteger(x, digits) { STMT_LIST; }
+      function generateKeyBetween(a, b, digits = BASE_62_DIGITS) { STMT_LIST; }
+      function generateNKeysBetween(a, b, n, digits = BASE_62_DIGITS) { STMT_LIST; }
+    bindings:
+      - BASE_62_DIGITS
+      - midpoint
+      - validateInteger
+      - getIntegerLength
+      - getIntegerPart
+      - validateOrderKey
+      - incrementInteger
+      - decrementInteger
+      - generateKeyBetween
+      - generateNKeysBetween

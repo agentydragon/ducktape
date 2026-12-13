@@ -1,4 +1,4 @@
-import { createTheme, MantineProvider, rem } from "@mantine/core";
+import { createTheme, MantineProvider, Popover, rem } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 // `autoContrast` gives a filled component on a light colour (yellow, orange, green) dark text: white on
@@ -9,6 +9,19 @@ import type { JSX, ReactNode } from "react";
 // unitless ratios that already scale down proportionally with the smaller font size.
 const theme = createTheme({
   autoContrast: true,
+  components: {
+    Popover: Popover.extend({
+      defaultProps: {
+        shadow: "md",
+        withArrow: false,
+      },
+      styles: {
+        dropdown: {
+          fontSize: "var(--mantine-font-size-sm)",
+        },
+      },
+    }),
+  },
   fontSizes: {
     xs: rem(9.6),
     sm: rem(11.2),

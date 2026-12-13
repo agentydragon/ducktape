@@ -1,0 +1,11 @@
+main_chunk_id: main
+module_roots:
+  logic: main
+inputs:
+  root: extracted
+  js_list_path: extracted/js-files.txt
+write_js_tree: true
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main: [logic]

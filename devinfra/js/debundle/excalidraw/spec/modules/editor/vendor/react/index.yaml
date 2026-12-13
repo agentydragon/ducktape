@@ -1,0 +1,10 @@
+# React 19.3.0, index.js, between the production factory and CRC-32.
+source_matches:
+  - match: |
+      var reactProduction = AST_CONTAINS_STRING("react.transitional.element");
+      var reactEntry = commonJS((exports, module) => {
+        "use strict";
+        module.exports = reactProduction();
+      });
+      var crc = AST_CONTAINS_STRING("0.3.0");
+    bindings: [reactEntry]

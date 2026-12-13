@@ -12,6 +12,9 @@ import (
 	"net/http/httputil"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/duplex"
+	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -19,8 +22,9 @@ import (
 // credential-holding sidecar originates the destination TLS connection; the
 // central proxy sees an authenticated CONNECT and opaque service TLS bytes.
 type workloadRouteConfig struct {
-	Upstream  string `yaml:"upstream"`
-	ServerURI string `yaml:"server_uri"`
+	Upstream   string `yaml:"upstream"`
+	ServerURI  string `yaml:"server_uri"`
+	ServerOnly bool   `yaml:"server_only"`
 }
 
 type workloadRoute struct {
@@ -40,6 +44,11 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		if err != nil {
 			return fmt.Errorf("workload route %q: %w", authority, err)
 		}
+		if config.ServerOnly {
+			// Public service: still verify its SVID, but do not present a client certificate.
+			security.GetClientCertificate = nil
+			security.Certificates = nil
+		}
 		security.NextProtos = []string{"h2", "http/1.1"}
 		route := &workloadRoute{config: config, security: security}
 		route.transport = &http.Transport{
@@ -54,6 +63,10 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 		}
 		route.handler = &httputil.ReverseProxy{
 			Transport: route.transport,
+			ModifyResponse: func(response *http.Response) error {
+				response.Header.Del(diagnostics.Header)
+				return nil
+			},
 			Rewrite: func(r *httputil.ProxyRequest) {
 				r.Out.RequestURI = ""
 				r.Out.URL.Scheme = "https"
@@ -66,7 +79,7 @@ func (s *sidecar) prepareWorkloadRoutes() error {
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				slog.Warn("workload TLS route refused", "upstream", config.Upstream, "error", err)
-				refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
+				refuseWorkloadRoute(w, err)
 			},
 		}
 		s.workloadRoutes[authority] = route
@@ -85,7 +98,7 @@ func (s *sidecar) dialTLSRoute(ctx context.Context, target string, security *tls
 	secured, err := peertls.ClientTLSConnection(ctx, connection, security)
 	if err != nil {
 		_ = connection.Close()
-		return nil, fmt.Errorf("destination TLS: %w", err)
+		return nil, &routeFailure{reason: "workload-destination-tls-failed", cause: fmt.Errorf("destination TLS: %w", err)}
 	}
 	return secured, nil
 }
@@ -115,7 +128,7 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 	upstream, err := s.dialTLSRoute(s.workloadContext, route.config.Upstream, route.security)
 	if err != nil {
 		slog.Warn("workload CONNECT route refused", "upstream", route.config.Upstream, "error", err)
-		refuse(w, http.StatusBadGateway, "workload-tls-unavailable")
+		refuseWorkloadRoute(w, err)
 		return
 	}
 	defer upstream.Close()
@@ -128,9 +141,27 @@ func (s *sidecar) exchangeWorkloadConnectRoute(w http.ResponseWriter, route *wor
 		return
 	}
 	// When upstream finishes, close the workload connection to release its other pump.
-	if err := pipeDuplex(client, buffered.Reader, upstream, upstream, func(conn net.Conn) {
-		_ = conn.Close()
-	}); err != nil {
+	if err := duplex.Copy(s.workloadContext, duplex.Endpoint{
+		Conn: client, Reader: buffered.Reader, CloseAfterWrite: true,
+	}, duplex.Endpoint{Conn: upstream}); err != nil {
 		slog.Warn("workload CONNECT route ended with connection error", "upstream", route.config.Upstream, "error", err)
 	}
+}
+
+func refuseWorkloadRoute(w http.ResponseWriter, err error) {
+	var failure *routeFailure
+	if errors.As(err, &failure) {
+		if values := failure.headers.Values(diagnostics.Header); len(values) > 0 {
+			w.Header()[diagnostics.Header] = append([]string(nil), values...)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.WriteHeader(http.StatusBadGateway)
+			var refusal *httpconnect.RefusedError
+			if errors.As(err, &refusal) && refusal.Response.Body != nil {
+				_, _ = io.Copy(w, refusal.Response.Body)
+			}
+			return
+		}
+	}
+	refuse(w, http.StatusBadGateway, workloadRouteReason(err))
 }

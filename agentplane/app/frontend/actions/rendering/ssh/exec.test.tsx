@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import producerFixture from "../../../../../../ssh_mcp_server/exec_payload_fixture.json";
-import { mount } from "../../testing/harness";
+import { answerApi, mount, shownCommand, TEST_SHELL_PREVIEW_PATH } from "../../testing/harness";
 import { renderPreview } from "../entry";
 import { renderResultPreview } from "../result_entry";
 import { execArgumentsPreview, execCollapsedPreview, execResultPreview } from "./exec";
@@ -68,6 +68,12 @@ describe("ssh exec arguments", () => {
 });
 
 describe("ssh exec summary", () => {
+  it("marks line breaks in an unformatted compact command", async () => {
+    const container = await drawn(renderPreview(execCollapsedPreview, { ...ARGUMENTS, command: "echo one\necho two" }));
+    expect(container.querySelector("code")?.textContent).toBe("echo one ↵ echo two");
+    expect(container.querySelector('[aria-label="Line break"]')).not.toBeNull();
+  });
+
   it("shows the command as highlighted shell", async () => {
     const command = "if true; then echo test-output; fi";
     const container = await drawn(renderPreview(execCollapsedPreview, { ...ARGUMENTS, command }));
@@ -142,5 +148,29 @@ describe("ssh exec result", () => {
   it("takes no value shaped otherwise", () => {
     expect(renderResultPreview(execResultPreview, { ...VALUE, test_extra: true })).toBeUndefined();
     expect(renderResultPreview(execResultPreview, { ...VALUE, exit_code: "test-not-a-number" })).toBeUndefined();
+  });
+});
+
+describe("ssh exec command layout", () => {
+  const oneLine = { ...ARGUMENTS, command: "set +e; uptime; dmesg | tail -3" };
+
+  it("labels the laid-out one-liner as a formatted preview", async () => {
+    answerApi(({ path }) =>
+      path === TEST_SHELL_PREVIEW_PATH
+        ? { preview: { shellText: "set +e\nuptime\ndmesg | tail -3\n", changed: true } }
+        : undefined
+    );
+    const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
+    await vi.waitFor(() => expect(shownCommand(container)).toEqual(["set +e", "uptime", "dmesg | tail -3", ""]));
+    expect(container.textContent).toContain("Formatted preview");
+    expect(container.textContent).not.toContain("runs as sh -c");
+  });
+
+  it("shows the command exactly as saved when the service has no layout for it", async () => {
+    const sent = answerApi(({ path }) => (path === TEST_SHELL_PREVIEW_PATH ? {} : undefined));
+    const container = await drawn(renderPreview(execArgumentsPreview, oneLine, "request-1"));
+    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ path: TEST_SHELL_PREVIEW_PATH })));
+    expect(shownCommand(container)).toEqual(["set +e; uptime; dmesg | tail -3"]);
+    expect(container.textContent).not.toContain("Formatted preview");
   });
 });

@@ -156,7 +156,7 @@ transport and TLS behavior. The semantic-idle budget bounds provider silence: ti
 waits on the stream for the next semantic event. It starts after the response head is durably
 recorded and stops while any provider evidence is being written, so a slow store never counts as a
 silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
-store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+store's operation timeout (`database_operation_timeout_seconds`, falling back to `rpc_timeout_seconds`) instead. Recording a validated semantic event
 starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
@@ -221,21 +221,46 @@ through the bounded attempt chain described below.
 
 ### Action tools
 
-When `actions` is configured, the sampler exposes Action catalog entries as namespaced code-mode
-`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. The Go delegate
-handler submits each invocation under the exact Identity retained with its logical Session. Neither
-JavaScript nor Action arguments supply that effective caller. The sampler authenticates with its
-own service SVID and sends the shared typed Session delegation envelope; this path needs no Sandbox,
-executor destination or environment lookup. Executor tools keep their existing Gateway path and are
-only offered when an executor is bound.
+When `actions` is configured, each replica opens two watches shared across Session identities.
+This assumes common tool visibility. `WatchActionGroups` selects executor kind, availability
+and Actions across all groups. The sampler publishes a replacement only at `snapshot_complete`,
+then applies upserts by group key. `WatchExecutionProfiles` replaces the profile set on connect.
+The two watches reconnect independently and retain their last complete views across outages.
+A cell never waits for either stream. Before the group snapshot arrives, only native tools are
+available. Discovery and invocation withhold an Action while any referenced profile is missing.
+Submission always uses current server-side authorization.
 
-A nested intent is committed before submission and supplies the Action idempotency key. A lost
-response is recovered by that key, never by resubmitting. Accepted receipt IDs and keys remain in
-protocol evidence before waiting. The delegate awaits a terminal receipt asynchronously, without an
-overall approval deadline, so other cells and tools continue while the operator decides. Watches
-reconnect with the same receipt ID and reauthorize. Cancellation does not cancel the Action or settle
-an unknown effect as completed. Terminal results use the same MCP `CallToolResult` and typed
-`ExecutionError` ProtoJSON conversion as the MCP edge, including denied and unknown outcomes.
+The sampler exposes Action catalog entries as namespaced code-mode
+`tools`. Their descriptions include the complete catalog input schemas in `ALL_TOOLS`. For a profiled
+Action, the sampler offers only IDs in its advertised `allowed_profile_ids`.
+The nested tool takes `{arguments, execution_profile_id}`. The
+Action's original JSON input schema stays under `arguments`, and the selected profile ID is sent as
+submission metadata. A sole allowed profile may be omitted by the model, but the sampler still
+submits its explicit ID. Unprofiled Actions keep their original raw input shape.
+
+Profile descriptions give the model the profile's ID, mode, and server-provided description. A
+`caller_identity` profile makes the Session's retained Identity incarnation the effective principal;
+an `action_service` profile uses the Action Service's own service identity. Profile mode does not
+determine the approval result: policy evaluation may include an exact `execution_profile_id`, and a
+policy without that selector matches only unprofiled submissions. If no policy approves a request,
+it waits for an operator decision.
+
+The Go delegate handler submits each invocation under the exact Identity retained with its logical
+Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
+authenticates with its own service SVID and sends the shared typed Session delegation envelope;
+this path needs no Sandbox, executor destination or environment lookup. Executor tools keep their
+existing Gateway path and are only offered when an executor is bound.
+
+A nested intent is committed before submission and supplies the Action idempotency key. For profiled
+Actions, that intent retains the original typed wrapper and profile choice. A lost response is
+recovered by the same key, never by resubmitting; the Action Service's receipt carries the effective
+profile snapshot, including its implicit choice for a sole allowed profile. Accepted receipt IDs and
+keys remain in protocol evidence before waiting. The delegate awaits a terminal receipt
+asynchronously, without an overall approval deadline, so other cells and tools continue while the
+operator decides. Watches reconnect with the same receipt ID and reauthorize. Cancellation does not
+cancel the Action or settle an unknown effect as completed. Terminal results use the same MCP
+`CallToolResult` and typed `ExecutionError` ProtoJSON conversion as the MCP edge, including denied
+and unknown outcomes.
 
 ### Session residency and work wakeups
 
@@ -658,8 +683,9 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction ordinarily use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
-5xx, upstream transport/truncated-stream failures, response-head/semantic-idle timeouts, and a
+Provider sampling and compaction use one time window for transient failures. HTTP 408, 429 and
+5xx, upstream transport/truncated-stream failures, explicit Responses `request_timeout`,
+response-head/semantic-idle timeouts, and a
 Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
 function call are transient. No tool from the rejected sample has run.
 The sampler logs a warning for the empty tool-call response. After the joined call ends, the
@@ -667,10 +693,13 @@ owner abandons its exact intent, retains raw evidence,
 and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
-For OpenAI Responses overload, model-capacity and `server_error` stream failures, the sampler can extend the step one attempt at a time
-until `provider_capacity_retry_window_seconds` has elapsed since the first such failure (default 600, zero disables the extension).
-An eligible failure before that deadline schedules the next attempt at the usual backoff, even if it comes due just after the deadline.
-PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to 32,767 total attempts per step.
+The sampler retries transient failures until `provider_retry_window_seconds` has elapsed since the first transient
+failure (default 600; zero disables retries). An eligible failure before that deadline schedules the next attempt
+at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
+request. PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to
+32,767 total attempts per step. During rollout, if the new setting is absent, the sampler uses the existing
+`provider_capacity_retry_window_seconds` value; deploy an image accepting the new field before setting it.
+The legacy `provider_attempt_budget` still governs host-loss recovery, but does not cap transient retries.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
@@ -766,8 +795,8 @@ before another attempt starts. A temporary Gateway outage therefore leaves the n
 process handles and read cursor intact while reconnection is in progress, including during idle
 process reconciliation. Once the retry budget expires, the failed read is settled as unknown and its
 handle is abandoned with the last observed output. A read can occupy its driver for the initial RPC,
-the reconnect window, and a final read or fresh-session handshake, plus five seconds for
-outcome journaling (up to 185 seconds with the default 30-second RPC and initialization limits);
+the reconnect window, and a final read or fresh-session handshake, plus the configured effect
+journal timeout (up to 185 seconds with the default 30-second RPC and initialization limits);
 caller cancellation and shutdown drain stop the wait. Other
 typed operations keep their ordinary RPC deadline and are never replayed.
 The original and retried read RPCs keep their prior per-page deadline (the requested wait plus
@@ -885,10 +914,16 @@ Transport
 bytes, HTTP status/request ID, ordered native events, partial streams, errors, final content and
 usage are retained; credentials and authentication headers are excluded. Parsing buffers are capped
 at 64 MiB per response; received bytes are recorded before parsing, including incomplete SSE tails.
-Database operations are bounded by `rpc_timeout_seconds` and the caller's earlier cancellation or
+Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
+`executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
+and transport close waits (default 5 seconds); `interrupt_cleanup_timeout_seconds` bounds the
+interrupt cleanup context (default 15 seconds). Termination requests honor the interrupt deadline;
+transport close uses its own timeout and its in-process mutex is not deadline-aware.
+`history_export_timeout_seconds` bounds History connection and push attempts (default 30 seconds).
 A received executor response gets a bounded evidence and outcome journal window independent of the
-RPC deadline; each write still checks the owner lease. A DB write failure prevents further effect
+RPC deadline, configured by `effect_journal_timeout_seconds` (default 5 seconds). Each write is also
+bounded by the store's database operation timeout and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.
@@ -1011,9 +1046,9 @@ The journal cursor, interrupts and lease checks still come from PostgreSQL at th
 
 Each sampling and compaction intent also records its provider step, 1-based attempt number, finite
 budget, predecessor, original accepted command, owner generation and PostgreSQL-clock attempt lease;
-an eligible transient abandonment stores its retry due time in that same journal row. Existing
-provider intents migrate as one-attempt steps, so migration does not invent retry allowance. The
-conversation owner lock remains the first fence: attempt expiry is observable but never transfers
+an eligible transient abandonment stores its retry due time in that same journal row. The original
+backfill gave existing intents one attempt to avoid granting extra retries. The conversation
+owner lock remains the first fence: attempt expiry is observable but never transfers
 Session ownership. Renew, evidence writes and Finish require the current owner generation and a live
 attempt lease. Retry begin creates a fresh intent ID in the same step only after the predecessor is
 due and the same model-visible source context still validates; it returns the exact stored prepared
@@ -1035,16 +1070,20 @@ A new owner can abandon an unfinished provider intent while old-owner writes rem
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,
 attempt count and budget. There is no elapsed turn deadline.
 
-Migration 25 stores only the recovery projection keyed by sampling attempt UUID: dispatch turn and
-the final dispatch-boundary sequence on `sampler_intent`, source sequences actually referenced by
-`ItemStarted`, and deduplicated started item IDs. The projection reconstructs the same sorted source
-sequences, turn ID and sorted `ABSENT` items as the journal scan. A complete projection avoids
-reading journal blocks. Existing attempts have null dispatch metadata and use the journal fallback.
-During mixed-version operation, an older writer's journal insert clears the dispatch metadata, so a
-new owner falls back rather than trusting a projection that may have missed evidence. The newer
-writer records dispatch and source-linked item facts in the same transactions as their journal
-events. Settlement deletes the attempt's projection in that settlement transaction; the journal
-continues to retain the raw evidence.
+### Sampling recovery
+
+[Reconciliation](internal/sessionstore/sampling_recovery.go) uses the attempt's dispatch turn
+and final dispatch-boundary sequence on `sampler_intent`, the source sequences referenced by
+`ItemStarted` and the started item IDs. It produces the same sorted, deduplicated source sequences
+and `ABSENT` items as a journal scan. If dispatch metadata is missing, recovery scans the journal
+instead. Settlement clears the projection in its transaction. The journal retains the evidence.
+
+Every writer, including a rollback image, must record dispatch and source-linked item facts in
+the same transactions as the journal events. The [legacy invalidation trigger was retired](https://github.com/agentydragon/ducktape/pull/23399).
+A journal append by an incompatible writer can leave dispatch metadata present but stale,
+so the reader would trust the projection and skip the scan.
+
+### Continuation and schema compatibility
 
 Sampling appends new records without editing the sampled prefix, including historical handle
 notices and encrypted reasoning. Prepared requests still replay their original records and controls.
@@ -1055,11 +1094,10 @@ Compaction atomically verifies the expected active context and lease before repl
 settling its intent/command. It never rewrites the transcript. New responses append to both the
 transcript and active context using shared content records.
 
-Baseline 15 creates the initial schema on a fresh empty database. An existing database is adopted
-only with completed Goose version 14 (the audit rewrite) and a validated native schema. Adoption
-preserves existing rows. Older or partial histories fail startup and require the previous image
-to finish upgrading them. Later schema changes use new Goose migrations. Schema rollback
-requires restoring the pre-migration database backup together with the old service image.
+The [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines) requires
+provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
+write those intents. A schema rollback requires the matching database backup and service image.
+Preserve work accepted since the backup.
 
 The staging sampler Deployment uses two rolling replicas. Compatible migrations can roll normally.
 The host-instance marker is nullable.

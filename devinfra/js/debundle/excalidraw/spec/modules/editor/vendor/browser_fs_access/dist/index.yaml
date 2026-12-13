@@ -1,0 +1,13 @@
+source_matches:
+  - match: |
+      var supportsFilePicker = AST_CONTAINS_STRING("showOpenFilePicker"),
+        fileOpenModule = supportsFilePicker ? import(EXPR) : import(EXPR);
+      async function fileOpen(...args) {
+        return (await fileOpenModule).default(...args);
+      }
+      var directoryOpenModule = supportsFilePicker ? import(EXPR) : import(EXPR);
+      var fileSaveModule = supportsFilePicker ? import(EXPR) : import(EXPR);
+      async function fileSave(...args) {
+        return (await fileSaveModule).default(...args);
+      }
+    bindings: [supportsFilePicker, fileOpenModule, fileOpen, directoryOpenModule, fileSaveModule, fileSave]

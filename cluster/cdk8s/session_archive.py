@@ -39,7 +39,7 @@ from cluster.cdk8s.flux import (
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from util.settings_contract import env_name
@@ -60,10 +60,8 @@ CREDENTIALS = SecretGeneratorArgs(
     namespace=NAMESPACE,
     files=[f"{_CREDENTIALS_PATH.name}={CREDENTIALS_SOURCE}"],
 )
-_WEB = ServiceRef(
-    name=NAME, port=Port(name="http", number=8080), pods=Pods(NAMESPACE, (("app.kubernetes.io/name", NAME),))
-)
-IMPORTER = Pods(NAMESPACE, (("app.kubernetes.io/name", f"{NAME}-importer"),))
+_WEB = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
+IMPORTER = Pods.for_app(namespace=NAMESPACE, name=f"{NAME}-importer")
 _CLAUDE_ROOT = "/.claude"
 _CODEX_ROOT = "/.codex"
 _SOURCE_HOSTS = (
@@ -288,7 +286,7 @@ def _network_policies(chart: Chart) -> None:
         egress=[
             cilium.dns_egress(resolves=["*"]),
             cilium.egress_via_gateway("auth.allegedly.works"),
-            EgressRule.to_endpoints({"k8s:cnpg.io/cluster": DATABASE.name}, cluster.PORT.number),
+            DATABASE.rw.k8s_egress(same_namespace=True),
         ],
     )
     NetworkPolicy(
@@ -300,7 +298,7 @@ def _network_policies(chart: Chart) -> None:
         egress=[
             cilium.dns_egress(resolves=["*"]),
             session_backup.SERVER.egress(),
-            EgressRule.to_endpoints({"k8s:cnpg.io/cluster": DATABASE.name}, cluster.PORT.number),
+            DATABASE.rw.k8s_egress(same_namespace=True),
         ],
     )
 

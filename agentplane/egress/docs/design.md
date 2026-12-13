@@ -30,8 +30,7 @@ The sidecar parses each request with `http.ReadRequest` and writes it with `Requ
 one central proxy connection per workload connection. `http.Server` with `ReverseProxy` would pool
 upstream connections, breaking the per-client-connection `ConnectionID` the central proxy records;
 rewrite responses (`Date`, sniffed `Content-Type`, re-chunking, hop-by-hop stripping); and answer
-malformed requests without the `x-agentplane-egress-sidecar` refusal header the `agentplane` CLI
-classifies errors by. CONNECT needs a hijacked tunnel either way.
+malformed requests without the `X-Agentplane-Egress` diagnostic header. CONNECT needs a hijacked tunnel either way.
 
 ## Settings: a required YAML file, not Viper
 

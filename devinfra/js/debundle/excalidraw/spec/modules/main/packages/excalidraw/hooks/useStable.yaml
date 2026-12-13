@@ -1,0 +1,6 @@
+source_matches:
+
+  - match: |
+      var useStable = color=>{let t=(0,useRef.useRef)(color);return Object.assign(t.current,color),t.current},
+        DECLARATORS_AFTER = null;
+    bindings: [useStable]

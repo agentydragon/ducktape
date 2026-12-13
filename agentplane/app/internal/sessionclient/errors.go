@@ -6,18 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// MalformedMessageError means request fields are not valid proto-JSON for the
-// expected message.
-type MalformedMessageError struct{ Cause error }
-
-func (e *MalformedMessageError) Error() string {
-	return fmt.Sprintf("not a SessionSpec: %v", e.Cause)
-}
-
-func (e *MalformedMessageError) Unwrap() error { return e.Cause }
-
-// SessionNotFoundError hides an session that belongs to another
-// Sandbox, or whose returned identity does not match the requested Session.
+// SessionNotFoundError means the Dispatcher did not confirm the requested Session and Sandbox.
 type SessionNotFoundError struct {
 	SessionID uuid.UUID
 	Sandbox   string

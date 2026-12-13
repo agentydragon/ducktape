@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.ESTree.Decode
 import NativeJs.Input
+
+public section
 
 open Lean
 
@@ -24,3 +28,5 @@ def main (args : List String) : IO UInt32 := do
   | _ =>
     IO.eprintln "usage: typed-differential <module.mjs> <acorn-reference.json>"
     return 2
+
+end

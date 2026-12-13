@@ -1,0 +1,60 @@
+# Upstream: packages/excalidraw/i18n.ts (Excalidraw v0.18.1).
+source_matches:
+  - match: |
+      var defaultLang = { code: "en", label: "English" };
+    bindings: [defaultLang]
+  - match: |
+      var TEST_LANG_CODE = "__test__";
+    bindings: [TEST_LANG_CODE]
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        COMPLETION_THRESHOLD = EXPR,
+        defaultLang = {code:"en",label:"English"},
+        DECLARATORS_AFTER = null;
+    bindings: [COMPLETION_THRESHOLD]
+
+  - match: |
+      var findPartsForData = (data, parts) => { STMT_LIST; if(typeof data=="string")return data; };
+    bindings: [findPartsForData]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        defaultLang = { code: "en", label: "English" },
+        languages = EXPR,
+        testLangCode = "__test__";
+    bindings: [languages]
+
+  - match: |
+      env.DEV && languages.unshift({ code: testLangCode, label: "test language" }, { code: EXPR, label: EXPR, rtl: !0 });
+    claim_statement: true
+
+  - match: |
+      var currentLang = defaultLang,
+        currentLangData = {},
+        setLanguage = EXPR,
+        getLanguage = () => currentLang,
+        findPartsForData = EXPR,
+        translate = EXPR,
+        editorLangCodeAtom = atom(defaultLang.code),
+        useI18n = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings: [currentLang, currentLangData, setLanguage, getLanguage, translate, editorLangCodeAtom, useI18n]
+
+# Visit the intervening startup modules before initializing the locale loader and editor store.
+imports:
+  - module: vendor/tunnel_rat/dist/index
+  - module: generated/interop/editor_panels
+  - module: vendor/babel/runtime/helpers/esm/extends
+  - module: generated/interop/radix_tabs
+  - module: vendor/radix_ui/primitive/v1_0_0/src/primitive
+  - module: vendor/radix_ui/react_collection/v1_0_1/src/collection
+  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+  - module: generated/interop/sidebar_and_canvas
+  - module: vendor/_excalidraw/laser_pointer/dist/src/index
+  - module: generated/interop/interactive_canvas
+  - module: packages/excalidraw/editor-jotai
+  - module: generated/locales/loader
+  - chunk: locale_percentages
+  - chunk: locale_en
+  - chunk: build_environment
+  - module: vendor/jotai/esm/vanilla

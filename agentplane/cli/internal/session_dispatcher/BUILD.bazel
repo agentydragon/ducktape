@@ -9,7 +9,9 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/cli/internal/session_dispatcher",
     visibility = ["//agentplane/cli:__subpackages__"],
     deps = [
+        "//agentplane/cli/internal/environments",
         "//agentplane/cli/internal/invocation",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",

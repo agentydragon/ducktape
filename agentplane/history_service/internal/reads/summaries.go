@@ -100,12 +100,8 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 
 // summaries joins outer: a Session the fold has not discovered yet has neither a summary nor a checkpoint row.
 func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*historypb.SessionSummary, error) {
-	ids := make([]string, len(sessionIDs))
-	for index, sessionID := range sessionIDs {
-		ids[index] = sessionID.String()
-	}
 	predicate, scopeArgs := r.sessionPredicate("h", 2)
-	args := append([]any{pq.Array(ids)}, scopeArgs...)
+	args := append([]any{pq.Array(sessionIDs)}, scopeArgs...)
 	rows, err := r.DB.QueryContext(ctx, `SELECT h.id, h.last_cursor, h.sandbox_namespace, h.sandbox_name, h.sandbox_uid,
 			c.projection_epoch, c.through_cursor, s.first_event_at, s.last_event_at, s.last_model_activity_at,
 			s.idle_since, s.last_turn_status, s.attached, s."end"

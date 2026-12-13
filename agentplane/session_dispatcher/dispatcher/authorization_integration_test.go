@@ -92,6 +92,7 @@ func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSn
 	}
 	if identity != nil {
 		environment.IdentityName = new(identity.GetName())
+		environment.IdentityUid = new(identity.GetUid())
 	}
 	return environment, true, nil
 }
@@ -113,7 +114,7 @@ type authorityPeers struct {
 func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorityInventory, hub *wakeups.Hub) authorityPeers {
 	t.Helper()
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
 	svids := sameNamed.SVIDResolver(t, []string{caller.Namespace}, policy.View())
@@ -267,7 +268,7 @@ func requireRejectedLeavesAndMixedAuthentication(t *testing.T, server authorityS
 
 func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -310,9 +311,9 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 
 func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, caller.Name).Workload
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "test-foreign-caller").Workload
+	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
+	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
@@ -462,7 +463,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 			t.Fatalf("%s learned a retained receipt: %v", name, err)
 		}
 	}
-	conflict := proto.Clone(request).(*dispatcherpb.CreateSessionRequest)
+	conflict := proto.CloneOf(request)
 	conflict.GetSpec().GetPlacement().GetEnvironmentHosted().Environment.Name += "-other"
 	if _, err := client.CreateSession(authoritySVIDContext(t), conflict); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("backend request conflict = %v, want AlreadyExists", err)
@@ -500,7 +501,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 		t.Fatalf("retained retry after deletion: %+v %v", retained, err)
 	}
 	if _, err := client.SubmitInput(authoritySVIDContext(t), &dispatcherpb.SubmitInputRequest{
-		SessionId: stored.SessionID, ExpectedSandboxUid: snapshot.UID, CommandId: uuid.NewString(), Text: "must not send",
+		SessionId: stored.SessionID, CommandId: uuid.NewString(), Text: "must not send",
 	}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("retained Session accepted work for deleted UID: %v", err)
 	}

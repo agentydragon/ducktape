@@ -1,0 +1,19 @@
+# Published module: use-sidecar/dist/es2015/medium.js.
+source_matches:
+  - match: |
+      function ItoI(a) {
+        return a;
+      }
+      function innerCreateMedium(defaults, middleware) {
+        middleware === void 0 && (middleware = ItoI);
+        STMT_LIST;
+      }
+      function createSidecarMedium(options) {
+        options === void 0 && (options = {});
+        var medium = innerCreateMedium(null);
+        return ((medium.options = __assign({ async: !0, ssr: !1 }, options)), medium);
+      }
+    bindings:
+      - ItoI
+      - innerCreateMedium
+      - createSidecarMedium

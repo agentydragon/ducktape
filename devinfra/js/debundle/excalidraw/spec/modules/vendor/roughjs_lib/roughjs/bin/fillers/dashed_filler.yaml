@@ -1,0 +1,18 @@
+# Upstream: roughjs@4.6.4/bin/fillers/dashed-filler.js.
+source_matches:
+  - match: |
+      var DashedFiller = class {
+        constructor(helper) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        fillPolygons(polygonList, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        dashedLine(lines, o) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [DashedFiller]

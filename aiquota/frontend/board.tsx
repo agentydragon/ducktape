@@ -90,7 +90,7 @@ function ProviderGroup({
   );
 }
 
-function ProviderCard({ provider, now }: { provider: ProviderView; now: number }): JSX.Element {
+export function ProviderCard({ provider, now }: { provider: ProviderView; now: number }): JSX.Element {
   const quota = effectiveQuota(provider);
   const tint = providerTint(provider, quota, now);
   const balances = provider.balances ?? [];

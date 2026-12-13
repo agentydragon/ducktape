@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest_bazel
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import MonthlySeries
 from x.loom.gym.panel import build_panel
 from x.loom.gym.seed_tasks import SEED_TASKS
 from x.loom.gym.series_tasks import all_tasks
@@ -21,7 +22,7 @@ SERIES = tuple(
         description=f"synthetic {series_id}",
         unit="units",
         provenance="synthetic",
-        values={add_months(date(2016, 1, 1), n): 100.0 + slope * n for n in range(48)},
+        values={offset_calendar_month(date(2016, 1, 1), n): 100.0 + slope * n for n in range(48)},
     )
     for series_id, slope in _SLOPES.items()
 )

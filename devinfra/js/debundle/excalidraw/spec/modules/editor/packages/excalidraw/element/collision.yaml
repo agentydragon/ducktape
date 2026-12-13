@@ -13,40 +13,6 @@ source_matches:
         name: shouldTestInside
 
   - match: |
-      var selected = ({
-        x: x,
-        y: y,
-        element: element,
-        shape: shape,
-        threshold: threshold = 10,
-        frameNameBound: frameNameBound = null,
-      }) => {
-        let hit = shouldTestInside(element) &&
-          EXPR(EXPR(x, y), shape) ||
-          EXPR(EXPR(x, y), shape, threshold);
-        return !hit && frameNameBound && (hit = EXPR(EXPR(x, y), {
-          type: "polygon",
-          data: EXPR(frameNameBound).data,
-        })), hit;
-      };
-    bindings:
-      - local: selected
-        name: hitElementItself
-
-  - match: |
-      var selected = (x, y, element, elementsMap, tolerance = 0) => {
-        let [x1, y1, x2, y2] = EXPR(element, elementsMap);
-        return x1 -= tolerance,
-          y1 -= tolerance,
-          x2 += tolerance,
-          y2 += tolerance,
-          EXPR(EXPR(x1, y1), EXPR(x, y), EXPR(x2, y2));
-      };
-    bindings:
-      - local: selected
-        name: hitElementBoundingBox
-
-  - match: |
       var selected = (hitArgs, elementsMap) =>
         !hitElementItself(hitArgs) &&
         !hitElementBoundText(
@@ -63,80 +29,53 @@ source_matches:
     bindings:
       - local: selected
         name: hitElementBoundingBoxOnly
+      - hitElementItself
 
   - match: |
-      var selected = (x, y, textShape) =>
-        !!textShape && EXPR(EXPR(x, y), textShape);
+      var hitElementBoundText = (x, y, textShape) =>
+        !!textShape && isPointInShape(pointFrom(x, y), textShape);
     bindings:
-      - local: selected
-        name: hitElementBoundText
+      - hitElementBoundText
 
   - match: |
-      var selected = (element, line, offset = 0) => {
-        switch (element.type) {
-          case "rectangle":
-          case "image":
-          case "text":
-          case "iframe":
-          case "embeddable":
-          case "frame":
-          case "magicframe":
-            return EXPR(element, line, offset);
-          case "diamond":
-            return EXPR(element, line, offset);
-          case "ellipse":
-            return EXPR(element, line, offset);
-          default:
-            throw new Error(`Unimplemented element type '${element.type}'`);
-        }
-      };
-    bindings:
-      - local: selected
-        name: intersectElementWithLineSegment
-
-  - match: |
-      var selected = (element, line, offset = 0) => {
-        let center = EXPR(
-            element.x + element.width / 2,
-            element.y + element.height / 2,
-          ),
+      var intersectRectanguloidWithLineSegment = (element, line, offset = 0) => {
+        let center = EXPR(element.x + element.width / 2, element.y + element.height / 2),
           rotatedA = EXPR(line[0], center, -element.angle),
           rotatedB = EXPR(line[1], center, -element.angle),
           [sides, corners] = deconstructRectanguloidElement(element, offset);
-        return EXPR;
+        return [
+          ...sides.map(EXPR).filter(EXPR).map(EXPR),
+          ...corners.flatMap(EXPR).filter(EXPR).map(EXPR),
+        ].filter((point, index, points) => points.findIndex(EXPR) === index);
       };
     bindings:
-      - local: selected
-        name: intersectRectanguloidWithLineSegment
+      - intersectRectanguloidWithLineSegment
 
   - match: |
-      var selected = (element, line, offset = 0) => {
-        let center = EXPR(
-            element.x + element.width / 2,
-            element.y + element.height / 2,
-          ),
-          rotatedA = EXPR(line[0], center, -element.angle),
-          rotatedB = EXPR(line[1], center, -element.angle),
-          [sides, curves] = deconstructDiamondElement(element, offset);
-        return EXPR;
+      var intersectEllipseWithLineSegment = (element, segment, offset = 0) => {
+        STMT_LIST;
+        return ellipseLineIntersectionPoints(
+          ellipse(center, element.width / 2 + offset, element.height / 2 + offset),
+          line(rotatedA, rotatedB),
+        ).map(point => pointRotateRads(point, center, element.angle));
       };
-    bindings:
-      - local: selected
-        name: intersectDiamondWithLineSegment
+    bindings: [intersectEllipseWithLineSegment]
 
-  - match: |
-      var selected = (element, line, offset = 0) => {
-        let center = EXPR(
-            element.x + element.width / 2,
-            element.y + element.height / 2,
-          ),
-          rotatedA = EXPR(line[0], center, -element.angle),
-          rotatedB = EXPR(line[1], center, -element.angle);
-        return EXPR(
-          EXPR(center, element.width / 2 + offset, element.height / 2 + offset),
-          EXPR(rotatedA, rotatedB),
-        ).map((point) => EXPR(point, center, element.angle));
-      };
-    bindings:
-      - local: selected
-        name: intersectEllipseWithLineSegment
+# Traverse the overlap helper dependencies at their original point in the cycle.
+
+imports:
+  - module: packages/utils/collision
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/utils/withinbounds
+  - module: packages/excalidraw/element/bounds
+  - module: packages/utils/withinbounds/overlap
+  - module: packages/math/point
+  - module: packages/math/line
+  - module: packages/math/segment
+  - module: packages/math/curve
+  - module: packages/math/ellipse
+  - module: packages/utils/geometry/shape
+  - module: packages/excalidraw/element/utils
+  - module: packages/excalidraw/shapes
+  - chunk: editor

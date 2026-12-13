@@ -19,8 +19,7 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   other Session RPCs operate on them. `GetDispatch`, `ListDispatches`, `WatchDispatches`, and
   `CancelDispatch` read or cancel command receipts
   ([proto](api/session/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
-  A broker with an incarnation-scoped grant supplies `expected_sandbox_uid` as an authorization
-  precondition. `command_id` is the idempotency key across every command RPC.
+  `command_id` is the idempotency key across every command RPC.
 - **Watching**: `WatchDispatches` sends the current Dispatches and retained deletion receipts in scope,
   ordered by version, then a `CaughtUp` checkpoint. It replays versions after the request's opaque,
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later
@@ -79,8 +78,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   is seen on a fresh listing. Session rows remain after Environment deletion. This includes today's
   environment-bound central Sessions without defining environment-free
   central Sessions. The CLI exposes it as `agentplane session-dispatcher list`;
-  `agentplane session-dispatcher create` creates one. The `sessions/get` Action reads the Session
-  alongside its independent History summary.
+  `agentplane session-dispatcher create` creates one. The `sessions/get_session` Action reads this
+  record alone; the Session's independent History summary answers through `history/get_session_summary`.
 - **Watching Sessions**: `WatchSessions` streams the same authorized records, including Sessions
   History has not recorded, then `CaughtUp` and changed current records. Its opaque `resume_token`
   binds the version to the effective read scope; another scope is `INVALID_ARGUMENT`. Retained
@@ -158,8 +157,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   The receipt remains `QUEUED_IN_DISPATCHER` through disabled, denied, rate-limited, failed and
   uncertain wake outcomes; those observations never become command failures. `observed_at`, target
   generation, optional retry time and structured status details describe the latest decision. A
-  rate-limited result is retried at its shared-budget `retry_at`. An uncertain wake outcome is not
-  repeated for the same observed generation; the worker reassesses after that generation changes.
+  rate-limited result is retried at its shared-budget `retry_at`. After an uncertain wake, the worker
+  waits for a newer Sandbox generation before retrying. A replica may still see an older generation.
   A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
   only at the expected generation, so a repeat cannot wake twice.
   The PostgreSQL budget allows 10 distinct guarded wake generations per caller principal in a
