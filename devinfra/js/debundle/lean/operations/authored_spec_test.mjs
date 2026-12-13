@@ -282,3 +282,43 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("authored workers cannot capture a deferred resource", async () => {
+  const dir = path.join(tmp, "deferred");
+  const root = path.join(dir, "modules");
+  mkdirSync(root, { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [worker]}
+`
+  );
+  writeFileSync(
+    path.join(root, "worker.yaml"),
+    "members:\n  - selector:\n      binding: {name: value, kind: variable_declarator}\n"
+  );
+  const entry = path.join(dir, "entry.mjs");
+  const out = path.join(dir, "out");
+  const split = (request) => {
+    writeFileSync(entry, `const value = 6; export { value }; export function load() { return import("${request}"); }`);
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      ["--spec-config", spec, "--modules-root", root, "--chunk", "main=entry.mjs", entry, out],
+      { encoding: "utf8" }
+    );
+    assert.ifError(result.error);
+    return result;
+  };
+  const bad = split("./main/%77orker.mjs#v");
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(JSON.parse(bad.stdout).reason, /main\/worker\.mjs.*requested by import/);
+  assert.equal(existsSync(out), false);
+  const good = split("./main/neighbor.mjs#v");
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  const emitted = await import(path.join(out, "entry.mjs"));
+  assert.equal(emitted.value, 6);
+  await assert.rejects(emitted.load(), { code: "ERR_MODULE_NOT_FOUND" });
+});

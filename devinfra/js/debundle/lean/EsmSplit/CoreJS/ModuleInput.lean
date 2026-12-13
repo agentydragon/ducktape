@@ -36,6 +36,47 @@ def resolve (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate dir.reverse
 
+def hexDigit (c : Char) : Option Nat := do
+  if c.isDigit then return c.toNat - '0'.toNat
+  let lower := c.toLower
+  guard ('a' ≤ lower && lower ≤ 'f')
+  return lower.toNat - 'a'.toNat + 10
+
+/-- Decode one segment once. Admit the worker alphabet and escaped space;
+never treat an encoded separator or a second escape as a path boundary. -/
+def resourceSegment : List Char → Option (List Char)
+  | [] => some []
+  | '%' :: hi :: lo :: rest => do
+    let c := Char.ofNat ((← hexDigit hi) * 16 + (← hexDigit lo))
+    guard (c == ' ' || c.isAlphanum || ['.', '_', '-', '~'].contains c)
+    return c :: (← resourceSegment rest)
+  | c :: rest => do
+    guard (c.isAlphanum || ['.', '_', '-', '~'].contains c)
+    return c :: (← resourceSegment rest)
+
+/-- Resource reserved by a relative literal import. Search and fragment distinguish
+module instances but share storage. This projection must never be used to rewrite
+or lower a request: those operations still require the stricter `resolve`. -/
+def dynamicResources (importer request : String) : Except String (List String) := do
+  let path := String.ofList (request.toList.takeWhile fun c => c != '?' && c != '#')
+  -- URL preprocessing can reveal a relative prefix or a different separator.
+  let cleaned := String.ofList (((path.toList.dropWhile (·.toNat ≤ 32)).filter fun c =>
+    !['\t', '\n', '\r'].contains c).map fun c => if c == '\\' then '/' else c)
+  unless cleaned.startsWith "./" || cleaned.startsWith "../" do return []
+  let unsupported := s!"unsupported dynamic import resource alias {repr request}"
+  if cleaned != path then throw unsupported
+  let parts ← (path.splitOn "/").mapM fun part => do
+    let some chars := resourceSegment part.toList | throw unsupported
+    if chars.isEmpty then throw unsupported
+    return String.ofList chars
+  let resolved := EsmSplit.normalizePathFrom importer ("/".intercalate parts)
+  if resolved.startsWith "../" then
+    -- At a URL root, parent traversal clamps. A longer path could also
+    -- re-enter the deployment through an unknown parent directory.
+    let [file] := (resolved.splitOn "/").dropWhile (· == "..") | throw unsupported
+    return [file]
+  return [resolved]
+
 /-- Conservative ASCII subset of bare module names. No URL scheme delimiter,
 relative path prefix, absolute path, or URL parser whitespace/control. A native
 browser with an empty import map cannot resolve such a name. -/

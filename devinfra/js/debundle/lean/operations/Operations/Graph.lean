@@ -288,16 +288,11 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
-/-- Resolvable relative string-literal `import()` targets in one source unit. Unresolvable requests
-are deferred to CoreJS, which stops modeling if the request is reached. Other requests stay under
-the deployment premise in the README's dynamic import section. -/
+/-- Reserve resources even for pinned requests that never execute at startup. -/
 private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
   let own ← if let .expr (.importCall (.literal l) _) := n then do
-      let request ← ESTreeName.stringLiteral l
-      if request.startsWith "./" || request.startsWith "../" then
-        pure (ModuleInput.resolve importer request).toOption.toList
-      else pure []
+      ModuleInput.dynamicResources importer (← ESTreeName.stringLiteral l)
     else pure []
   return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
 
@@ -535,8 +530,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
     unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
       throw s!"expected a local .mjs or .js dependency: {req.source}"
     deps := deps.push req.source
-  let targets ← summary.dynamicImports.mapM fun request =>
-    (ModuleInput.resolve name request).mapError fun why => s!"dynamic import {request}: {why}"
+  let targets ← summary.dynamicImports.flatMapM (ModuleInput.dynamicResources name)
   let uses := input.standInUses
   let uses : LocationUses :=
     { dependent := uses.dependent || summary.dependent
@@ -972,8 +966,6 @@ also supplies the targets taken by preceding moves it has not built yet. -/
 private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
     (existing : List String) (taken : String → Bool) (request : MoveOperation) :
     Except String ValidatedMove := do
-  validateModulePaths [request.target]
-  unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target

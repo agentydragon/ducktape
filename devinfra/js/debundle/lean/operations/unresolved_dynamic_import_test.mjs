@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -120,3 +120,84 @@ for (const [name, request, flags] of [
     assert.throws(() => readFileSync(path.join(out, "loaders/loader.mjs")), { code: "ENOENT" });
   });
 }
+
+const worker = { source: "entry.mjs", target: "worker.mjs", units: [0] };
+const lazy = (specifier) => `
+  const value = 6;
+  export function load() { return import(${JSON.stringify(specifier)}); }
+  export { value };
+`;
+
+function refused({ out, result }, reason) {
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(JSON.parse(result.stdout).reason, reason);
+  assert.equal(existsSync(out), false);
+}
+
+for (const request of ["./worker.mjs#v", "./worker.mjs?v", "./%77orker%2Emjs", "./lib/%2e./worker.mjs?x#y"]) {
+  test(`do not install a missing lazy resource: ${request}`, async () => {
+    const attempt = run("missing", lazy(request), [worker]);
+    await assert.rejects((await import(attempt.entry)).load(), { code: "ERR_MODULE_NOT_FOUND" });
+    refused(attempt, /worker\.mjs.*requested by import/);
+  });
+}
+
+for (const batch of [false, true]) {
+  test(`refuse a non-JavaScript worker (batch: ${batch})`, () => {
+    const move = { ...worker, target: "worker.json" };
+    refused(
+      run("json", "const value = 6; export { value };", [batch ? { op: "batch", moves: [move] } : move]),
+      /\.mjs/
+    );
+  });
+}
+
+test("a dependency reserves its lazy resources across a batch", () => {
+  const move = { ...worker, units: [1] };
+  const attempt = run(
+    "dependency",
+    'import "./provider.mjs"; export const answer = 42;',
+    [{ op: "batch", moves: [move] }],
+    {
+      provider: lazy("./worker.mjs?cache"),
+    }
+  );
+  refused(attempt, /worker\.mjs.*requested by import/);
+});
+
+test("a different worker preserves the missing resource after splitting", async () => {
+  const { entry, out, result } = run("neighbor", lazy("./worker.mjs%20?v"), [worker]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal((await import(path.join(out, worker.target))).value, 6);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(file);
+    assert.equal(api.value, 6);
+    await assert.rejects(api.load(), { code: "ERR_MODULE_NOT_FOUND" });
+  }
+});
+
+for (const request of ["./a%2fworker.mjs", "./%2577orker.mjs", "./%zz.mjs", "../unknown/worker.mjs", ".\\worker.mjs"]) {
+  test(`refuse ambiguous resource: ${request}`, () => {
+    refused(run("alias", lazy(request), [worker]), /unsupported dynamic import resource alias/);
+  });
+}
+
+test("query and fragment keep distinct module identities on a shared resource", async () => {
+  const source = `
+    const value = 6;
+    export { value };
+    export function load() { return import("./provider.mjs?one"); }
+    export function other() { return import("./provider.mjs#two"); }
+  `;
+  const provider = "export const token = {};";
+  const { entry, out, result } = run("distinct", source, [worker], { provider });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  // Deployment serves unchanged lazy resources alongside the emitted tree.
+  writeFileSync(path.join(out, "provider.mjs"), provider);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(file);
+    const first = await api.load();
+    assert.equal(first.token, (await api.load()).token);
+    assert.notEqual(first.token, (await api.other()).token);
+  }
+});
