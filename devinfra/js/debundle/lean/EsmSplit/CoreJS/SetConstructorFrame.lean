@@ -67,7 +67,7 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
     | cons input rest =>
       change constructPrimitiveSet input mid = _ at made
       obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
-        (f := fun entries => Val.obj <$> alloc { collectionObject .set with setData := some (entries.map SetKey.prim) }) made
+        (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
       rw [(inert_setEntries input).ok read] at allocates
       exact allocated _ allocates
 

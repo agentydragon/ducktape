@@ -149,7 +149,7 @@ def startGenerator (callee : Addr) (this : Val) (args : List Val) : M W Val := d
   let f ← getNonProxyObj callee
   match f.props.lookup (.str "prototype") with
   | some (.data (.obj proto) ..) =>
-    pure (.obj (← alloc { proto := some proto, props := [], generator := some ⟨callee, this, args⟩ }))
+    pure (.obj (← alloc { proto := some proto, props := [], kind := .generator ⟨callee, this, args⟩ }))
   | _ => unknown "a generator function's prototype is not a modeled object"
 
 /-- Whether `this` is a program generator object, which `%GeneratorPrototype%.next`, `return` and `throw`
@@ -231,7 +231,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
       unknown "unsupported typed array new target"
     let addr ← alloc {
       proto := some (integerViewProto kind), props := [],
-      integerView := some { backing, length, kind } }
+      kind := .integerView { backing, length, kind } }
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
@@ -287,7 +287,7 @@ def enterBlock (env : Env) (ss : List Stmt) : M W Env := do
 def arrayObject (vs : List Val) : Obj :=
   let items :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",

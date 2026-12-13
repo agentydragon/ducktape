@@ -46,28 +46,17 @@ def codeMatch : MatchEq Code
   | _, _ => none
 
 def objMatch : MatchEq Obj
-  | ⟨proto, props, code, array, view, rx, extensible, promise, setData, weak, mapData, mapValueCursor, revision, snapshot,
-      proxy, generator⟩,
-    ⟨proto', props', code', array', view', rx', extensible', promise', setData', weak', mapData', mapValueCursor',
-      revision', snapshot', proxy', generator'⟩ => do
+  | ⟨proto, props, code, kind, extensible, promise, revision, snapshot⟩,
+    ⟨proto', props', code', kind', extensible', promise', revision', snapshot'⟩ => do
     let ⟨p⟩ ← scalarEq proto proto'
     let ⟨ps⟩ ← scalarEq props props'
     let ⟨c⟩ ← optionEq codeMatch code code'
-    let ⟨a⟩ ← scalarEq array array'
-    let ⟨iv⟩ ← scalarEq view view'
-
-    let ⟨r⟩ ← scalarEq rx rx'
-    let ⟨ext⟩ ← scalarEq extensible extensible'
+    let ⟨k⟩ ← scalarEq kind kind'
+    let ⟨f⟩ ← scalarEq extensible extensible'
     let ⟨pr⟩ ← scalarEq promise promise'
-    let ⟨set⟩ ← scalarEq setData setData'
-    let ⟨ws⟩ ← scalarEq weak weak'
-    let ⟨map⟩ ← scalarEq mapData mapData'
-    let ⟨cursor⟩ ← scalarEq mapValueCursor mapValueCursor'
     let ⟨rev⟩ ← scalarEq revision revision'
     let ⟨keys⟩ ← scalarEq snapshot snapshot'
-    let ⟨exotic⟩ ← scalarEq proxy proxy'
-    let ⟨g⟩ ← scalarEq generator generator'
-    return ⟨p ▸ ps ▸ c ▸ a ▸ iv ▸ r ▸ ext ▸ pr ▸ set ▸ ws ▸ map ▸ cursor ▸ rev ▸ keys ▸ exotic ▸ g ▸ rfl⟩
+    return ⟨p ▸ ps ▸ c ▸ k ▸ f ▸ pr ▸ rev ▸ keys ▸ rfl⟩
 
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/

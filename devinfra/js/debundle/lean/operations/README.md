@@ -75,10 +75,25 @@ final Boolean agrees.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
-export. The option requires an atomic certified source log with no additional
+export. The option requires a certified source log with no additional
 host promises, error realm, browser import map assumption or deployment.
 It is unavailable for AST-only checks and authored placements. Without the
 option the default world stops at the unresolved `subscribe` binding.
+
+The default is an atomic log. To use `--keep-going`, pin the complete list of
+one-based accepted positions in the registration JSON, for example
+`"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
+runs **all** requests and compares the actual positions before startup. The
+accepted operations must be one move followed by one rename. The CLI reports
+the refusals and exits 2 on successful partial publication; an ID mismatch
+or propagated throw exits 1 with no certificate or output directory.
+
+The [replay test](ordered_second_site_test.mjs) adds `"second": "confirm"`.
+On a caught TDZ error, the host acknowledges the same callback after the
+snapshot. Propagating the error preserves the write and skips both the
+snapshot and confirmation. The proof covers one renamed private scalar in
+one source part, a synchronous Boolean writer and a fixed host protocol;
+it does not authorize arbitrary callback batches or host responses.
 
 ## Standalone ECMAScript deployment
 
@@ -586,8 +601,9 @@ exported to the units that read it. Modules are strict, so a function declared
 in a nested block stays block-scoped. The
 [control-flow move test](control_flow_move_test.mjs) covers each kind.
 
-A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
-as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
+CoreJS can execute a top-level block with direct `var` declarations whose
+targets are identifiers. This includes blocks used as branches of an `if`
+or the body of a `for` loop with a `var` header. Each module-scoped
 `var` such a statement declares, such as the loop counter of
 `for (var i = 0; …)`, is a cell of the module that holds the statement. A
 move keeps every writer of those cells with the statement, and other modules
@@ -596,7 +612,8 @@ together with its writers. If another unit also declares one of its `var`
 names, the module allows no moves. The [retained loop fixture](fixtures/retained_var_loop/) keeps a
 registration loop in the entry while its input string moves. Its consumer
 reads the loop's final counter and sees an entry-local writer advance it.
-The same fixture also moves the loop together with that writer. The
+The same fixture also moves the loop together with that writer. Both
+splits require certified startup and run the consumer in Node. The
 [opaque `var` fixture](fixtures/opaque_var_blocks/) does the same for `if`
 and `try`: it moves an `if` that declares `counter` with its writer, and
 keeps an `if` and a `try` that declare `scaled` and `parsed` while their
@@ -1365,8 +1382,10 @@ block and catch clause each write to a shadowing local of the same name.
 Here the CLI certifies startup. The original and emitted entries record
 `2` in the block, `5` in the catch, then `7` in both the finalizer and
 the callback. The [lexical block tests](lexical_block_test.mjs) also
-check the early read of an uninitialized local. Blocks that declare a
-module `var` or a block function still stop in these examples.
+check the early read of an uninitialized local. Nested `var` declarations
+and block functions still stop in these examples. In particular,
+`catch (x) { var x = 5; }` declares a module binding but writes to the
+catch parameter.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the new module would

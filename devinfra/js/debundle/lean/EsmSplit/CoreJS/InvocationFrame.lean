@@ -146,7 +146,8 @@ private theorem reachFrame_startGenerator {r R cells A} (away : Away r R A)
       exact Or.inl (Or.inl (Or.inr ⟨_, lookup_mem found, by simp [Property.nodes, Val.nodes]⟩)))
     refine (reachFrame_alloc _ ?_ outside).bind fun a fresh => reachFrame_pure r R cells A _ (safeVal_obj.2 fresh)
     intro node mem
-    simp only [Obj.nodes, Obj.internalNodes, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
+    simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
+      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
       Option.toList_some, Option.toList_none, List.mem_cons, List.not_mem_nil,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_cons, List.map_nil] at mem
     rcases mem with (protoNode | absurd) | absurd | calleeNode | thisNode | ⟨arg, argMem, argNode⟩
@@ -636,11 +637,11 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
       reachFrame_pure r R cells A _ trivial
   · refine (allocate _ ?_).bind ?_
     · intro node mem
-      simp [collectionObject, Obj.nodes, List.mem_flatMap,
-        show (CollectionKind.set == CollectionKind.map) = false by decide] at mem
-      rcases mem with rfl | ⟨_, ⟨p, _, rfl⟩, edge⟩
+      simp [collectionObject, Obj.nodes, List.mem_flatMap, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at mem
+      rcases mem with rfl | ⟨_, hmem, edge⟩
       · exact setRoot
-      · cases p <;> cases edge
+      · obtain ⟨p, _, rfl⟩ := hmem
+        cases p <;> cases edge
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -724,8 +725,7 @@ theorem reachFrame_constructMap {r R cells A} (away : Away r R A)
       reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
   · refine (allocate _ ?_).bind ?_
     · intro node member
-      simp [collectionObject, Obj.nodes, List.mem_flatMap,
-        show (CollectionKind.map == CollectionKind.set) = false by decide] at member
+      simp [collectionObject, Obj.nodes, List.mem_flatMap, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at member
       rcases member with rfl | ⟨key, value, mem, edge⟩
       · exact mapRoot
       · rcases edge with keyEdge | valueEdge
@@ -827,7 +827,7 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
     · intro addr h
       exact reachFrame_pure r R cells A (Val.obj addr) (safeVal_obj.2 h)
     · intro node h
-      simp [proxyObject, Obj.nodes, ProxySlots.nodes] at h
+      simp [proxyObject, Obj.nodes, ProxySlots.nodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at h
       rcases h with rfl | rfl
       · exact ht
       · exact hh
@@ -858,7 +858,8 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
       simp only [collectionObject, Obj.nodes, Obj.internalNodes, Option.toList_some, List.map_cons, List.map_nil,
         List.flatMap_nil, Option.toList_none, List.append_nil] at h
-      split at h <;> split at h <;> simp at h <;> subst node <;> exact collectionRoot _
+      rename_i k _ _ _ _ _ _
+      cases k <;> simp [Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at h <;> subst node <;> exact collectionRoot _
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _

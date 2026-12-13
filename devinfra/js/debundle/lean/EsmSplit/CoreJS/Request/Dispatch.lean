@@ -291,7 +291,7 @@ private theorem templateArray_nodes {A : HeapNode → Prop} (root : A (.obj arra
     (values : List Val) (raw : Option Val) (safe : ∀ v ∈ values, SafeVal A v)
     (rawSafe : ∀ v ∈ raw, SafeVal A v) : ∀ n ∈ (templateArrayObject values raw).nodes, A n := by
   intro node hn
-  simp only [templateArrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [templateArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -306,7 +306,7 @@ theorem sparseArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (
     (values : List Val) (safe : ∀ v ∈ values, SafeVal A v) :
     ∀ n ∈ (sparseArrayObject holes values).nodes, A n := by
   intro node hn
-  simp only [sparseArrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [sparseArrayObject, Obj.nodes, Obj.internalNodes, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     List.mem_filter, Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil,
     List.mem_nil_iff, or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -413,7 +413,7 @@ private theorem reachFrame_mapValues {r R cells A} (away : Away r R A)
     refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
       reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
     intro node member
-    simp [Obj.nodes] at member
+    simp [Obj.nodes, Obj.mapValueCursor] at member
     rcases member with rfl | rfl
     · exact root
     · exact safeVal_obj.1 safe
@@ -439,32 +439,41 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
         intro entries entriesSafe
         split
         · rename_i key value found
-          apply (reachFrame_modifyObj away address ha (fun o => {o with mapValueCursor := some {cursor with index := cursor.index + 1} }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+          apply (reachFrame_modifyObj away address ha (Obj.withMapValueCursor {cursor with index := cursor.index + 1}) ?_
+            (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => ⟨by simp, by simp, by simp, by simp⟩)).bind
           · intro _ _
             exact reachFrame_iteratorResult root objects value false
               (entriesSafe _ (List.mem_of_getElem? found)).2
           · intro o n member
-            simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some,
-              List.flatMap_cons, List.flatMap_nil, List.append_nil, hs, List.map_cons, List.map_nil] at member
-            rcases member with old | ((internal | payload) | proxy) | generator
-            · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inl (Or.inl internal))))
-            · simp only [List.mem_singleton] at payload
-              subst n
-              exact Or.inr sourceSafe
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inr proxy)))
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inr generator))
-        · apply (reachFrame_modifyObj away address ha (fun o => {o with mapValueCursor := some {cursor with source := none} }) ?_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+            unfold Obj.withMapValueCursor at member
+            split at member
+            · simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+                Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+                List.nil_append, List.map_cons, List.map_nil, List.mem_singleton, hs] at member
+              simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+              rcases member with old | promise | new
+              · exact Or.inl (Or.inl old)
+              · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
+              · subst n
+                exact Or.inr sourceSafe
+            · exact Or.inl member
+        · apply (reachFrame_modifyObj away address ha (Obj.withMapValueCursor {cursor with source := none}) ?_
+            (fun _ o => by simp [Obj.propertySnapshot]) (fun _ o => ⟨by simp, by simp, by simp, by simp⟩)).bind
           · intro _ _
             exact finished
           · intro o n member
-            simp only [Obj.nodes, Obj.internalNodes, Option.toList_some, List.flatMap_cons,
-              List.flatMap_nil, Option.toList_none, List.map_nil, List.append_nil, List.mem_append] at member
-            rcases member with old | (internal | proxy) | generator
-            · exact Or.inl (by simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inl (Or.inl internal))))
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inl (Or.inr proxy)))
-            · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inr generator))
+            unfold Obj.withMapValueCursor at member
+            split at member
+            · simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+                ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, List.mem_append,
+                Option.toList_some, Option.toList_none, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+                List.nil_append, List.map_nil] at member
+              simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+              rcases member with old | promise
+              · exact Or.inl (Or.inl old)
+              · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr promise)))))
+            · exact Or.inl member
       · exact finished
     · exact reachFrame_typeError _
 
