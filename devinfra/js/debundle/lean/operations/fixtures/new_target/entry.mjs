@@ -18,5 +18,5 @@ class Box {
 }
 class Crate extends Box {}
 const made = Made();
-console.log(made.kind, made instanceof Made, new Crate().made === Crate, new Box().made === Box);
-export { Box, Crate, Failure, Made, Timeout, made };
+const startup = [made.kind, made instanceof Made, new Crate().made === Crate, new Box().made === Box];
+export { Box, Crate, Failure, Made, Timeout, made, startup };
