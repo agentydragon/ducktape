@@ -3075,7 +3075,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_object_integrity",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Integrity.lean"],
     module_system = True,
-    deps = [":corejs_state"],
+    deps = [
+        ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_state",
+    ],
 )
 
 lean_library(

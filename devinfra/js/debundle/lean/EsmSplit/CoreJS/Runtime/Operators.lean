@@ -29,6 +29,9 @@ def intrinsicType? : String → Option TypeofTag
   | Object.definePropertiesHandle | Object.freezeHandle | Object.hasOwnHandle
   | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
   | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
+  | Object.isExtensibleHandle | Object.isFrozenHandle | Object.isSealedHandle
+  | Object.preventExtensionsHandle | Object.sealHandle
+  | IntrinsicName.reflectIsExtensible | IntrinsicName.reflectPreventExtensions
   | "Set.prototype.add" | "Set.prototype.has"
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
