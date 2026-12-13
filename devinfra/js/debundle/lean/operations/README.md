@@ -48,11 +48,15 @@ In the [example](display_move_test.mjs), `subscribe(update)` runs before
 with `true`. The writer sets `flag`, then reads the uninitialized `snapshot`.
 The host catches that specific ReferenceError, so the initializer copies
 the surviving write. A later call with `false` returns `true` and changes the
-live export to `false`. The [proof](Operations/CallbackStartup.lean) covers
-both calls. The startup certificate covers only the synchronous registration
-and initialization. Set `"propagate": true` to let the same error escape.
+live export to `false`. The CLI certifies synchronous registration and
+initialization. Set `"propagate": true` to let the same error escape.
 The reference run then reports a throw at registration, before the snapshot
 is initialized. The CLI issues no startup certificate and publishes no files.
+
+After normal startup, the [proof](Operations/CallbackStartup.lean) and test
+runner separately check finite deliveries through the retained handle.
+Each Boolean call returns the original snapshot and updates the live export.
+The runner compares every return and write, including writes later overwritten.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named

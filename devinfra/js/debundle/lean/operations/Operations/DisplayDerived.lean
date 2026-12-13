@@ -219,23 +219,25 @@ def Derived.Observations (e : Derived copy) (h : Delivery r w [.prim (.bool firs
       getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
       after.cellAt copy.delayed = some ⟨some (.bool first), true⟩
 
-theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
-    (d : Display) (spelling : d.render c.key = c.key.spelling) (n : Nat) : e.Observations h d n := by
-  obtain ⟨early, live, snapshot⟩ := e.retained h d
-  refine ⟨e.early h d n, ?_, ?_⟩
-  · simp only [readCell, M.bind_apply, getState, early]; rfl
-  intro second st s
-  have here : s.cellAt c.cell = some ⟨some (.bool first), true⟩ := live
-  have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
+/-- A post-startup delivery always resolves the retained handle. Its
+parameter allocation grows the current region, never the set of regions. -/
+structure Ready (copy : LateCopy r) (s : State w) (first current : Bool) : Prop where
+  live : s.cellAt c.cell = some ⟨some (.bool current), true⟩
+  snapshot : s.cellAt copy.delayed = some ⟨some (.bool first), true⟩
+  saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩
+  held : s.world.handed[0]? = some c.fn
+  obj : s.objAt c.fn = some c.object
+  label : s.display.render c.key = c.key.spelling
+  valid : s.region < s.cells.size
+
+theorem Derived.ready (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
+    (d : Display) (spelling : d.render c.key = c.key.spelling) (st : w.σ) :
+    Ready copy (withHostState (e.done h d) st) first first := by
+  let s := withHostState (e.done h d) st
+  obtain ⟨_, live, snapshot⟩ := e.retained h d
   have size : s.cells.size = c.ready.cells.size := by
     simp [s, done, thrown, store, frame, State.assign, withHostState, Registration.entered,
       Registration.atHost, linkState, Array.set!_eq_setIfInBounds]
-  have valid : s.region < s.cells.size := by rw [size]; exact e.root
-  have region := Array.getElem?_eq_getElem valid
-  let after := store s s.cells[s.region] c.cell second
-  have called : callFn (n + 5) (.obj c.fn) .undef [.bool second] s = .ok (.bool first) after :=
-    e.call (s := s) c.present region here snapshot second n
-  obtain ⟨written, kept⟩ := survives region here second
   have saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := by
     have different : c.fnCell ≠ c.cell := by
       intro eq
@@ -250,17 +252,134 @@ theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first
     change ((e.thrown h d).assign copy.delayed (.bool first)).cellAt c.fnCell = _
     rw [State.cellAt_assign_other _ _ _ _ separate]
     exact (survives (s := r.entered w d h.calling) e.active c.live first).2 _ _ different c.saved
-  refine ⟨resolve, ?_, ?_, after, ?_, ?_, ?_, kept _ _ copy.separate snapshot⟩
-  · simp only [readCell, M.bind_apply, getState, saved]; rfl
-  · simp only [readCell, M.bind_apply, getState, here]; rfl
-  · change ((fromW (.handle 0) >>= fun fn => callFn (n + 5) fn .undef [.bool second] >>= fun v =>
+  have valid : s.region < s.cells.size := by rw [size]; exact e.root
+  exact ⟨live, snapshot, saved, rfl, c.present, spelling, valid⟩
+
+theorem Derived.step (e : Derived copy) (ready : Ready copy s first old) (bit : Bool) (n : Nat) :
+    ∃ after, request (n + 5) bit s = .ok (.value (.prim (.bool first))) after ∧
+      Ready copy after first bit ∧
+      readCell c.cell after = .ok (.bool bit) after ∧
+      getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after := by
+  have region := Array.getElem?_eq_getElem ready.valid
+  have valid := ready.valid
+  let after := store s s.cells[s.region] c.cell bit
+  have called : callFn (n + 5) (.obj c.fn) .undef [.bool bit] s = .ok (.bool first) after :=
+    e.call ready.obj region ready.live ready.snapshot bit n
+  obtain ⟨written, kept⟩ := survives region ready.live bit
+  have distinct : c.fnCell ≠ c.cell := by
+    intro eq
+    have same := c.saved
+    rw [eq, c.live] at same
+    cases same
+  have valid : after.region < after.cells.size := by
+    simpa [after, store, frame, State.assign, Array.set!_eq_setIfInBounds] using ready.valid
+  have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := by simp [fromW, ready.held]
+  have next : Ready copy after first bit :=
+    ⟨written, kept _ _ copy.separate ready.snapshot, kept _ _ distinct ready.saved,
+      ready.held, ready.obj, ready.label, valid⟩
+  refine ⟨after, ?_, next, ?_, ?_⟩
+  · change ((fromW (.handle 0) >>= fun fn => callFn (n + 5) fn .undef [.bool bit] >>= fun v =>
       toW v >>= fun out => pure (Told.value out)) s) = _
     simp only [M.bind_apply, resolve, called]
     rfl
-  · simp only [after, readCell, M.bind_apply, getState, written]; rfl
-  · have obj : after.objAt c.fn = some c.object := c.present
-    have label : after.display.render c.key = c.key.spelling := spelling
-    rw [readName obj c.plain c.field, label]
+  · simp only [readCell, M.bind_apply, getState, next.live]; rfl
+  · rw [readName next.obj c.plain c.field, next.label]
+
+/-- Use the real host request at each step. A throw stops the bind and
+carries its store out of the sequence. -/
+def deliver (fuel : Nat) : List Bool → M w (List Told)
+  | [] => pure []
+  | bit :: rest => do
+    let reply ← request fuel bit
+    let replies ← deliver fuel rest
+    pure (reply :: replies)
+
+/-- A failing request after any successful prefix receives the exact
+prefix store. No suffix can roll it back or replace the thrown state. -/
+theorem deliver_stops {fuel : Nat} {prior : List Bool} {replies : List Told}
+    {before final : State w} {reason : Val} {bit : Bool}
+    (completed : deliver fuel prior s = .ok replies before)
+    (raised : request fuel bit before = .throw reason final) (later : List Bool) :
+    deliver fuel (prior ++ bit :: later) s = .throw reason final := by
+  induction prior generalizing s replies with
+  | nil =>
+    change Res.ok [] s = _ at completed
+    cases completed
+    simp only [List.nil_append, deliver, M.bind_apply, raised]
+  | cons x xs ih =>
+    cases call : request fuel x s <;> simp only [deliver, M.bind_apply, call] at completed
+    case ok reply next =>
+      cases rest : deliver fuel xs next <;> rw [rest] at completed
+      case ok values t =>
+        change Res.ok (reply :: values) t = _ at completed
+        cases completed
+        simp only [List.cons_append, deliver, M.bind_apply, call, ih rest]
+      all_goals contradiction
+    all_goals contradiction
+
+/-- The state on each edge is the starting state of the next call. -/
+def Steps (copy : LateCopy r) (first : Bool) (n : Nat) :
+    List Bool → State w → State w → Prop
+  | [], s, final => final = s
+  | bit :: rest, s, final => ∃ after,
+    request (n + 5) bit s = .ok (.value (.prim (.bool first))) after ∧
+    Ready copy after first bit ∧
+    readCell c.cell after = .ok (.bool bit) after ∧
+    getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+    Steps copy first n rest after final
+
+/-- Measure each returned snapshot and the live export after the call.
+Comparing only the final state would miss overwritten arguments. -/
+def record (fuel : Nat) (cell : Addr) : List Bool → M w (List (Bool × Bool))
+  | [] => pure []
+  | bit :: rest => do
+    let .value (.prim (.bool result)) ← request fuel bit
+      | unknown "expected a Boolean callback result"
+    let .bool current ← readCell cell | unknown "expected a Boolean export"
+    let more ← record fuel cell rest
+    pure ((result, current) :: more)
+
+theorem Steps.recorded {n : Nat} {bits : List Bool} {final : State w}
+    (steps : Steps copy first n bits s final) :
+    record (n + 5) c.cell bits s = .ok (bits.map fun bit => (first, bit)) final := by
+  induction bits generalizing s with
+  | nil =>
+    change final = s at steps
+    cases steps
+    rfl
+  | cons bit rest ih =>
+    obtain ⟨after, call, _, written, _, tail⟩ := steps
+    rw [record]
+    simp only [M.bind_apply, call, written, ih tail]
+    rfl
+
+theorem Derived.sequence (e : Derived copy) (ready : Ready copy s first old)
+    (bits : List Bool) (n : Nat) :
+    ∃ final, deliver (n + 5) bits s =
+        .ok (bits.map fun _ => Told.value (.prim (.bool first))) final ∧
+      Steps copy first n bits s final ∧
+      Ready copy final first (bits.foldl (fun _ bit => bit) old) := by
+  induction bits generalizing s old with
+  | nil => exact ⟨s, rfl, rfl, ready⟩
+  | cons bit rest ih =>
+    obtain ⟨after, call, next, written, label⟩ := e.step ready bit n
+    obtain ⟨final, run, steps, last⟩ := ih next
+    refine ⟨final, ?_, ⟨after, call, next, written, label, steps⟩, last⟩
+    simp only [deliver, M.bind_apply, call, run]
+    rfl
+
+theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
+    (d : Display) (spelling : d.render c.key = c.key.spelling) (n : Nat) : e.Observations h d n := by
+  refine ⟨e.early h d n, ?_, ?_⟩
+  · simp only [readCell, M.bind_apply, getState, (e.retained h d).1]; rfl
+  intro second st s
+  have ready : Ready copy s first first := e.ready h d spelling st
+  obtain ⟨_, _, steps, _⟩ := e.sequence ready [second] n
+  obtain ⟨after, call, next, written, label, _⟩ := steps
+  refine ⟨?_, ?_, ?_, after, call, written, label, next.snapshot⟩
+  · simp [fromW, ready.held]
+  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
 
 /-- A checked operation log, with both export names and the registration
 site derived from the linked syntax. No result or argument value is baked

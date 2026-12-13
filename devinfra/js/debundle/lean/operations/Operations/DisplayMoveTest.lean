@@ -125,14 +125,14 @@ private def derived (binding printed : String) (source : String) : Except String
 
 /-- Read the retained handle and both captured cells from the evaluator's
 actual result. Only the caught run can deliver again after initialization. -/
-private def audit (source settings : String) : Except String Lean.Json := do
+private def audit (source settings : String) (originalBits emittedBits : List Bool) : Except String Lean.Json := do
   let cfg ← CallbackStartup.parse (← Lean.Json.parse settings)
   let spec := cfg.spec
   let state ← plan source "flag" [0, 1, 2, 3, 4, 5] "changed"
   let v ← CallbackStartup.validate state spec
   let e := v.evidence
   let w := CallbackStartup.world spec cfg.propagate
-  let run (d : CoreJS.Display) (p : CoreJS.Program) : Except String Lean.Json := do
+  let run (d : CoreJS.Display) (p : CoreJS.Program) (bits : List Bool) : Except String Lean.Json := do
     let s ← match CoreJS.runProgram w d referenceFuel p with
       | .ok () s =>
         unless !cfg.propagate && (show CallbackStartup.Phase from s.world.state) == CallbackStartup.Phase.completed do
@@ -153,20 +153,43 @@ private def audit (source settings : String) : Except String Lean.Json := do
       let some ⟨none, _⟩ := s.cellAt e.snapshot.delayed | throw "initialized after throw"
     else
       let some ⟨some (.bool snapshot), _⟩ := s.cellAt e.snapshot.delayed | throw "no snapshot"
-      let .ok (.value (.prim (.bool result))) after := DisplayMove.request referenceFuel (!spec.first) s
+      -- Each invocation allocates one parameter in the active region. Read
+      -- those arguments independently of return values and live writes.
+      let some initial := s.cells[s.region]? | throw "missing startup region"
+      let observe (t : CoreJS.State w) : Except String (List Lean.Json) := do
+        let some ⟨some (.obj saved), _⟩ := t.cellAt addr | throw "lost callback"
+        unless saved == fn && t.world.handed == #[fn] do throw "callback identity changed"
+        let .ok (.str label) _ := CoreJS.getProp (CoreJS.callFn referenceFuel) (.obj fn) (.str "name") t
+          | throw "missing callback name"
+        unless label == .text e.checked.key.spelling do throw "callback name changed"
+        let some ⟨some (.bool kept), _⟩ := t.cellAt e.snapshot.delayed | throw "lost snapshot"
+        unless kept == snapshot && t.region == s.region do throw "snapshot or region changed"
+        let some row := t.cells[t.region]? | throw "missing delivery region"
+        (row.extract initial.size row.size).toList.mapM fun cell => do
+          match cell.value with
+          | some (.bool bit) => return .bool bit
+          | some (.str text) =>
+            let some value := text.toString? | throw "non-scalar string argument"
+            return .str value
+          | _ => throw "unexpected callback parameter"
+      let .ok trace after := DisplayMove.record referenceFuel e.checked.cell bits s
         | throw "late delivery failed"
-      let some ⟨some (.bool second), _⟩ := after.cellAt e.checked.cell | throw "missing second write"
-      unless result == snapshot do throw "snapshot changed"
-      fields := [("result", Lean.Json.bool result), ("second", .bool second)] ++ fields
+      let some ⟨some (.bool last), _⟩ := after.cellAt e.checked.cell | throw "missing final write"
+      let prior ← observe after
+      unless prior == bits.map Lean.Json.bool && trace.map Prod.snd == bits do throw "wrong delivery or write"
+      unless trace.all (·.1 == snapshot) && snapshot == first && first == spec.first do throw "snapshot changed"
+      fields := [("trace", Lean.toJson trace), ("last", .bool last)] ++ fields
     return Lean.Json.mkObj fields
-  let original ← run [] state.installed
-  let emitted ← run [(e.checked.scalar, e.checked.printed)] state.layout.installed
+  let original ← run [] state.installed originalBits
+  let emitted ← run [(e.checked.scalar, e.checked.printed)] state.layout.installed emittedBits
   unless original == emitted do throw "different reentry observations"
   return emitted
 
 public def main (args : List String) : IO Unit := do
-  if let [input, settings, "audit"] := args then
-    let observations ← IO.ofExcept (audit (← IO.FS.readFile input) (← IO.FS.readFile settings))
+  if let [input, settings, "audit", sourceArgs, emittedArgs] := args then
+    let bits (text : String) := (Lean.Json.parse text).bind (Lean.fromJson? (α := List Bool))
+    let observations ← IO.ofExcept (audit (← IO.FS.readFile input) (← IO.FS.readFile settings)
+      (← IO.ofExcept (bits sourceArgs)) (← IO.ofExcept (bits emittedArgs)))
     IO.println observations.compress
     return
   let (input, dir, validate) ← match args with

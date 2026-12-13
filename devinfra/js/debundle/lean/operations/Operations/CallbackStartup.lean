@@ -257,6 +257,103 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
   exact ⟨v.binding, v.argument, e.site.target, early.trans message, live, run, held, saved, before,
     after, call, written, snap⟩
 
+/-- Continue from the exact startup result. A propagated TDZ error
+leaves no opportunity to invoke the retained closure again. -/
+def following {w : World} (startup : Res w Unit) (fuel : Nat) (bits : List Bool) : Res w (List Told) :=
+  match startup with
+  | .ok () s => deliver fuel bits s
+  | .throw reason s => .throw reason s
+  | .unknown reason s => .unknown reason s
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
+/-- Empty continuation keeps the first write. Each subsequent call
+replaces it; the returned snapshot is unchanged. -/
+def Validated.Run (v : Validated state spec) (p : Program) (d : Display) (n : Nat)
+    (bits : List Bool) : Prop :=
+  let e := v.evidence
+  let s := e.derived.done v.delivery d
+  let startup := runProgram (world spec) d (n + 7 + 2) p
+  startup = .ok () s ∧ Ready e.snapshot s spec.first spec.first ∧
+  ∃ final, following startup (n + 5) bits =
+      .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
+    Steps e.snapshot spec.first n bits s final ∧
+    Ready e.snapshot final spec.first (bits.foldl (fun _ bit => bit) spec.first)
+
+theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Bool) :
+    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
+    d.render v.evidence.checked.scalar ≠ Display.render [] v.evidence.checked.scalar ∧
+    v.Run state.installed [] n bits ∧ v.Run state.layout.installed d n bits := by
+  intro d
+  let e := v.evidence
+  have ne : v.evidence.checked.key ≠ v.evidence.checked.scalar :=
+    fun eq => v.evidence.checked.distinct (congrArg DisplayKey.spelling eq)
+  have stable : d.render v.evidence.checked.key = v.evidence.checked.key.spelling := by
+    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
+  have run (p : Program) (display : Display)
+      (same : display.render e.checked.key = e.checked.key.spelling)
+      (start : runProgram (world spec) display (n + 7 + 2) p =
+        .ok () (e.derived.done v.delivery display)) : v.Run p display n bits := by
+    have ready : Ready e.snapshot (e.derived.done v.delivery display) spec.first spec.first :=
+      e.derived.ready v.delivery display same Phase.completed
+    refine ⟨start, ready, ?_⟩
+    rw [start]
+    exact e.derived.sequence ready bits n
+  obtain ⟨source, output, _⟩ := v.completed n
+  refine ⟨?_, run _ [] rfl source, run _ d stable output⟩
+  simpa [Display.render, d] using v.evidence.checked.changed
+
+/-- Equal measured traces force equal argument lists, even when their
+last writes and all of their return values agree. -/
+theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)
+    {a b : State (world spec)} {observed : List (Bool × Bool)}
+    (source : record (n + 5) v.evidence.checked.cell left
+      (v.evidence.derived.done v.delivery []) = .ok observed a)
+    (output : record (n + 5) v.evidence.checked.cell right
+      (v.evidence.derived.done v.delivery [(v.evidence.checked.scalar, v.evidence.checked.printed)]) =
+        .ok observed b) : left = right := by
+  obtain ⟨_, _, _, _, ls, _⟩ := (v.sequence n left).2.1
+  obtain ⟨_, _, _, _, rs, _⟩ := (v.sequence n right).2.2
+  have l := (ls.recorded.symm.trans source)
+  have r := (rs.recorded.symm.trans output)
+  have eq := (Res.ok.inj l).1.trans (Res.ok.inj r).1.symm
+  simpa [List.map_map, Function.comp_def] using congrArg (List.map Prod.snd) eq
+
+theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
+    (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
+    (run : v.Run p d n (prior ++ [bit])) :
+    ∃ replies final, following (runProgram (world spec) d (n + 7 + 2) p) (n + 5) (prior ++ [bit]) =
+        .ok replies final ∧
+      readCell v.evidence.checked.cell final = .ok (.bool bit) final := by
+  obtain ⟨_, _, final, result, _, ready⟩ := run
+  refine ⟨_, final, result, ?_⟩
+  have live := ready.live
+  simp only [List.foldl_append, List.foldl_cons, List.foldl_nil] at live
+  simp only [readCell, M.bind_apply, getState, live]
+  rfl
+
+/-- The exact exceptional store still contains every earlier binding
+except the one deliberately overwritten. No later write can run. -/
+theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) :
+    let e := v.evidence
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    let stopped := fun display => RetainedCallback.withHostState
+      (e.derived.thrown v.propagating display) Phase.propagated
+    let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
+    following (runProgram (world spec true) [] (n + 7 + 2) state.installed) (n + 5) bits =
+      .throw err (stopped []) ∧
+    following (runProgram (world spec true) d (n + 7 + 2) state.layout.installed) (n + 5) bits =
+      .throw err (stopped d) ∧
+    ∀ display, (stopped display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
+      ∀ a b, a ≠ e.checked.cell → e.checked.ready.cellAt a = some b →
+        (stopped display).cellAt a = some b := by
+  intro e d stopped err
+  obtain ⟨source, output, kept⟩ := v.uncaught n
+  refine ⟨by rw [source]; rfl, by rw [output]; rfl, ?_⟩
+  intro display
+  exact ⟨(kept display).1, (survives (s := e.site.entered (world spec true) display Phase.calling)
+    e.derived.active e.checked.live spec.first).2⟩
+
 end EsmSplit.Approaches.Operations.CallbackStartup
 
 end
