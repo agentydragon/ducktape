@@ -150,7 +150,7 @@ private structure Report where
   allOutcomesFailure : Option AllOutcomesFailure := none
 
 /-- Classify each level's moved units against the reference run; `ids` gives a move's linked unit ids. -/
-private def guaranteeReport {ps original} (run : ReferenceRun ps original) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
+private def guaranteeReport {ps original display} (run : ReferenceRun ps original display) (strength : Strength) (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat)
     (levels : List (Nat × Level)) (world : String) : Report :=
   { strength, proved := levels.map fun (operation, strength, moves) =>
       { operation, strength, coverage := run.coverage (moves.flatMap ids) }
@@ -218,26 +218,26 @@ private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
   else if sink.deployment.json?.isSome then "deployment" else "reference"
 
-private def ReportSink.recordStartup {ps before after} (sink : ReportSink)
-    (_ : sink.placementOnly = false → MatchedStartup ps before after) : IO Unit := do
+private def ReportSink.recordStartup {ps before after display} (sink : ReportSink)
+    (_ : sink.placementOnly = false → MatchedStartup ps before after display) : IO Unit := do
   unless sink.placementOnly do
     sink.startup.set (some (Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"),
       ("candidateCertifiedNormal", .bool true)]))
 
-private def ReportSink.check {ps before after} (sink : ReportSink) (strength : Strength)
+private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display) (strength : Strength)
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
-    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
   let original ← IO.ofExcept link
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
     | none => sink.deployment.world
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base
+  let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
@@ -249,14 +249,14 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
 
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
-  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed
+  matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
   registered : ∀ config, sink.callback = some config → Nonempty (RegistrationConfig.Checked state config)
 
 private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
 
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (PLift (GraphReport sink state)) := do
-  let check registration := sink.check state.layout.strength state.layout.holds
+  let check registration := sink.check state.startupDisplay state.layout.strength state.layout.holds
     (state.originalLink.map (·.link)) state.locate state.unitIds levels state.layout.allOutcomesFailure registration
   match h : sink.callback with
   | none =>
@@ -459,7 +459,7 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         obtain ⟨v⟩ := report.registered config selectedConfig
         exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
     sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
-      fun certified => by
+      (display := state.startupDisplay) fun certified => by
         obtain ⟨_, verified, _⟩ := published
         exact verified.startup certified _ verified.installed
   return layout.program

@@ -99,17 +99,31 @@ theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength
   have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
   cases hc.unique hu
 
+/-- Use the same declaration keys as the source lowering, including its
+least-ordinal rule for repeated declarations. Imported aliases have no
+declaration key of their own. Only final, accepted renames are printed. -/
+def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (base : Nat) : Display :=
+  if renames.isEmpty then [] else
+    let keys := LinkedInput.declaringUnits nodes base none
+    renames.filterMap fun (name, _) =>
+      keys[name]?.map fun unit => (⟨unit, name⟩, renames.display name)
+
+/-- A graph part keeps the original declaration IDs across moves. -/
+def GraphState.startupDisplay (state : GraphState) : Display :=
+  state.parts.toList.flatMap fun part =>
+    part.renames.startupDisplay part.file.nodes part.base.toNat
+
 /-- A normal run of the original and its transfer to the certified candidate,
 in the same admitted world, at the same bound and with the same final state. -/
 @[expose]
-def MatchedStartup (ps : List HostPromise) (before after : Program) : Prop :=
-  ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w [] n s
+def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
+  ∃ w n s, HostPromise.Worlds ps w ∧ StartupMatch before after w display n s
 
 /-- Use the witness from the reference run; no second execution is needed. -/
-theorem StartupCompletes.transfer {ps before after} {strength : Strength}
-    (completed : StartupCompletes ps before)
+theorem StartupCompletes.transfer {ps before after display} {strength : Strength}
+    (completed : StartupCompletes ps before display)
     (holds : strength.Holds (HostPromise.Worlds ps) before after)
-    (exactRun : strength = .allOutcomes) : MatchedStartup ps before after := by
+    (exactRun : strength = .allOutcomes) : MatchedStartup ps before after display := by
   obtain ⟨w, n, final, admitted, normal⟩ := completed
   rw [exactRun] at holds
   exact ⟨w, n, final, admitted, certifiedStartup holds admitted normal⟩
@@ -133,14 +147,14 @@ structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
   installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed
   startup : placementOnly = false → ∀ candidate,
     (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate →
-      MatchedStartup state.promises state.installed candidate
+      MatchedStartup state.promises state.installed candidate state.startupDisplay
 
 /-- Transfer the witness through the installation equality, including for
 exact exchanges that don't preserve executable order. -/
 theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
     (read : actual = .ok state.checked.program)
     (installed : (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed)
-    (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed) :
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay) :
     state.Readback placementOnly actual := by
   refine ⟨read, installed, ?_⟩
   intro certified candidate output
