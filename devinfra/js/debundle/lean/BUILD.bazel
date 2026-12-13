@@ -722,6 +722,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.WritableGlobal"],
     required_theorems = [
         "CoreJS.WritableGlobal.initial",
+        "CoreJS.WritableGlobal.initialIdentity",
         "CoreJS.WritableGlobal.objectReference",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.privateRecord",
