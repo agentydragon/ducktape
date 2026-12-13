@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build } from "esbuild";
 import { parseModule } from "../../../native_js/parse_module.mjs";
 import { entryGraph, isolatedHost } from "../entry_graph.mjs";
+import { bindingReferences, checkImports } from "./import_readback.mjs";
 import { replay } from "./replay.mjs";
 
 const require = createRequire(import.meta.url);
@@ -36,15 +38,51 @@ function checkPlacement(source, inputs, { out, entry, verdict, input, graph }) {
   }
   assert.deepEqual(verdict.modules.toSorted(), [...expected.keys()].sort());
   assert.deepEqual([...graph.sources.keys()].sort(), [...expected.keys()].sort());
+  const moves = JSON.parse(readFileSync(new URL("./semver.json", import.meta.url)));
+  const owners = body.map(() => "entry.mjs");
+  const orders = new Map();
+  for (const { source, target, units, importOrder = [] } of moves) {
+    for (const i of units) {
+      assert.equal(owners[i], source);
+      owners[i] = target;
+    }
+    // A second move splits Range back out of Comparator. The source
+    // retains its provider priorities and gains a new edge to the target.
+    if (source !== "entry.mjs") orders.get(source).push(target);
+    orders.set(target, importOrder);
+  }
+  const edges = bindingReferences(body)
+    .map(({ use, definition, name }) => ({ from: owners[use], to: owners[definition], name }))
+    .filter((e) => e.from !== e.to);
+  // Keep all entry requests, even after the last named use moves out.
+  orders.set(
+    "entry.mjs",
+    moves.map((m) => m.target)
+  );
+  const verify = (file, program) => {
+    const order = orders.get(file);
+    const retained =
+      file === "entry.mjs" ? order : order.filter((to) => edges.some((e) => e.from === file && e.to === to));
+    checkImports(program, file, retained, edges);
+  };
   for (const [file, original] of expected) {
+    assert.deepEqual(
+      body.filter((_, i) => owners[i] === file),
+      original,
+      file
+    );
+
     const output = path.join(out, file);
-    const { body, sourceText } = parseModule(output);
+    const program = parseModule(output);
+    const { sourceText } = program;
     assert.equal(sourceText, graph.sources.get(file), file);
-    const executable = body.filter(
+    verify(file, program);
+    const executable = program.body.filter(
       (stmt) => stmt.type !== "ImportDeclaration" && !(stmt.type === "ExportNamedDeclaration" && !stmt.declaration)
     );
     assert.deepEqual(statements(sourceText, executable), statements(source, original), file);
   }
+  return verify;
 }
 
 export async function replaySemver(output) {
@@ -83,7 +121,7 @@ export async function replaySemver(output) {
   if (result.verdict.status === "accepted") {
     assert.equal(result.verdict.guarantees.length, 48);
     assert.equal(result.verdict.reference.units, 50);
-    checkPlacement(bundle.outputFiles[0].text, Object.keys(bundle.metafile.inputs), result);
+    const checkImports = checkPlacement(bundle.outputFiles[0].text, Object.keys(bundle.metafile.inputs), result);
     const load = (name) => result.graph.modules.get(name).namespace;
     const { default: api } = load("entry.mjs");
     const { require_index } = load("index.mjs");
@@ -99,6 +137,7 @@ export async function replaySemver(output) {
     assert.equal(api.re, re);
     assert.equal(api.src, src);
     assert.equal(api.tokens, t);
+    return { ...result, checkImports };
   }
   return result;
 }
