@@ -133,6 +133,7 @@ py_library(
     deps = [
         "//gmail_api:filters",
         "//gmail_api:messages",
+        "//gmail_api:model",
         "@pypi//pydantic",
     ],
 )
