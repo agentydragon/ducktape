@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { certify, certifyWindow } from "./exchange_checks.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -92,14 +93,32 @@ export { state }
     JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
   );
   const out = path.join(tmp, "native-printer-asi-out");
-  const result = split(input, out, "entry.mjs", ["--placement-only"]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "separate.mjs"]);
+  const verdict = certify(entry, path.join(input, "operations.json"), out);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "separate.mjs"]);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
   const original = await import(pathToFileURL(entry));
   const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")));
   assert.equal(original.state, 3);
   assert.equal(emitted.state, original.state);
+});
+
+test("a snapshot cannot move before the conditional assignment it reads", async () => {
+  const input = path.join(tmp, "conditional-snapshot");
+  mkdirSync(input);
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(entry, "let value = 0; if (true) value = 1; export const snapshot = value;");
+  writeFileSync(
+    path.join(input, "operations.json"),
+    JSON.stringify([{ source: "entry.mjs", target: "snapshot.mjs", units: [2] }])
+  );
+  assert.equal((await import(pathToFileURL(entry))).snapshot, 1);
+  const out = path.join(tmp, "conditional-snapshot-out");
+  const result = split(input, out, "entry.mjs");
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const refusal = JSON.parse(result.stdout);
+  assert.match(refusal.reason, /cannot exchange units|move changes executable source order/);
+  assert.equal(refusal.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("a cyclic observer sees the exported var before it receives the hoisted function", async () => {
@@ -164,9 +183,8 @@ test("split a provider, an importer and its worker while the original consumer o
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
   const out = path.join(tmp, "emitted");
-  const result = split(input, out, "consumer.mjs", ["--placement-only"]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), [
+  const verdict = certifyWindow(path.join(input, "consumer.mjs"), path.join(input, "operations.json"), out);
+  assert.deepEqual(verdict.modules.sort(), [
     "before.mjs",
     "consumer.mjs",
     "lib/api.mjs",
@@ -194,6 +212,11 @@ test("split a provider, an importer and its worker while the original consumer o
   assert.deepEqual(Object.keys(api), ["advance", "current"]);
   const provider = await import(pathToFileURL(path.join(out, "lib/provider.mjs")));
   assert.deepEqual(Object.keys(provider), ["advance", "current"]);
+  const consumer = await import(pathToFileURL(path.join(out, "consumer.mjs")));
+  assert.equal(consumer.current, 6);
+  api.advance();
+  assert.equal(consumer.current, 9);
+  assert.equal(provider.current, consumer.current);
 });
 
 test("split a relative .js provider under an ESM package scope", async () => {
@@ -275,14 +298,19 @@ for (const [name, change, refusal] of [
   });
 }
 
-test("a standalone input keeps the logical entry name from its operation", () => {
+test("a single file keeps the relative logical entry name from its operation", async () => {
   const input = copyInput("singleton");
   const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
   writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
   const out = path.join(tmp, "emitted-singleton");
-  const result = split(input, out, "lib/provider.mjs", ["--placement-only"]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
+  const verdict = certifyWindow(path.join(input, "lib/provider.mjs"), path.join(input, "operations.json"), out);
+  assert.deepEqual(verdict.modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
+  for (const tree of [input, out]) {
+    const provider = await import(pathToFileURL(path.join(tree, "lib/provider.mjs")));
+    assert.equal(provider.current, 0);
+    provider.advance();
+    assert.equal(provider.current, 3);
+  }
 });
 
 for (const [name, request, refusal] of [
