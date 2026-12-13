@@ -53,17 +53,16 @@ function split(deployment, flags = [], sourceText = entry) {
   const out = path.join(root, "out");
   writeFileSync(source, sourceText);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
-  writeFileSync(config, JSON.stringify(deployment));
-  const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
+  if (deployment) writeFileSync(config, JSON.stringify(deployment));
+  const profile = deployment ? ["--deployment", config] : [];
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...profile, source, ops, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
   return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
 }
 
-// The Window deployment supplies stable console and log identities. Its
-// primitive logger records arguments and returns undefined synchronously.
-test("Window logging preserves argument order and result", () => {
+test("Window startup models primitive logging; a preloaded replacement can throw in both entries", () => {
   const program = `const marker = 7;
     let index = 0;
     export const result = console.log(marker, ++index, ++index) === undefined;`;
@@ -76,9 +75,30 @@ test("Window logging preserves argument order and result", () => {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.hostPromises, undefined);
+  assert.equal(verdict.certificateStartup.modeledConsoleLog, "primitive-output-then-undefined");
   const original = observeModule(source);
   assert.deepEqual(original, { output: "7 1 2\n", exports: { result: true } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+
+  const preload = path.join(path.dirname(source), "replace-log.mjs");
+  writeFileSync(preload, "console.log = () => { throw new RangeError(); };");
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file, preload), { output: "", error: "RangeError" });
+  }
+});
+
+test("Window identities alone do not supply the primitive logger", () => {
+  const { status, verdict, out } = split(
+    undefined,
+    ["--host-promise", "window-startup"],
+    "const marker = 7; console.log(marker);"
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.reference.world, "reference");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /console\.log/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("a throwing replacement cannot inherit Window logging behavior", () => {
