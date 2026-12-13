@@ -164,8 +164,14 @@ func TestNameOnlySandboxDoesNotRecoverItsExistingClaim(t *testing.T) {
 	if ref := getSandbox(t, r).Spec.Identity; ref == nil || ref.UID != "" {
 		t.Fatalf("controller recovered a name-only binding: %+v", ref)
 	}
+	if getPod(t, c) != nil || runningReason(t, r) != "Stopped" {
+		t.Fatalf("stopped Sandbox: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
+	}
+	// Model a start already requested by an old writer while the original claim still exists.
+	recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Running = true })
+	reconcileOnce(t, r)
 	if getPod(t, c) != nil || runningReason(t, r) != "IdentityMissing" {
-		t.Fatalf("name-only Sandbox started or reported the wrong gate: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
+		t.Fatalf("name-only Sandbox: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
 	}
 	// Claim sync considers only exact stored pins and releases the unresolvable old claim.
 	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
@@ -173,11 +179,6 @@ func TestNameOnlySandboxDoesNotRecoverItsExistingClaim(t *testing.T) {
 	}
 	if got := claims.Claims(); len(got) != 0 {
 		t.Fatalf("name-only Sandbox kept claims: %v", got)
-	}
-	setRunning(t, r, true)
-	reconcileOnce(t, r)
-	if getPod(t, c) != nil || runningReason(t, r) != "IdentityMissing" {
-		t.Fatalf("resumed name-only Sandbox started or reported the wrong gate: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
 	}
 }
 
