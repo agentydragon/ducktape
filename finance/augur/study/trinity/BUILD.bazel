@@ -7,19 +7,9 @@ package(default_visibility = [
 ])
 
 py_library(
-    name = "evidence_snapshot",
-    srcs = ["evidence_snapshot.py"],
-    deps = [
-        "//finance/evidence:sources",
-        "//finance/scraper:http_fetch",
-    ],
-)
-
-py_library(
     name = "replay",
     srcs = ["replay.py"],
     deps = [
-        ":evidence_snapshot",
         ":synthetic",
         "//finance/augur/model:bond_fund",
         "//finance/augur/model:equity",
@@ -39,6 +29,7 @@ py_library(
         "//finance/augur/sim:schedule",
         "//finance/augur/sim:session",
         "//finance/augur/sim:world",
+        "//finance/scraper:http_fetch",
         "@pypi//numpy",
     ],
 )
@@ -61,10 +52,10 @@ py_test(
     shard_count = 2,
     tags = ["manual"],
     deps = [
-        ":evidence_snapshot",
         ":replay",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/scraper:http_fetch",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -111,6 +102,7 @@ py_library(
     name = "synthetic",
     srcs = ["synthetic.py"],
     deps = [
+        "//finance/augur:synthetic_months",
         "//finance/augur/model:historical_windows",
         "@pypi//numpy",
     ],

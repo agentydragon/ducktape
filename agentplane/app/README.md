@@ -108,8 +108,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
-  History owns event storage, folding and evidence; `internal/historydata/` reads it through gRPC.
-- `internal/electricproxy/`: authenticated Electric entity/chunk forwarding with current History projection-epoch checks.
+  History owns event storage, folding and evidence.
+- `internal/electricproxy/` checks the projection epoch through History’s `GetSessionSummary` before forwarding authenticated entity and chunk requests to Electric.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   Native service RPCs use generated app-side HTTP gateways with request-bound credentials.
 - `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token

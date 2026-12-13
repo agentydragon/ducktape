@@ -48,13 +48,7 @@ func WithClient(ctx context.Context, config Config, call func(context.Context, e
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
-	metadataPairs := []string{
-		SandboxMetadataKey, config.SandboxName,
-		SandboxNamespaceMetadataKey, config.SandboxNamespace,
-		SandboxUIDMetadataKey, config.SandboxUID,
-		SandboxOwnerNamespaceMetadataKey, config.SandboxNamespace,
-		SandboxOwnerNameMetadataKey, config.SandboxName,
-	}
+	metadataPairs := SandboxMetadataPairs(config.SandboxNamespace, config.SandboxName, config.SandboxUID)
 	if config.ExpectedIncarnationUID != "" {
 		metadataPairs = append(metadataPairs, IncarnationUIDMetadataKey, config.ExpectedIncarnationUID)
 	}
