@@ -177,6 +177,12 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.error kind message) => some (.error kind message)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
+  | "String.prototype.trim", .str text, [] =>
+    -- All WhiteSpace and LineTerminator characters are BMP code points.
+    -- Keep the remaining UTF-16 units intact, including lone surrogates.
+    let space := fun u : UInt16 => Num.isSpace (Char.ofNat u.toNat)
+    let units := ((text.units.dropWhile space).reverse.dropWhile space).reverse
+    some (.ret (.str (JSString.ofUnits units)))
   | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>
     ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args

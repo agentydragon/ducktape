@@ -91,6 +91,7 @@ const tests = {
         outcome(user, { name: "", age: 1.5, tags: [1] }),
         outcome(user, null),
       ],
+      choice: outcome(z.enum(["one", "two"]), "three"),
       email: [outcome(z.string().email(), "a@b.co"), outcome(z.string().email(), "nope")],
       union: [outcome(z.union([z.string(), z.number()]), 5), outcome(z.union([z.string(), z.number()]), true)],
       discriminated: [
@@ -116,17 +117,18 @@ const tests = {
   },
 };
 
+export function exercise(name, api) {
+  return JSON.parse(
+    JSON.stringify(tests[name](api), (_, v) =>
+      typeof v === "undefined" ? "<undefined>" : typeof v === "bigint" ? `${v}n` : v
+    )
+  );
+}
+
 export async function smoke(name, modulePath) {
   try {
     const api = await import(pathToFileURL(modulePath).href);
-    return {
-      ok: true,
-      value: JSON.parse(
-        JSON.stringify(tests[name](api), (_, v) =>
-          typeof v === "undefined" ? "<undefined>" : typeof v === "bigint" ? `${v}n` : v
-        )
-      ),
-    };
+    return { ok: true, value: exercise(name, api) };
   } catch (error) {
     return { ok: false, error: `${error?.name ?? "Error"}: ${String(error?.message ?? error).split("\n")[0]}` };
   }

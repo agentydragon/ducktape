@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Runtime
+import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Anchored
 
 public section
 
@@ -32,6 +33,7 @@ def regexpSearch (source flags : String) (text : JSString) : Option Bool := do
       return pattern.test text
     if let some bounds := boundedDecimalRange source then
       return boundedDecimalTest bounds text
+    if let some result := Anchored.run source text then return result.isSome
   let input ← text.toString?
   guard (flags == "" || flags == "i")
   guard ((source.toList ++ input.toList).all (fun c => c.toNat < 128))

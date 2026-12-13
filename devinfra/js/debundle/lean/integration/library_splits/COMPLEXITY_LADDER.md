@@ -175,6 +175,17 @@ emitted wrapper with the bundle's wrapper for that path, as well as the helpers
 and entry call. It also exercises the Range–Comparator cycle and checks that
 the public API exposes the class objects from the reconstructed files.
 
+Both SemVer recipes require certified startup. The full replay checks all
+48 moves at `all-outcomes`, coverage of every move, normal reference startup
+over 50 units and the candidate certificate. The test loads only the entry
+in each fresh Node VM context. It compares the bytes reached by imports and
+uses those same module instances for the binding identity checks.
+
+The contexts start with standard ECMAScript intrinsics, native
+`Object.freeze` and no `process` binding. The CLI receives these assumptions
+explicitly. The certificate does not cover startup with the outer Node
+process's environment. The package consumers run independently of the proof.
+
 The first initializer reads `Object.getOwnPropertyNames` and saves the function.
 The CommonJS helper later invokes it as `__getOwnPropNames(cb)`. The split
 preserves the initial read in execution order and the later call through the
