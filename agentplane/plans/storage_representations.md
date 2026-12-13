@@ -114,6 +114,30 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 
 ## Design work
 
+The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+leaves long-term journal ownership open. Both experiments below work within one database at a time
+and preserve the events each service can read and export today.
+
+### Avoid writing History events twice
+
+[Append](../history_service/internal/storage/store.go) inserts each event, then
+[seals the tail](../history_service/internal/storage/pack.go) by writing a compressed block and
+deleting its input rows. Start with `BOUNDARY_RECORD`. It carries most of the sampler evidence
+and is outside the native delta kinds that History settles.
+
+1. Under the existing Session lock, validate source, duplicate bytes and cursor order as today.
+   Combine the eligible persisted tail with the new frames of that kind in cursor order. Keep
+   actual cursors and sizes since other kinds can be interleaved. Check repeats within the same
+   append against the pending frames too.
+2. Insert complete, beneficial blocks directly in the current format. Delete only the old rows
+   they consumed. Persist new leftovers, oversized frames and poor compression candidates as
+   ordinary rows. A size comparison for unwritten rows needs an estimate of PostgreSQL compression.
+   Check that estimate against real table sizes. Never wait for another RPC to fill a block.
+3. Keep settlement, cursor advancement and notification in the append transaction. Test a partial
+   tail spanning batches, conflicting replay, a failed commit and a lost acknowledgement. Verify
+   filtered reads inside a block and the rebuilt Thread. Compare WAL per event, relation bytes,
+   lock time and append latency on identical input before extending to other kinds.
+
 ### Remove redundant response capture
 
 Trace [transport capture](../sampler/protocol/evidence.go),
@@ -128,9 +152,9 @@ already represent.
 Separate optional raw transport diagnostics from data required for recovery or acknowledged
 history. Use existing typed configuration for capture/retention policy, considering per-Session
 capture when needed. Preserve malformed/partial-response diagnosis and the existing rule that
-failed evidence persistence stops processing. Each stream event and wire chunk is persisted by its
-own `ResponseEvidence.Record` transaction before the stream advances (`EvidenceSink`); batching
-those writes changes that rule. An unknown provider outcome must not trigger replay.
+failed evidence persistence stops processing. [RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
+commits ordered evidence and its derived observations together. An unknown provider outcome
+must not trigger replay.
 
 The bounded source probe found a narrower first change: successful sampling and compaction audits
 copy `Response.Events` into both `sampler_intent.result` and result-phase boundary evidence. No
@@ -148,6 +172,20 @@ and the [current Sampler and History baselines](../postgres/migrate/README.md#sa
 
 Raw wire capture remains a separate policy decision because the SPEC promises received bytes,
 including incomplete SSE tails. The other response representations remain to be addressed.
+
+First test a lossless storage encoding for [wire bytes](../sampler/protocol/evidence.go).
+Recover the original bytes from canonical base64 wrappers before compressing a block. Restore
+the identical wrapper and frame on read. Keep unrecognized or fragmented wrappers verbatim.
+Version the encoding, bound both decoded sizes and deploy readers first. Measure each journal
+separately because History groups by kind and the sampler packs consecutive events.
+
+Then test retaining each response body once per owner. A successful Responses call can carry
+the same `usage.attribution.items` breakdown in the wire stream, parsed terminal event, sampling
+result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
+uses `usage.total_tokens`. Keep the counters and outcome fields needed for decisions. Check
+whether references into immutable evidence can reproduce each public representation exactly,
+including the parser's serialization, before replacing any copies. Verify incomplete streams,
+split UTF-8, malformed input, failure diagnostics and reads after a parser upgrade.
 
 `FollowEvents` and History export expose the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its

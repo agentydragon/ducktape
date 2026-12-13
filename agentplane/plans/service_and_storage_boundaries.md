@@ -37,6 +37,7 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
 - How should one Environment model cover both Action-created Pods and hosted Sessions? Which parts need independent lifetimes, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
+- Which records let each harness resume, and who keeps the raw events after export? [History and sampler storage](#who-retains-raw-events-for-each-harness)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should execution profiles be a first-class authority context, orthogonal to Actions and Action Groups? Define how Actions constrain compatible profiles, how callers select among credentials, who owns profile lifecycle, how direct MCP tools participate, and which authorization basis applies. Preserve unprofiled Actions during migration; settle the rollout and pending-request details. [Action authority](#how-should-an-action-choose-its-authority)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
@@ -1216,6 +1217,49 @@ may outlive its Identity and lose access, that rule falls away. Neither choice r
 transcript to share the database. Running components in one process is a further decision about
 deployment cost and privileges.
 [Dispatcher Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims)
+
+### Who retains raw events for each harness?
+
+**Open for review.** A Session can be readable after its harness can no longer resume it.
+Decide separately what must survive to run the next turn, inspect an old exchange and rebuild a
+Thread view. [Supported harnesses](../proto/session.proto) · [Runtime recovery](../env/runtime/SPEC.md#durable-state-and-recovery) · [Sampler evidence and continuation](../sampler/SPEC.md#evidence-and-continuation)
+
+| Harness         | What resumes it today                                                                                                              | What reaches History                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code     | Claude's native Session files in the Sandbox and Runtime's local SQLite journal                                                    | Claude protocol frames and the observations derived from them                                                                                                          |
+| Codex           | Codex's native thread state in the Sandbox and Runtime's local SQLite journal                                                      | App-server requests, replies, notifications and derived observations                                                                                                   |
+| Central sampler | `central_sampler` stores provider-native context, frozen requests, command and effect outcomes, pending work and the event journal | The exported journal includes provider and tool evidence, progress and derived observations. Request bodies are reconstructed by the sampler from retained references. |
+
+Today [History](../history_service/README.md) stores received events, settlements and Thread
+projections in `sandbox_service`. Native Sessions do not need a sampler database. A projection
+can show a tool's output while omitting bytes needed to replay the exchange or continue the model.
+
+Consider **logical buckets by harness and purpose**. Keep a common Session cursor, authorization
+and read API. Allow Claude frames, Codex frames and sampler provider/tool evidence to use different
+encodings and lifetimes. Keep resumable state and rebuildable views separate from that evidence.
+These buckets could share a database. Within each store, prefer one lossless body with references
+from distinct observations. For example, can a sampled response's raw stream supply its parsed
+events and terminal audit while preserving partial reads, unknown fields and exact source links?
+Compare [storage representations](storage_representations.md) independently of who owns the bytes.
+
+The choice of a long-term owner changes which outages an old read can tolerate.
+
+- **Keep both copies.** The producer can serve old cursors and repopulate History independently
+  while it retains the journal. Price the extra writes, backups and coordinated deletion.
+- **History alone after export.** The sampler keeps unexported entries, a recent tail and anything
+  needed for recovery. Consider retiring older blocks only below a completed export checkpoint
+  for the intended destination. Decide how to serve old `FollowEvents` cursors, recover from a
+  History restore behind that checkpoint and handle a deployment with export disabled. A checkpoint
+  alone cannot prove the old bytes are dispensable.
+- **Producer owns raw events.** History keeps indexes and projections and fetches evidence from
+  the producer. How would an authorized reader inspect a native Session after the Sandbox and
+  its volume are gone, or a central Session during a sampler outage?
+
+Before choosing, walk each harness through a History outage during a turn, a crash between
+History commit and acknowledgement, independent restores, and [Session deletion](#delete-one-session-by-id).
+Check that the next input works, an uncertain effect never runs twice, old cursors return the
+promised evidence or an explicit removal, and purge reaches every retained copy. No retention
+period or transfer of ownership is agreed.
 
 ### Delete one Session by ID
 
