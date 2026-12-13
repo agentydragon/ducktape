@@ -108,6 +108,17 @@ func githubSubscription(t *testing.T, service running, id string) map[string]any
 	return at(t, result, "subscription").(map[string]any)
 }
 
+func mailboxEvents(t *testing.T, dispatcher *mailboxDispatcher) []mailboxtesting.Entry {
+	t.Helper()
+	events := dispatcher.mailbox.Entries()
+	for _, event := range events {
+		if event.SessionID != testSession || event.Provider != "github" {
+			t.Fatalf("unexpected mailbox destination %q or provider %q", event.SessionID, event.Provider)
+		}
+	}
+	return events
+}
+
 func hasGitHubBaseline(subscription map[string]any) bool {
 	github, ok := subscription["github"].(map[string]any)
 	if !ok {
@@ -156,9 +167,6 @@ func recoveredGitHubFactSet(t *testing.T, events []mailboxtesting.Entry, subscri
 	t.Helper()
 	facts := make(map[string]map[string]any, len(events))
 	for _, event := range events {
-		if event.SessionID != testSession || event.Provider != "github" {
-			t.Fatalf("unexpected mailbox destination %q or provider %q", event.SessionID, event.Provider)
-		}
 		parts := strings.Split(event.SourceEventKey, ":")
 		if len(parts) != 5 || parts[0] != "observation" || parts[1] != "42" || parts[2] != "100" {
 			t.Errorf("source event key = %q, want an observation of App 42, repository 100", event.SourceEventKey)
@@ -220,7 +228,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	eventually.Eventually(t, "an empty GitHub baseline", func() bool {
 		return hasGitHubBaseline(githubSubscription(t, service, subscriptionID))
 	})
-	if entries := dispatcher.mailbox.Entries(); len(entries) != 0 {
+	if entries := mailboxEvents(t, dispatcher); len(entries) != 0 {
 		t.Fatalf("baseline entries = %v, want a quiet OPEN state with no facts", entries)
 	}
 	var receipts int
@@ -249,7 +257,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	service = restart(t, tune)
 	var recovered []mailboxtesting.Entry
 	eventually.Eventually(t, "four current GitHub facts read by the restarted source worker", func() bool {
-		recovered = dispatcher.mailbox.Entries()
+		recovered = mailboxEvents(t, dispatcher)
 		return len(recovered) == 4
 	})
 	var recoveredReceipts int
@@ -316,7 +324,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		}
 		postSignedGitHubDelivery(t, service, event, payload)
 	}
-	if got := dispatcher.mailbox.Entries(); !reflect.DeepEqual(got, recovered) {
+	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
 		t.Fatalf("late webhooks changed the recovered identities or payloads: %v", got)
 	}
 	var deliveries int
@@ -347,7 +355,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 		}
 		return githubSubscription(t, service, subscriptionID)["lastSuccessAt"] != before
 	})
-	if got := dispatcher.mailbox.Entries(); !reflect.DeepEqual(got, recovered) {
+	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
 		t.Fatalf("unchanged polls changed recovered identities or payloads: %v", got)
 	}
 }
