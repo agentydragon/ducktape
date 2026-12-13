@@ -11,6 +11,9 @@ This checks each request, without predicting which requests a browser makes. -/
 
 namespace CoreJS.RetainedCallback
 
+-- Registration reads its own regions and leaves the intrinsic heap untouched.
+attribute [local cbv_opaque] builtins
+
 variable {W : World}
 
 def reader : Func :=
