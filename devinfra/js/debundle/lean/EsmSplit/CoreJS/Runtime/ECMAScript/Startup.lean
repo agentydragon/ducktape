@@ -146,7 +146,8 @@ def callable (name : String) : Bool :=
     name == Array.isArrayHandle || ArrayHostCalls.recognizes name ||
     name == IntrinsicName.stringFromCharCode || name == IntrinsicName.mathRandom ||
     name == IntrinsicName.numberPrototypeToString ||
-    name == RegExpTest.identity || name == regexpSplitHandle || PromiseSetup.recognizes name ||
+    name == RegExpTest.identity || name == RegExpMatch.execIdentity || name == regexpSplitHandle ||
+    PromiseSetup.recognizes name ||
     (numericOperation? name).isSome || (OwnEnumeration.kindFor name).isSome ||
     (NativeCalls.operation? name).isSome
 

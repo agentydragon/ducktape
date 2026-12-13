@@ -1,23 +1,38 @@
 module
 
 public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Runtime.Coercion
 import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Anchored
+public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Exec
 public import EsmSplit.CoreJS.World
 
 public section
 
 /-! String.match dispatches to an object's Symbol.match method. The built-in
-RegExp hook handles flagless, non-global startup patterns. -/
+RegExp hook handles flagless, non-global startup patterns. Calls of the
+intrinsic exec method check the receiver's internal slots directly. -/
 
 namespace CoreJS.RegExpMatch
+
+@[match_pattern] abbrev execIdentity : String := "RegExp.prototype.exec"
+
+structure Slots where
+  receiver : WVal
+  input : JSString
+  source : String
+  direct : Bool
+  global : Bool := false
+  sticky : Bool := false
 
 inductive Pending where
   | hook (pattern : WVal) (input : JSString)
   | global (pattern : WVal) (input : JSString)
   | exec (pattern : WVal) (input : JSString)
   | index (pattern : WVal) (input : JSString)
-  | source (pattern : WVal) (input : JSString)
-  | flag (pattern : WVal) (input : JSString) (source : String) (rest : List Char)
+  | source (pattern : WVal) (input : JSString) (direct : Bool)
+  | flag (slots : Slots) (flag : Char) (rest : List Char)
+  | lastIndex (slots : Slots)
+  | updated (input : JSString) (hit : Option RegExpExec.Hit)
   | array (input : JSString) (index : Nat)
   | absent (array : WVal) (name : String) (value : WVal) (rest : List (String × WVal))
   | field (array : WVal) (remaining : List (String × WVal))
@@ -48,17 +63,49 @@ private def runPattern (source : String) (input : JSString) :
     guard (!captured.isEmpty)
     return (index, [some (JSString.ofUnits (literalPrefix ++ captured)), some (JSString.ofUnits captured)])
 
-private def readFlags (pattern : WVal) (input : JSString) (source : String) : List Char → Next
-  | flag :: rest => (.prim (.regExpGet (.flag flag)) [pattern], some (.flag pattern input source rest))
+private def resultArray (input : JSString) (index : Nat) (values : List (Option JSString)) : Next :=
+  let elements := values.map fun value => WVal.prim ((value.map Primitive.str).getD .undef)
+  (.prim (.sparseArray []) elements, some (.array input index))
+
+private def result (input : JSString) : Option RegExpExec.Hit → Next
+  | none => (.done (.prim .null), none)
+  | some hit => resultArray input hit.index (some hit.full :: hit.captures)
+
+/-- [RegExpBuiltinExec](https://tc39.es/ecma262/#sec-regexpbuiltinexec)
+uses ToLength even when the search ignores lastIndex. Only numeric values
+are supported here. A stateful search must Set with Throw, even on a miss
+with lastIndex already zero. A thrown write prevents result allocation. -/
+private def execute (slots : Slots) (index : Float) : Next :=
+  let stateful := slots.global || slots.sticky
+  match toLength (.num index) with
+  | .error _ => (.unknown "unsupported RegExp exec lastIndex", none)
+  | .ok offset =>
+    let start := if stateful then offset else 0
+    match RegExpExec.run slots.source slots.input start slots.sticky with
+    | none => (.unknown "unsupported RegExp exec pattern", none)
+    | some hit =>
+      if stateful then
+        let next := (hit.map RegExpExec.Hit.endIndex).getD 0
+        (.set slots.receiver (key "lastIndex") (.prim (.num (Float.ofNat next))), some (.updated slots.input hit))
+      else result slots.input hit
+
+private def readFlags (slots : Slots) : List Char → Next
+  | flag :: rest =>
+    (.prim (.regExpGet (.flag flag)) [slots.receiver], some (.flag slots flag rest))
   | [] =>
-    match runPattern source input with
-    | some none => (.done (.prim .null), none)
-    | some (some (index, values)) =>
-      (.prim (.sparseArray []) (values.map fun value => .prim ((value.map Primitive.str).getD .undef)), some (.array input index))
-    | none => (.unknown "unsupported RegExp match pattern", none)
+    if slots.direct then (.get slots.receiver (key "lastIndex"), some (.lastIndex slots))
+    else
+      match runPattern slots.source slots.input with
+      | some none => (.done (.prim .null), none)
+      | some (some (index, values)) => resultArray slots.input index values
+      | none => (.unknown "unsupported RegExp match pattern", none)
 
 def start (message : Told) : Option Next :=
   match message with
+  | .host execIdentity pattern@(.handle _) (.prim (.str input) :: _) false =>
+    -- Check the brand before Get(lastIndex). Source and flags are internal
+    -- slot reads, independent of shadowing getters on the receiver.
+    some (.prim (.regExpGet .source) [pattern], some (.source pattern input true))
   | .host "String.prototype.match" (.prim (.str input)) (pattern@(.handle _) :: _) false =>
     some (.get pattern (.wellKnownSymbol .matchSymbol), some (.hook pattern input))
   | .host "RegExp.prototype[Symbol.match]" pattern@(.handle _) (.prim (.str input) :: _) false =>
@@ -72,18 +119,25 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .hook pattern input, hook => (.call hook pattern [.prim (.str input)], some .forward)
   | .global pattern input, .prim (.bool false) => (.get pattern (key "exec"), some (.exec pattern input))
   | .global .., _ => (.unknown "RegExp match requires a false global flag", none)
-  | .exec pattern input, .host "RegExp.prototype.exec" =>
+  | .exec pattern input, .host execIdentity =>
     (.get pattern (key "lastIndex"), some (.index pattern input))
   | .index pattern input, .prim (.num _) =>
-    (.prim (.regExpGet .source) [pattern], some (.source pattern input))
+    (.prim (.regExpGet .source) [pattern], some (.source pattern input false))
   | .index .., _ => (.unknown "RegExp match needs numeric lastIndex", none)
   | .exec .., _ => (.unknown "RegExp match with a replaced exec method", none)
-  | .source pattern input, .prim (.str source) =>
+  | .source pattern input direct, .prim (.str source) =>
     match source.toString? with
-    | some source => readFlags pattern input source "dgimsuvy".toList
+    | some source => readFlags { receiver := pattern, input, source, direct } "dgimsuvy".toList
     | none => (.unknown "unpaired surrogate in RegExp source", none)
-  | .flag pattern input source rest, .prim (.bool false) => readFlags pattern input source rest
-  | .flag .., _ => (.unknown "RegExp match requires a flagless pattern", none)
+  | .flag slots _ rest, .prim (.bool false) => readFlags slots rest
+  | .flag slots flag rest, .prim (.bool true) =>
+    if !slots.direct then (.unknown "RegExp match requires a flagless pattern", none)
+    else if flag == 'g' then readFlags { slots with global := true } rest
+    else if flag == 'y' then readFlags { slots with sticky := true } rest
+    else (.unknown "unsupported RegExp exec flag", none)
+  | .lastIndex slots, .prim (.num index) => execute slots index
+  | .lastIndex _, _ => (.unknown "RegExp exec needs numeric lastIndex", none)
+  | .updated input hit, _ => result input hit
   | .array input index, array =>
     let fields := [("input", WVal.prim (.str input)), ("groups", WVal.prim .undef)]
     let start := WVal.prim (.num (Float.ofNat index))
@@ -98,6 +152,40 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .field array [], _ => (.done array, none)
   | .forward, _ => (.done value, none)
   | _, _ => (.unknown "unexpected RegExp match observation", none)
+
+/-- Any write issued on receiving lastIndex targets that same RegExp. The
+continuation retains the actual search result across the potentially throwing
+write. A miss resets the index. A hit writes the end of the match. Its
+start is at or beyond the requested offset, exactly there for sticky searches. -/
+theorem lastIndex_write {slots n receiver property value pending}
+    (write : resume (.lastIndex slots) (.prim (.num n)) = (.set receiver property value, pending)) :
+    receiver = slots.receiver ∧ property = .prim (.str "lastIndex") ∧
+    (slots.global = true ∨ slots.sticky = true) ∧
+    ∃ offset hit, toLength (.num n) = .ok offset ∧
+      RegExpExec.run slots.source slots.input offset slots.sticky = some hit ∧
+      pending = some (.updated slots.input hit) ∧
+      ((hit = none ∧ value = .prim (.num (Float.ofNat 0))) ∨
+       ∃ m, hit = some m ∧ offset ≤ m.index ∧ (slots.sticky = true → m.index = offset) ∧
+         value = .prim (.num (Float.ofNat m.endIndex))) := by
+  change execute slots n = _ at write
+  cases length : toLength (.num n) with
+  | error => simp [execute, length] at write
+  | ok offset =>
+    by_cases stateful : (slots.global || slots.sticky) = true
+    · cases search : RegExpExec.run slots.source slots.input offset slots.sticky with
+      | none => simp [execute, length, stateful, search] at write
+      | some hit =>
+        simp only [execute, length, stateful, ite_true, search, Prod.mk.injEq, Request.set.injEq] at write
+        obtain ⟨⟨rfl, rfl, rfl⟩, rfl⟩ := write
+        refine ⟨rfl, rfl, Bool.or_eq_true_iff.mp stateful, offset, hit, rfl, search, rfl, ?_⟩
+        cases hit with
+        | none => exact .inl ⟨rfl, rfl⟩
+        | some m =>
+          have pos := RegExpExec.run_position search
+          exact .inr ⟨m, rfl, pos.1, pos.2, rfl⟩
+    · cases search : RegExpExec.run slots.source slots.input 0 slots.sticky with
+      | none => simp [execute, length, stateful, search] at write
+      | some hit => cases hit <;> simp [execute, length, stateful, search, result, resultArray] at write
 
 end CoreJS.RegExpMatch
 

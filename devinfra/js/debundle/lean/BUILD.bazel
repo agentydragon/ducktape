@@ -1219,12 +1219,40 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_regexp_exec",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Exec.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_jsstring",
+        ":corejs_runtime_ecmascript_regexp_anchored",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_regexp_exec_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Exec",
+        "EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch",
+    ],
+    required_theorems = [
+        "CoreJS.RegExpExec.run_position",
+        "CoreJS.RegExpMatch.lastIndex_write",
+    ],
+    deps = [
+        ":corejs_runtime_ecmascript_regexp_exec",
+        ":corejs_runtime_ecmascript_regexp_match",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_regexp_match",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExpMatch.lean"],
     module_system = True,
     deps = [
         ":corejs_number",
+        ":corejs_runtime_coercion",
         ":corejs_runtime_ecmascript_regexp_anchored",
+        ":corejs_runtime_ecmascript_regexp_exec",
         ":corejs_world",
     ],
 )
