@@ -49,34 +49,23 @@ func (g *State) completeRefresh(ctx context.Context, lease RefreshLease, fences 
 
 // CompleteCheckRuns commits a successful check-run read, including an empty result.
 func (g *State) CompleteCheckRuns(ctx context.Context, lease RefreshLease, fences []AccessFence, runs []githubmodel.CheckRun) error {
-	return g.completeCommit(ctx, lease, fences, githubmodel.EventCheckRun, func(tx transaction.Tx, key CommitRefreshKey, at time.Time, observe func(int64, string, func(int64) (bool, error)) error) error {
-		for _, run := range runs {
-			if err := observe(run.RepositoryID, run.HeadSHA, func(installationID int64) (bool, error) {
-				return observeGitHubCheckRun(ctx, tx, key.AppID, installationID, run, at)
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return completeCommit(ctx, g, lease, fences, githubmodel.EventCheckRun, runs,
+		func(run githubmodel.CheckRun) publication.Revision {
+			return publication.Revision{RepositoryID: run.RepositoryID, SHA: run.HeadSHA}
+		}, observeGitHubCheckRun)
 }
 
 // CompleteCommitStatuses commits a successful commit-status read, including an empty result.
 func (g *State) CompleteCommitStatuses(ctx context.Context, lease RefreshLease, fences []AccessFence, statuses []githubmodel.CommitStatus) error {
-	return g.completeCommit(ctx, lease, fences, githubmodel.EventStatus, func(tx transaction.Tx, key CommitRefreshKey, at time.Time, observe func(int64, string, func(int64) (bool, error)) error) error {
-		for _, status := range statuses {
-			if err := observe(status.RepositoryID, status.SHA, func(installationID int64) (bool, error) {
-				return observeGitHubCommitStatus(ctx, tx, key.AppID, installationID, status, at)
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return completeCommit(ctx, g, lease, fences, githubmodel.EventStatus, statuses,
+		func(status githubmodel.CommitStatus) publication.Revision {
+			return publication.Revision{RepositoryID: status.RepositoryID, SHA: status.SHA}
+		}, observeGitHubCommitStatus)
 }
 
-func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences []AccessFence, event githubmodel.EventName,
-	record func(transaction.Tx, CommitRefreshKey, time.Time, func(int64, string, func(int64) (bool, error)) error) error,
+func completeCommit[T any](ctx context.Context, g *State, lease RefreshLease, fences []AccessFence, event githubmodel.EventName,
+	observations []T, revision func(T) publication.Revision,
+	record func(context.Context, transaction.Tx, int64, int64, T, time.Time) (bool, error),
 ) error {
 	return g.completeRefresh(ctx, lease, fences, func(tx transaction.Tx) error {
 		commit, ok := lease.Key.(CommitRefreshKey)
@@ -86,60 +75,39 @@ func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences [
 		if !hasBaseFence(fences, commit.AppID, commit.InstallationID, commit.Subject) {
 			return errors.New("a commit observation refresh requires its pull request repository access fence")
 		}
-		parentGeneration, headSHA, err := githubCommitParent(ctx, tx, commit)
+		// leased already checked the parent generation and SHA under the GitHub lock.
+		at := now()
+		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil || len(observations) == 0 {
+			return err
+		}
+		targets, err := commitTargets(ctx, tx, commit.Subject)
 		if err != nil {
 			return err
 		}
-		if lease.SubjectGeneration == nil || parentGeneration != *lease.SubjectGeneration || headSHA != lease.HeadSHA {
-			return &RefreshDeferredError{Until: now()}
-		}
-		at := now()
-		if err := settleRefresh(ctx, tx, lease.Key, at); err != nil {
-			return err
+		current := make(map[publication.Revision]struct{}, len(targets))
+		for _, target := range targets {
+			current[publication.Revision{RepositoryID: target.Repository.ID, SHA: target.SHA}] = struct{}{}
 		}
 		var changes publication.Changes
-		observe := func(repositoryID int64, sha string, record func(int64) (bool, error)) error {
-			if sha != headSHA {
+		for _, observation := range observations {
+			head := revision(observation)
+			if head.SHA != lease.HeadSHA {
 				return &RefreshDeferredError{Until: now()}
 			}
-			var installationID int64
-			for _, fence := range fences {
-				if fence.Key.AppID == commit.AppID && fence.Key.RepositoryID == repositoryID {
-					installationID = fence.Key.InstallationID
-					if repositoryID == commit.Subject.RepositoryID && installationID == commit.InstallationID {
-						break
-					}
-				}
-			}
-			if installationID == 0 {
+			installationID, ok := commit.InstallationFor(head.RepositoryID, fences)
+			if !ok {
 				return errors.New("commit observation repository has no matching access fence")
 			}
-			var current bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-					SELECT 1 FROM github_subject_revision r JOIN github_pull_request p
-						ON p.repository_id = r.repository_id AND p.number::text = r.subject_key
-					WHERE r.repository_id = $1 AND r.kind = 'pull_request' AND r.subject_key = $2
-						AND r.head_repository_id = $3 AND r.sha = $4 AND p.head_sha = $4)`,
-				commit.Subject.RepositoryID, commit.Subject.Key, repositoryID, sha).Scan(&current); err != nil {
-				return err
-			}
-			if !current {
+			if _, ok := current[head]; !ok {
 				return &RefreshDeferredError{Until: now()}
 			}
-			didChange, err := record(installationID)
+			changed, err := record(ctx, tx, commit.AppID, installationID, observation, at)
 			if err != nil {
 				return err
 			}
-			if didChange {
-				head := publication.Revision{RepositoryID: repositoryID, SHA: sha}
-				if !slices.Contains(changes.Revisions, head) {
-					changes.Revisions = append(changes.Revisions, head)
-				}
+			if changed && !slices.Contains(changes.Revisions, head) {
+				changes.Revisions = append(changes.Revisions, head)
 			}
-			return nil
-		}
-		if err := record(tx, commit, at, observe); err != nil {
-			return err
 		}
 		if len(changes.Revisions) != 0 {
 			return g.publication.Publish(ctx, tx, commit.AppID, changes)

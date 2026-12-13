@@ -26,6 +26,19 @@ type CommitRefreshKey struct {
 	Event          githubmodel.EventName
 }
 
+// InstallationFor selects the same grant for the API read and the stored facts.
+// The base uses the subscription's installation. Fork grants arrive in installation order.
+func (k CommitRefreshKey) InstallationFor(repositoryID int64, fences []AccessFence) (int64, bool) {
+	for _, fence := range fences {
+		key := fence.Key
+		if key.AppID == k.AppID && key.RepositoryID == repositoryID &&
+			(repositoryID != k.Subject.RepositoryID || key.InstallationID == k.InstallationID) {
+			return key.InstallationID, true
+		}
+	}
+	return 0, false
+}
+
 func (k CommitRefreshKey) refresh() (lease.Table, []any) {
 	return commitRefresh, []any{k.AppID, k.InstallationID, k.Subject.RepositoryID, "pull_request", k.Subject.Key, string(k.Event)}
 }
@@ -53,10 +66,14 @@ func (k CommitRefreshKey) validate() error {
 // CommitTargets returns only repositories that hold the current PR head SHA. Historical head revisions are
 // retained for delayed webhook matching, but are not polled as part of current commit observation recovery.
 func (g *State) CommitTargets(ctx context.Context, subject SubjectKey) ([]githubmodel.HeadRevision, error) {
+	return commitTargets(ctx, g.db, subject)
+}
+
+func commitTargets(ctx context.Context, q Querier, subject SubjectKey) ([]githubmodel.HeadRevision, error) {
 	if subject.Kind != "pull_request" || subject.RepositoryID <= 0 {
 		return nil, model.Invalid("commit observation targets need a pull request subject")
 	}
-	rows, err := g.db.QueryContext(ctx, `
+	rows, err := q.QueryContext(ctx, `
 		SELECT DISTINCT r.head_repository_id, h.full_name, r.sha
 		FROM github_pull_request p
 		JOIN github_subject_revision r ON r.repository_id = p.repository_id AND r.kind = 'pull_request'
