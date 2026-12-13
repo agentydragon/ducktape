@@ -44,12 +44,11 @@ Matching skips older receipts whose fact is JSON null. Their normal retention po
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and
 fenced commits prevent stale workers from overwriting newer work. Listener loss fails readiness.
-Actions history is read through its API, not its database. Pending GitHub retries and page continuations, provider backoff and delivery retries survive process
-restarts. A successful PR reconciliation persists the earliest jittered subject or selected-resource repair
-deadline and any settling or retry deadlines. A bounded maintenance pass schedules idle followers left by
-older replicas. Each refresh uses the existing subject or resource lease. Request pacing and GitHub backoff
-for PR reconciliations share a durable budget per App and installation. Maintenance itself makes no GitHub API
-requests.
+Workers read Actions history through its API. GitHub retries, page continuations, provider backoff
+and delivery retries survive restarts. Followers share leases for each subject or resource.
+[Maintenance](../internal/sources/github/maintenance.go) restores missing branch and PR schedules
+without calling GitHub. See [source scheduling](../README.md#github-source-work-and-mailbox-delivery)
+for periodic checks and request budgets.
 See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../internal/subscriptionstore/store.go) and
 [`wakeups`](../../postgres/wakeups).
 
@@ -111,10 +110,10 @@ base push, then a stale `false`/`dirty` after the base was restored, before `nul
 `true`. The PR's `base.sha` kept naming the original base throughout, and responses carry
 `Cache-Control: private, max-age=60`; the probe could not separate HTTP caching from computation
 lag. Hence the service validates a positive's test-merge parents against freshly read refs, reports
-a negative only as GitHub's answer at `observedAt`, rechecks negatives after 5, 15 and 45 seconds,
-and gives UNKNOWN results four settling retries after 5, 15, 45 and 60 seconds. An exhausted
-result waits for a new event or explicit catch-up. These bounds are a cost/latency choice, not
-a freshness guarantee.
+a negative only as GitHub's answer at `observedAt`, and schedules
+[bounded rechecks](api.md#session-subscription-diagnostics). When those stop, the
+[subscription keeps its periodic deadline](../internal/sources/github/provider_integration_test.go).
+Neither mechanism guarantees freshness.
 
 ## Recovery acceptance
 
