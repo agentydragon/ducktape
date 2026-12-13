@@ -332,8 +332,12 @@ def LocationUses.scan (files : List (String × Array ESTree.TopLevel)) : Except 
 /-- `existing` lists the requested targets that already exist next to the
 input. An input that uses `import()` or `import.meta` may request them at run
 time, so it refuses those targets and the targets of its literal requests. -/
-def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (target : String) :
-    Except String Unit := do
+def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (target : String)
+    (taken : String → Bool := fun _ => false) : Except String Unit := do
+  validateModulePaths [target]
+  unless target.endsWith ".mjs" do throw "expected an .mjs graph output module"
+  if taken target then
+    throw s!"the operation target `{target}` must be a new module"
   if uses.dependent && existing.contains target then
     throw s!"the operation target `{target}` already exists beside the input, and a dynamic request may load it"
   if uses.targets.contains target then
@@ -998,9 +1002,7 @@ also supplies the targets taken by preceding moves it has not built yet. -/
 private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
     (existing : List String) (taken : String → Bool) (request : MoveOperation) :
     Except String ValidatedMove := do
-  if taken request.target then
-    throw s!"the operation target `{request.target}` must be a new module"
-  state.uses.checkTarget existing request.target
+  state.uses.checkTarget existing request.target taken
   let some (index, part) := (parts.findIdx? (·.modules.any (·.name == request.source))).bind
       (fun index => (parts[index]?).map (index, ·)) |
     throw s!"the operation source `{request.source}` does not name a current module"

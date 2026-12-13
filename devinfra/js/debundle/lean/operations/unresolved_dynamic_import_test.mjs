@@ -121,7 +121,7 @@ for (const [name, request, flags] of [
   });
 }
 
-const worker = { source: "entry.mjs", target: "worker.mjs", units: [0] };
+const piece = { source: "entry.mjs", target: "piece.mjs", units: [0] };
 const lazy = (specifier) => `
   const value = 6;
   export function load() { return import(${JSON.stringify(specifier)}); }
@@ -130,45 +130,76 @@ const lazy = (specifier) => `
 
 function refused({ out, result }, reason) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(JSON.parse(result.stdout).reason, reason);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, reason);
   assert.equal(existsSync(out), false);
 }
 
-for (const request of ["./worker.mjs#v", "./worker.mjs?v", "./%77orker%2Emjs", "./lib/%2e./worker.mjs?x#y"]) {
+for (const request of ["./piece.mjs#v", "./piece.mjs?v", "./%70iece%2Emjs", "./lib/%2e./piece.mjs?x#y"]) {
   test(`do not install a missing lazy resource: ${request}`, async () => {
-    const attempt = run("missing", lazy(request), [worker]);
-    await assert.rejects((await import(attempt.entry)).load(), { code: "ERR_MODULE_NOT_FOUND" });
-    refused(attempt, /worker\.mjs.*requested by import/);
+    const attempt = run("missing", lazy(request), [piece]);
+    const api = await import(attempt.entry);
+    await assert.rejects(api.load(), { code: "ERR_MODULE_NOT_FOUND" });
+    refused(attempt, /piece\.mjs.*requested by import/);
+    // Installing only the proposed file would change this same import to a success.
+    writeFileSync(path.join(path.dirname(attempt.entry), piece.target), "export const value = 6;");
+    assert.equal((await api.load()).value, 6);
   });
 }
 
 for (const batch of [false, true]) {
-  test(`refuse a non-JavaScript worker (batch: ${batch})`, () => {
-    const move = { ...worker, target: "worker.json" };
-    refused(
-      run("json", "const value = 6; export { value };", [batch ? { op: "batch", moves: [move] } : move]),
-      /\.mjs/
+  test(`validate the output path before moving any unit (batch: ${batch})`, async () => {
+    const source = "const value = 6; export { value };";
+    const request = (move) => (batch ? { op: "batch", moves: [move] } : move);
+    const bad = request({ ...piece, target: "piece.json" });
+    const unsafe = request({ ...piece, target: "../piece.mjs" });
+    const good = request(piece);
+    for (const [op, reason] of [
+      [bad, /\.mjs/],
+      [unsafe, /unsafe output module path/],
+    ]) {
+      const attempt = run("invalid", source, [op]);
+      refused(attempt, reason);
+      assert.equal(JSON.parse(attempt.result.stdout).refusal.operation, 1);
+    }
+    const { result, out } = run("valid", source, [good]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal((await import(path.join(out, "entry.mjs"))).value, 6);
+    assert.equal((await import(path.join(out, piece.target))).value, 6);
+
+    const partial = run("partial", source, [bad, good], { flags: ["--keep-going"] });
+    assert.equal(partial.result.status, 2, partial.result.stdout + partial.result.stderr);
+    const verdict = JSON.parse(partial.result.stdout);
+    assert.equal(verdict.status, "partial");
+    assert.deepEqual(verdict.accepted, [2]);
+    assert.deepEqual(
+      verdict.refused.map(({ operation, request }) => [operation, request]),
+      [[1, bad]]
     );
+    assert.match(verdict.refused[0].reason, /\.mjs/);
+    assert.equal(existsSync(path.join(partial.out, "piece.json")), false);
+    assert.equal((await import(path.join(partial.out, "entry.mjs"))).value, 6);
   });
 }
 
 test("a dependency reserves its lazy resources across a batch", () => {
-  const move = { ...worker, units: [1] };
+  const move = { ...piece, units: [1] };
   const attempt = run(
     "dependency",
     'import "./provider.mjs"; export const answer = 42;',
     [{ op: "batch", moves: [move] }],
     {
-      provider: lazy("./worker.mjs?cache"),
+      provider: lazy("./piece.mjs?cache"),
     }
   );
-  refused(attempt, /worker\.mjs.*requested by import/);
+  refused(attempt, /piece\.mjs.*requested by import/);
 });
 
-test("a different worker preserves the missing resource after splitting", async () => {
-  const { entry, out, result } = run("neighbor", lazy("./worker.mjs%20?v"), [worker]);
+test("an unrelated target preserves the missing resource after splitting", async () => {
+  const { entry, out, result } = run("neighbor", lazy("./piece.mjs%20?v"), [piece]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal((await import(path.join(out, worker.target))).value, 6);
+  assert.equal((await import(path.join(out, piece.target))).value, 6);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(file);
     assert.equal(api.value, 6);
@@ -176,9 +207,9 @@ test("a different worker preserves the missing resource after splitting", async 
   }
 });
 
-for (const request of ["./a%2fworker.mjs", "./%2577orker.mjs", "./%zz.mjs", "../unknown/worker.mjs", ".\\worker.mjs"]) {
+for (const request of ["./a%2fpiece.mjs", "./%2570iece.mjs", "./%zz.mjs", "../unknown/piece.mjs", ".\\piece.mjs"]) {
   test(`refuse ambiguous resource: ${request}`, () => {
-    refused(run("alias", lazy(request), [worker]), /unsupported dynamic import resource alias/);
+    refused(run("alias", lazy(request), [piece]), /unsupported dynamic import resource alias/);
   });
 }
 
@@ -190,7 +221,7 @@ test("query and fragment keep distinct module identities on a shared resource", 
     export function other() { return import("./provider.mjs#two"); }
   `;
   const provider = "export const token = {};";
-  const { entry, out, result } = run("distinct", source, [worker], { provider });
+  const { entry, out, result } = run("distinct", source, [piece], { provider });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   // Deployment serves unchanged lazy resources alongside the emitted tree.
   writeFileSync(path.join(out, "provider.mjs"), provider);

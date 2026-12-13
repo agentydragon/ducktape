@@ -396,7 +396,7 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.equal(existsSync(stale.out), false);
 });
 
-test("authored workers cannot capture a deferred resource", async () => {
+test("authored targets cannot capture a deferred resource", async () => {
   const dir = path.join(tmp, "deferred");
   const root = path.join(dir, "modules");
   mkdirSync(root, { recursive: true });
@@ -406,11 +406,11 @@ test("authored workers cannot capture a deferred resource", async () => {
     `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [worker]}
+import_order: {main: [piece]}
 `
   );
   writeFileSync(
-    path.join(root, "worker.yaml"),
+    path.join(root, "piece.yaml"),
     "members:\n  - selector:\n      binding: {name: value, kind: variable_declarator}\n"
   );
   const entry = path.join(dir, "entry.mjs");
@@ -425,9 +425,9 @@ import_order: {main: [worker]}
     assert.ifError(result.error);
     return result;
   };
-  const bad = split("./main/%77orker.mjs#v");
+  const bad = split("./main/%70iece.mjs#v");
   assert.equal(bad.status, 1, bad.stdout + bad.stderr);
-  assert.match(JSON.parse(bad.stdout).reason, /main\/worker\.mjs.*requested by import/);
+  assert.match(JSON.parse(bad.stdout).reason, /main\/piece\.mjs.*requested by import/);
   assert.equal(existsSync(out), false);
   const good = split("./main/neighbor.mjs#v");
   assert.equal(good.status, 0, good.stdout + good.stderr);

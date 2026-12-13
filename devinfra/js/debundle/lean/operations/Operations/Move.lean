@@ -308,9 +308,6 @@ private def checkIndexedMove (promises : List HostPromise) {baseline : Program}
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
     (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String) : Except String Unit := do
-  EsmSplit.validateModulePaths [operation.target]
-  unless operation.target.endsWith ".mjs" do
-    throw s!"expected an .mjs output module, got `{operation.target}`"
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
   unless (program.find operation.target).isNone do

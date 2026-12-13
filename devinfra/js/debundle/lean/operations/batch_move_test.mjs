@@ -31,11 +31,11 @@ const observe = (file) =>
     { encoding: "utf8" }
   );
 
-test("imports belong to a standalone move or the batch, never a child move", async () => {
+test("imports belong to a single move or the batch, never a child move", async () => {
   const input = path.join(tmp, "source.mjs");
   writeFileSync(input, "const value = 6; export { value };");
-  const move = { source: "source.mjs", target: "worker.mjs", units: [0] };
-  const imports = { "source.mjs": ["worker.mjs", "missing.mjs"] };
+  const move = { source: "source.mjs", target: "piece.mjs", units: [0] };
+  const imports = { "source.mjs": ["piece.mjs", "missing.mjs"] };
   for (const [name, request, reason] of [
     ["single", { ...move, imports }, /missing\.mjs/],
     ["outer", { op: "batch", moves: [move], imports }, /missing\.mjs/],
@@ -43,10 +43,21 @@ test("imports belong to a standalone move or the batch, never a child move", asy
   ]) {
     const { status, verdict, out } = split(`imports-${name}`, [request], input);
     assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
     assert.match(verdict.reason, reason);
     assert.equal(existsSync(out), false);
   }
-  const batch = { op: "batch", moves: [move], imports: { "source.mjs": ["worker.mjs"] } };
+  // A malformed log must not partially publish even an earlier valid move.
+  const child = { op: "batch", moves: [{ ...move, imports }] };
+  const invalid = split("imports-keep", [move, child], input, ["--keep-going"]);
+  assert.equal(invalid.status, 1, JSON.stringify(invalid.verdict));
+  assert.equal(invalid.verdict.status, "rejected");
+  assert.match(invalid.verdict.reason, /operation 2: move 1: declare imports on the batch/);
+  assert.deepEqual(invalid.verdict.accepted, []);
+  assert.deepEqual(invalid.verdict.refused, []);
+  assert.equal(existsSync(invalid.out), false);
+
+  const batch = { op: "batch", moves: [move], imports: { "source.mjs": ["piece.mjs"] } };
   const { status, verdict, out } = split("imports-valid", [batch], input);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal((await import(path.join(out, "source.mjs"))).value, 6);
