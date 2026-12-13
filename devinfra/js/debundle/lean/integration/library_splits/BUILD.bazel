@@ -166,6 +166,9 @@ js_library(
     srcs = glob([
         "*.mjs",
         "entries/*.mjs",
+        "operations_ladder/d3_shape*.mjs",
+        "operations_ladder/import_readback.mjs",
+        "operations_ladder/replay.mjs",
         "zod_v3_static_graph/*.mjs",
     ]),
 )
@@ -337,6 +340,8 @@ _D3_SHAPE_SOURCES = [
 _OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + [
     "operations_ladder/d3_shape.json",
     "operations_ladder/d3_shape.mjs",
+    "operations_ladder/import_readback.mjs",
+    "source_ownership.mjs",
 ]
 
 _OPERATIONS_D3_SHAPE_ENV = _OPERATIONS_LADDER_ENV | {
