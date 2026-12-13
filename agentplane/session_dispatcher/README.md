@@ -121,13 +121,22 @@ Migration 43 rejects malformed or lossy conversions with counts per table and ro
 schema changes. Investigate the recorded proofs before retrying. Never reconstruct a historical
 Identity from a current name lookup. Migration 44 copies up to 500 proofs per transaction.
 Each batch briefly excludes writers while it suppresses watch updates. Restarting resumes
-with the remaining rows. The final constraint validation checks every stored proof against the
-legacy representation before the new binary serves.
+with the remaining rows. The final constraints validate both the typed proofs and their exact
+legacy encoding.
 
-For rollback, redeploy the preceding Sessions image against the upgraded database. The compatibility
-triggers project old inserts into typed columns and retain the previous JSON encoding on new inserts.
-Check readiness, existing Session and command receipts, and advancing watch versions. Both counts
-below must be zero after migration and after rollback.
+Migration 45 retires the JSON rollback representation after the rollback window. Before deploying
+it, ensure no running, restartable or supported rollback image predates the typed-proof reader and
+writer. Version 44 is the minimum supported image: its startup and typed reads are tested against
+the version 45 schema. Older JSON-only images cannot start after the columns are dropped. The
+migration preflight requires zero missing or divergent proofs and validated typed-proof constraints;
+it reports counts without printing proof values. It drops only the legacy columns, checks, triggers
+and conversion functions. The typed proof constraints and independent Session execution Identity
+remain. The migration performs no row updates, so it leaves dispatch and Session watch versions
+unchanged. After the scan, it requests both table locks with a 500 ms lock timeout; if active work
+keeps a lock busy, startup fails before the drops and can retry.
+
+Before rollout, run this attribution check and require both counts to be zero. The migration repeats
+the check under the schema migration lock:
 
 ```sql
 WITH proofs AS (
@@ -143,6 +152,9 @@ SELECT count(*) FILTER (WHERE (service_attribution IS NULL) <> (service_spiffe_i
             delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)) AS divergent
 FROM proofs;
 ```
+
+After rollout, check readiness, existing Session and command receipts, and advancing watch versions.
+Keep the version 44 startup/typed-read check and the earlier overlap test pinned to version 44.
 
 ### Enum storage rollout
 

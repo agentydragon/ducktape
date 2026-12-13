@@ -7,11 +7,13 @@ depend on Go decoding. GitHub has the most SQL reaching into documents.
 
 ## 1. Dispatcher — retire rollback storage (2)
 
-- [ ] After all supported Sessions images read and write typed service proofs, run the
-      [attribution checks](../session_dispatcher/README.md#service-attribution-rollout).
-      Require zero missing or divergent proofs. Drop both `service_attribution` columns,
-      their compatibility triggers, legacy checks and conversion functions in a new migration.
-      Keep the typed proof constraints and the independent Session execution Identity.
+- [ ] After the rollback window, ensure no running, restartable or supported rollback image
+      predates the typed-proof reader and writer; version 44 is the minimum. Run the
+      [attribution checks](../session_dispatcher/README.md#service-attribution-rollout) and
+      require zero missing or divergent proofs. Migration 45 repeats the preflight, then drops
+      both `service_attribution` columns, compatibility triggers, legacy checks and conversion
+      functions. Keep the typed proof constraints and independent Session execution Identity.
+      The version 44 startup and typed-read test must pass against the upgraded schema.
 
 ## 2. MCP edge — retire rollback storage (7)
 

@@ -26,7 +26,10 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/proto:session_go_proto",
+        "//agentplane/session_dispatcher/internal/store",
         "//agentplane/testing/postgres",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
