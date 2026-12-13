@@ -1570,6 +1570,18 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_graph_realization_test",
+    src = "Operations/GraphRealizationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "operations_placement_intent_test",
     src = "Operations/PlacementIntentTest.lean",
     module_system = True,
