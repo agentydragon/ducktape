@@ -97,29 +97,31 @@ func (g *State) Grant(ctx context.Context, key AccessKey, repositoryName string)
 
 // GrantTx writes the rows of a grant that are not there. The caller holds the GitHub lock.
 func GrantTx(ctx context.Context, tx transaction.Tx, key AccessKey, repositoryName string) error {
-	for _, statement := range []struct {
-		query string
-		args  []any
-	}{
-		{
-			`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-			[]any{key.AppID, key.InstallationID},
-		},
-		{
-			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			[]any{key.RepositoryID, repositoryName},
-		},
-		{
-			`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
-				ON CONFLICT DO NOTHING`,
-			[]any{key.AppID, key.InstallationID, key.RepositoryID},
-		},
-	} {
-		if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
-			return err
-		}
+	if err := ensureInstallation(ctx, tx, key.AppID, key.InstallationID); err != nil {
+		return err
 	}
-	return nil
+	if err := ensureRepository(ctx, tx, key.RepositoryID, repositoryName); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_repository_access (app_id, installation_id, repository_id, generation) VALUES ($1, $2, $3, 0)
+		ON CONFLICT DO NOTHING`, key.AppID, key.InstallationID, key.RepositoryID)
+	return err
+}
+
+func ensureInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
+		appID, installationID)
+	return err
+}
+
+// Only a successful access refresh may rename a known repository.
+func ensureRepository(ctx context.Context, tx transaction.Tx, repositoryID int64, name string) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		repositoryID, name)
+	return err
 }
 
 // SubjectGenerationTx reads the generation fenced by a recorded source page in its publication transaction.

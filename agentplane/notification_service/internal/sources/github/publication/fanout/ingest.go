@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -136,13 +137,16 @@ func githubEventFamily(event string) transaction.EventFamily {
 	if name.IsCI() {
 		return transaction.EventFamilyCI
 	}
+	if facts.IsInstallationEvent(event) {
+		return transaction.EventFamilyOther
+	}
 	switch name {
 	case githubmodel.EventPullRequest, githubmodel.EventPullRequestReview,
 		githubmodel.EventPullRequestReviewComment, githubmodel.EventMergeabilityChanged:
 		return transaction.EventFamilyPullRequest
 	case githubmodel.EventIssues:
 		return transaction.EventFamilyIssue
-	case githubmodel.EventIssueComment, "installation", "installation_repositories", "repository":
+	case githubmodel.EventIssueComment, "repository":
 		return transaction.EventFamilyOther
 	default:
 		return transaction.EventFamilyUnknown
@@ -151,7 +155,7 @@ func githubEventFamily(event string) transaction.EventFamily {
 
 func deliveryChanges(ingest githubstate.Ingest) publication.Changes {
 	event := githubmodel.EventName(ingest.Event)
-	changes := publication.Changes{All: ingest.Event == "installation" || ingest.Event == "installation_repositories"}
+	changes := publication.Changes{All: facts.IsInstallationEvent(ingest.Event)}
 	for _, key := range ingest.Subjects {
 		subject := publication.Subject(key)
 		changes.Subjects = append(changes.Subjects, subject)

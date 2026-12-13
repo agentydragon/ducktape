@@ -77,7 +77,7 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if !json.Valid(ingest.Fact) {
 		return false, false, errors.New("GitHub delivery fact is not valid JSON")
 	}
-	fence := ingest.Event == "installation" || ingest.Event == "installation_repositories"
+	fence := facts.IsInstallationEvent(ingest.Event)
 	if !async || fence {
 		if err := Lock(ctx, tx); err != nil {
 			return false, false, err
@@ -122,9 +122,6 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
-		if err := ensureInstallation(ctx, tx, ingest); err != nil {
-			return false, false, err
-		}
 		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
 			return false, false, err
 		}
@@ -183,21 +180,15 @@ func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*QueuedReceipt, error)
 	return &QueuedReceipt{Delivery: d, ReceivedAt: at}, err
 }
 
-func ensureInstallation(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-		ingest.AppID, ingest.InstallationID)
-	return err
-}
-
 func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, ingest Ingest, at time.Time) error {
-	if err := ensureInstallation(ctx, tx, ingest); err != nil {
-		return err
+	// Installation changes already created or advanced the installation at receipt.
+	if !facts.IsInstallationEvent(ingest.Event) {
+		if err := ensureInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
+			return err
+		}
 	}
 	if ingest.Repository != nil {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			ingest.Repository.ID, ingest.Repository.Name); err != nil {
+		if err := ensureRepository(ctx, tx, ingest.Repository.ID, ingest.Repository.Name); err != nil {
 			return err
 		}
 	}
@@ -342,7 +333,8 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 // under it, and drops the leases on them, so that a refresh in flight records nothing.
 func invalidateInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE github_installation SET generation = generation + 1 WHERE app_id = $1 AND installation_id = $2`,
+		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 1)
+		ON CONFLICT (app_id, installation_id) DO UPDATE SET generation = github_installation.generation + 1`,
 		appID, installationID); err != nil {
 		return err
 	}
