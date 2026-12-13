@@ -5,12 +5,11 @@ from __future__ import annotations
 from textwrap import dedent
 
 from cdk8s import Chart
+from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepository
 from flux_kustomize.io.fluxcd.toolkit.kustomize import (
     KustomizationSpecImages,
     KustomizationSpecPatches,
     KustomizationSpecPatchesTarget,
-    KustomizationSpecSourceRef,
-    KustomizationSpecSourceRefKind,
 )
 
 from cluster.cdk8s import node_scheduling
@@ -18,19 +17,15 @@ from cluster.cdk8s.flux import Kustomization, flux_kustomization
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 
 
-def snapshot_controller(chart: Chart) -> Kustomization:
+def snapshot_controller(chart: Chart, source: GitRepository, *, version: str) -> Kustomization:
     name = "snapshot-controller"
     return flux_kustomization(
         chart,
         name,
-        KustomizationSpecSourceRef(
-            kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY,
-            name="external-snapshotter-source",
-            namespace="ducktape-flux",
-        ),
+        source,
         path="./deploy/kubernetes/snapshot-controller",
         timeout="5m",
-        images=[KustomizationSpecImages(name="registry.k8s.io/sig-storage/snapshot-controller", new_tag="v8.7.1")],
+        images=[KustomizationSpecImages(name="registry.k8s.io/sig-storage/snapshot-controller", new_tag=version)],
         patches=[
             KustomizationSpecPatches(
                 target=KustomizationSpecPatchesTarget(
@@ -69,20 +64,4 @@ def snapshot_controller(chart: Chart) -> Kustomization:
                     """),
             )
         ],
-    )
-
-
-def snapshot_controller_crds(chart: Chart) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        "snapshot-controller-crds",
-        KustomizationSpecSourceRef(
-            kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY,
-            name="external-snapshotter-source",
-            namespace="ducktape-flux",
-        ),
-        interval="1h",
-        path="./client/config/crd",
-        prune=False,
-        timeout="2m",
     )
