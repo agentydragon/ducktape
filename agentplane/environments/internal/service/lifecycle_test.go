@@ -469,7 +469,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		target := policy.CreateIdentityAndWait(t, "target-agent")
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
@@ -492,7 +492,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		// The rebinding changes the row under the resume's write, which then conflicts.
 		faulty := objects.withFaults(func(ctx context.Context) error {

@@ -344,15 +344,15 @@ func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, 
 
 func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *sandboxapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
 	if !broad {
-		if caller.identity == nil || resource.Spec.Identity == nil || resource.Spec.Identity.Name != caller.identity.Name {
+		if caller.identity == nil {
 			return nil, nil
 		}
 		target := &sandboxreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
-		owned, err := s.ownsSandbox(ctx, caller.identity, target)
+		readable, err := s.canReadSandbox(ctx, caller.identity, target)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}
-		if !owned {
+		if !readable {
 			return nil, nil
 		}
 	}
