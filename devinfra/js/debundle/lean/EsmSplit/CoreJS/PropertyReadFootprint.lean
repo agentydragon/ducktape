@@ -21,12 +21,12 @@ theorem AbsentProperty.transport {s t : State W} (h : AbsentProperty s a p k)
   exact ⟨receiver ▸ h.receiverRecord, parent ▸ h.parentRecord⟩
 
 private theorem AbsentProperty.find {s : State W} (h : AbsentProperty s a p k) (n : Nat) :
-    findProp s n a (.str k) = none := by
+    findProp s n a (.str k) = .known none := by
   obtain ⟨⟨_, obj, proto, view, ordinary, field⟩, ⟨_, parent, last, rootView, rootOrdinary, absent⟩⟩ := h
   match n with
   | 0 => rfl
-  | 1 => simp [findProp, propertyAt, obj, field, proto, view]
-  | n + 2 => simp [findProp, propertyAt, obj, field, proto, view, parent, absent, last, rootView]
+  | 1 => simp [findProp, findOnPrototype, propertyAt, obj, field, proto, view]
+  | n + 2 => simp [findProp, findOnPrototype, propertyAt, obj, field, proto, view, parent, absent, last, rootView]
 
 private theorem AbsentProperty.noProxy {s : State W} (h : AbsentProperty s a p k) :
     proxyLookup s a (.str k) = none := by

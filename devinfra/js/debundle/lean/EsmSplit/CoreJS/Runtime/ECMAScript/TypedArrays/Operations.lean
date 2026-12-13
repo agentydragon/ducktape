@@ -55,10 +55,11 @@ def encode (littleEndian : Bool) (kind : Kind) (n : Float) : List UInt8 :=
   (List.range kind.width).map fun i =>
     (word >>> (8 * byte kind.width littleEndian i)).toUInt8
 
-def decode (littleEndian : Bool) (kind : Kind) (bytes : Array UInt8) (index : Nat) : Float :=
-  let n := (List.range kind.width).foldl (fun word i =>
-    word + ((bytes.getD (index * kind.width + i) 0).toNat <<< (8 * byte kind.width littleEndian i))) 0
-  if kind == .int32 then Float.ofInt (int32Of n) else Float.ofNat n
+def decode (littleEndian : Bool) (kind : Kind) (bytes : Array UInt8) (start : Nat) : Option Float := do
+  let n ← (List.range kind.width).foldlM (fun word i => do
+    let octet ← bytes[start + i]?
+    return word + (octet.toNat <<< (8 * byte kind.width littleEndian i))) 0
+  return if kind == .int32 then Float.ofInt (int32Of n) else Float.ofNat n
 
 def lengthLimit : Nat := 1048576
 
@@ -145,12 +146,23 @@ def index? (key : String) : Option Nat :=
 
 def number (n : Nat) : HostValue := .number (Float.ofNat n).toBits
 
+/-- Only a complete fixed-length view of an allocated buffer supplies evidence
+for [GetValueFromBuffer](https://tc39.es/ecma262/#sec-getvaluefrombuffer).
+An absent or truncated buffer cannot supply even a zero byte. -/
+def storage (memory : Memory) (name : String) : Option (View × Array UInt8) := do
+  let id ← identityIndex viewPrefix name
+  guard (name == s!"{viewPrefix}{id}")
+  let view ← memory.views[id]?
+  let bytes ← memory.buffers[view.buffer]?
+  guard (view.byteOffset % view.kind.width == 0 &&
+    view.byteOffset + view.length * view.kind.width ≤ bytes.size)
+  return (view, bytes)
+
 def read (memory : Memory) (receiver key : String) : Option HostValue := do
   if let some buffer := identityIndex bufferPrefix receiver then
     guard (key == "byteLength")
     return number (← memory.buffers[buffer]?).size
-  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
-  let bytes ← memory.buffers[view.buffer]?
+  let (view, bytes) ← storage memory receiver
   match key with
   | "buffer" => return .identity s!"{bufferPrefix}{view.buffer}"
   | "byteLength" => return number (view.length * view.kind.width)
@@ -160,20 +172,19 @@ def read (memory : Memory) (receiver key : String) : Option HostValue := do
     let index ← index? key
     if index < view.length then
       return .number
-        (decode memory.littleEndian view.kind bytes (view.byteOffset / view.kind.width + index)).toBits
+        (← decode memory.littleEndian view.kind bytes (view.byteOffset + index * view.kind.width)).toBits
     return .undef
 
 /-- A pure snapshot of a view element for the CoreJS property walker. -/
-def element (memory : Memory) (backing : String) (index : Nat) : Float :=
-  match read memory backing (toString index) with
-  | some (.number bits) => Float.ofBits bits
-  | _ => 0
+def element (memory : Memory) (heap : IntegerView) (index : Nat) : Option Float := do
+  let (view, bytes) ← storage memory heap.backing
+  guard (heap.kind == view.kind && heap.length == view.length && index < view.length)
+  decode memory.littleEndian view.kind bytes (view.byteOffset + index * view.kind.width)
 
 /-- Convert the value before checking bounds, as integer-indexed `[[Set]]` does. -/
 def write (receiver key : String) (value : Primitive) (memory : Memory) : Option (HostResult × Memory) := do
-  let view ← memory.views[(← identityIndex viewPrefix receiver)]?
+  let (view, bytes) ← storage memory receiver
   let index ← index? key
-  let bytes ← memory.buffers[view.buffer]?
   match toNumber value.val with
   | .error (.error kind message) => return (.error kind message, memory)
   | .error (.unknown reason) => return (.unknown reason, memory)

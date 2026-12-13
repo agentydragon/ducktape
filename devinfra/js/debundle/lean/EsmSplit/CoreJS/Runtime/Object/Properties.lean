@@ -68,15 +68,27 @@ def integerIndex (key : PropertyKey) : Option (Option Nat) := do
   let i := n.toUInt64.toNat
   return if Float.ofNat i == n then some i else none
 
-/-- A terminal lookup result, including a missing integer-indexed property. -/
-def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option (Option Property) :=
+/-- A terminal prototype-walk result. A missing backing store is not a
+JavaScript property miss: the world could not supply the value. -/
+inductive PropertyResult where
+  | known (descriptor : Option Property)
+  | missingBacking
+
+/-- [TypedArray [[GetOwnProperty]]](https://tc39.es/ecma262/#sec-typedarray-getownproperty).
+Invalid indices terminate the walk without asking for bytes. An in-bounds
+index requires evidence for that particular view in the current world. -/
+def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResult :=
   match o.props.lookup key with
-  | some p => some (some p)
+  | some p => some (.known (some p))
   | none =>
     match o.integerView, integerIndex key with
     | some view, some index =>
-      some (index.filter (· < view.length) |>.map fun i =>
-        .data (.num (W.integerElement view.backing i s.world.state)) true true true)
+      match index.filter (· < view.length) with
+      | none => some (.known none)
+      | some i =>
+        match W.integerElement view i s.world.state with
+        | none => some .missingBacking
+        | some value => some (.known (some (.data (.num value) true true true)))
     | _, _ => none
 
 def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
@@ -90,15 +102,8 @@ def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → 
       | none => o.proto.bind (findOnPrototype s test steps)
 
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
-def findProp (s : State W) : Nat → Addr → PropertyKey → Option Property
-  | 0, _, _ => none
-  | steps + 1, a, k =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match propertyAt s o k with
-      | some p => p
-      | none => o.proto.bind fun parent => findProp s steps parent k
+def findProp (s : State W) (steps : Nat) (a : Addr) (key : PropertyKey) : PropertyResult :=
+  (findOnPrototype s (fun _ o => propertyAt s o key) steps a).getD (.known none)
 
 def State.objectCount (s : State W) : Nat :=
   s.heap.foldl (· + ·.size) 0
@@ -133,7 +138,9 @@ def lookupProp (a : Addr) (k : PropertyKey) : M W (Option Property) := fun s =>
   | some _ => unknown "unsupported Proxy property operation" s
   | none =>
     if hostConstructorLookup s a k then unknown "property lookup reaches a host constructor" s
-    else .ok (findProp s s.objectCount a k) s
+    else match findProp s s.objectCount a k with
+      | .known p => .ok p s
+      | .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Forward one internal method when GetMethod can be resolved without a
 callback. An accessor with a getter or an active trap needs full dispatch. -/
@@ -332,7 +339,11 @@ def PropertyKey.val : PropertyKey → Val
 lookup has already selected the target; never dispatch a second time. -/
 def readOwnProperty (a : Addr) (k : PropertyKey) : M W (Option Property) := do
   let o ← getNonProxyObj a
-  return (propertyAt (← getState) o k).join
+  fun s =>
+    match propertyAt s o k with
+    | none => .ok none s
+    | some (.known p) => .ok p s
+    | some .missingBacking => worldUnknown "missing typed-array backing" s
 
 /-- Synchronous [[GetOwnProperty]] for an already converted key. Forward
 one default Proxy method; effectful lookup and active traps stop here. -/
