@@ -323,26 +323,39 @@ private theorem reachFrame_stringSplit {r R cells A} (away : Away r R A) (call :
     (receiverSafe : SafeVal A receiver) (separatorSafe : SafeVal A separator)
     (limitSafe : SafeVal A limit) :
     ReachFrame G r R cells A (SafeVal A) (stringSplit call receiver separator limit) := by
+  have fieldsFrame (fields : List JSString) :
+      ReachFrame G r R cells A (SafeVal A) (splitFields fields limit : M W Val) := by
+    unfold splitFields
+    have limitFrame :
+      ReachFrame G r R cells A (fun _ => True) (stringSplitLimit limit : M W Nat) := by
+      cases limit <;> simp only [stringSplitLimit] <;>
+        first
+        | exact reachFrame_pure r R cells A _ trivial
+        | exact reachFrame_unknown r R cells A _ _
+    apply limitFrame.bind
+    intro max _
+    have partsSafe : ∀ v ∈ (fields.take max).map Val.str, SafeVal A v := by
+      intro value mem
+      obtain ⟨part, _, rfl⟩ := List.mem_map.1 mem
+      simp [SafeVal, Val.nodes]
+    exact (reachFrame_alloc _ (sparseArray_nodes arrayRoot [] _ partsSafe) objects).bind fun address found =>
+      reachFrame_pure r R cells A _ (safeVal_obj.2 found)
   cases receiver <;> cases separator <;> simp only [stringSplit] <;>
     try exact reachFrame_unknown r R cells A _ _
+  case str.obj text a =>
+    unfold splitRegExp
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 separatorSafe)).bind
+    intro obj _
+    apply (reachFrame_getNonProxyObj away (intrinsic _)).bind
+    intro proto _
+    split
+    · exact fieldsFrame _
+    · exact reachFrame_unknown r R cells A _ _
   case str.str text delimiter =>
     apply (reachFrame_getProp away call framed objectRoot arrayRoot intrinsic _ _ separatorSafe).bind
     intro method methodSafe
     split
-    · have limitFrame :
-        ReachFrame G r R cells A (fun _ => True) (stringSplitLimit limit : M W Nat) := by
-        cases limit <;> simp only [stringSplitLimit] <;>
-          first
-          | exact reachFrame_pure r R cells A _ trivial
-          | exact reachFrame_unknown r R cells A _ _
-      apply limitFrame.bind
-      intro max _
-      have partsSafe : ∀ v ∈ ((text.split delimiter).take max).map Val.str, SafeVal A v := by
-        intro value mem
-        obtain ⟨part, _, rfl⟩ := List.mem_map.1 mem
-        simp [SafeVal, Val.nodes]
-      exact (reachFrame_alloc _ (sparseArray_nodes arrayRoot [] _ partsSafe) objects).bind fun address found =>
-        reachFrame_pure r R cells A _ (safeVal_obj.2 found)
+    · exact fieldsFrame _
     · apply framed method _ _ methodSafe separatorSafe
       intro value member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
