@@ -24,6 +24,37 @@ def Res.Accessible (result : Res W α) (cells : List (Option Addr)) (A : HeapNod
   | .fuel => True
   | .violated _ => True
 
+/-- A bind preserves the request envelope when its successful result satisfies the continuation
+precondition. Abrupt outcomes keep their existing envelope information. -/
+theorem Res.Accessible.bind {cells : List (Option Addr)} {A : HeapNode → Prop} {P : α → Prop}
+    {Q : β → Prop} {m : M W α} {f : α → M W β} {s : State W}
+    (hm : (m s).Accessible cells A P)
+    (hf : ∀ a t, m s = .ok a t → P a → (f a t).Accessible cells A Q) :
+    ((m >>= f) s).Accessible cells A Q := by
+  rw [M.bind_apply]
+  cases h : m s with
+  | ok a t =>
+    simp only [h, Res.Accessible] at hm
+    exact hf a t h hm.1
+  | throw v t => simpa only [h, Res.Accessible] using hm
+  | unknown why t => simpa only [h, Res.Accessible] using hm
+  | fuel => trivial
+  | violated promise => trivial
+
+/-- Catching a throw keeps the result safe and retains the request envelope; an unknown result
+continues to bypass the caller exactly as it does in `attempt`. -/
+theorem Res.Accessible.attempt {cells : List (Option Addr)} {A : HeapNode → Prop} {P : α → Prop}
+    {m : M W α} {s : State W} (hm : (m s).Accessible cells A P) :
+    (CoreJS.attempt m s).Accessible cells A
+      (fun result => match result with | .ok a => P a | .error v => SafeVal A v) := by
+  unfold CoreJS.attempt
+  cases h : m s with
+  | ok a t => simpa only [h, Res.Accessible] using hm
+  | throw v t => simpa only [h, Res.Accessible] using hm
+  | unknown why t => simpa only [h, Res.Accessible] using hm
+  | fuel => trivial
+  | violated promise => trivial
+
 /-- The computation runs, and allocates, in region `g`: never the protected
 region `r`, and one of the regions `G` whose fresh records the envelope admits. -/
 def Runs (G : Nat → Prop) (r g : Nat) : Prop :=
@@ -36,6 +67,13 @@ structure ReachFrame (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : L
   replace : ∀ s H C, Access cells A s → Runs G r s.region → m (s.put r H C) = (m s).put r H C
   preserves : ∀ s, Access cells A s → Runs G r s.region → (m s).Preserves r R s
   accessible : ∀ s, Access cells A s → Runs G r s.region → (m s).Accessible cells A P
+
+/-- Project the common replacement and preservation obligations at one framed state. -/
+theorem ReachFrame.framesAt {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
+    {cells : List (Option Addr)} {A : HeapNode → Prop} {P : α → Prop} {m : M W α}
+    (frame : ReachFrame G r R cells A P m) (s : State W) (access : Access cells A s)
+    (runs : Runs G r s.region) : FramesAt r R m s :=
+  ⟨fun H C => frame.replace s H C access runs, frame.preserves s access runs⟩
 
 /-- A successful crossed unit preserves the condition needed at the next swap. -/
 theorem ReachFrame.runUnit_access {r R cells A Q n j env st}
@@ -56,7 +94,7 @@ theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} 
   have hj : Runs G (i + 1) (j + 1) := ⟨by omega, hg⟩
   have frame (s : State W) (hs : Access cells A s) :
     FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 } :=
-    ⟨fun H C => hf.replace _ H C (hs.withRegion _) hj, hf.preserves _ (hs.withRegion _) hj⟩
+    hf.framesAt _ (hs.withRegion _) hj
   exact ⟨local_frame_units_commuteOn hl frame, frame_local_units_commuteOn hl frame⟩
 
 /-- Move a local unit across a block with one closed heap envelope. Each crossed
@@ -121,17 +159,12 @@ theorem ReachFrame.bind {r R cells A P Q} {m : M W α} {f : α → M W β}
       simp only [h, Res.Accessible] at hv
       exact (hf a hv.1).preserves t hv.2 (hp.region ▸ hr))
   · intro s hs hr
-    rw [M.bind_apply]
-    have hp := hm.preserves s hs hr
-    have hv := hm.accessible s hs hr
-    cases h : m s with
-    | ok a t =>
-      simp only [h, Res.Preserves, Res.Accessible] at hp hv
-      exact (hf a hv.1).accessible t hv.2 (hp.region ▸ hr)
-    | throw v t => simpa only [h, Res.Accessible] using hv
-    | unknown why t => simpa only [h, Res.Accessible] using hv
-    | fuel => trivial
-    | violated _ => trivial
+    exact Res.Accessible.bind (hm.accessible s hs hr) (fun a t h hp => by
+      have hv := hm.accessible s hs hr
+      simp only [h, Res.Accessible] at hv
+      have preserved := hm.preserves s hs hr
+      simp only [h, Res.Preserves] at preserved
+      exact (hf a hv.1).accessible t hv.2 (preserved.region ▸ hr))
 
 /-- Catching an exception retains both the state invariant and the safety of the caught value. -/
 theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R cells A P m) :
@@ -140,30 +173,26 @@ theorem ReachFrame.attempt {r R cells A P} {m : M W α} (hm : ReachFrame G r R c
         match result with
         | .ok a => P a
         | .error v => SafeVal A v)
-      (attempt m) := by
+      (CoreJS.attempt m) := by
   constructor
   · intro s H C hs hr
     unfold CoreJS.attempt
     rw [hm.replace s H C hs hr]
     cases m s <;> rfl
   · intro s hs hr
-    have hp := hm.preserves s hs hr
-    unfold CoreJS.attempt
-    cases h : m s with
-    | fuel => trivial
-    | violated _ => trivial
-    | ok
-    | throw
-    | unknown => simpa only [h, Res.Preserves] using hp
+    exact Res.Preserves.attempt (hm.preserves s hs hr)
   · intro s hs hr
-    have hp := hm.accessible s hs hr
-    unfold CoreJS.attempt
-    cases h : m s with
-    | fuel => trivial
-    | violated _ => trivial
-    | ok
-    | throw
-    | unknown => simpa only [h, Res.Accessible] using hp
+    exact Res.Accessible.attempt (hm.accessible s hs hr)
+
+/-- Frame one request/response round trip. A resumed conversation may inspect a successful result
+or the safe value of a caught throw; unknown, fuel, and violated outcomes still stop unchanged. -/
+theorem ReachFrame.request {r R cells A P Q} {m : M W α} {resume : Except Val α → M W β}
+    (hm : ReachFrame G r R cells A P m)
+    (hf : ∀ result,
+      (match result with | .ok a => P a | .error v => SafeVal A v) →
+        ReachFrame G r R cells A Q (resume result)) :
+    ReachFrame G r R cells A Q (CoreJS.attempt m >>= resume) :=
+  hm.attempt.bind hf
 
 theorem reachFrame_pure (r R cells A) {P : α → Prop} (a : α) (hp : P a) :
     ReachFrame G r R cells A P (pure a : M W α) :=
@@ -658,7 +687,7 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
           ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
     | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
     | _ =>
-      apply (requests n (by omega) _ ⟨told, state, issued⟩).attempt.bind
+      apply ReachFrame.request (requests n (by omega) _ ⟨told, state, issued⟩)
       intro result safe
       exact
         (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
