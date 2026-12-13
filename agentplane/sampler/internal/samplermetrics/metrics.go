@@ -36,7 +36,7 @@ type instruments struct {
 	pending                                                                            map[*Stream]int
 	sendPhase                                                                          metric.Float64Histogram
 	sendJournal                                                                        metric.Float64Histogram
-	lookups                                                                            metric.Int64Counter
+	lookups, providerCacheRows, providerCacheRenders                                   metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -60,11 +60,15 @@ func newInstruments(m metric.Meter) *instruments {
 		toRequest:          seconds("handoff_to_request"),
 		sharedHandoffPhase: seconds("shared_handoff_phase"),
 		lookups:            must(m.Int64Counter("sampler_turn_checkpoint_lookups_total")),
-		pairs:              must(m.Int64Counter("sampler_handoff_pairs_total")),
-		batch:              must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:             must(m.Int64Counter("sampler_provider_events_total")),
-		coalescedReads:     must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
-		pending:            make(map[*Stream]int),
+		providerCacheRows: must(m.Int64Counter("sampler_provider_render_cache_rows_total",
+			metric.WithDescription("Unique verified content rows used by successful cache-eligible provider renders"))),
+		providerCacheRenders: must(m.Int64Counter("sampler_provider_render_cache_renders_total",
+			metric.WithDescription("Successful cache-eligible provider renders by reuse and retention result"))),
+		pairs:          must(m.Int64Counter("sampler_handoff_pairs_total")),
+		batch:          must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:         must(m.Int64Counter("sampler_provider_events_total")),
+		coalescedReads: must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
+		pending:        make(map[*Stream]int),
 		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
 			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
 		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
@@ -440,6 +444,28 @@ func TurnCheckpointLookup(ctx context.Context, source string, reused bool) {
 	}
 	defaultMetrics().lookups.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("source", source), attribute.String("outcome", outcome)))
+}
+
+// ProviderRenderCache records one successful render once its cache update is published.
+func ProviderRenderCache(ctx context.Context, reused, fetched int, hadPrevious, oversized bool) {
+	i := defaultMetrics()
+	reuse := "cold"
+	if reused > 0 {
+		i.providerCacheRows.Add(ctx, int64(reused), label("source", "working_set"))
+		reuse = "hit"
+	} else if hadPrevious {
+		reuse = "miss"
+	}
+	if fetched > 0 {
+		i.providerCacheRows.Add(ctx, int64(fetched), label("source", "database"))
+	}
+	result := "retained"
+	if oversized {
+		result = "oversized"
+	}
+	i.providerCacheRenders.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("reuse", reuse), attribute.String("result", result),
+	))
 }
 
 func operationGroup(operation string) string {

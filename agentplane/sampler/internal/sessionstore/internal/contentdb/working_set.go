@@ -34,25 +34,41 @@ func (s *Reader) lookupContent(id content.ContentID) (content.StoredContent, boo
 		stored, ok = s.previous.rows[id]
 		if ok {
 			s.cache[stored.ID] = stored
+			s.reusedRows++
 		}
 	}
 	return stored, ok
 }
 
+// WorkingSetReads counts unique verified rows used by one cache-eligible render.
+type WorkingSetReads struct {
+	Reused, Fetched int
+	HadPrevious     bool
+}
+
 // TakeWorkingSet transfers the rows used by this render if they fit together.
-// Call only after a successful read and dispatch fence, then discard the reader.
-func (s *Reader) TakeWorkingSet() *WorkingSet {
-	if !s.retain || len(s.cache) > maxWorkingSetEntries {
-		return nil
+// The counts include oversized renders that cannot retain a set. Call only
+// after a successful read and dispatch fence, then discard the reader.
+func (s *Reader) TakeWorkingSet() (*WorkingSet, WorkingSetReads) {
+	if !s.retain {
+		return nil, WorkingSetReads{}
+	}
+	reads := WorkingSetReads{
+		Reused:      s.reusedRows,
+		Fetched:     len(s.cache) - s.reusedRows,
+		HadPrevious: s.previous != nil,
+	}
+	if len(s.cache) > maxWorkingSetEntries {
+		return nil, reads
 	}
 	remaining := maxWorkingSetBytes - workingSetBytes
 	for _, row := range s.cache {
 		remaining -= entryBytes + len(row.ID) + len(row.Kind) + cap(row.Payload)
 		if remaining < 0 {
-			return nil
+			return nil, reads
 		}
 	}
 	set := &WorkingSet{rows: s.cache}
 	s.cache = nil
-	return set
+	return set, reads
 }
