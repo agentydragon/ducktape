@@ -1,25 +1,27 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { checkMove, stageMove } from "./check_move.mjs";
+import {
+  certifyMove,
+  previewAfterRefusal,
+  previewMove,
+  refuseSchedule,
+  refuseStagedSchedule,
+  stageMove,
+} from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
-function run(args, expectedExit, flags = ["--placement-only"]) {
-  const result = spawnSync(process.env.OPERATIONS, [...flags, ...args], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return JSON.parse(result.stdout);
-}
-
 test("move object and array literals reading record properties ahead of a host call", () => {
   const out = path.join(process.env.TEST_TMPDIR, "nested-member-read");
-  const verdict = run([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], 0);
+  const verdict = previewAfterRefusal([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], {
+    level: "up-to-stop",
+    stop: "report",
+  });
   assert.equal(verdict.status, "accepted");
   const consumer = path.join(fixture, "consumer.mjs");
   const original = observeModule(consumer, host);
@@ -35,7 +37,7 @@ test("move object and array literals reading record properties ahead of a host c
 test("move a const array reading two own data properties from a const record", () => {
   const input = path.join(twoHop, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-member-read");
-  const verdict = run([input, path.join(twoHop, "operations.json"), out], 0);
+  const verdict = previewAfterRefusal([input, path.join(twoHop, "operations.json"), out], { level: "up-to-stop" });
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
   const labels = ["plain", "loud"];
@@ -49,7 +51,7 @@ test("move reads through three and four own descriptors", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "deep_member_read");
   const input = path.join(fixture, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "deep-member-read");
-  const verdict = run([input, path.join(fixture, "operations.json"), out], 0);
+  const verdict = previewAfterRefusal([input, path.join(fixture, "operations.json"), out], { level: "up-to-stop" });
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
   const original = observeModule(input);
   assert.deepEqual(original, { output: "", exports: { setup: [1], values: ["ready", 8] } });
@@ -60,9 +62,10 @@ test("exchange a deep primitive read with a literal at every evaluator fuel", ()
   const source = `const catalog = { ui: { button: { size: 8 } } };
     const first = 1; const size = catalog.ui.button.size; export { first, size };`;
   const { entry, operation, out } = stageMove(source, [0, 2]);
-  const verdict = run([entry, operation, out], 0, []);
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  certifyMove(entry, operation, out);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { first: 1, size: 8 } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
 test("refuse a deep read whose intermediate getter has effects", () => {
@@ -70,8 +73,7 @@ test("refuse a deep read whose intermediate getter has effects", () => {
     report("setup"); const sizes = [catalog.theme.button.size]; export { sizes };`;
   const { entry, operation, out } = stageMove(source, [0, 2]);
   assert.deepEqual(observeModule(entry, host), { output: '["setup"]\n["read"]\n', exports: { sizes: [8] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("refuse a deep read moved ahead of an aliased descendant write", () => {
@@ -80,15 +82,14 @@ test("refuse a deep read moved ahead of an aliased descendant write", () => {
     const sizes = [catalog.theme.button.size]; export { sizes };`;
   const { entry, operation, out } = stageMove(source, [0, 3]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { sizes: [9] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("move a two-hop const read across an opaque call preceding the record", () => {
   const input = path.join(twoHop, "opaque_prefix.mjs");
   const operation = path.join(twoHop, "opaque_prefix.json");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-opaque-prefix");
-  const verdict = run([input, operation, out], 0);
+  const verdict = previewAfterRefusal([input, operation, out], { level: "up-to-stop", stop: "report" });
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "after-stop" }]);
   const original = observeModule(input, host);
@@ -102,23 +103,11 @@ test("retain allocated cells after a local call catches a thrown value", () => {
     const labels = [catalog.active.label]; export { labels };`;
   const { entry, operation, out } = stageMove(source, [1, 2]);
   // The caught throw lets startup complete. The exchange is still only up-to-stop.
-  const strict = run([entry, operation, out], 1, []);
-  assert.equal(strict.status, "rejected");
-  assert.equal(strict.reference.end, "normal");
-  assert.deepEqual(strict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
-  assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-  assert.equal(strict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
-
-  const preview = out + "-preview";
-  const verdict = run([entry, operation, preview], 0, ["--placement-only"]);
-  assert.equal(verdict.mode, "placement-only");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.guarantees, strict.guarantees);
-  assert.equal(verdict.reference.end, "normal");
+  const verdict = previewAfterRefusal([entry, operation, out], { level: "up-to-stop" });
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { labels: ["ready"] } });
-  assert.deepEqual(observeModule(path.join(preview, "entry.mjs")), original);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
 const record = "var sizes = { small: 1, large: 2 };";
@@ -136,24 +125,28 @@ for (const [name, [declaration, literal]] of Object.entries({
 })) {
   test(`move ${name} literal reading a record past a host call`, () => {
     const source = `report(0); ${declaration} var chosen = ${literal}; export { chosen };`;
-    assert.equal(checkMove(source, [1, 2], 0).status, "accepted");
+    const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" });
+    const original = observeModule(entry, host);
+    assert.equal(original.output, "[0]\n");
+    assert.ok(original.exports.chosen);
+    assert.deepEqual(observeModule(emitted, host), original);
   });
 }
 
 // Moving the literal ahead of the write would read 2 instead of 3.
 test("refuse a nested read after a write to the record", () => {
   const source = `report(0); ${record} sizes.large = 3; var chosen = { pick: sizes.large }; export { chosen };`;
-  assert.match(checkMove(source, [1, 3], 1).reason, /unit 3 is not a local allocating declaration/);
+  assert.match(refuseSchedule(source, [1, 3]).reason, /unit 3 is not a local allocating declaration/);
 });
 
 test("refuse a nested array read ahead of a write to the record", () => {
   const source = `report(0); ${record} sizes.large = 3; const chosen = [[sizes.small, [sizes.large]]]; export { chosen };`;
-  assert.equal(checkMove(source, [1, 3], 1).status, "rejected");
+  refuseSchedule(source, [1, 3]);
 });
 
 test("refuse a second hop on a Number, whose prototype the host may change", () => {
   const source = `report(0); ${record} var chosen = { pick: sizes.large.value }; export { chosen };`;
-  assert.equal(checkMove(source, [1, 2], 1).status, "rejected");
+  refuseSchedule(source, [1, 2]);
 });
 
 const variants = "const variants = { large: { file: 'loud' } };";
@@ -168,16 +161,15 @@ for (const [name, declaration, between] of [
 ]) {
   test(`refuse a two-hop read with ${name}`, () => {
     const source = `${declaration} report("setup"); ${between} ${labels}`;
-    assert.equal(checkMove(source, [0, between ? 3 : 2], 1).status, "rejected");
+    refuseSchedule(source, [0, between ? 3 : 2]);
   });
 }
 
 test("refuse to move a two-hop read ahead of a call that mutates the child", () => {
   const input = path.join(twoHop, "mutation.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "two-hop-mutated");
-  const verdict = run([input, path.join(twoHop, "mutation.json"), out], 1);
+  const verdict = refuseStagedSchedule([input, path.join(twoHop, "mutation.json"), out]);
   assert.match(verdict.reason, /unit 2 is not a local allocating declaration/);
-  assert.equal(existsSync(out), false);
   assert.deepEqual(observeModule(input, path.join(twoHop, "mutating_host.mjs")), {
     output: "",
     exports: { labels: ["changed"] },
@@ -186,7 +178,7 @@ test("refuse to move a two-hop read ahead of a call that mutates the child", () 
 
 test("refuse an inherited property on the child", () => {
   const source = `${variants} report("setup"); const labels = ['plain', variants.large.toString]; export { labels };`;
-  assert.equal(checkMove(source, [0, 2], 1).status, "rejected");
+  refuseSchedule(source, [0, 2]);
 });
 
 const setInput = "const table = { small: 's', large: 'l' };";
@@ -196,7 +188,7 @@ const stableSet = ["--host-promise", "ecmascript"];
 
 test("keep own data facts across a retained intrinsic Set constructor", () => {
   const { entry, operation, out } = stageMove(`${setInput} ${construct} ${choose}`, [0, 2]);
-  const verdict = run([...stableSet, entry, operation, out], 0);
+  const verdict = previewAfterRefusal([...stableSet, entry, operation, out], { level: "up-to-stop" });
   assert.equal(verdict.status, "accepted");
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { chosen: [["l"]] } });
@@ -215,7 +207,7 @@ test("a replacement constructor receives the original primitive array and cannot
        return class extends NativeSet { constructor(input) { super(input); console.log(JSON.stringify(input)); } };
      } });`
   );
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "Set" });
   const original = observeModule(entry, preload);
   assert.deepEqual(original, { output: 'lookup\n["s","l"]\n', exports: { chosen: [["l"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), preload), original);
@@ -232,17 +224,17 @@ test("an unrestricted Set can invoke an escaped callback that changes the record
     globalThis.Set = class extends Set { constructor(input) { super(input); callback?.(); } };`
   );
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { chosen: [["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("a promised Set retains the effect of an input getter", () => {
   const source = `const table = { get small() { this.large = 'changed'; }, large: 'l' }; ${construct} ${choose}`;
-  assert.equal(checkMove(source, [0, 2], 1, stableSet).status, "rejected");
+  refuseSchedule(source, [0, 2], stableSet);
 });
 
 test("forget the record after its data descriptor is replaced following a promised Set", () => {
   const source = `${setInput} ${construct} Object.defineProperty(table, 'large', { get() { return 'changed'; } }); ${choose}`;
-  assert.equal(checkMove(source, [0, 3], 1, stableSet).status, "rejected");
+  refuseSchedule(source, [0, 3], stableSet);
 });
 
 const flatTable = "const table = { first: 'one', second: 'two' };";
@@ -250,7 +242,7 @@ const readRows = "const rows = [[table.first], [table.second]]; export { rows };
 
 test("a nested own read crosses a host call isolated from the table", () => {
   const { entry, operation, out } = stageMove(`${flatTable} report(0); ${readRows}`, [0, 2]);
-  const verdict = run([entry, operation, out], 0);
+  const verdict = previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   assert.equal(verdict.status, "accepted");
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
@@ -263,7 +255,7 @@ const keyIndex = "const index = { [table.first]: 'first', [table.second]: 'secon
 test("keep record facts through a retained object with computed own string keys", () => {
   const source = `${computedTable} ${keyIndex} report(0); ${readRows} export { index };`;
   const { entry, operation, out } = stageMove(source, [0, 3]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, {
     output: "[0]\n",
@@ -274,13 +266,13 @@ test("keep record facts through a retained object with computed own string keys"
 
 test("refuse computed keys after a write invalidates the own string fact", () => {
   const source = `${computedTable} report(0); table.first = 'changed'; ${keyIndex} export { index };`;
-  assert.equal(checkMove(source, [0, 3], 1).status, "rejected");
+  refuseSchedule(source, [0, 3]);
 });
 
 test("a hoisted reader outside the host call's reach does not invalidate the table fact", () => {
   const source = `function describe() { return table.first; } ${flatTable} report(0); ${readRows}`;
   const { entry, operation, out } = stageMove(source, [1, 3]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -295,8 +287,7 @@ test("a host call can invoke an escaped closure that changes the table", () => {
     "let saved; globalThis.remember = callback => { saved = callback; }; globalThis.notify = () => saved();"
   );
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("a host call can reach the table through a closure installed at link time", () => {
@@ -305,9 +296,8 @@ test("a host call can reach the table through a closure installed at link time",
   const preload = path.join(path.dirname(entry), "invoke.mjs");
   writeFileSync(preload, "globalThis.report = callback => callback();");
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
-  const refusal = run([entry, operation, out], 1);
+  const refusal = refuseStagedSchedule([entry, operation, out]);
   assert.equal(refusal.refusal.scheduleFailure.obligationCode, "structural_non_local_allocation");
-  assert.equal(existsSync(out), false);
 });
 
 test("creating a class with a deferred reader keeps the record inaccessible to a host call", () => {
@@ -317,7 +307,7 @@ test("creating a class with a deferred reader keeps the record inaccessible to a
     ${readRows}
     export { Reader };`;
   const { entry, operation, out } = stageMove(source, [0, 3]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -331,7 +321,7 @@ test("subclasses can read the base class's own prototype across calls isolated f
     report(0); class OtherChild extends Reader {}
     report(1); ${readRows} export { Child, OtherChild };`;
   const { entry, operation, out } = stageMove(source, [0, 6]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n[1]\n", exports: { rows: [["one"], ["two"]] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -347,7 +337,7 @@ test("retain both parent constructors when one has a deferred instance field", (
     const values = [new Child().value, new OtherChild().read()];
     export { values };`;
   const { entry, operation, out } = stageMove(source, [0, 7]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, {
     output: "[0]\n[1]\n",
@@ -363,8 +353,7 @@ test("refuse to move a read across an eager static field write", () => {
     report(0); ${readRows} export { Child };`;
   const { entry, operation, out } = stageMove(source, [0, 4]);
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 const factory = `function makeAction(guard, read) {
@@ -379,7 +368,7 @@ test("retain table facts when a linked factory stores callbacks for later", () =
     const value = action.run();
     export { value };`;
   const { entry, operation, out } = stageMove(source, [1, 4]);
-  assert.equal(run([entry, operation, out], 0).status, "accepted");
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { rows: [["one"], ["two"]], value: "two" } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -392,8 +381,7 @@ test("refuse to move a table read across a factory that invokes its callback", (
     report(0); ${readRows}`;
   const { entry, operation, out } = stageMove(source, [1, 4]);
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("refuse to reuse the initial factory after its binding is replaced", () => {
@@ -403,8 +391,7 @@ test("refuse to reuse the initial factory after its binding is replaced", () => 
     report(0); ${readRows}`;
   const { entry, operation, out } = stageMove(source, [1, 5]);
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("heritage cannot reuse a constructor fact after the binding is replaced", () => {
@@ -416,8 +403,7 @@ test("heritage cannot reuse a constructor fact after the binding is replaced", (
     ${childClass} report(0); ${readRows} export { Child };`;
   const { entry, operation, out } = stageMove(source, [0, 5]);
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
-  assert.equal(run([entry, operation, out], 1).status, "rejected");
-  assert.equal(existsSync(out), false);
+  refuseStagedSchedule([entry, operation, out]);
 });
 
 test("a moved array can use more than 32 distinct record bindings", () => {
@@ -427,7 +413,7 @@ test("a moved array can use more than 32 distinct record bindings", () => {
   const read = `const chosen = [[${values}]]; export { chosen };`;
   const source = `report(0); ${records} const gap = 0; ${read}`;
   const { entry, operation, out } = stageMove(source, [...ids, ids.length + 2]);
-  run([entry, operation, out], 0);
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   const original = observeModule(entry, host);
   assert.deepEqual(original.exports, { chosen: [ids] });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
@@ -442,7 +428,7 @@ const readBoth = "const chosen = [[left.label, right.label]]; export { chosen };
 
 test("retain both records needed by a moved array past unrelated declarations", () => {
   const { entry, operation, out } = stageMove(`${records} ${readBoth}`, [1, 2, 35]);
-  const verdict = run([entry, operation, out], 0);
+  const verdict = previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "after-stop" }]);
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "[0]\n", exports: { chosen: [["start", "end"]] } });
@@ -451,5 +437,5 @@ test("retain both records needed by a moved array past unrelated declarations", 
 
 test("refuse to move the array ahead of a write to a record it reads", () => {
   const source = `${records} right.label = "changed"; ${readBoth}`;
-  assert.equal(checkMove(source, [1, 2, 36], 1).status, "rejected");
+  refuseSchedule(source, [1, 2, 36]);
 });

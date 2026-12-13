@@ -39,9 +39,13 @@ and test the precise strict outcome separately.
 ## Operations (53)
 
 [BUILD](../lean/operations/BUILD.bazel) maps these stems to test programs.
-[check_move.mjs](../lean/operations/check_move.mjs) still injects the flag for
-`computed_keys`, `nested_member_read`, `opaque_initializer` and
-`stable_member_read`. The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
+[check_move.mjs](../lean/operations/check_move.mjs) now checks rejected moves
+in strict mode. In `computed_keys`, `nested_member_read`, `opaque_initializer`
+and `stable_member_read`, [41 negative controls](https://app.buildbuddy.io/invocation/411b9d75-b653-4af3-a0fa-4e13a3bab0af)
+no longer request previews. The remaining previews require a specific
+strict blocker, no certificate and no output from the strict run. Both runs
+must agree on the proof strength and coverage of each move.
+The [original six callers](https://app.buildbuddy.io/invocation/a5822960-b0c1-4544-9498-43614671f5da)
 included `computed_initializer` and `constructor_identity`, which now use
 only `stageMove` from that helper. The table records the original trace.
 
