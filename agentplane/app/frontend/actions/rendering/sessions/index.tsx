@@ -14,7 +14,7 @@ import { DispatchDetails, EnvironmentName, SessionLink, sentence } from "../sess
 import { definePreview } from "../entry";
 import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
-import { sessionReads } from "../../schemas/session_reads/sessions";
+import { sessionReads } from "../../schemas/session_reads";
 import { ShellCommandView } from "../../../ui/shell_command_view";
 import { TextBlock } from "../../../ui/text_block";
 

@@ -70,10 +70,7 @@ ts_library(
 
 ts_library(
     name = "session_read_schemas",
-    srcs = [
-        "schemas/session_reads/history.ts",
-        "schemas/session_reads/sessions.ts",
-    ],
+    srcs = ["schemas/session_reads.ts"],
     tsconfig = TSCONFIG,
     deps = ["//:node_modules/zod"],
 )

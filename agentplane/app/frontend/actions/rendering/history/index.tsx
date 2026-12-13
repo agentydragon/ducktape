@@ -7,7 +7,7 @@ import { SessionLink, TurnDetails, sentence, sessionTurn } from "../session_widg
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
-import { historyReads } from "../../schemas/session_reads/history";
+import { historyReads } from "../../schemas/session_reads";
 
 const coverage = z.object({ gaps: z.array(z.unknown()).nullish(), error: sourceError.optional() });
 function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
