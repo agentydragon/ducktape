@@ -3,6 +3,7 @@
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -607,6 +608,21 @@ async def smoke(
         assert "Failed to resolve module specifier '@excalidraw/mermaid-to-excalidraw'" in error.message
         assert errors == [str(error)]
         assert [url for url, response in responses.items() if response.status >= 400] == []
+        if served_files is not None:
+            # Exercise the private helper only after the unmodified preview checks.
+            calls = await page.evaluate(
+                """async () => {
+                    const {draw} = await import('/main/packages/excalidraw/renderer/probe.mjs');
+                    const calls = [];
+                    draw({
+                        beginPath: (...args) => calls.push(['beginPath', ...args]),
+                        ellipse: (...args) => calls.push(['ellipse', ...args]),
+                        stroke: (...args) => calls.push(['stroke', ...args]),
+                    }, 34, 12, 7, 19, 0.5);
+                    return calls;
+                }"""
+            )
+            assert calls == [["beginPath"], ["ellipse", 7, 19, 17, 6, 0.5, 0, 2 * math.pi], ["stroke"]]
         return {"startup": startup, "namespace": namespace, "probe": probe, "fetched": sorted(responses)}
 
 
@@ -960,6 +976,12 @@ async def test_operations_split_editor(
         features = original_startup["features"]
         assert isinstance(features, dict)
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
+        # A sibling URL preserves relative imports without changing the real owner.
+        renderer = "main/packages/excalidraw/renderer/interactivescene.mjs"
+        assert renderer in eager_owners
+        probe = tmp_path / "probe.mjs"
+        probe.write_bytes(overlay[renderer].read_bytes() + b"\nexport {strokeEllipseWithRotation as draw};\n")
+        editor_app.router.routes.insert(0, serve_file("main/packages/excalidraw/renderer/probe.mjs", probe))
         split = await smoke(
             playwright_driver,
             origin,
