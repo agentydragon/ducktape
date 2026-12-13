@@ -240,3 +240,43 @@ func TestShadowTracksCandidateUntilDrainAndFallbackPreservesBackoff(t *testing.T
 		t.Fatal("catch-up shortened failure backoff")
 	}
 }
+
+func TestReviewNewPublishBeatsBusyDeferral(t *testing.T) {
+	g := routedFixture(t, "targeted")
+	ctx := t.Context()
+	sub := g.follow(t, g.source(githubmodel.BranchSubject{Name: "devel"}), "branch")
+	other, err := g.state.Acquire(ctx, sub.Subject)
+	if err != nil || other == nil {
+		t.Fatalf("competing refresh = %v, %v", other, err)
+	}
+	claim := g.claimSubscription(t, sub.ID)
+	due, err := g.Store.Source(ctx, claim)
+	if err != nil || due == nil {
+		t.Fatalf("read = %v, %v", due, err)
+	}
+	_, err = g.state.Acquire(ctx, sub.Subject)
+	busy, ok := err.(*githubstate.RefreshDeferredError)
+	if !ok || !busy.Until.After(now()) {
+		t.Fatalf("expected deferred, got %v", err)
+	}
+	receipt := g.delivery("push", onBranch("devel"), atCommit(commitA))
+	if ok, err := g.coordinator.Receive(ctx, receipt, true); !ok || err != nil {
+		t.Fatalf("receive: %v %v", ok, err)
+	}
+	if ok, err := g.coordinator.applyNext(ctx); !ok || err != nil {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+	after := g.wakeState(t, sub)
+	if after.generation == due.Generation || after.nextAttempt.After(now()) {
+		t.Fatalf("not woken: %+v", after)
+	}
+	if err := g.Store.SourceDeferred(ctx, claim, *due, busy.Until); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Store.ReleaseSource(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.wakeState(t, sub); got.nextAttempt.After(now()) {
+		t.Errorf("push advanced generation %d to %d but stale defer postponed next_attempt by %s", due.Generation, got.generation, time.Until(got.nextAttempt))
+	}
+}
