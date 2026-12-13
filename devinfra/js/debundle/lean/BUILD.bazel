@@ -3802,6 +3802,7 @@ lean_proof_test(
         "CoreJS.reachFrame_objectCreate",
         "CoreJS.perform_newObject",
         "CoreJS.perform_newFunction",
+        "CoreJS.reachFrame_getForKeyOrder",
         "CoreJS.perform_bindingOrKeys",
         "CoreJS.reachFrame_newCell",
         "CoreJS.reachFrame_declare",

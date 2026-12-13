@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "tagged_templates");
@@ -53,8 +54,12 @@ test("moved sites keep their template object identity, strings and member receiv
   assert.deepEqual(observe(out), original);
 });
 
-test("a graph input moves a unit beside its tagged templates", () => {
+test("a graph input moves a unit beside its tagged templates", async () => {
   const { out, modules } = split("consumer.mjs", operations.slice(2), ["--host-promise", "ecmascript"]);
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
+  for (const root of [fixture, out]) {
+    const consumer = await import(pathToFileURL(path.join(root, "consumer.mjs")));
+    assert.deepEqual(Object.keys(consumer), ["a", "b", "bar", "c", "count", "d", "repeated", "result"]);
+  }
   assert.deepEqual(observe(out), original);
 });

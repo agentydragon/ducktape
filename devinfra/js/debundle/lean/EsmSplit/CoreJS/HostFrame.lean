@@ -393,7 +393,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
   case obj a =>
     apply (forward (safeVal_obj.1 safe)).bind
     intro _ target
-    apply (reachFrame_getNonProxyObj away target).bind
+    apply (reachFrame_getForKeyOrder away target).bind
     intro o _
     apply array
     intro value mem

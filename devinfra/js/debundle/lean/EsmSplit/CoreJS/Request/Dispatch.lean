@@ -181,7 +181,7 @@ private theorem reachFrame_forInLevels {r R cells A} (away : Away r R A) (watch 
   | zero => exact reachFrame_unknown r R cells A _ _
   | succ n ih =>
     simp only [forInLevels]
-    apply (reachFrame_getNonProxyObj away address).bind
+    apply (reachFrame_getForKeyOrder away address true).bind
     intro obj safe
     split
     · exact reachFrame_unknown r R cells A _ _
