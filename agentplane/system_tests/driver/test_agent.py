@@ -22,12 +22,12 @@ from agentplane.testing.scripted_model import ScriptedModel
 # gazelle:include_dep @pypi//protobuf
 
 
-async def _create_agent(client: Client) -> None:
+async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-4000-8000-000000000001") -> None:
     await Agent.create(
         client,
         create_autospec(SessionDispatcherClient, instance=True),
         sandbox="test-sandbox",
-        sandbox_uid="00000000-0000-4000-8000-000000000001",
+        sandbox_uid=sandbox_uid,
         identity_name="test-identity",
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
@@ -37,6 +37,13 @@ async def _create_agent(client: Client) -> None:
 def _create_error(status: int) -> httpx.HTTPStatusError:
     request = httpx.Request("POST", "https://app.test.invalid/sandboxes/test-sandbox/sessions")
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
+
+
+async def test_agent_rejects_an_empty_sandbox_uid_before_creating_a_session() -> None:
+    client = create_autospec(Client, instance=True)
+    with pytest.raises(ValueError, match="Sandbox UID must be nonempty"):
+        await _create_agent(client, sandbox_uid="")
+    client.create_session_and_wait.assert_not_called()
 
 
 async def test_agent_create_retries_unavailable_without_creating_another_session() -> None:
@@ -79,7 +86,7 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
     with pytest.raises(TimeoutError):
-        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).run("test prompt")
+        await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).run("test prompt")
     client.read_session_events.assert_awaited_once()
     dispatcher.submit_input.assert_awaited_once()
 
@@ -87,13 +94,7 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
 class _AgentHistory:
     """Append events on submission so the driver's actual read cursor determines what it sees."""
 
-    def __init__(
-        self,
-        events_for: Callable[[command_pb2.Command], list[event_pb2.Event]],
-        *,
-        cursor: int = 0,
-        sandbox_uid: str | None = "box-uid",
-    ) -> None:
+    def __init__(self, events_for: Callable[[command_pb2.Command], list[event_pb2.Event]], *, cursor: int = 0) -> None:
         expected_id = uuid4()
         events: list[event_pb2.Event] = []
         self.commands: list[command_pb2.Command] = []
@@ -119,7 +120,7 @@ class _AgentHistory:
         client.read_session_events.side_effect = read
         dispatcher = create_autospec(SessionDispatcherClient, instance=True)
         dispatcher.submit_input.side_effect = submit
-        self.agent = Agent(client, dispatcher, sandbox_uid=sandbox_uid, thread_id=expected_id, cursor=cursor)
+        self.agent = Agent(client, dispatcher, thread_id=expected_id, cursor=cursor)
 
 
 def _admitted(command: command_pb2.Command) -> event_pb2.Event:
@@ -194,10 +195,7 @@ async def test_run_fails_on_matching_command_failure_before_admission() -> None:
         await _AgentHistory(events).agent.run("test prompt")
 
 
-@pytest.mark.parametrize("sandbox_uid", ["box-uid", None], ids=["hosted", "imported"])
-async def test_next_turn_re_reads_entries_after_the_returned_terminal_in_a_batched_page(
-    sandbox_uid: str | None,
-) -> None:
+async def test_next_turn_re_reads_entries_after_the_returned_terminal_in_a_batched_page() -> None:
     def events(command: command_pb2.Command) -> list[event_pb2.Event]:
         if command.submit_input.text == "first prompt":
             return [
@@ -212,7 +210,7 @@ async def test_next_turn_re_reads_entries_after_the_returned_terminal_in_a_batch
             _completed("second"),
         ]
 
-    history = _AgentHistory(events, sandbox_uid=sandbox_uid)
+    history = _AgentHistory(events)
     first = await history.agent.run("first prompt")
     second = await history.agent.run("second prompt")
 
@@ -232,7 +230,7 @@ async def test_next_turn_reports_a_new_command_failure_without_an_awaited_id() -
         0, event_pb2.Event(command_failed=event_pb2.CommandFailed(command_id="incoming-command", reason=diagnostic))
     )
     with pytest.raises(AssertionError) as caught:
-        await Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0).next_turn()
+        await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).next_turn()
 
     assert repr(diagnostic) in str(caught.value)
 
@@ -268,7 +266,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
         )
 
     client.read_session_events.side_effect = history_page
-    agent = Agent(client, dispatcher, sandbox_uid="box-uid", thread_id=uuid4(), cursor=0)
+    agent = Agent(client, dispatcher, thread_id=uuid4(), cursor=0)
     async with asyncio.timeout(1):
         with pytest.raises(ExceptionGroup) as caught:
             await scripted_turn_with_admission_and_history(
@@ -368,13 +366,6 @@ async def test_run_rejects_unsuccessful_terminal_after_partial_output(status: ev
     assert second.command_id != first.command_id
     assert second.submit_input.text == "test explicit next prompt"
     assert history.reads == [7, 11]
-
-
-def test_agent_rejects_an_empty_sandbox_uid() -> None:
-    client = create_autospec(Client, instance=True)
-    dispatcher = create_autospec(SessionDispatcherClient, instance=True)
-    with pytest.raises(ValueError, match="Sandbox UID must be nonempty"):
-        Agent(client, dispatcher, thread_id=uuid4(), cursor=0, sandbox_uid="")
 
 
 if __name__ == "__main__":
