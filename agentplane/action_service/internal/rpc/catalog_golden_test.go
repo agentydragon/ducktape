@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"reflect"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/yamltest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
@@ -34,7 +34,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var golden struct {
+	type fixture struct {
 		ActionGroups []struct {
 			Name     string           `json:"name"`
 			Input    json.RawMessage  `json:"input"`
@@ -42,9 +42,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 			Views    []map[string]any `json:"views"`
 		} `json:"action_groups"`
 	}
-	if err := json.Unmarshal(document, &golden); err != nil {
-		t.Fatal(err)
-	}
+	golden := jsonassert.Decode[fixture](t, document)
 	var compared int
 	for _, vector := range golden.ActionGroups {
 		if vector.Views == nil {
@@ -78,9 +76,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 				view["health"] = view["health"] != nil
 				want[view["key"].(string)] = view
 			}
-			if got, want := normalized(t, got), normalized(t, want); !reflect.DeepEqual(got, want) {
-				t.Errorf("reads  %v\nwant %v", got, want)
-			}
+			jsonassert.SameMarshaledValue(t, "catalog views", got, want)
 		})
 	}
 	if compared == 0 {
@@ -102,20 +98,6 @@ func viewContract(view *action_servicepb.ActionGroup) map[string]any {
 		"executor_kind": executorKindNames[view.GetExecutorKind()], "executor_description": view.GetExecutorDescription(),
 		"available": view.GetAvailable(), "health": view.GetHealth() != nil, "actions": actions,
 	}
-}
-
-// normalized is value as JSON decodes it, so that both sides hold the same Go types.
-func normalized(t *testing.T, value any) any {
-	t.Helper()
-	document, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded any
-	if err := json.Unmarshal(document, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	return decoded
 }
 
 func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
