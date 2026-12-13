@@ -38,6 +38,6 @@ for (const kind of ["const", "var"]) {
   test(`refuse a computed key whose ${kind} binding holds an object with toString`, () => {
     const source = `${kind} key = { toString() { return "k"; } }; report(0); const table = { [key]: 1 }; export { table };`;
     const verdict = refuseMove(source, [0, 2]);
-    assert.match(verdict.reason, /units 1 and 2/);
+    assert.match(verdict.reason, /unit 2 reads a computed key that may not hold a primitive/);
   });
 }

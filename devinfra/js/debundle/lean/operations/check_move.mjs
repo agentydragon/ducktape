@@ -13,6 +13,14 @@ export function stageMove(source, units) {
   return { entry, operation, out };
 }
 
+// Observe exports that a JSON namespace snapshot would omit (undefined,
+// constructors) or turn into an empty object (Set). Only for staged inputs.
+export function stageConsumer(entry, body) {
+  const consumer = path.join(path.dirname(entry), "consumer.mjs");
+  writeFileSync(consumer, 'import * as api from "./entry.mjs";\n' + body);
+  return consumer;
+}
+
 function invoke(args, status) {
   const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
   assert.ifError(result.error);
@@ -46,15 +54,15 @@ export function refuseMove(source, units, flags = []) {
   return verdict;
 }
 
-export function refuseSchedule(source, units, flags = []) {
+export function refuseSchedule(source, units, flags = [], obligation) {
   const { entry, operation, out } = stageMove(source, units);
-  return refuseStagedSchedule([...flags, entry, operation, out]);
+  return refuseStagedSchedule([...flags, entry, operation, out], obligation);
 }
 
-export function refuseStagedSchedule(args) {
+export function refuseStagedSchedule(args, obligation = "structural_non_local_allocation") {
   const verdict = strictRefusal(args);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  assert.equal(verdict.refusal.scheduleFailure?.obligationCode, obligation, verdict.reason);
   return verdict;
 }
 

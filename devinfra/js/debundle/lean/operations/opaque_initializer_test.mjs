@@ -52,8 +52,7 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
   const request = path.join(tmp, "move.json");
   writeFileSync(request, JSON.stringify([operation([2])]));
   const out = path.join(tmp, "out");
-  const verdict = refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out]);
-  assert.match(verdict.reason, /operation 1: .*source order/);
+  refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out], "structural_initializer_may_throw_ahead");
 });
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {

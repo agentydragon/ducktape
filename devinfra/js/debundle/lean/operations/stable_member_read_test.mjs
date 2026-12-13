@@ -28,13 +28,20 @@ test("move reads of a record literal's own data properties ahead of a host call"
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
+const mayThrow = "structural_initializer_may_throw_ahead";
+const nonLocal = "structural_non_local_allocation";
+
+function refuseThrow(source, units, flags) {
+  return refuseSchedule(source, units, flags, mayThrow);
+}
+
 test("an opaque call can replace Object.defineProperty before its capture", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  assert.match(refuseSchedule(source, [1], ["--host-promise", "ecmascript"]).reason, /Object.defineProperty capture/);
+  assert.match(refuseThrow(source, [1], ["--host-promise", "ecmascript"]).reason, /Object.defineProperty capture/);
 
-  refuseSchedule(source, [1]);
+  refuseThrow(source, [1]);
 
-  refuseSchedule(source, [1], ["--host-promise", "object-prototype-own-absent:defineProperty"]);
+  refuseThrow(source, [1], ["--host-promise", "object-prototype-own-absent:defineProperty"]);
 });
 
 test("an aliased write cannot cross the capture in either direction", () => {
@@ -48,7 +55,7 @@ test("an aliased write cannot cross the capture in either direction", () => {
       [0, 2],
     ],
   ]) {
-    const verdict = refuseSchedule(source.join("\n"), units, ["--host-promise", "ecmascript"]);
+    const verdict = refuseThrow(source.join("\n"), units, ["--host-promise", "ecmascript"]);
     assert.match(verdict.reason, /Object\.defineProperty capture/);
   }
 });
@@ -75,7 +82,7 @@ test("a fresh record can move without assuming the method is stable", async () =
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
   const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
-  refuseSchedule(source, [0, 2], ["--host-promise", "ecmascript"]);
+  refuseThrow(source, [0, 2], ["--host-promise", "ecmascript"]);
 });
 
 test("without the promise, an accessor makes the property read observably reorderable", () => {
@@ -109,37 +116,38 @@ test("without the promise, an accessor makes the property read observably reorde
 // is allocation-only, so the read is what the check judges.
 const read = "var chosen = sizes.large; export { chosen };";
 
-function observeRead(source, flags = [], binding = "chosen") {
+function observeRead(source, flags = [], key = "chosen") {
   const { entry, emitted } = previewMove(source, [1, 2], { level: "up-to-stop", stop: "report" }, flags);
   // JSON omits undefined properties. Import by name so a missing export fails to link.
   const observe = (file) => {
     const consumer = path.join(path.dirname(file), "consumer.mjs");
     writeFileSync(
       consumer,
-      `import { ${binding} } from "./entry.mjs"; export const value = [typeof ${binding}, ${binding}];`
+      `import { ${key} as value } from "./entry.mjs"; export { value }; export const kind = typeof value;`
     );
     return observeModule(consumer, host);
   };
   const original = observe(entry);
   assert.equal(original.output, "[0]\n");
   assert.ok(original.exports);
+  assert.equal(original.exports.kind, typeof original.exports.value);
   assert.deepEqual(observe(emitted), original);
   return original.exports.value;
 }
 
 const accepted = {
-  "a Number field": "{ small: 1, large: 2 }",
-  "a string field": '{ small: 1, large: "wide" }',
-  "a boolean field": "{ small: 1, large: false }",
-  "a null field": "{ large: null }",
-  "an undefined field": "{ large: undefined }",
+  "a Number field": ["{ small: 1, large: 2 }", 2],
+  "a string field": ['{ small: 1, large: "wide" }', "wide"],
+  "a boolean field": ["{ small: 1, large: false }", false],
+  "a null field": ["{ large: null }", null],
+  "an undefined field": ["{ large: undefined }", undefined],
   // Fields that are not primitive literals get no fact but may sit beside the read one.
-  "a mixed record": '{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }',
+  "a mixed record": ['{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }', "wide"],
 };
 
-for (const [name, record] of Object.entries(accepted)) {
+for (const [name, [record, expected]] of Object.entries(accepted)) {
   test(`move a record and its read past a host call: ${name}`, () => {
-    observeRead(`report(0); var sizes = ${record}; ${read}`);
+    assert.equal(observeRead(`report(0); var sizes = ${record}; ${read}`), expected);
   });
 }
 
@@ -181,14 +189,14 @@ test("refuse a missing property read under an unrelated prototype-key promise", 
 });
 
 test("a prototype-key promise cannot hide an own field or a custom prototype", () => {
-  for (const fields of [
-    "small: 1, get large() { throw 1; }",
-    "small: 1, large: () => 2",
-    "small: 1, large: { inner: 2 }",
-    "small: 1, __proto__: { get large() { throw 1; } }",
+  for (const [fields, obligation] of [
+    ["small: 1, get large() { throw 1; }", mayThrow],
+    ["small: 1, large: () => 2", nonLocal],
+    ["small: 1, large: { inner: 2 }", nonLocal],
+    ["small: 1, __proto__: { get large() { throw 1; } }", mayThrow],
   ]) {
     const source = `report(0); var sizes = { ${fields} }; ${read}`;
-    refuseSchedule(source, [1, 2], ["--host-promise", "object-prototype-own-absent:large"]);
+    refuseSchedule(source, [1, 2], ["--host-promise", "object-prototype-own-absent:large"], obligation);
   }
 });
 
@@ -196,7 +204,7 @@ test("a prototype-key promise cannot hide an own field or a custom prototype", (
 // ahead and the read never reaches the projection.
 test("refuse a getter record ahead of a host call", () => {
   const source = `report(0); var sizes = { get large() { report(1); return 2; } }; ${read}`;
-  assert.match(refuseSchedule(source, [1, 2]).reason, /unit 1 may throw ahead/);
+  assert.match(refuseThrow(source, [1, 2]).reason, /unit 1 may throw ahead/);
 });
 
 // `SIDE_RESIZING_THRESHOLD = 2 * DEFAULT_TRANSFORM_HANDLE_SPACING`: the
@@ -204,7 +212,7 @@ test("refuse a getter record ahead of a host call", () => {
 const scaled = "var threshold = 2 * spacing; export { threshold };";
 
 test("move Number arithmetic over a known binding past a host call", () => {
-  assert.deepEqual(observeRead(`report(0); var spacing = 2; ${scaled}`, [], "threshold"), ["number", 4]);
+  assert.equal(observeRead(`report(0); var spacing = 2; ${scaled}`, [], "threshold"), 4);
 });
 
 test("move Number arithmetic when a retained read projects in only one schedule", () => {
@@ -270,26 +278,26 @@ for (const [name, source, units] of [
 
 const absentKey = ["--host-promise", "object-prototype-own-absent:key"];
 
-for (const [label, fields, branch, args] of [
-  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', []],
-  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey],
-  ["test for an absent field", "size: 24", '"key" in props', absentKey],
+for (const [label, fields, branch, args, expected] of [
+  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', [], 7],
+  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey, 7],
+  ["test for an absent field", "size: 24", '"key" in props', absentKey, false],
 ]) {
   test(`move a membership check past a host call: ${label}`, () => {
     const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
-    observeRead(source, args);
+    assert.equal(observeRead(source, args), expected);
   });
 }
 
 test("refuse a membership branch when the key could be present", () => {
-  for (const [record, intervening, args] of [
-    ["{}", "", []],
-    ["{ __proto__: { key: 1 } }", "", absentKey],
-    ["{}", "publish(props);", absentKey],
-    ["{ key: undefined }", "", absentKey],
+  for (const [record, intervening, args, obligation] of [
+    ["{}", "", [], nonLocal],
+    ["{ __proto__: { key: 1 } }", "", absentKey, mayThrow],
+    ["{}", "publish(props);", absentKey, nonLocal],
+    ["{ key: undefined }", "", absentKey, nonLocal],
   ]) {
     const source = `report(0); var props = ${record}; ${intervening}
       var chosen = "key" in props ? fail() : 7; export { chosen };`;
-    refuseSchedule(source, [1, intervening ? 3 : 2], args);
+    refuseSchedule(source, [1, intervening ? 3 : 2], args, obligation);
   }
 });
