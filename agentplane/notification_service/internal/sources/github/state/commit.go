@@ -147,17 +147,17 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 	}
 	result, err := tx.ExecContext(ctx, `WITH appended AS (
 		INSERT INTO github_commit_event (app_id, installation_id, repository_id, head_sha, event, payload)
-		SELECT $1, $2, $3, $4, $5, $7::jsonb
+		SELECT $1, $2, $3, $4::varchar, $5::varchar, $7::jsonb
 		WHERE NOT EXISTS (
 			SELECT 1 FROM github_commit_current
-			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND head_sha = $4
-				AND event = $5 AND entity_key = $6 AND `+skip+`
+			WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND head_sha = $4::varchar
+				AND event = $5::varchar AND entity_key = $6::varchar AND `+skip+`
 		)
 		RETURNING app_id, installation_id, repository_id, head_sha, event, sequence, payload
 	)
 	INSERT INTO github_commit_current
 		(app_id, installation_id, repository_id, head_sha, event, entity_key, last_sequence, payload)
-		SELECT app_id, installation_id, repository_id, head_sha, event, $6, sequence, payload FROM appended
+		SELECT app_id, installation_id, repository_id, head_sha, event, $6::varchar, sequence, payload FROM appended
 		ON CONFLICT (app_id, installation_id, repository_id, head_sha, event, entity_key) DO UPDATE SET
 			last_sequence = EXCLUDED.last_sequence, payload = EXCLUDED.payload`,
 		appID, installationID, repositoryID, sha, string(event), entityKey, string(payload))
