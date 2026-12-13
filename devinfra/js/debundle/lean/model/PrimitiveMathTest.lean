@@ -57,7 +57,7 @@ def main : IO Unit := do
     throw (IO.userError "Math.atan2 ignored the observed function identity")
   unless evaluate standard "atan2" [.num Num.nan, .obj []] matches .unknown .. do
     throw (IO.userError "Math.atan2 skipped the second conversion after NaN")
-  for key in ["imul", "trunc", "min", "max", "sign", "atan2", "cos", "sin", "sqrt"] do
+  for key in ["imul", "trunc", "ceil", "min", "max", "sign", "atan2", "cos", "sin", "sqrt"] do
     unless evaluate observed key [.obj []] matches .unknown .. do
       throw (IO.userError s!"assumed object coercion in Math.{key}")
   for fn in ["min", "max"] do
@@ -69,10 +69,11 @@ def main : IO Unit := do
       [.num 4294967297, .num (-3)], [.num (-2.9), .str "3.8"], [.num Num.inf, .num 9],
       [.num Num.nan, .bool true], [.null, .num 4], [.str "0xff", .bool true, .num 99]] do
     result "imul" args
-  for args in [[], [.num negativeZero], [.num (-0.75)], [.num (-1.75)], [.str "1.75", .num 3],
-      [.num Num.inf], [.num (-Num.inf)], [.num Num.nan], [.str "bad"], [.null], [.bool true],
-      [.num (Float.ofBits 0x8000000000000001)], [.num (Float.ofBits 0x7fefffffffffffff)]] do
-    result "trunc" args
+  for key in ["trunc", "ceil"] do
+    for args in [[], [.num negativeZero], [.num (-0.75)], [.num (-1.75)], [.str "1.75", .num 3],
+        [.num Num.inf], [.num (-Num.inf)], [.num Num.nan], [.str "bad"], [.null], [.bool true],
+        [.num (Float.ofBits 0x8000000000000001)], [.num (Float.ofBits 0x7fefffffffffffff)]] do
+      result key args
   for args in [[], [.num 0], [.num negativeZero], [.num (-2.5)], [.num 3.5], [.num Num.nan],
       [.num Num.inf], [.num (-Num.inf)], [.str "-0"], [.str "bad"], [.null], [.bool true], [.undef]] do
     result "sign" args

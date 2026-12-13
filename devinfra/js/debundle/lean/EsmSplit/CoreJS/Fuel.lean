@@ -154,9 +154,7 @@ theorem reflectedGetWith_le {call call' : Call W} (h : Call.le call call') (args
     | bigint _ => exact M.le_refl _
     | num _ => exact M.le_refl _
     | str _ => exact M.le_refl _
-    | wellKnownSymbol _ => exact M.le_refl _
     | symbol _ => exact M.le_refl _
-    | registeredSymbol _ => exact M.le_refl _
     | error _ _ => exact M.le_refl _
     | host _ => exact M.le_refl _
 
@@ -185,7 +183,7 @@ theorem copySpread_le {call call' : Call W} (h : Call.le call call') (target : A
 theorem protoProp_le {call call' : Call W} (h : Call.le call call') (owner : String)
     (names : List String) (base : Val) (k : PropertyKey) :
     protoProp call owner names base k ⊑ protoProp call' owner names base k := by
-  cases k <;> simp only [protoProp, protoPropWith] <;> try split
+  rcases k with _ | (_ | _ | _) <;> simp only [protoProp, protoPropWith] <;> try split
   all_goals
     first
     | exact M.le_refl _

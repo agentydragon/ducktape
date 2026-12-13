@@ -151,6 +151,25 @@ private def closed (e : Expr) : Prop :=
 
 private instance (e : Expr) : Decidable (closed e) := by unfold closed; infer_instance
 
+/-- A discarded array can still allocate or exhaust fuel. Require eventual
+completion in its own region before using the normal-run exchange proof. -/
+private def discardedArray? (ready : State World.probe) :
+    (u : LinkedUnit) → Option (PLift (Finishes ready u))
+  | (id, .expr (.arr es), env) =>
+    if ok : closed (.arr es) ∧ id+1 < ready.heap.size ∧ id+1 < ready.cells.size then
+      some ⟨by
+        obtain ⟨⟨total, allocs, reads, keys⟩, rows⟩ := ok
+        refine ⟨(Expr.arr es).need + 1, ?_⟩
+        intro w display n hn pre s ran
+        cases n with
+        | zero => omega
+        | succ n =>
+          obtain ⟨v, t, eval, _⟩ := (total_completes (W := w) n).1 env (.arr es) _ total allocs
+            (by omega) (sized rows ran) (by simp [Initialized, reads]) (by simp [Keyed, keys])
+          exact ⟨.normal, _, runUnit_of (by simp only [execStmt, M.bind_apply, eval]; rfl)⟩⟩
+    else none
+  | _ => none
+
 private def call? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Finishes ready u))
   | (id, .expr (.call (.func (.mk name .arrow false [] [.decl .let_ x e,
       .tryCatch (.block [.throw (.var z)]) (some y) (.block [.ret (.var r)])])) []), env) =>
@@ -233,7 +252,7 @@ theorem exactOfNormal {a b : List LinkedUnit} {s : State w}
 
 private def projected? (ready : State World.probe) (pre : List LinkedUnit) (call pivot : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [call, pivot]) (pre ++ [pivot, call]))) := do
-  let ⟨last⟩ ← call? ready call
+  let ⟨last⟩ ← call? ready call <|> discardedArray? ready call
   let ⟨first⟩ ← init? ready pivot
   let ⟨before⟩ ← prefix? ready pre
   let ⟨loc⟩ ← checkedLocal? [] pivot
@@ -277,8 +296,29 @@ private def throughProducer? (ready : State World.probe) (producer call read : L
           ((second w display n).trans (congrFun (runUnits_same n same) _))))⟩
   | _ => none
 
+/-- Project both orders independently. A producer may justify a nested own
+read in the array initializer only when the projection holds at every fuel. -/
+private def arrayExchange? (ready : State World.probe) (producer discard read : LinkedUnit) :
+    Option (PLift (EqualRuns ready [producer, discard, read] [producer, read, discard])) := do
+  guard (read.stmt matches .decl .const _ (.arr _))
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {} ready [producer, discard, read]
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {} ready [producer, read, discard]
+  match split : left with
+  | [p, d, r] =>
+    let ⟨exchange⟩ ← projected? ready [p] d r
+    let ⟨same⟩ ← sameUnits? [p, r, d] right
+    return ⟨by
+      intro w display n
+      rw [source, candidate, split]
+      exact (exchange w display n).trans (congrFun (runUnits_same n same) _)⟩
+  | _ => none
+
 def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]))) := do
+  if a.stmt matches .expr (.arr _) then
+    match h : pre with
+    | [p] => return ← (h.symm ▸ arrayExchange? ready p a b)
+    | _ => return ← none
   guard (a.stmt matches .expr (.call (.func _) []))
   match h : pre with
   | [] => h.symm ▸ projected? ready [] a b

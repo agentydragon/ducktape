@@ -112,7 +112,7 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
 def logArg : Val → Except Abort String
   | .bigint n => pure (toString n ++ "n")
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
+  | .symbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
   | v => do
     match (← toStr v).toString? with
@@ -137,7 +137,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .wellKnownSymbol sym =>
     let value ← readHostRef (.property "Symbol" sym.member)
     if value == .host sym.description then
-      pure (.wellKnownSymbol sym)
+      pure (.symbol (.wellKnown sym))
     else
       unknown s!"ambient {sym.description} has an unsupported identity"
   | .freshSymbol =>
@@ -176,7 +176,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     if !(o.array && o.testIntegrity .frozen) then
       unknown "Array.from source is not a template array"
     else
-      match ← lookupProp a (.wellKnownSymbol .iterator) with
+      match ← lookupProp a (.symbol (.wellKnown .iterator)) with
       | some (.data (.host "Array.prototype.values") ..) =>
         pure v
       | _ =>

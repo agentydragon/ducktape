@@ -428,8 +428,10 @@ theorem safeOn_makeClassMethod {proto c : Addr} (env : Env) (home : Addr) (key :
   refine ⟨?_, fun v s' h => ?_⟩
   · cases key with
     | str => exact neverThrows_makeFunc _ f _ s
-    | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s
-    | symbol | registeredSymbol => trivial
+    | symbol id =>
+      cases id with
+      | wellKnown => exact neverThrows_makeFunc _ f _ s
+      | registered | fresh => trivial
   · have k := makeClassMethod_keeps env home key affix f (Extends.refl s)
     rw [h] at k
     exact hs.of_objs k.objs
@@ -816,8 +818,10 @@ theorem ready_noThrow (n : Nat) :
           have made : (makeClassMethod env a name "" f s2).NoThrow := by
             cases name with
             | str => exact neverThrows_makeFunc _ f _ s2
-            | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
-            | symbol | registeredSymbol => trivial
+            | symbol id =>
+              cases id with
+              | wellKnown => exact neverThrows_makeFunc _ f _ s2
+              | registered | fresh => trivial
           refine noThrow_bind made fun vv s3 h3 => ?_
           have keep : Extends s2 s3 := by
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)

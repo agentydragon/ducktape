@@ -693,7 +693,7 @@ theorem reachFrame_readMapPair {r R cells A} (away : Away r R A)
   | error kind message =>
     unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
-  | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+  | undef | null | bool _ | bigint _ | num _ | str _ | symbol _ =>
     unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
 
