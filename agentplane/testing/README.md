@@ -93,6 +93,7 @@ here or in the owning service's `testing/`.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
 - [`jsonassert`](jsonassert/): `RequireEqual` preserves number spelling. `SameValue` compares numeric values exactly.
+  Use `SameMarshaledValue` for Go values and `Decode` to reshape fixtures without rounding large IDs.
 - [`yamltest`](yamltest/): `JSONInput`, normalize JSON so yaml.v3 sees code points, not surrogate pairs.
 
 ## Per-service helpers used across services
