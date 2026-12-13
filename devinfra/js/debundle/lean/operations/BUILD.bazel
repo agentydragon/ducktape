@@ -1320,6 +1320,40 @@ lean_library(
 )
 
 lean_proof_test(
+    name = "graph_realization_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.GraphRealization",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_installation",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
+        "EsmSplit.Approaches.Operations.GraphRealization.check",
+        "EsmSplit.Approaches.Operations.GraphRealization.locate",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.keepGoing",
+        "EsmSplit.Approaches.Operations.GraphRealization.Realized.atOwner",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_graph_realization",
+    ],
+)
+
+lean_library(
+    name = "operations_graph_realization",
+    testonly = False,
+    srcs = ["Operations/GraphRealization.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+lean_proof_test(
     name = "full_layout_axioms_test",
     modules = [
         "Operations.Graph",
@@ -1838,6 +1872,18 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_realization_test",
+    src = "Operations/GraphRealizationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 

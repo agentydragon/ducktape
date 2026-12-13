@@ -28,7 +28,7 @@ still use `Nat` at their public boundaries; the graph planner keeps file-local
 ordinals distinct from graph-wide identities while translating between them. -/
 structure FileUnitOrdinal where
   value : Nat
-  deriving Repr, BEq, Hashable, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
 
 def FileUnitOrdinal.ofNat (value : Nat) : FileUnitOrdinal := ⟨value⟩
 
@@ -1825,12 +1825,21 @@ theorem GraphState.applyAll_accepted {state next : GraphState} {ops : List Opera
   (replayLevels (ops := ops) (offset := 0) (existing := existing)
     (state := state) (initial := #[]) run).1 0
 
-private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
+theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused)) :
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
   applyAll_accepted (applyKeepGoing_replay run)
+
+/-- Installation of the final raw graph follows from the accepted log,
+including exchanges, empty logs and a final display-only operation. -/
+theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed :=
+  ((applyAll_installed accepted).2.2.1 (init_installed initialized).1).1
 
 /-- Strict execution enforces the complete replay on the final graph.
 Each successful batch contributes its requests once, even on retry. -/
