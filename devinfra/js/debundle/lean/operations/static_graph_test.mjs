@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certifyWindow } from "./exchange_checks.mjs";
+import { certify, certifyWindow } from "./exchange_checks.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -93,26 +93,32 @@ export { state }
     JSON.stringify([{ source: "entry.mjs", target: "separate.mjs", units: [2] }])
   );
   const out = path.join(tmp, "native-printer-asi-out");
-  const strict = out + "-strict";
-  const refused = split(input, strict, "entry.mjs");
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  const refusal = JSON.parse(refused.stdout);
-  assert.equal(refusal.reference.end, "normal");
-  assert.equal(refusal.guarantee, "up-to-stop");
-  assert.match(refusal.allOutcomesFailure.reason, /cannot exchange units 1 and 2/);
-  assert.equal(refusal.certificateStartup, undefined);
-  assert.equal(existsSync(strict), false);
-  const result = split(input, out, "entry.mjs", ["--placement-only"]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const preview = JSON.parse(result.stdout);
-  assert.equal(preview.mode, "placement-only");
-  assert.equal(preview.certificateStartup, undefined);
-  assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "separate.mjs"]);
+  const verdict = certify(entry, path.join(input, "operations.json"), out);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "separate.mjs"]);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
   const original = await import(pathToFileURL(entry));
   const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")));
   assert.equal(original.state, 3);
   assert.equal(emitted.state, original.state);
+});
+
+test("a snapshot cannot move before the conditional assignment it reads", async () => {
+  const input = path.join(tmp, "conditional-snapshot");
+  mkdirSync(input);
+  const entry = path.join(input, "entry.mjs");
+  writeFileSync(entry, "let value = 0; if (true) value = 1; export const snapshot = value;");
+  writeFileSync(
+    path.join(input, "operations.json"),
+    JSON.stringify([{ source: "entry.mjs", target: "snapshot.mjs", units: [2] }])
+  );
+  assert.equal((await import(pathToFileURL(entry))).snapshot, 1);
+  const out = path.join(tmp, "conditional-snapshot-out");
+  const result = split(input, out, "entry.mjs");
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const refusal = JSON.parse(result.stdout);
+  assert.match(refusal.reason, /cannot exchange units|move changes executable source order/);
+  assert.equal(refusal.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("a cyclic observer sees the exported var before it receives the hoisted function", async () => {
