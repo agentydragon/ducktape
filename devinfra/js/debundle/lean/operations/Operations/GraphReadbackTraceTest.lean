@@ -200,7 +200,7 @@ private def checkEnding (shouldThrow : Bool) : IO Unit := do
                     have exactHolds := exactRun ▸ next.layout.holds
                     have sourceHolds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
                         graph.installed next.layout.installed := baseline ▸ exactHolds
-                    let matched0 := certifiedStartup sourceHolds admittedNext source sourceNormal
+                    let matched0 := certifiedStartup sourceHolds admittedNext sourceNormal
                     let matched : StartupMatch next.installed next.layout.installed world
                         next.startupDisplay fuel final :=
                       Eq.mp (congrArg (fun before => StartupMatch before next.layout.installed world
