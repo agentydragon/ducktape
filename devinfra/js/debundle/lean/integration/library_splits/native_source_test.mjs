@@ -228,6 +228,136 @@ test("a tag observation must identify the exact key, constructor and parent", ()
   }
 });
 
+// Supply the descriptor in the fresh realm before loading the entry. Inspect
+// only presence, never [[Get]], and recheck the receiver and links on exit.
+function observeDefineProperty(ownDescriptor) {
+  return (context, previous) => {
+    const native = nativeSource(context, previous?.native);
+    const fn = Reflect.getOwnPropertyDescriptor(native.object, "defineProperty")?.value;
+    assert.ok(typeof fn === "function" && (!previous || fn === previous.fn), "changed defineProperty");
+    const key = Symbol.toStringTag;
+    if (!previous && ownDescriptor) Object.defineProperty(fn, key, ownDescriptor);
+    const own = Reflect.getOwnPropertyDescriptor(fn, key) !== undefined;
+    assert.equal(own, Boolean(ownDescriptor), "changed own tag presence");
+    assert.ok(
+      Reflect.getPrototypeOf(fn) === native.functionProto &&
+        Reflect.getPrototypeOf(native.functionProto) === native.objectProto &&
+        Reflect.getPrototypeOf(native.objectProto) === null,
+      "changed callable prototype chain"
+    );
+    const definePropertyTag = {
+      receiver: "%Object.defineProperty%",
+      key: "Symbol.toStringTag",
+      prototype: "%Function.prototype%",
+      own,
+    };
+    return { native, fn, deployment: { ...native.deployment, definePropertyTag } };
+  };
+}
+
+function methodTagInput(expected) {
+  return input(`
+    const fn = Object(Object.defineProperty);
+    export const present = Symbol.toStringTag in fn;
+    if (present !== ${expected}) throw 1;
+  `);
+}
+const missingMethodTag = "a symbol property of host value %Object.defineProperty%";
+
+async function checkMethodTag(file, expected, ownDescriptor) {
+  const observe = observeDefineProperty(ownDescriptor);
+  const original = await entryGraph(file, { observe });
+  assert.equal(original.api.present, expected);
+  const profile = original.observations.deployment;
+  const { entry, verdict } = move(file, profile, 0);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.deployment, profile);
+  const installed = await entryGraph(entry, { observe });
+  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.deepEqual(installed.observations.deployment, profile);
+  assert.equal(installed.api.present, expected);
+  return profile;
+}
+
+test("an own tag counts even when undefined or a throwing accessor, without authorizing Get", async () => {
+  const read = input("const fn = Object.defineProperty; export const value = fn[Symbol.toStringTag];");
+  for (const descriptor of [
+    undefined,
+    { value: undefined },
+    {
+      get() {
+        throw 17;
+      },
+    },
+  ]) {
+    const profile = await checkMethodTag(methodTagInput(!!descriptor), !!descriptor, descriptor);
+    const actual = entryGraph(read, { observe: observeDefineProperty(descriptor) });
+    if (descriptor?.get) await assert.rejects(actual, (error) => error === 17);
+    else assert.equal((await actual).api.value, undefined);
+    assert.equal(move(read, profile, 1).verdict.reference.reason, missingMethodTag);
+  }
+});
+
+test("a converted method tracks live inherited tag descriptors through deletion", async () => {
+  for (const owner of ["Function.prototype", "Object.prototype"]) {
+    const file = input(`
+      const fn = Object(Object.defineProperty);
+      const key = Symbol.toStringTag;
+      if (key in fn) throw 1;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, value: undefined } });
+      if (!(key in fn)) throw 2;
+      Object.defineProperties(${owner}, { [key]: { configurable: true, get() { throw 3; } } });
+      export const present = key in fn;
+      delete ${owner}[key];
+      if (!present || key in fn) throw 4;
+    `);
+    await checkMethodTag(file, true);
+  }
+});
+
+test("method tag presence requires the exact receiver, symbol and observed chain", async () => {
+  const observe = observeDefineProperty();
+  const methodTag = methodTagInput(false);
+  const profile = (await entryGraph(methodTag, { observe })).observations.deployment;
+  for (const other of [undefined, deployment, tagged]) {
+    assert.equal(move(methodTag, other, 1).verdict.reference.reason, missingMethodTag);
+  }
+  assert.equal(move(tagFile, profile, 1).verdict.reference.reason, missingTag);
+  // A deployment supplying the opposite own-presence fact cannot pass
+  // the program's startup assertion, even on an otherwise empty chain.
+  const opposite = { ...profile, definePropertyTag: { ...profile.definePropertyTag, own: true } };
+  assert.equal(move(methodTag, opposite, 1).verdict.reference.end, "threw");
+  for (const change of [
+    { receiver: "%Object.defineProperties%" },
+    { key: "Symbol.iterator" },
+    { prototype: "%Object.prototype%" },
+    { own: "false" },
+  ]) {
+    const invalid = { ...profile, definePropertyTag: { ...profile.definePropertyTag, ...change } };
+    const { verdict } = move(methodTag, invalid, 1);
+    assert.equal(verdict.reference, undefined);
+    assert.match(verdict.reason, /exact pinned Node/);
+  }
+  for (const key of ["Symbol.iterator", 'Symbol("Symbol.toStringTag")']) {
+    const file = input(`const fn = Object.defineProperty; export const present = ${key} in fn;`);
+    assert.equal((await entryGraph(file, { observe })).api.present, false);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, missingMethodTag);
+  }
+  for (const [setup, reason] of [
+    ["Object.setPrototypeOf(Function.prototype, { get [Symbol.toStringTag]() { throw 1; } });", missingMethodTag],
+    ["Object.setPrototypeOf(fn, null);", "host value %Object.defineProperty% is inspected"],
+    [
+      "Object.defineProperties(fn, { [Symbol.toStringTag]: { value: undefined } });",
+      "host value %Object.defineProperty% is inspected",
+    ],
+  ]) {
+    const file = input(`const fn = Object.defineProperty; ${setup} export const present = Symbol.toStringTag in fn;`);
+    await assert.rejects(entryGraph(file, { observe }), /changed callable prototype chain|changed own tag presence/);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, reason);
+  }
+});
+
 const callFile = input(`
   const inspect = Object.prototype.toString;
   export const result = inspect.call === Function.prototype.call;
@@ -421,6 +551,24 @@ test("replacing the method with a same-named function still runs its body", asyn
 });
 
 const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
+
+test("method tag absence and a constructor's builtin result do not authorize the method call", async () => {
+  const file = input(`
+    const fn = Object(Object.defineProperty);
+    if (Symbol.toStringTag in fn) throw 1;
+    export const result = Object.prototype.toString.call(fn);
+  `);
+  const method = observeDefineProperty();
+  const { api, observations } = await entryGraph(file, {
+    observe: (context, previous) => ({
+      method: method(context, previous?.method),
+      builtin: observeBuiltin(context, previous?.builtin),
+    }),
+  });
+  assert.equal(api.result, "[object Function]");
+  const profile = { ...observations.builtin.deployment, ...observations.method.deployment };
+  assert.equal(move(file, profile, 1).verdict.reference.reason, unsupportedTagCall);
+});
 
 // The same getter observes a different receiver when read from a prototype.
 // A presence check does not run it. Returning undefined still has effects.

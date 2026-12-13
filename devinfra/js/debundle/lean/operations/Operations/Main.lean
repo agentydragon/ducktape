@@ -183,6 +183,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 
 private structure NodeObservations where
   weakMapTag : Bool
+  definePropertyTag : Option Bool
   inheritedCall : Bool
   weakMapToString : Bool
   weakMapSource : Bool
@@ -211,15 +212,19 @@ private def nodeNativeSourceJson (observations : NodeObservations) : Json :=
         ("source", .str CoreJS.NativeSource.Receiver.weakMap.source)]
       ("weakMapSource", observation) :: fields
     else fields
-  let inherited := fun (receiver key : String) =>
+  let lookup := fun (receiver key : String) (own : Bool) =>
     [("receiver", Json.str receiver), ("key", .str key),
-     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool false)]
+     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool own)]
   let fields := if observations.weakMapTag then
-      let tag := inherited CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description
+      let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
       ("tagLookup", Json.mkObj tag) :: fields
     else fields
+  let fields := if let some own := observations.definePropertyTag then
+      let tag := lookup CoreJS.Object.definePropertyHandle CoreJS.WellKnownSymbol.toStringTag.description own
+      ("definePropertyTag", Json.mkObj tag) :: fields
+    else fields
   let fields := if observations.inheritedCall then
-      let method := inherited CoreJS.Object.prototypeToStringHandle "call"
+      let method := lookup CoreJS.Object.prototypeToStringHandle "call" false
       ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
     else fields
   let fields := if observations.weakMapToString then
@@ -236,6 +241,7 @@ private def Deployment.parse (json : Json) : Except String Deployment := do
   if name == "node-native-source" then
     let observations : NodeObservations := {
       weakMapTag := (json.getObjVal? "tagLookup").isOk
+      definePropertyTag := ((json.getObjVal? "definePropertyTag").bind (·.getObjValAs? Bool "own")).toOption
       inheritedCall := (json.getObjVal? "inheritedCall").isOk
       weakMapToString := (json.getObjVal? "weakMapToString").isOk
       weakMapSource := (json.getObjVal? "weakMapSource").isOk }
@@ -260,6 +266,9 @@ private def Deployment.world : Deployment → CoreJS.World
     let base := referenceWorld
     let base := if observations.weakMapTag then
         CoreJS.NativeSource.withWeakMapTag base observations.weakMapToString
+      else base
+    let base := if let some own := observations.definePropertyTag then
+        CoreJS.NativeSource.withFunctionTag base CoreJS.Object.definePropertyHandle own
       else base
     let base := if observations.inheritedCall then CoreJS.NativeSource.withToStringCall base else base
     let base := CoreJS.NativeSource.world base .hasOwnProperty

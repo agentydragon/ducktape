@@ -185,6 +185,28 @@ the live Function and Object prototypes on every lookup. An inherited
 getter counts as present without running. A changed chain stops the check.
 The field supplies no answer for a direct symbol read or another receiver.
 
+The optional `definePropertyTag` field records the same kind of observation
+for the original `Object.defineProperty` method.
+
+```json
+{
+  "receiver": "%Object.defineProperty%",
+  "key": "Symbol.toStringTag",
+  "prototype": "%Function.prototype%",
+  "own": false
+}
+```
+
+The deployment must guarantee this direct prototype link and own descriptor
+presence throughout startup. A fresh Node realm has `own: false`. A realm
+configured with an own descriptor must report `own: true`, including for
+an accessor or a value of `undefined`. This field supplies no property value.
+For `Symbol.toStringTag in Object.defineProperty`, the evaluator checks the
+current Function and Object prototype links and descriptors without calling
+a getter. A direct tag read, a change to the observed host method or a
+different prototype chain remains unsupported. The method observation and
+the WeakMap observation are independent.
+
 The independent `inheritedCall` field records one other prototype link.
 
 ```json
