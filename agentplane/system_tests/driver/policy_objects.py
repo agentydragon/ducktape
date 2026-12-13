@@ -24,7 +24,7 @@ from agentplane.system_tests.driver.tracing import tracer
 # Allow the Action Service to reconnect and publish a complete effective-policy snapshot.
 POLICY_SYNC_SECONDS = 120.0
 
-type PolicyKind = Literal["set", "binding", "credential", "account"]
+type PolicyKind = Literal["set", "binding", "credential"]
 
 
 class PolicyObjectNotReadyError(Exception):
@@ -76,10 +76,7 @@ class PolicyObjects:
         async with policy_manager_client(self.cluster) as manager:
             self.created.append(owned)
             created: (
-                policy_service_pb2.PolicySet
-                | policy_service_pb2.PolicyBinding
-                | policy_service_pb2.EgressCredential
-                | policy_service_pb2.ManagedServiceAccount
+                policy_service_pb2.PolicySet | policy_service_pb2.PolicyBinding | policy_service_pb2.EgressCredential
             )
             match kind:
                 case "set":
@@ -88,8 +85,6 @@ class PolicyObjects:
                     created = await manager.create_policy_binding(name, spec, idempotency_key=owned.key)
                 case "credential":
                     created = await manager.create_egress_credential(name, spec, idempotency_key=owned.key)
-                case "account":
-                    created = await manager.create_managed_service_account(name, spec, idempotency_key=owned.key)
             owned.uid = created.identity.uid
         return name
 
@@ -98,9 +93,6 @@ class PolicyObjects:
 
     async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
         return await self._create("credential", name, spec)
-
-    async def create_managed_service_account(self, name: str) -> str:
-        return await self._create("account", name, {})
 
     async def create_policy_set(self, name: str, auto_approve: list[dict[str, Any]]) -> str:
         return await self.create_set(name, [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve])
@@ -240,7 +232,6 @@ class PolicyObjects:
                             policy_service_pb2.PolicySet
                             | policy_service_pb2.PolicyBinding
                             | policy_service_pb2.EgressCredential
-                            | policy_service_pb2.ManagedServiceAccount
                             | None
                         )
                         match owned.kind:
@@ -250,10 +241,6 @@ class PolicyObjects:
                                 record = await manager.get_policy_binding(owned.name, create_idempotency_key=owned.key)
                             case "credential":
                                 record = await manager.get_egress_credential(
-                                    owned.name, create_idempotency_key=owned.key
-                                )
-                            case "account":
-                                record = await manager.get_managed_service_account(
                                     owned.name, create_idempotency_key=owned.key
                                 )
                         if record is None:
@@ -266,8 +253,6 @@ class PolicyObjects:
                             await manager.delete_policy_binding(owned.name, record_uid=uid)
                         case "credential":
                             await manager.delete_egress_credential(owned.name, record_uid=uid)
-                        case "account":
-                            await manager.delete_managed_service_account(owned.name, record_uid=uid)
                 except BaseException as error:
                     failures.append(error)
         if failures:

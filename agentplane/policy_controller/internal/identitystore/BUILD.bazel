@@ -3,7 +3,6 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "identitystore",
     srcs = [
-        "account_use.go",
         "claims.go",
         "credential_refs.go",
         "identities.go",
@@ -37,7 +36,6 @@ go_library(
         "@com_github_pressly_goose_v3//:goose",
         "@io_k8s_apimachinery//pkg/api/equality",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@io_k8s_apimachinery//pkg/runtime/schema",
         "@io_k8s_apimachinery//pkg/types",
     ],
 )

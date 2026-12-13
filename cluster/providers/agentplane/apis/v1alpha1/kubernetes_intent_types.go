@@ -9,39 +9,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-type ManagedServiceAccountSpec struct {
-	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.ManagedServiceAccountSpec `json:"forProvider"`
-}
-
-type ManagedServiceAccountStatus struct {
-	xpv2.ManagedResourceStatus `json:",inline"`
-	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
-}
-
-// ManagedServiceAccount submits one PostgreSQL intent record through the Agentplane PolicyService.
-// +kubebuilder:object:root=true
-// +kubebuilder:printcolumn:name="READY",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
-// +kubebuilder:printcolumn:name="SYNCED",type="string",JSONPath=".status.conditions[?(@.type=='Synced')].status"
-// +kubebuilder:printcolumn:name="UID",type="string",JSONPath=".status.atProvider.uid"
-// +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Namespaced,categories={crossplane,managed,agentplane}
-type ManagedServiceAccount struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              ManagedServiceAccountSpec   `json:"spec"`
-	Status            ManagedServiceAccountStatus `json:"status,omitempty"`
-}
-
-func (cr *ManagedServiceAccount) RecordObservation() *RecordObservation { return &cr.Status.AtProvider }
-
-// +kubebuilder:object:root=true
-type ManagedServiceAccountList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []ManagedServiceAccount `json:"items"`
-}
-
 type ServiceAccountGrantSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              ServiceAccountGrantParameters         `json:"forProvider"`

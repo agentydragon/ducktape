@@ -19,8 +19,7 @@ var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "SetReference", "PolicyBindingSpec",
 	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
 	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor", "GitHubStackRule", "GitHubStackMemberSelector", "PostgresRule", "SessionIdentity",
-	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
-	"ManagedServiceAccountStatus",
+	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus",
 }
 
 // These fields belonged to Crossplane declarations, not PolicyService resources. Keep their

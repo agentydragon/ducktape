@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -85,7 +83,8 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	recordMeta := func(name string) metav1.ObjectMeta {
 		return metav1.ObjectMeta{Namespace: policyNS, Name: name, UID: types.UID(uuid.NewString()), Generation: 1}
 	}
-	account := &policyapi.ManagedServiceAccount{ObjectMeta: recordMeta("dynamic")}
+	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: accountsNS, Name: "standing"}}
+	target.Create(account)
 	grant := &policyapi.ServiceAccountGrant{ObjectMeta: recordMeta("grant"), Spec: policyapi.ServiceAccountGrantSpec{
 		ServiceAccount: policyapi.ServiceAccountTarget{Namespace: accountsNS, Name: account.Name},
 	}}
@@ -110,7 +109,6 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	insert(identitystore.Account, account)
 	insert(identitystore.RoleSet, set)
 	grant.Spec.RoleSetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
 	insert(identitystore.Grant, grant)
@@ -125,64 +123,19 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	useName := identitystore.AccountCredentialName(account.Name)
-	// A separately owned credential must not be adopted or overwrite the generated policy.
-	foreign := &egressapi.EgressCredential{ObjectMeta: recordMeta(useName)}
-	insert(identitystore.Credential, foreign)
-	if err := sweep(); err == nil || !strings.Contains(err.Error(), "not exclusively owned") {
-		t.Fatalf("expected a foreign credential collision, got %v", err)
-	}
-	if _, err := store.Policy(ctx, identitystore.Set, useName); !errors.Is(err, identitystore.ErrPolicyNotFound) {
-		t.Fatalf("collision published a policy set: %v", err)
-	}
-	if err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Credential, useName)
-		if err != nil {
-			return err
-		}
-		if record.UID.String() != string(foreign.UID) {
-			return errors.New("foreign definition was overwritten")
-		}
-		return tx.Delete(record)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	mustSweep()
-	var sa corev1.ServiceAccount
-	target.Get(accountsNS, account.Name, &sa)
-	var credential egressapi.EgressCredential
-	credentialRecord, err := store.Policy(ctx, identitystore.Credential, useName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := credentialRecord.Decode(&credential); err != nil {
-		t.Fatal(err)
-	}
-	var useSet policyapi.PolicySet
-	if err := r.readSet(ctx, client.ObjectKey{Namespace: policyNS, Name: useName}, &useSet); err != nil {
-		t.Fatal(err)
-	}
-	if !r.ownsAccount(&sa, account) || !identitystore.OwnsAccountUse(&credential, account) || len(credential.OwnerReferences) != 1 ||
-		len(useSet.Spec.Rules) != 1 || useSet.Spec.Rules[0].CredentialRef.Name != useName ||
-		useSet.Spec.Rules[0].CredentialRef.UID != credentialRecord.UID.String() {
-		t.Fatalf("managed account effects do not reference the requested incarnation")
-	}
 	bindings, err := r.natives(ctx, grantOwner, grant.Name)
 	if err != nil || len(bindings) != 2 {
 		t.Fatalf("want both bindings, got %d: %v", len(bindings), err)
 	}
-	source := credential.Spec.Source.KubernetesServiceAccount
-	if source == nil || source.Namespace != accountsNS || source.Name != account.Name {
-		t.Fatalf("managed definition points at the wrong account")
-	}
 	impersonating := rest.CopyConfig(kube.Config)
-	impersonating.Impersonate.UserName = "system:serviceaccount:" + source.Namespace + ":" + source.Name
+	impersonating.Impersonate.UserName = "system:serviceaccount:" + account.Namespace + ":" + account.Name
 	standIn, err := client.New(impersonating, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := standIn.List(ctx, &corev1.ConfigMapList{}, client.InNamespace(accountsNS)); err != nil {
-		t.Fatalf("managed credential's account could not exercise granted access: %v", err)
+		t.Fatalf("standing account could not exercise granted access: %v", err)
 	}
 
 	var finalized client.Object
@@ -250,7 +203,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	mustSweep()
 	assertGone(identitystore.RoleSet, set.Name)
 
-	// Re-create the role set, then expire the grant and account while the target is down.
+	// Re-create the role set, then expire the grant while the target is down.
 	set.ObjectMeta = recordMeta(set.Name)
 	insert(identitystore.RoleSet, set)
 	mustSweep()
@@ -290,13 +243,11 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	}
 	past := metav1.NewTime(now.Add(-time.Minute))
 	edit(identitystore.Grant, grant, func() { grant.Spec.ExpiresAt = &past })
-	edit(identitystore.Account, account, func() { account.Spec.ExpiresAt = &past })
-	// Both deadlines must be persisted before the first target request returns.
+	// Grant expiry must be persisted before the first target request returns.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		read(identitystore.Grant, grant)
-		read(identitystore.Account, account)
-		if grant.DeletionTimestamp != nil && account.DeletionTimestamp != nil {
+		if grant.DeletionTimestamp != nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -315,24 +266,19 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	if err := sweep(); !errors.Is(err, errTargetUnavailable) {
 		t.Fatalf("want failed cleanup, got %v", err)
 	}
-	read(identitystore.Account, account)
 	read(identitystore.Grant, grant)
-	assertGone(identitystore.Set, useName)
-	target.Get(accountsNS, sa.Name, &sa)
-	assertGone(identitystore.Credential, useName)
 
 	r.APIReader = api
 	mustSweep()
 	mustSweep()
-	assertGone(identitystore.Account, account.Name)
 	assertGone(identitystore.Grant, grant.Name)
-	for _, obj := range []client.Object{&sa} {
-		if err := api.Get(ctx, client.ObjectKeyFromObject(obj), obj); !apierrors.IsNotFound(err) {
-			t.Fatalf("%T %s still exists: %v", obj, obj.GetName(), err)
-		}
+	var remaining corev1.ServiceAccount
+	target.Get(accountsNS, account.Name, &remaining)
+	if remaining.UID != account.UID {
+		t.Fatal("grant expiry replaced the standing ServiceAccount")
 	}
 	if err := standIn.List(ctx, &corev1.ConfigMapList{}, client.InNamespace(accountsNS)); !apierrors.IsForbidden(err) {
-		t.Fatalf("expired account retained access: %v", err)
+		t.Fatalf("standing account retained access: %v", err)
 	}
 	if bindings, err := r.natives(ctx, grantOwner, grant.Name); err != nil || len(bindings) != 0 {
 		t.Fatalf("expired grant left native RBAC: %v, %v", bindings, err)
