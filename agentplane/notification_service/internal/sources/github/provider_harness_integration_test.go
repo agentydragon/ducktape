@@ -18,6 +18,7 @@ import (
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
@@ -151,6 +152,7 @@ type harness struct {
 	t        *testing.T
 	db       *sql.DB
 	fake     *fixture.FakeGitHub
+	settings settings.Settings
 	world    *world
 	store    *subscriptionstore.Store
 	mailbox  *mailboxtesting.Fake
@@ -163,6 +165,7 @@ func newHarness(t *testing.T) *harness {
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
+	h.settings = h.fake.Serve()
 	postgres.Exec(h.t, h.db, `TRUNCATE subscription, github_installation, github_repository, github_delivery, github_pr_api_budget CASCADE`)
 	h.restart()
 	return h
@@ -173,11 +176,14 @@ func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
 	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
-	settings := settings.DefaultSettings()
-	settings.AppID = fixture.AppID
-	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{Mode: settings.WakeMode})
-	var err error
-	h.provider, err = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox, publication.Adapter{Mode: settings.WakeMode}), sharedState, settings)
+	api, err := client.New(h.settings)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	publisher := publication.Adapter{Mode: h.settings.WakeMode}
+	sharedState := githubstate.New(h.db, runner, time.Duration(h.settings.FreshnessSeconds)*time.Second, publisher)
+	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
+	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
 	if err != nil {
 		h.t.Fatal(err)
 	}

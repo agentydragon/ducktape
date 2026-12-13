@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -194,13 +193,12 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	clearGitHubAcceptanceState(t)
 	api := fixture.NewFake(t)
 	api.Respond(acceptancePRPath, http.StatusOK, nil, acceptanceOpenPullRequest())
-	apiServer := httptest.NewServer(api)
-	t.Cleanup(apiServer.Close)
+	apiSettings := api.Serve()
 
 	dispatcher := &mailboxDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
-		c.GitHub.Settings = fixture.Settings(apiServer.URL)
+		c.GitHub.Settings = apiSettings
 		c.GitHub.WebhookSecret = acceptanceWebhookKey
 		c.SessionDispatcher.Target = dispatcherAddress
 	}
