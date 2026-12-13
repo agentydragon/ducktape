@@ -191,7 +191,8 @@ def weakSetAdd (receiver value : Val) : M W Val :=
       else do
         writeObj address fun o => {o with kind := .weakSet (keys ++ [key])}
         pure receiver
-    | .host _ | .error .. | .symbol _ | .wellKnownSymbol _ => unknown "WeakSet.add requires a represented key"
+    | .symbol (.registered _) => throwErr .type "invalid value used in weak set"
+    | .host _ | .error .. | .symbol _ => unknown "WeakSet.add requires a represented key"
     | _ => throwErr .type "invalid value used in weak set"
   | .host _ => unknown "cannot determine the WeakSet brand of a host value"
   | _ => throwErr .type "incompatible WeakSet receiver"
