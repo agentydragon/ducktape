@@ -148,11 +148,7 @@ async def test_failed_setup_remains_terminal_after_reopen(
             assert snapshot.blocked
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
                 await submit_input(
-                    stub,
-                    session_id=request.session_id,
-                    command_id="after-failed-setup",
-                    text="Must not sample.",
-                    timeout_s=10,
+                    stub, session_id=request.session_id, command_id="after-failed-setup", text="Must not sample."
                 )
             assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             events = await recorded_events(stub, request.session_id)

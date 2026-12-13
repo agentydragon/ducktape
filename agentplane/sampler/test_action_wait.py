@@ -221,7 +221,7 @@ async def test_pending_action_does_not_block_another_cell(
     command_id = str(uuid4())
     async with service(config.model_copy(update={"actions": action_fixture.config})) as sampler:
         await sampler.harness_host.CreateSession(request, timeout=10)
-        await submit_input(sampler, request.session_id, command_id, "Run the echo Action.", timeout_s=10)
+        await submit_input(sampler, request.session_id, command_id, "Run the echo Action.")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(

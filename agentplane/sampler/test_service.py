@@ -38,6 +38,8 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
+    change_model,
+    change_reasoning_effort,
     create_request,
     follow_until,
     service,
@@ -88,9 +90,7 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
         assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
         request.spec.model = "test-model"
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="hold-turn", text="Wait for the response.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="hold-turn", text="Wait for the response.")
         async with await endpoint.next() as exchange:
             for model, code in (
                 ("unknown-model", grpc.StatusCode.INVALID_ARGUMENT),
@@ -99,51 +99,20 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
                 ("other-provider-model", grpc.StatusCode.FAILED_PRECONDITION),
             ):
                 with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                    await stub.harness_host.ChangeModel(
-                        harness_host_pb2.ChangeModelRequest(
-                            session_id=request.session_id, command_id=model, model=model
-                        ),
-                        timeout=10,
-                    )
+                    await change_model(stub, session_id=request.session_id, command_id=model, model=model)
                 assert rejected.value.code() == code
-            await stub.harness_host.ChangeModel(
-                harness_host_pb2.ChangeModelRequest(
-                    session_id=request.session_id, command_id="compatible", model="compatible-model"
-                ),
-                timeout=10,
-            )
+            await change_model(stub, session_id=request.session_id, command_id="compatible", model="compatible-model")
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.harness_host.ChangeReasoningEffort(
-                    harness_host_pb2.ChangeReasoningEffortRequest(
-                        session_id=request.session_id, command_id="unsupported-effort", effort="high"
-                    ),
-                    timeout=10,
+                await change_reasoning_effort(
+                    stub, session_id=request.session_id, command_id="unsupported-effort", effort="high"
                 )
             assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-            await stub.harness_host.ChangeModel(
-                harness_host_pb2.ChangeModelRequest(
-                    session_id=request.session_id, command_id="restore-model", model="test-model"
-                ),
-                timeout=10,
-            )
-            await stub.harness_host.ChangeReasoningEffort(
-                harness_host_pb2.ChangeReasoningEffortRequest(
-                    session_id=request.session_id, command_id="high-effort", effort="high"
-                ),
-                timeout=10,
-            )
-            await stub.harness_host.ChangeModel(
-                harness_host_pb2.ChangeModelRequest(
-                    session_id=request.session_id, command_id="restricted", model="restricted-model"
-                ),
-                timeout=10,
-            )
+            await change_model(stub, session_id=request.session_id, command_id="restore-model", model="test-model")
+            await change_reasoning_effort(stub, session_id=request.session_id, command_id="high-effort", effort="high")
+            await change_model(stub, session_id=request.session_id, command_id="restricted", model="restricted-model")
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.harness_host.ChangeModel(
-                    harness_host_pb2.ChangeModelRequest(
-                        session_id=request.session_id, command_id="incompatible-effort", model="compatible-model"
-                    ),
-                    timeout=10,
+                await change_model(
+                    stub, session_id=request.session_id, command_id="incompatible-effort", model="compatible-model"
                 )
             assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
             await exchange.send(
@@ -157,26 +126,14 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
             )
         assert (await turn_completed(stub, SESSION_ID, "hold-turn")).status == event_pb2.TURN_STATUS_COMPLETED
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
-            await stub.harness_host.ChangeModel(
-                harness_host_pb2.ChangeModelRequest(
-                    session_id=request.session_id, command_id="after-reasoning", model="other-provider-model"
-                ),
-                timeout=10,
+            await change_model(
+                stub, session_id=request.session_id, command_id="after-reasoning", model="other-provider-model"
             )
         assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
         # A route alias for the same provider model still accepts retained continuation.
-        await stub.harness_host.ChangeModel(
-            harness_host_pb2.ChangeModelRequest(
-                session_id=request.session_id, command_id="same-provider-model", model="test-model"
-            ),
-            timeout=10,
-        )
+        await change_model(stub, session_id=request.session_id, command_id="same-provider-model", model="test-model")
         await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="continue",
-            text="Continue with the same model.",
-            timeout_s=10,
+            stub, session_id=request.session_id, command_id="continue", text="Continue with the same model."
         )
         async with await endpoint.next() as exchange:
             assert exchange.request.body["model"] == "test-model"
@@ -198,9 +155,7 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
             await stub.harness_host.CreateSession(request, timeout=10)
 
         async def run_cell(session_id: str, command_id: str, source: str, expected: str) -> int:
-            await submit_input(
-                stub, session_id=session_id, command_id=command_id, text="Run the next cell.", timeout_s=10
-            )
+            await submit_input(stub, session_id=session_id, command_id=command_id, text="Run the next cell.")
             async with await endpoint.next() as exchange:
                 await exchange.send(
                     *response_stream([CustomToolCall(command_id, "exec", source)], model="test-model").events
@@ -299,11 +254,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
                         assert "session_id" not in completed, completed
                         # Input admitted while the provider is held steers the running turn.
                         queued = await submit_input(
-                            stub,
-                            session_id=SESSION_ID,
-                            command_id="queued",
-                            text="Also mention the steering input.",
-                            timeout_s=10,
+                            stub, session_id=SESSION_ID, command_id="queued", text="Also mention the steering input."
                         )
                         assert queued.admission.cursor > first.admission.cursor
                         await exchange.send(*response_stream([Message("first answer")], model="test-model").events)
@@ -370,7 +321,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
     # Independent runtime instance resumes canonical context and idempotent receipts.
     async with service(config) as stub:
         assert await stub.harness_host.SubmitInput(request, timeout=10) == first
-        await submit_input(stub, session_id=SESSION_ID, command_id="after", text="After compaction", timeout_s=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="after", text="After compaction")
         async with await endpoint.next() as exchange:
             items = exchange.request.body["input"]
             assert any(item.get("encrypted_content") == "test-opaque" for item in items)
@@ -406,7 +357,7 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
                     sampler_admin_pb2.GetSessionRequest(session_id=SESSION_ID), metadata=metadata, timeout=10
                 )
             assert error.value.code() == expected
-        await submit_input(stub, session_id=SESSION_ID, command_id="active", text="Wait for interrupt", timeout_s=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="active", text="Wait for interrupt")
         async with await endpoint.next() as exchange:
             payload = {"type": "response.output_text.delta", "item_id": "partial", "delta": "partial output"}
             await exchange.send(SseEvent(payload["type"], ("data: " + json.dumps(payload) + "\n\n").encode()))
@@ -419,11 +370,9 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
             assert (await turn_completed(stub, SESSION_ID, "active")).status == event_pb2.TURN_STATUS_INTERRUPTED
         assert await stub.harness_host.InterruptTurn(interrupt, timeout=10) == receipt
         with pytest.raises(grpc.aio.AioRpcError) as error:
-            await submit_input(
-                stub, session_id=SESSION_ID, command_id="interrupt", text="different payload", timeout_s=10
-            )
+            await submit_input(stub, session_id=SESSION_ID, command_id="interrupt", text="different payload")
         assert error.value.code() == grpc.StatusCode.ALREADY_EXISTS
-        await submit_input(stub, session_id=SESSION_ID, command_id="continued", text="Continue", timeout_s=10)
+        await submit_input(stub, session_id=SESSION_ID, command_id="continued", text="Continue")
         async with await endpoint.next() as exchange:
             await exchange.send(*response_stream([Message("continued")], model="test-model").events)
         await turn_completed(stub, SESSION_ID, "continued")
@@ -435,9 +384,7 @@ async def test_nested_command_inherits_executor_environment(
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="env", text="Show the environment.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="env", text="Show the environment.")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(
@@ -463,9 +410,7 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
     request = create_request(tmp_path)
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="think", text="Think, then answer.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="think", text="Think, then answer.")
         async with await endpoint.next() as exchange:
             reasoning = exchange.request.body["reasoning"]
             await exchange.send(
@@ -538,9 +483,7 @@ async def test_interrupt_admission_survives_unavailable_executor(
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="remote", text="Start a supervised process", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="remote", text="Start a supervised process")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(
@@ -580,9 +523,7 @@ async def test_restart_settles_live_javascript_and_continues(
     request = create_request(tmp_path)
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="yielded", text="Retain a live JS cell", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="yielded", text="Retain a live JS cell")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(
@@ -614,9 +555,7 @@ async def test_restart_settles_live_javascript_and_continues(
             sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
         )
         assert not session.blocked
-        await submit_input(
-            stub, session_id=request.session_id, command_id="lost-cell", text="Continue after host loss", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="lost-cell", text="Continue after host loss")
         async with await endpoint.next() as exchange:
             assert "store()/load() values has been lost" in json.dumps(exchange.request.body)
             await exchange.send(*response_stream([Message("continued without the cell")], model="test-model").events)
@@ -634,11 +573,7 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
         try:
             await stub.harness_host.CreateSession(request, timeout=10)
             await submit_input(
-                stub,
-                session_id=request.session_id,
-                command_id="start-open-output",
-                text="Run the command.",
-                timeout_s=10,
+                stub, session_id=request.session_id, command_id="start-open-output", text="Run the command."
             )
             async with await endpoint.next() as exchange:
                 command = f"(while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.01; done; printf late-output) & printf early-output"
@@ -676,11 +611,7 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
                     assert process.buffered_output == b"late-output"
 
             await submit_input(
-                stub,
-                session_id=request.session_id,
-                command_id="read-late-output",
-                text="Read the late output.",
-                timeout_s=10,
+                stub, session_id=request.session_id, command_id="read-late-output", text="Read the late output."
             )
             async with await endpoint.next() as exchange:
                 arguments = {"session_id": process_id, "yield_time_ms": 1}
@@ -716,11 +647,7 @@ async def test_unpolled_process_exit_releases_capacity_and_retains_output(
         for session in (request, second):
             await stub.harness_host.CreateSession(session, timeout=10)
         await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="background",
-            text="Start a background process and answer.",
-            timeout_s=10,
+            stub, session_id=request.session_id, command_id="background", text="Start a background process and answer."
         )
         async with await endpoint.next() as exchange:
             arguments = {
@@ -742,7 +669,7 @@ async def test_unpolled_process_exit_releases_capacity_and_retains_output(
         assert process is not None
         assert process.status == "running"
         await submit_input(
-            stub, session_id=second.session_id, command_id="queued", text="Run once capacity is released.", timeout_s=10
+            stub, session_id=second.session_id, command_id="queued", text="Run once capacity is released."
         )
         release.write_text("")
         async with await endpoint.next() as exchange:
@@ -757,11 +684,7 @@ async def test_unpolled_process_exit_releases_capacity_and_retains_output(
         assert process.buffered_output == b"retained-output"
         assert process.conversation_owner is not None
         await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="read-retained",
-            text="Read the retained output.",
-            timeout_s=10,
+            stub, session_id=request.session_id, command_id="read-retained", text="Read the retained output."
         )
         async with await endpoint.next() as exchange:
             assert str(process_id) in json.dumps(exchange.request.body)
@@ -808,11 +731,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="unknown-custom",
-            text="Continue after an unknown tool.",
-            timeout_s=10,
+            stub, session_id=request.session_id, command_id="unknown-custom", text="Continue after an unknown tool."
         )
         try:
             async with await endpoint.next() as exchange:
@@ -924,7 +843,6 @@ async def test_unknown_json_function_call_returns_function_output(
             session_id=request.session_id,
             command_id="unknown-function",
             text="Continue after an unknown function.",
-            timeout_s=10,
         )
         async with await endpoint.next() as exchange:
             await exchange.send(
@@ -1006,7 +924,7 @@ async def test_chat_completions_tool_round_trip(
     public_progress = "Checking the result."
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=request.session_id, command_id="chat", text=user_text, timeout_s=10)
+        await submit_input(stub, session_id=request.session_id, command_id="chat", text=user_text)
         call_chunk = {
             "id": "chat-tool",
             "choices": [
@@ -1032,12 +950,7 @@ async def test_chat_completions_tool_round_trip(
 
         async with await endpoint.next() as exchange:
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.harness_host.ChangeModel(
-                    harness_host_pb2.ChangeModelRequest(
-                        session_id=request.session_id, command_id="active-switch", model="replacement"
-                    ),
-                    timeout=10,
-                )
+                await change_model(stub, session_id=request.session_id, command_id="active-switch", model="replacement")
             assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
             initial = exchange.request.body
             assert initial["model"] == "chat-test-model"
@@ -1164,13 +1077,8 @@ async def test_chat_completions_tool_round_trip(
         assert metadata.url.endswith("/v1/chat/completions")
         assert json.loads(body) == continued
 
-        await stub.harness_host.ChangeModel(
-            harness_host_pb2.ChangeModelRequest(
-                session_id=request.session_id, command_id="switch", model="replacement"
-            ),
-            timeout=10,
-        )
-        await submit_input(stub, session_id=request.session_id, command_id="follow-up", text="Continue.", timeout_s=10)
+        await change_model(stub, session_id=request.session_id, command_id="switch", model="replacement")
+        await submit_input(stub, session_id=request.session_id, command_id="follow-up", text="Continue.")
         async with await endpoint.next() as exchange:
             after_switch = exchange.request.body
             assert after_switch["model"] == "replacement-chat"
@@ -1220,7 +1128,7 @@ async def test_chat_completions_compaction(
     recent = "Long user request. " * 300 if overlong else "Keep this request verbatim."
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(stub, session_id=request.session_id, command_id="old", text=old, timeout_s=10)
+        await submit_input(stub, session_id=request.session_id, command_id="old", text=old)
         async with await endpoint.next() as exchange:
             first_request = exchange.request.body
             assert first_request["reasoning_effort"] == "medium"
@@ -1228,13 +1136,8 @@ async def test_chat_completions_compaction(
             await exchange.send(*chat_completion(old_answer, tokens=500, reasoning=old_reasoning))
         assert (await turn_completed(stub, request.session_id, "old")).status == event_pb2.TURN_STATUS_COMPLETED
 
-        await stub.harness_host.ChangeReasoningEffort(
-            harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=request.session_id, command_id="change-effort", effort="low"
-            ),
-            timeout=10,
-        )
-        await submit_input(stub, session_id=request.session_id, command_id="recent", text=recent, timeout_s=10)
+        await change_reasoning_effort(stub, session_id=request.session_id, command_id="change-effort", effort="low")
+        await submit_input(stub, session_id=request.session_id, command_id="recent", text=recent)
         if not automatic:
             async with await endpoint.next() as exchange:
                 await exchange.send(*chat_completion("recent answer"))
@@ -1273,7 +1176,7 @@ async def test_chat_completions_compaction(
             compact = await wait_for_command(stub, request.session_id, "compact", outcome)
             if case == "context_limit":
                 assert "context_length_exceeded" in compact.failure_reason
-            await submit_input(stub, session_id=request.session_id, command_id="after", text="Go on.", timeout_s=10)
+            await submit_input(stub, session_id=request.session_id, command_id="after", text="Go on.")
 
         async with await endpoint.next() as exchange:
             continued = exchange.request.body
@@ -1322,9 +1225,7 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
     request.spec.reasoning_effort = ""
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="standard-json", text="Run a shell command.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="standard-json", text="Run a shell command.")
 
         async with await endpoint.next() as exchange:
             body = exchange.request.body
@@ -1506,9 +1407,7 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
     request = create_request(tmp_path)
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="notify", text="Notify from cells.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="notify", text="Notify from cells.")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(
@@ -1561,11 +1460,7 @@ async def test_interrupt_discards_queued_notify_output(
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
-            stub,
-            session_id=request.session_id,
-            command_id="interrupted",
-            text="Notify, then get interrupted.",
-            timeout_s=10,
+            stub, session_id=request.session_id, command_id="interrupted", text="Notify, then get interrupted."
         )
         async with await endpoint.next() as exchange:
             # The cell notifies only once the test releases it, after the next step is held.
@@ -1626,9 +1521,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="view-image", text="Look at the image.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="view-image", text="Look at the image.")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream([CustomToolCall("view-image", "exec", source)], model="test-model").events
@@ -1656,16 +1549,12 @@ async def test_input_yields_a_running_cell_and_joins_the_turn(
     request = create_request(tmp_path)
     async with service(config) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="steered", text="Run a long cell.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="steered", text="Run a long cell.")
         async with await endpoint.next() as exchange:
             # The cell never settles and would hold its observation for its whole yield time.
             source = '// @exec: {"yield_time_ms": 300000}\nawait new Promise(() => {});'
             await exchange.send(*response_stream([CustomToolCall("long", "exec", source)], model="test-model").events)
-        await submit_input(
-            stub, session_id=request.session_id, command_id="steer", text="Read this instead.", timeout_s=10
-        )
+        await submit_input(stub, session_id=request.session_id, command_id="steer", text="Read this instead.")
         async with await endpoint.next() as exchange:
             body_input = exchange.request.body["input"]
             (call_id, parts) = tool_outputs(exchange.request.body)[-1]
