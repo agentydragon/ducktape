@@ -294,3 +294,34 @@ test("test still requires zero lastIndex and the original exec for a supported w
     { refusal: /RegExp\.test with a replaced exec/ }
   );
 });
+
+// Reading the getter before checking the brand would suppress the
+// TypeError and incorrectly certify normal startup.
+for (const call of ['fake.test("ab")', '"ab".match(fake)']) {
+  test("unbranded receiver skips lastIndex in " + call, () => {
+    check(
+      "/^a.*?b$/",
+      `
+      let reads = 0;
+      const fake = {
+        test: re.test, exec: re.exec, global: false, [Symbol.match]: re[Symbol.match],
+        get lastIndex() { reads++; return 0; }
+      };
+      try { ${call}; } catch (error) { if (reads === 0) throw error; }
+    `,
+      {},
+      { error: "TypeError" }
+    );
+  });
+}
+
+test("a moved global replacement leaves the overlapping delimiter for the next alternative", () => {
+  check(
+    "/(x).*?(?=aba)|aba/g",
+    `
+    export const value = "x😀ababa".replace(re, "<$1|$&>");
+    if (value !== "<x|x😀><|aba>ba" || re.lastIndex !== 0) throw 1;
+  `,
+    { value: "<x|x😀><|aba>ba" }
+  );
+});

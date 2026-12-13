@@ -120,19 +120,20 @@ def start : Told → Option Next
 private def readFlags (input : Input) : List Char → Next
   | flag :: rest =>
     (.prim (.regExpGet (.flag flag)) [input.receiver], some (.flag input flag rest))
-  | [] =>
-    match regexpSearch input.source input.flags input.text with
-    | some result => (.done (.prim (.bool result)), none)
-    | none => (.unknown "unsupported regular expression or input to RegExp.test", none)
+  | [] => (.get input.receiver (key "lastIndex"), some (.index input))
 
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
   | .exec input, .host "RegExp.prototype.exec" =>
-    (.get input.receiver (key "lastIndex"), some (.index input))
+    -- Intrinsic exec checks the RegExp brand before Get(lastIndex).
+    (.prim (.regExpGet .source) [input.receiver], some (.source input))
   | .exec _, _ => (.unknown "RegExp.test with a replaced exec", none)
   | .index input, .prim (.num n) =>
-    if n == 0 then (.prim (.regExpGet .source) [input.receiver], some (.source input))
-    else (.unknown "RegExp.test with a nonzero lastIndex", none)
+    if n != 0 then (.unknown "RegExp.test with a nonzero lastIndex", none)
+    else
+      match regexpSearch input.source input.flags input.text with
+      | some result => (.done (.prim (.bool result)), none)
+      | none => (.unknown "unsupported regular expression or input to RegExp.test", none)
   | .source input, .prim (.str source) =>
     match source.toString? with
     | some text => readFlags { input with source := text } "dgimsuvy".toList

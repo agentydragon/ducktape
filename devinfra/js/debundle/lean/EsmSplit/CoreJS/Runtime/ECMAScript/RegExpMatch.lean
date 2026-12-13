@@ -28,7 +28,7 @@ inductive Pending where
   | hook (pattern : WVal) (input : JSString)
   | global (pattern : WVal) (input : JSString)
   | exec (pattern : WVal) (input : JSString)
-  | index (pattern : WVal) (input : JSString)
+  | index (slots : Slots)
   | source (pattern : WVal) (input : JSString) (direct : Bool)
   | flag (slots : Slots) (flag : Char) (rest : List Char)
   | lastIndex (slots : Slots)
@@ -94,11 +94,7 @@ private def readFlags (slots : Slots) : List Char → Next
     (.prim (.regExpGet (.flag flag)) [slots.receiver], some (.flag slots flag rest))
   | [] =>
     if slots.direct then (.get slots.receiver (key "lastIndex"), some (.lastIndex slots))
-    else
-      match runPattern slots.source slots.input with
-      | some none => (.done (.prim .null), none)
-      | some (some (index, values)) => resultArray slots.input index values
-      | none => (.unknown "unsupported RegExp match pattern", none)
+    else (.get slots.receiver (key "lastIndex"), some (.index slots))
 
 def start (message : Told) : Option Next :=
   match message with
@@ -120,9 +116,13 @@ def resume (pending : Pending) (value : WVal) : Next :=
   | .global pattern input, .prim (.bool false) => (.get pattern (key "exec"), some (.exec pattern input))
   | .global .., _ => (.unknown "RegExp match requires a false global flag", none)
   | .exec pattern input, .host execIdentity =>
-    (.get pattern (key "lastIndex"), some (.index pattern input))
-  | .index pattern input, .prim (.num _) =>
+    -- A borrowed intrinsic exec rejects an unbranded receiver before Get(lastIndex).
     (.prim (.regExpGet .source) [pattern], some (.source pattern input false))
+  | .index slots, .prim (.num _) =>
+    match runPattern slots.source slots.input with
+    | some none => (.done (.prim .null), none)
+    | some (some (index, values)) => resultArray slots.input index values
+    | none => (.unknown "unsupported RegExp match pattern", none)
   | .index .., _ => (.unknown "RegExp match needs numeric lastIndex", none)
   | .exec .., _ => (.unknown "RegExp match with a replaced exec method", none)
   | .source pattern input direct, .prim (.str source) =>
