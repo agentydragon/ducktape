@@ -1,9 +1,15 @@
 (() => {
   // Inspect the persisted checkpoint independently of the app's in-memory cache.
+  interface SavedRow {
+    entityIndex?: string;
+    item?: { textRef?: { ownerId: string; generation?: string; chunkCount: string } };
+  }
+
   interface WindowEntry {
     id: string;
     value: {
-      rows: [string, { entityIndex?: string; item?: unknown }][];
+      rows: [string, SavedRow][];
+      position: { handle: string; offset: string };
       lowest: string;
       highest?: string;
     };
@@ -98,18 +104,28 @@
       corrupt,
       ready: (thread: string) =>
         inspect(async (store) => (await windows(store, thread)).some((e) => e.value.rows.length > 1)),
-      repaired: (thread: string) =>
-        inspect(async (store) => (await windows(store, thread)).some((e) => e.value.highest !== undefined)),
+      checkpoint: (thread: string) =>
+        inspect(
+          async (store) => (await windows(store, thread)).find((e) => e.value.highest !== undefined)?.value.position
+        ),
       populated: (count: number) =>
         inspect(async (store) => {
           const ids = await read(store.getAllKeys());
           return ids.length >= count && ids.some((id) => typeof id === "string" && id.endsWith("window"));
         }),
-      dropBody: (item: string) =>
+      dropBody: ({ thread, item }: { thread: string; item: string }) =>
         edit(async (entries, tx) => {
-          const ids = await read(entries.getAllKeys());
-          const id = ids.find((key) => typeof key === "string" && key.includes(JSON.stringify(item)));
-          if (id === undefined) throw new Error("No cached body for " + item);
+          const saved = await windows(entries, thread);
+          if (saved.length !== 1) throw new Error("Expected one saved window for " + thread);
+          const { id: windowId, value } = saved[0];
+          const ref = value.rows.find(([, row]) => row.item?.textRef?.ownerId === item)?.[1].item?.textRef;
+          if (!ref) throw new Error("No saved text reference for " + item);
+          // Body keys share the window's account, thread and epoch prefix.
+          const textField = 1; // THREAD_PAYLOAD_FIELD_TEXT
+          const id =
+            windowId.slice(0, -"window".length) +
+            JSON.stringify([textField, ref.ownerId, ref.generation ?? "0", ref.chunkCount]);
+          if ((await read(entries.getKey(id))) === undefined) throw new Error("Missing cached revision " + id);
           entries.delete(id);
           tx.objectStore("usage").delete(id);
         }),
