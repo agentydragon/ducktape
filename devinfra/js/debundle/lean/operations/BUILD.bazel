@@ -1179,6 +1179,28 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_placement_intent",
+    testonly = False,
+    srcs = ["Operations/PlacementIntent.lean"],
+    module_system = True,
+    deps = [
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_deployment_placement",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+lean_proof_test(
+    name = "placement_axioms_test",
+    modules = ["Operations.PlacementIntent"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PlacementIntent.check",
+        "EsmSplit.Approaches.Operations.PlacementIntent.check_sound",
+    ],
+    deps = [":operations_placement_intent"],
+)
+
+lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
@@ -1499,6 +1521,18 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
+executable_test(
+    name = "operations_placement_intent_test",
+    src = "Operations/PlacementIntentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_placement_intent",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
