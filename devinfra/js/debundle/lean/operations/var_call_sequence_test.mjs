@@ -135,3 +135,14 @@ test("refuse when the middle callback reads the moved var", () => {
     assert.equal(observe(reordered).exports.middleResult, initializer === "undefined");
   }
 });
+
+test("a middle write would survive an early undefined initializer", () => {
+  const text = source()
+    .replace("live = false; return live;", "moved = true; return moved;")
+    .replace("seen = live;", "seen = moved === true;");
+  const { entry, result, verdict } = run(text);
+  assert.equal(result.status, 1);
+  assert.match(verdict.reason, /assignment to imported binding moved/);
+  assert.equal(observe(entry).exports.seen, false);
+  assert.equal(observe(movedBeforeCalls(text, path.dirname(entry))).exports.seen, true);
+});

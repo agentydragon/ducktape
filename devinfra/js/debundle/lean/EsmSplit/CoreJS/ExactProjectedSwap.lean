@@ -417,44 +417,14 @@ private structure GroupedVarCallExchange (ready : State World.probe)
   shorter : remaining.length < indices.length
   runs : EqualRuns ready units out
 
-private def forwardExchangeRun (expected : Nat) : List Nat → Nat
-  | [] => 0
-  | index :: rest =>
-    if index = expected then 1 + forwardExchangeRun (expected + 1) rest else 0
-
-private def backwardExchangeRun (expected : Nat) : List Nat → Nat
-  | [] => 0
-  | index :: rest =>
-    if index = expected then
-      if expected = 0 then 1 else 1 + backwardExchangeRun (expected - 1) rest
-    else 0
-
-private theorem forwardExchangeRun_le (expected : Nat) (indices : List Nat) :
-    forwardExchangeRun expected indices ≤ indices.length := by
-  induction indices generalizing expected with
-  | nil => simp [forwardExchangeRun]
-  | cons index rest ih =>
-    by_cases isEqual : index = expected
-    · simp only [forwardExchangeRun, ite_eq_left isEqual, List.length_cons]
-      have bound := ih (expected + 1)
-      omega
-    · simp only [forwardExchangeRun, ite_eq_right isEqual, List.length_cons]
-      omega
-
-private theorem backwardExchangeRun_le (expected : Nat) (indices : List Nat) :
-    backwardExchangeRun expected indices ≤ indices.length := by
-  induction indices generalizing expected with
-  | nil => simp [backwardExchangeRun]
-  | cons index rest ih =>
-    by_cases isEqual : index = expected
-    · by_cases isZero : expected = 0
-      · simp only [backwardExchangeRun, ite_eq_left isEqual, ite_eq_left isZero, List.length_cons]
-        omega
-      · simp only [backwardExchangeRun, ite_eq_left isEqual, ite_eq_right isZero, List.length_cons]
-        have bound := ih (expected - 1)
-        omega
-    · simp only [backwardExchangeRun, ite_eq_right isEqual, List.length_cons]
-      omega
+/-- Count only adjacent direct calls crossed by this pivot. An insertion
+script can continue in the same direction across unrelated initializers.
+Stop at that boundary before preparing or checking the isolation frame. -/
+private def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
+  | index :: rest, (_, .decl _ _ (.call ..), _) :: calls =>
+    if index != expected then 0
+    else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
+  | _, _ => 0
 
 private def directCallInitializer? (unit : LinkedUnit) :
     Option (PLift (IsDirectCallInitializer unit)) :=
@@ -512,9 +482,10 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
   | _ => none
 
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) := do
-  let some first := indices.head? | none
-  let count := forwardExchangeRun first indices
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl .var _ .undef, _) :: following := units.drop first | none
+  let count := callRun true first indices following
   if countEnough : 2 ≤ count then
     let pre := units.take first
     match dropEq : units.drop first with
@@ -532,7 +503,7 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
             _ = pre ++ [pivot] ++ calls ++ suffix := by simp [List.append_assoc]
         have shorter : (indices.drop count).length < indices.length := by
           simp only [List.length_drop]
-          have countLe := forwardExchangeRun_le first indices
+          have positive : 0 < indices.length := by simp [indices]
           omega
         return {
           remaining := indices.drop count
@@ -548,9 +519,10 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
   else none
 
 private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) := do
-  let some first := indices.head? | none
-  let count := backwardExchangeRun first indices
+    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
+  let indices := first :: rest
+  let (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ := units.drop first | none
+  let count := callRun false first indices (units.take (first + 1)).reverse
   if countEnough : 2 ≤ count then
     let start := first + 1 - count
     if endpoint : start + count = first + 1 then
@@ -577,7 +549,7 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
               _ = pre ++ calls ++ [pivot] ++ suffix := by simp [List.append_assoc]
           have shorter : (indices.drop count).length < indices.length := by
             simp only [List.length_drop]
-            have countLe := backwardExchangeRun_le first indices
+            have positive : 0 < indices.length := by simp [indices]
             omega
           return {
             remaining := indices.drop count
@@ -595,7 +567,12 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
 
 private def groupedVarCallExchange? (ready : State World.probe) (units : List LinkedUnit)
     (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) :=
-  groupedVarCallForward? ready units indices <|> groupedVarCallBackward? ready units indices
+  match indices with
+  | first :: second :: rest =>
+    if second == first + 1 then groupedVarCallForward? ready units first (second :: rest)
+    else if first == second + 1 then groupedVarCallBackward? ready units first (second :: rest)
+    else none
+  | _ => none
 
 /-- The common prefix can end abruptly. When the swap is reached, each
 initializer either exhausts its bound or writes its own distinct cell. If
@@ -1203,13 +1180,13 @@ def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUni
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
     List Nat →
-    Except ExchangeRefusal (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
-  | [] => .ok ⟨units, ⟨fun _ _ _ => rfl⟩⟩
+    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (EqualRuns ready units out))
+  | [] => .ok ⟨units, 0, ⟨fun _ _ _ => rfl⟩⟩
   | index :: rest => do
     match groupedVarCallExchange? ready units (index :: rest) with
     | some grouped => do
-      let ⟨out, ⟨more⟩⟩ ← replay ready grouped.out grouped.remaining
-      return ⟨out, ⟨by
+      let ⟨out, steps, ⟨more⟩⟩ ← replay ready grouped.out grouped.remaining
+      return ⟨out, steps + 1, ⟨by
         intro w display n
         exact (grouped.runs w display n).trans (more w display n)⟩⟩
     | none => do
@@ -1219,8 +1196,8 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
         match checkExchange ready pre a b with
         | some ⟨step⟩ => do
           let next := pre ++ b :: a :: tail
-          let ⟨out, ⟨more⟩⟩ ← replay ready next rest
-          return ⟨out, ⟨by
+          let ⟨out, steps, ⟨more⟩⟩ ← replay ready next rest
+          return ⟨out, steps + 1, ⟨by
             intro w display n
             refine Eq.trans ?_ (more w display n)
             have h := List.take_append_drop index units
@@ -1241,14 +1218,19 @@ decreasing_by
   · simp_wf
 
 /-- Check the complete requested schedule and its final lexical captures.
+The step count distinguishes a grouped proof from singleton fallback.
 Projected expressions are discarded after each proof. -/
-def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
-    Except ExchangeRefusal (PLift (EqualRuns ready before after)) := do
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
   let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  let ⟨out, ⟨runs⟩⟩ ← replay ready before script
+  let ⟨out, steps, ⟨runs⟩⟩ ← replay ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
-  return ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩
+  return (steps, ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩)
+
+def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
+  (checkScheduleSteps ready before after).map Prod.snd
 
 end CoreJS.ExactProjectedSwap

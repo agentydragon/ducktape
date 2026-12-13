@@ -145,26 +145,31 @@ private def moveVar (graph : GraphState) : Operation :=
 
 private def checkGroupedDirections (graph : GraphState) : IO Unit := do
   let linked ← IO.ofExcept (checkLink graph.installed)
-  let units := unitsOf linked.linked
-  let calls := units.filter fun unit =>
-    match unit.stmt with
-    | .decl _ _ (.call ..) => true
-    | _ => false
+  let units := (unitsOf linked.linked).filter fun u => !u.stmt.inert
   let some pivot := units.find? fun unit =>
       match unit.stmt with
       | .decl .var "moved" .undef => true
       | _ => false
     | throw (IO.userError "missing moved var initializer")
-  unless calls.length == 3 do
-    throw (IO.userError s!"expected a three-call run, found {calls.length}")
-  let before := calls ++ [pivot]
-  let after := pivot :: calls
-  match ExactProjectedSwap.checkSchedule linked.ready before after with
-  | .error why => throw (IO.userError s!"forward grouped exchange refused: {why.reason}")
-  | .ok _ => pure ()
-  match ExactProjectedSwap.checkSchedule linked.ready after before with
-  | .error why => throw (IO.userError s!"reverse grouped exchange refused: {why.reason}")
-  | .ok _ => pure ()
+  -- Count actual replay steps: success alone also follows from singleton swaps.
+  let check := fun (ready : State World.probe) (before after : List LinkedUnit) (expected : Nat) => do
+    for (left, right) in [(before, after), (after, before)] do
+      match ExactProjectedSwap.checkScheduleSteps ready left right with
+      | .error why => throw (IO.userError s!"grouped exchange refused: {why.reason}")
+      | .ok (steps, _) =>
+        unless steps == expected do
+          throw (IO.userError s!"expected {expected} replay steps, got {steps}")
+  -- The surrounding calls must not be swallowed into the exchange.
+  let surrounded ← parseGraph ("const front = oracle(first); " ++ sourceText false ++ " const back = oracle(last);")
+  let outer ← IO.ofExcept (checkLink surrounded.installed)
+  let schedule := (unitsOf outer.linked).filter fun u => !u.stmt.inert
+  let [front, live, flag, first, middle, last, moved, seen, back] := schedule |
+    throw (IO.userError "unexpected executable schedule")
+  let reordered := [front, live, flag, moved, first, middle, last, seen, back]
+  check outer.ready schedule reordered 1
+  -- Move across the two initializers as well, retaining the suffix.
+  let earlier := pivot :: units.filter (·.id != pivot.id)
+  check linked.ready units earlier 3
 
 private def checkReply (throwReply : Bool) (graph moved : GraphState) : IO Unit := do
   let world := replyWorld throwReply
