@@ -8,10 +8,10 @@ go_library(
     deps = [
         "//agentplane/environments/observedstate",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/session_dispatcher/dispatcher",
-        "@com_github_sethvargo_go_retry//:go-retry",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
