@@ -41,9 +41,10 @@ theorem StartupTrace.transfer {ps before after w display fuel final ending}
     (trace : StartupTrace source fuel final ending) :
     ∃ target : CheckedLink after w display, StartupTrace target fuel final ending := by
   cases ending with
-  | ok =>
+  | ok () =>
     obtain ⟨_, done⟩ := trace
-    exact (certifiedStartup runs admitted (traceProgram_normal source done)).trace
+    obtain ⟨target, complete⟩ := certifiedStartup runs admitted (traceProgram_normal source done)
+    exact ⟨target, (unitsOf target.linked).length, complete⟩
   | error value =>
     obtain ⟨_, _, failed⟩ := trace
     obtain ⟨_, target, stopped⟩ := certifiedThrow runs admitted source failed
