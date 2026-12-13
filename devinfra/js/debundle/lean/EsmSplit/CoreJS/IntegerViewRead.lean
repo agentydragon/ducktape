@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
 
@@ -51,6 +52,27 @@ theorem getProp_integerView {s : State W} {a : Addr} {o : Obj} {view : IntegerVi
   cases index.filter (· < view.length) with
   | none => rfl
   | some i => simp only; cases W.integerElement view i s.world.state <;> rfl
+
+/-- The ECMAScript world requires storage for the whole view, even when
+the requested byte survives in a truncated buffer. A catch cannot turn
+missing storage into a JS value. Out-of-bounds reads need no storage. -/
+theorem getProp_integerView_missingStorage {config : ECMAScriptStartup.Config}
+    {s : State (ECMAScriptStartup.world config)} {a : Addr} {o : Obj} {view : IntegerView}
+    {key : String} {i : Nat} (call : Call (ECMAScriptStartup.world config))
+    (record : s.objAt a = some o) (plain : o.proxy = none)
+    (typed : o.integerView = some view) (noOwn : o.props.lookup (.str key) = none)
+    (numeric : integerIndex (.str key) = some (some i))
+    (missing : TypedArrays.storage (show ECMAScriptStartup.RealmState from s.world.state).memory
+      view.backing = none) :
+    attempt (getProp call (.obj a) (.str key)) s =
+      if i < view.length then .unknown (.world "missing typed-array backing") s
+      else .ok (.ok .undef) s := by
+  have unavailable : (ECMAScriptStartup.world config).integerElement view i s.world.state = none := by
+    change TypedArrays.element (show ECMAScriptStartup.RealmState from s.world.state).memory view i = none
+    simp [TypedArrays.element, missing]
+  unfold attempt
+  rw [getProp_integerView call record plain typed noOwn numeric]
+  by_cases bounds : i < view.length <;> simp [Option.filter, bounds, unavailable]
 
 end CoreJS
 

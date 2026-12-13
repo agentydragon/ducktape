@@ -69,9 +69,12 @@ and a counterexample that would pass a weaker check.
 - **Proof selection (E4, Q7).** Find a weak first success hiding a stronger
   proof or prove that path unreachable. Try admissible alternatives without
   changing the request. Report both failures when neither proves the move.
-- **CoreJS globals (B1–B2, W4).** Compare saved and fresh typed-array
-  constructors across a replacement inside a call. Distinguish missing
-  backing storage from a stored zero and an out-of-range index.
+- **CoreJS globals (B1–B2, W4).** The [strict split](../model/writable_global_test.mjs)
+  checks that replacing a typed-array constructor during argument evaluation
+  affects the next lookup but leaves the current construction intact.
+  The [read proof](../EsmSplit/CoreJS/IntegerViewRead.lean) and
+  [storage tests](../model/TypedArrayMetadataStateTest.lean) distinguish
+  missing storage from a stored zero and an out-of-range index.
 - **Acorn.** Keep the one-group and full layouts green. Add a well-formed
   move that changes observable initialization and require the checker to
   refuse it before publication. Compare the changed behavior with Node.

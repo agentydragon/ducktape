@@ -164,7 +164,7 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
-def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
+@[expose] def integerElement (view : IntegerView) (index : Nat) (s : State) : Option Float :=
   TypedArrays.element s.memory view index
 
 def boundIdentities (s : State) : List String :=
