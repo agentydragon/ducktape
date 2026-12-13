@@ -1,47 +1,46 @@
-package testing
+// Package storetest provides PostgreSQL session fixtures for sampler integration tests.
+package storetest
 
 import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
-
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/google/uuid"
 )
 
-const fixturePlatformInstructions = "Fixture Agentplane platform guidance."
-
-func NewStore(t testing.TB, database *postgres.Database) *sessionstore.Store {
+func NewWithDSN(t testing.TB, database *postgres.Database) (*sessionstore.Store, string) {
 	t.Helper()
 	dsn := database.Clone(t)
-	db := postgres.Open(t, dsn)
-	return sessionstore.New(db, 30*time.Second, nil)
+	return sessionstore.New(postgres.Open(t, dsn), 30*time.Second, nil), dsn
 }
 
-func OpenStoreSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, ownerUID string, api protocol.APIStyle) (*sessionstore.Session, error) {
+func New(t testing.TB, database *postgres.Database) *sessionstore.Store {
+	t.Helper()
+	store, _ := NewWithDSN(t, database)
+	return store
+}
+
+func AttemptPolicy() *sessionstore.ProviderAttemptPolicy {
+	return &sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
+}
+
+func CreateSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, ownerUID string, api protocol.APIStyle) (*sessionstore.Session, error) {
 	t.Helper()
 	testsupport.FillSessionConfigurationDefaults(request)
-	platformInstructions := fixturePlatformInstructions
+	platformInstructions := testsupport.PlatformInstructions
 	return store.CreateSession(t.Context(), request, ownerUID, api, &platformInstructions)
 }
 
-func OpenSessionForStore(t *testing.T, store *sessionstore.Store, setup string) *sessionstore.Session {
+func OpenSession(t *testing.T, store *sessionstore.Store) *sessionstore.Session {
 	t.Helper()
-	request := &sessionconfig.Configuration{
-		SessionId:   uuid.NewString(),
-		Spec:        &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-		SetupScript: &setup,
-	}
-	session, err := OpenStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	request := testsupport.SessionConfig("")
+	session, err := CreateSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,13 +49,22 @@ func OpenSessionForStore(t *testing.T, store *sessionstore.Store, setup string) 
 
 func ClaimedSession(t *testing.T, database *postgres.Database) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner) {
 	t.Helper()
-	store := NewStore(t, database)
-	session := OpenSessionForStore(t, store, "")
+	store := New(t, database)
+	session := OpenSession(t, store)
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return store, session, owner
+}
+
+func ClaimedExecutorStore(t *testing.T, database *postgres.Database) (*sessionstore.Store, sessionstore.Owner) {
+	t.Helper()
+	store, _, owner := ClaimedSession(t, database)
+	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
+		t.Fatal(err)
+	}
+	return store, owner
 }
 
 func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
@@ -76,7 +84,7 @@ func AdmitInput(t *testing.T, store *sessionstore.Store, sessionID, commandID, t
 
 func AppendModelToolCall(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, call protocol.ToolInvocation) {
 	t.Helper()
-	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, &sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute})
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
