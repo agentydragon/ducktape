@@ -97,9 +97,9 @@ assert.match(readFileSync(path.join(normal.out, "cells.mjs"), "utf8"), /changed 
 await observe(normal.entry, false);
 await observe(path.join(normal.out, "entry.mjs"), false);
 
-const rejected = run("propagated", propagated, { reason: /threw|throw/ });
+const rejected = run("propagated", propagated, { reason: /uncaught engine error/ });
 assert.deepEqual(rejected.verdict.callbackRegistration, propagated);
-assert.equal(rejected.verdict.reference.end, "threw");
+assert.equal(rejected.verdict.reference.cause, "engine-error");
 assert.equal(rejected.verdict.reference.position, 4);
 await observe(rejected.entry, true);
 
@@ -141,10 +141,14 @@ for (const file of ["entry.mjs", "cells.mjs"]) {
 }
 await observe(path.join(partial.out, "entry.mjs"), false);
 
-const stopped = run("partial-propagated", { ...pinned, propagate: true }, { ...replay, reason: /threw|throw/ });
+const stopped = run(
+  "partial-propagated",
+  { ...pinned, propagate: true },
+  { ...replay, reason: /uncaught engine error/ }
+);
 assert.deepEqual(stopped.verdict.accepted, [1, 3]);
 assert.deepEqual(stopped.verdict.refused, [dropped]);
-assert.equal(stopped.verdict.reference.end, "threw");
+assert.equal(stopped.verdict.reference.cause, "engine-error");
 await observe(stopped.entry, true);
 
 // [1, 2] also has the right operation kinds but selects the wrong rename.

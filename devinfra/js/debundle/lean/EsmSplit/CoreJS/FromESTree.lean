@@ -85,6 +85,9 @@ private def literal (key : String) : Except String Expr := do
       return .str (← illFormedString (key.drop 4).toString)
     if key.startsWith "s:" then
       return .str (key.drop 2).toString
+    if key.startsWith "bi:" then
+      let some n := ((key.drop 3).toString.toNat?) | throw s!"invalid BigInt literal {key}"
+      return .prim (.bigint n) []
     if key.startsWith "n:" then
       let s := (key.drop 2).toString
       let n := Num.ofString s
@@ -448,6 +451,7 @@ private def compoundOperator? : ESTree.AssignmentOperator → Option BinOp
   | .binary .shl => some .shl
   | .binary .shr => some .shr
   | .binary .ushr => some .ushr
+  | .binary .exp => some .exp
   | _ => none
 
 /-- Private names below a node, in field-name order. -/
@@ -1028,7 +1032,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | .ne =>
       return .binary .ne left right
     | .exp =>
-      throw s!"unsupported linked binary operator {op.toString}"
+      return .binary .exp left right
   | .privateIn name right =>
     -- `#x in o`: a brand check against the table of the enclosing class that declares `#x`.
     if cx.privates.contains name then

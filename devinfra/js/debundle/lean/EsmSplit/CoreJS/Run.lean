@@ -220,8 +220,8 @@ def replay (calls : List Recorded) (scripts : Scripts := [])
 
 namespace Decode
 
-/-- A primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["s", text]` with well-formed
-Unicode text, or `["s16", units]` with the UTF-16 code units of any string. -/
+/-- A primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["bi", decimal]` for a BigInt, `["s", text]`
+with well-formed Unicode text, or `["s16", units]` with the UTF-16 code units of any string. -/
 def primitive (j : Json) : Except String Primitive := do
   match (← j.getArr?).toList with
   | [.str "u"] =>
@@ -236,6 +236,10 @@ def primitive (j : Json) : Except String Primitive := do
       pure (.num (Float.ofBits bits.toUInt64))
     | none =>
       throw s!"not the bits of a number: {hex}"
+  | [.str "bi", .str decimal] =>
+    match decimal.toInt? with
+    | some n => pure (.bigint n)
+    | none => throw s!"not a BigInt in decimal: {decimal}"
   | [.str "s", .str s] =>
     pure (.str s)
   | [.str "s16", .arr units] =>

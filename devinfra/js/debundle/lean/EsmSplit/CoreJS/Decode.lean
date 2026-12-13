@@ -132,6 +132,7 @@ def binOp : String → D BinOp
   | "shl" => pure .shl
   | "shr" => pure .shr
   | "ushr" => pure .ushr
+  | "exp" => pure .exp
   | "eq" => pure .eq
   | "ne" => pure .ne
   | "strictEq" => pure .strictEq

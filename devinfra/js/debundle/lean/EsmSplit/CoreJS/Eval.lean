@@ -875,10 +875,16 @@ def evalExpr : Nat → Env → Expr → M W Val
         pure v
     | .update t inc pre => do
       let r ← evalTarget n env t
-      let old ← lift (toNumber (← getRef (callFn n) env r))
-      let new := if inc then old + 1.0 else old - 1.0
-      putRef (callFn n) env r (.num new)
-      pure (.num (if pre then new else old))
+      match ← getRef (callFn n) env r with
+      | .bigint old =>
+        let new := if inc then old + 1 else old - 1
+        putRef (callFn n) env r (.bigint new)
+        pure (.bigint (if pre then new else old))
+      | value =>
+        let old ← lift (toNumber value)
+        let new := if inc then old + 1.0 else old - 1.0
+        putRef (callFn n) env r (.num new)
+        pure (.num (if pre then new else old))
     | .call f args => directExprCall (callFn n) (evalExpr n env f) (evalArgs n env args)
     | .callMethod o k args => do
       let base ← evalExpr n env o

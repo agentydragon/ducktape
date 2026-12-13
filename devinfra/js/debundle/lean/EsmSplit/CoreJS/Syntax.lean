@@ -81,6 +81,8 @@ inductive BinOp where
   | shl
   | shr
   | ushr
+  /-- `**`. -/
+  | exp
   | eq
   | ne
   | strictEq
@@ -170,6 +172,8 @@ inductive PrivateOp where
 
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
+  /-- A BigInt literal. -/
+  | bigint (n : Int)
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | valueTypeof
