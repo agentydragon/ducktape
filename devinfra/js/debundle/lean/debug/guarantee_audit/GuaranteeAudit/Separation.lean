@@ -65,7 +65,7 @@ theorem spin_fuel (w : World) (d : Display) (n : Nat) :
     inRegion, M.bind_apply, modifyState, step]
 
 /-- Once some bound reaches a non-fuel result, any stop witness must describe it. -/
-private theorem stops_iff {w : World} {d : Display} {p : Program} {r : Res w Unit}
+theorem stops_iff {w : World} {d : Display} {p : Program} {r : Res w Unit}
     (done : Ends w d p r) {out world view} :
     StopsWith w d p out world view ↔ r.StopsWith out world view := by
   constructor
@@ -82,7 +82,7 @@ private theorem immediate_stops (w : World) (d : Display) :
     StopsWith w d immediate #[] (stopped w d #[]).world (View (stopped w d #[]) .undef) :=
   ⟨3, .inl ⟨_, _, immediate_unknown w d, rfl, rfl, rfl⟩⟩
 
-private theorem noVerdict_of_unknown {w : World} {d : Display} {p : Program}
+theorem noVerdict_of_unknown {w : World} {d : Display} {p : Program}
     {n : Nat} {why : UnknownReason} {s : State w} (run : runProgram w d n p = .unknown why s)
     (m : Nat) : NoVerdict (runProgram w d m p) := by
   by_cases fuel : runProgram w d m p = .fuel
@@ -113,6 +113,96 @@ theorem output_before_stop :
   have done : Ends World.probe [] logged _ := ⟨6, logged_unknown _ _, by simp⟩
   rcases (stops_iff done).mp obs with ⟨_, _, eq, out, _⟩ | ⟨_, _, _, eq, _⟩ <;> cases eq
   simp [stopped] at out
+
+def engine := Program.single [.expr (.var "missing")]
+def user := Program.single [.throw (.str "missing is not defined")]
+
+theorem engine_error (w : World) (d : Display) :
+    runProgram w d 3 engine = .throw (.error .reference "missing is not defined") (stopped w d #[]) := by
+  cbv
+
+theorem user_throw (w : World) (d : Display) :
+    runProgram w d 3 user = .throw (.str "missing is not defined") (stopped w d #[]) := by
+  cbv
+
+/-- These synchronous throws leave no pending jobs, as required for both
+the engine stop and the observable user throw. -/
+private theorem stopped_no_jobs (w : World) (d : Display) :
+    (stopped w d #[]).jobs = #[] := rfl
+
+private theorem engine_ends (w : World) (d : Display) :
+    Ends w d engine (.throw (.error .reference "missing is not defined") (stopped w d #[])) :=
+  ⟨3, engine_error w d, by simp⟩
+
+private theorem engine_no_throw {w : World} {d : Display} {v out world view} :
+    ¬ ThrowsWith w d engine v out world view := by
+  rintro ⟨userValue, n, t, run, _⟩
+  have eq := (engine_ends w d).unique ⟨n, run, by simp⟩
+  cases eq
+  cases userValue
+
+/-- Neither an engine error nor undefined contributes a heap root. Both
+views still include the host's handed objects and their reachable nodes. -/
+private theorem error_view {w : World} (s : State w) (k : ErrorKind) (msg : String) :
+    View s (.error k msg) = View s .undef := by
+  have transfer (a b : Val) (roots : a.nodes = b.nodes) {node} (h : Exposed s a node) :
+      Exposed s b node := by
+    induction h with
+    | handed h => exact .handed h
+    | thrown h => exact .thrown (roots ▸ h)
+    | edge _ edge ih => exact .edge ih edge
+  funext node
+  have eq : Exposed s (.error k msg) node ↔ Exposed s .undef node :=
+    ⟨transfer (.error k msg) .undef rfl, transfer .undef (.error k msg) rfl⟩
+  by_cases h : Exposed s .undef node
+  · simp only [View, ite_eq_left h, ite_eq_left (eq.mpr h)]
+  · simp only [View, ite_eq_right h, ite_eq_right (mt eq.mp h)]
+
+/-- A model stop and an uncaught engine error have the same stop observation
+here, even though their full results differ at the same fuel. -/
+theorem stops_without_all_outcomes :
+    Strength.upToStop.Holds (fun _ => True) immediate engine ∧
+    ¬ Strength.allOutcomes.Holds (fun _ => True) immediate engine := by
+  have done (w : World) (d : Display) : Ends w d immediate (.unknown reason (stopped w d #[])) :=
+    ⟨3, immediate_unknown w d, by simp⟩
+  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
+  · intro w _ d final
+    constructor
+    · intro h; cases (done w d).unique h
+    · intro h; cases (engine_ends w d).unique h
+  · intro w _ d v out world view
+    constructor
+    · rintro ⟨_, n, t, run, _⟩
+      cases (done w d).unique ⟨n, run, by simp⟩
+    · exact fun h => (engine_no_throw h).elim
+  · intro w _ d out world view
+    rw [stops_iff (done w d), stops_iff (engine_ends w d)]
+    constructor
+    · rintro (⟨_, _, eq, ho, hw, hv⟩ | ⟨_, _, _, eq, _⟩) <;> cases eq
+      exact .inr ⟨_, _, _, rfl, ho, hw, stopped_no_jobs w d, (error_view _ _ _).trans hv⟩
+    · rintro (⟨_, _, eq, _⟩ | ⟨_, _, _, eq, ho, hw, _, hv⟩) <;> cases eq
+      exact .inl ⟨_, _, rfl, ho, hw, (error_view _ _ _).symm.trans hv⟩
+  · intro h
+    have eq := h World.probe trivial [] 3
+    rw [immediate_unknown, engine_error] at eq
+    cases eq
+
+/-- An explicit throw of the very same text is an observable ending. -/
+theorem user_distinguished :
+    ¬ Strength.endings.Holds (fun _ => True) engine user ∧
+    ¬ StopEquivalent (fun _ => True) engine user := by
+  let w := World.probe
+  have thrown : ThrowsWith w [] user (.str "missing is not defined") _ _ _ :=
+    ⟨rfl, 3, _, user_throw w [], rfl, rfl, stopped_no_jobs w [], rfl⟩
+  constructor
+  · intro h
+    exact engine_no_throw ((h.2 w trivial [] _ _ _ _).mpr thrown)
+  · intro h
+    have stoppedEngine : StopsWith w [] engine _ _ _ :=
+      ⟨3, .inr ⟨_, _, _, engine_error w [], rfl, rfl, stopped_no_jobs w [], rfl⟩⟩
+    have done : Ends w [] user _ := ⟨3, user_throw w [], by simp⟩
+    have obs := (stops_iff done).mp ((h w trivial [] _ _ _).mp stoppedEngine)
+    simp [Res.StopsWith] at obs
 
 end GuaranteeAudit.Separation
 
