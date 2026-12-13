@@ -114,6 +114,8 @@ type RefreshLease struct {
 // AccessFence is the validated access a result was read under. It holds only while the grant is
 // unchanged and still valid.
 type AccessFence struct {
+	// A page read under this grant must finish before its original expiry, even if another worker renews it.
+	ValidUntil             time.Time
 	Key                    AccessKey
 	Generation             int64
 	InstallationGeneration int64
@@ -343,7 +345,10 @@ func (g *State) Fence(ctx context.Context, key AccessKey) (AccessFence, error) {
 	if !row.accessValid(at) {
 		return AccessFence{}, &RefreshDeferredError{Until: at}
 	}
-	return AccessFence{Key: key, Generation: row.generation, InstallationGeneration: row.installationGeneration}, nil
+	return AccessFence{
+		Key: key, Generation: row.generation, InstallationGeneration: row.installationGeneration,
+		ValidUntil: row.validUntil.Time,
+	}, nil
 }
 
 // leased loads the row, failing with *RefreshDeferredError at once unless the lease is still the row's: the
