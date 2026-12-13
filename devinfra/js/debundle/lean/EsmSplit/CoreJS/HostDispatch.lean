@@ -12,6 +12,7 @@ variable {w : World} {c : OpenCall w} {s : State w} {name : String} {a : Addr}
 cases in `callFn` and `hostInvoke` before handing the object to the world. -/
 def hostFallback (s : State w) (name : String) (a : Addr) : Bool :=
   name != IntrinsicName.reflectSet && name != IntrinsicName.reflectGet &&
+  name != Object.definePropertyHandle && name != IntrinsicName.objectGetOwnPropertyDescriptor &&
   name != Object.definePropertiesHandle && name != Object.getOwnPropertyDescriptorsHandle &&
   name != Object.hasOwnHandle && (CollectionCall.local? name .undef [.obj a]).isNone &&
   !hostAnswers s name .undef [.obj a]
@@ -25,14 +26,14 @@ theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [
         converse n hostCode [] (.host name (.prim .undef) [arg] false)) >>= c.resume) s := by
   simp only [hostFallback, Bool.and_eq_true, bne_iff_ne, Option.isNone_iff_eq_none,
     Bool.not_eq_true'] at route
-  obtain ⟨⟨⟨⟨⟨⟨set, get⟩, define⟩, descriptors⟩, own⟩, collection⟩, answers⟩ := route
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨set, get⟩, one⟩, read⟩, define⟩, descriptors⟩, own⟩, collection⟩, answers⟩ := route
   have notKeys : OwnKeyKind.ofIntrinsic? name = none := by
     cases h : OwnKeyKind.ofIntrinsic? name with
     | none => rfl
     | some => simp [hostAnswers, h] at answers
   have regular : callFn (W := w) (n + 1) (.host name) .undef [.obj a] =
       dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) (.host name) .undef [.obj a] := by
-    simp [callFn, set, get, define, withKeyReflection, notKeys]
+    simp [callFn, set, get, one, read, define, withKeyReflection, notKeys]
   rw [OpenCall.invoke, callee, args, regular]
   change (hostInvoke (fun run => run) (converse n) name .undef [.obj a] >>= c.resume) s = _
   simp only [hostInvoke, beq_eq_false_iff_ne.mpr descriptors, beq_eq_false_iff_ne.mpr own,
