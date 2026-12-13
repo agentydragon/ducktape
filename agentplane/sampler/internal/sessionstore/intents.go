@@ -127,7 +127,7 @@ func (s *Store) publishIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 }
 
 func (s *Store) Finish(ctx context.Context, owner Owner, intentID string, result any, records []json.RawMessage, contextTokens *int) error {
-	return s.finish(ctx, owner, intentID, result, contextTokens, nil, func(c *Conversation) error {
+	return s.finish(ctx, owner, intentID, result, contextTokens, nil, nil, func(c *Conversation) error {
 		return c.appendProviderRecords(records, intentID)
 	})
 }
@@ -147,13 +147,17 @@ type cellResult struct {
 }
 
 func (s *Store) FinishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult) error {
+	return s.finishTool(ctx, owner, intentID, call, result, nil)
+}
+
+func (s *Store) finishTool(ctx context.Context, owner Owner, intentID string, call protocol.ToolInvocation, result ToolResult, tool *toolSettlement) error {
 	evidence := cellResult{CallID: call.CallID, ToolResult: result}
-	return s.finish(ctx, owner, intentID, evidence, nil, nil, func(c *Conversation) error {
+	return s.finish(ctx, owner, intentID, evidence, nil, nil, tool, func(c *Conversation) error {
 		return c.appendToolResult(call, result.Output, protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: intentID})
 	})
 }
 
-func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, sampling *samplingSettlement, appendResult func(*Conversation) error) error {
+func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result any, contextTokens *int, sampling *samplingSettlement, tool *toolSettlement, appendResult func(*Conversation) error) error {
 	resultWire, err := marshal(result)
 	if err != nil {
 		return err
@@ -167,6 +171,8 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		var kind PendingIntentKind
 		if sampling != nil {
 			kind = PendingIntentSampling
+		} else if tool != nil {
+			kind = PendingIntentCell
 		}
 		if !pendingMatches(conversation.Pending, intentID, kind) {
 			return protocol.ErrPrecondition
@@ -178,7 +184,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if intent.ConversationID != owner.ConversationID || intent.Generation != owner.Generation {
 			return &LostOwnershipError{Reason: "intent belongs to another owner generation"}
 		}
-		if sampling != nil && intent.Kind != IntentSampling {
+		if sampling != nil && intent.Kind != IntentSampling || tool != nil && intent.Kind != IntentCell {
 			return protocol.ErrPrecondition
 		}
 		if intent.Kind == IntentSampling || intent.Kind == IntentCompaction {
@@ -211,7 +217,12 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			conversation.ContextTokens = contextTokens
 		}
 		conversation.Pending = nil
-		if err := s.publishSettlement(ctx, tx, owner, conversation, session, sampling); err != nil {
+		if tool != nil {
+			err = s.publishToolSettlement(ctx, tx, owner, conversation, session, tool)
+		} else {
+			err = s.publishSettlement(ctx, tx, owner, conversation, session, sampling)
+		}
+		if err != nil {
 			return err
 		}
 		settled = conversation

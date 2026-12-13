@@ -534,3 +534,98 @@ func TestPreparedSamplingCellHandoff(t *testing.T) {
 		})
 	}
 }
+
+func TestToolSamplingHandoff(t *testing.T) {
+	const host = "10000000-0000-4000-8000-000000000001"
+	const command = "tool-handoff"
+	for _, mode := range []string{"connected", "steering", "notification", "interrupt", "host-changed", "command-changed", "another-call", "compact", "dispatch-failed"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := WithTurnCheckpoint(t.Context())
+			store, session, owner := claimedSession(t)
+			admitProviderCommand(t, store, owner, session.ID, command, false)
+			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
+				t.Fatal(err)
+			}
+			id, _, snapshot := beginSnapshotFixture(t, store, owner, snapshotFixtureRead(t, store, owner))
+			reply := []json.RawMessage{json.RawMessage(`{"type":"custom_tool_call","call_id":"first","name":"exec","input":"text(1)"}`)}
+			if mode == "another-call" {
+				reply = append(reply, json.RawMessage(`{"type":"custom_tool_call","call_id":"second","name":"exec","input":"text(2)"}`))
+			}
+			cell, err := store.FinishPreparedSampling(ctx, owner, id, snapshot, map[string]any{}, reply, new(123), func(transcript protocol.Context) (*CellHandoff, error) {
+				calls, err := transcript.PendingCalls()
+				if err != nil || len(calls) == 0 {
+					t.Fatalf("pending calls=%v err=%v", calls, err)
+				}
+				return &CellHandoff{HostInstance: host, Call: calls[0]}, nil
+			})
+			if err != nil || cell == nil {
+				t.Fatalf("cell=%v err=%v", cell, err)
+			}
+			request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
+			next := SamplingHandoff{HostInstance: host, SessionID: session.ID, CommandID: command, Request: request, Preparation: prepare, Policy: providerAttemptTestPolicy()}
+			switch mode {
+			case "steering":
+				admitInput(t, store, session.ID, "late", "queued text")
+			case "notification":
+				if err := store.QueueNotification(ctx, owner, "first", "cell", "queued text"); err != nil {
+					t.Fatal(err)
+				}
+			case "interrupt":
+				if _, err := store.RequestInterrupt(ctx, owner.ConversationID, owner.Generation); err != nil {
+					t.Fatal(err)
+				}
+			case "host-changed":
+				next.HostInstance = "10000000-0000-4000-8000-000000000002"
+			case "command-changed":
+				next.CommandID = "another"
+			case "compact":
+				prepare.ModelConfig.AutoCompactTokens = new(123)
+			case "dispatch-failed":
+				if _, err := store.DB().ExecContext(ctx, `ALTER TABLE sampler_intent ADD CONSTRAINT reject_open_sampling CHECK (effect_kind <> 'sampling' OR result_json IS NOT NULL)`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := snapshotFixtureCursor(t, store, session.ID)
+			result := ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: "unique-tool-output"}}}
+			model, wire, started, err := store.FinishToolAndBeginSampling(ctx, owner, cell.IntentID, cell.Call, result, next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current := snapshotFixtureRead(t, store, owner)
+			transcript, err := json.Marshal(current.Transcript)
+			if err != nil || bytes.Count(transcript, []byte("unique-tool-output")) != 1 {
+				t.Fatalf("tool output not settled exactly once: %s %v", transcript, err)
+			}
+			events, err := store.Events(ctx, session.ID, before, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(events) < 3 || events[2].GetEvent().GetItemCompleted().GetTool() == nil {
+				t.Fatalf("missing tool completion in %d events", len(events))
+			}
+			if mode != "connected" {
+				if started != nil || model != "" || len(wire) != 0 || current.Pending != nil || len(events) != 3 {
+					t.Fatalf("expected result only: model=%q pending=%v events=%d", model, current.Pending, len(events))
+				}
+				return
+			}
+			if started == nil || !pendingMatches(current.Pending, model, PendingIntentSampling) || bytes.Count(wire, []byte("unique-tool-output")) != 1 || len(events) != 5 {
+				t.Fatalf("handoff model=%q pending=%v events=%d wire=%s", model, current.Pending, len(events), wire)
+			}
+			var sameTransaction bool
+			if err := store.DB().QueryRowContext(ctx, `SELECT cell.xmin=model.xmin FROM sampler_intent cell, sampler_intent model
+    WHERE cell.id=$1 AND model.id=$2 AND cell.result_json IS NOT NULL AND model.result_json IS NULL`, cell.IntentID, model).Scan(&sameTransaction); err != nil || !sameTransaction {
+				t.Fatalf("separate settlement and dispatch: %v", err)
+			}
+			for i, want := range []string{cell.IntentID, model} {
+				progress := events[3*i+1].GetEvent().GetExecutionProgress()
+				if progress.GetOperationId() != want || progress.GetPhase() != []eventpb.ExecutionProgress_Phase{eventpb.ExecutionProgress_PHASE_RESULT, eventpb.ExecutionProgress_PHASE_DISPATCH}[i] {
+					t.Fatalf("handoff progress %d: %v", i, progress)
+				}
+			}
+			if _, err := store.FinishPreparedSampling(ctx, owner, model, started, map[string]any{}, []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil, func(protocol.Context) (*CellHandoff, error) { return nil, nil }); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
