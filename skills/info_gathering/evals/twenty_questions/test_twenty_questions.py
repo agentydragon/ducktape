@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 import pytest_bazel
 
 from openai_utils.model import UserMessage
@@ -16,12 +17,18 @@ def _calls(output_dir: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-async def test_timeout(tmp_path):
+@pytest.mark.parametrize("answers", [("no", "yes", "no"), ("no", None)], ids=["turn-limit", "second-answer-missing"])
+async def test_timeout(tmp_path, answers: tuple[str | None, ...]):
+    """A simulator that skips its tool must not replay its previous answer."""
+
     @DecoratorMock
     def model(m: DecoratorMock) -> PlayGen:
         yield None
-        for question, answer in [("Is it alive?", "no"), ("Is it man-made?", "yes"), ("Is it a tool?", "no")]:
-            yield m.assistant_text(question)
+        for i, answer in enumerate(answers, start=1):
+            yield m.assistant_text(f"Question {i}?")
+            if answer is None:
+                yield m.assistant_text("No tool call")
+                return
             yield m.tool_call("answer", {"response": answer})
 
     summary = await run_twenty_questions(
@@ -36,8 +43,8 @@ async def test_timeout(tmp_path):
     )
 
     assert summary.result == Timeout(limit=3)
-    assert summary.turns == 3
-    assert [row["player"] for row in _calls(tmp_path)] == ["guesser", "simulator"] * 3
+    assert summary.turns == len(answers)
+    assert [row["player"] for row in _calls(tmp_path)] == ["guesser", "simulator"] * summary.turns
 
 
 async def test_success_on_turn_2(tmp_path):

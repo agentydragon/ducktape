@@ -7,8 +7,8 @@ import pytest_bazel
 
 from openai_utils.model import SystemMessage, UserMessage
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
+from skills.info_gathering.evals.agent_runtime.testing.steps import run_until_text
 
 
 @pytest.mark.parametrize(
@@ -23,11 +23,10 @@ async def test_agent_mcp_echo(mcp_tool_provider_echo, message) -> None:
         assert result.echo == "hello"
         yield m.assistant_text("done")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[capture], tool_choice="required")
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, tool_choice="required")
     agent.process_message(message)
 
-    res = await run_until_text(agent, capture)
+    res = await run_until_text(agent)
 
     assert res.strip() == "done"
 

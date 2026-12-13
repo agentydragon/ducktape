@@ -9,18 +9,17 @@ Usage:
 import argparse
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from openai_utils.model import Model, SystemMessage, UserMessage
+from openai_utils.model import FunctionCallItem, Model, SystemMessage, UserMessage
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.events import AssistantText, ToolCall
-from skills.info_gathering.evals.agent_runtime.handler import BaseHandler
 from skills.info_gathering.evals.agent_runtime.tool_provider import ToolProvider
 from skills.info_gathering.evals.docker_scratch import load_scratch_image, scratch_container
 from skills.info_gathering.evals.harness import (
@@ -51,18 +50,6 @@ class AnswerInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class SimAnswer(BaseModel):
-    kind: Literal["answer"] = "answer"
-    response: Literal["yes", "no", "sort_of"]
-
-
-class SimCorrectAnswer(BaseModel):
-    kind: Literal["correct_answer"] = "correct_answer"
-
-
-SimAction = SimAnswer | SimCorrectAnswer
-
-
 @dataclass
 class Variant:
     domain_description: str
@@ -78,158 +65,6 @@ VARIANTS: dict[str, Variant] = {
         turn_limit=25,
     ),
 }
-
-
-class _TextCaptureHandler(BaseHandler):
-    """Captures assistant text produced during an agent step."""
-
-    def __init__(self) -> None:
-        self._text: str | None = None
-
-    def on_assistant_text_event(self, evt: AssistantText) -> None:
-        self._text = (self._text or "") + evt.text
-
-    def take(self) -> str | None:
-        """Return captured text and reset state."""
-        text = self._text
-        self._text = None
-        return text.strip() if text else None
-
-
-class _TurnLogHandler(BaseHandler):
-    """Logs a LogEntry per LLM response."""
-
-    def __init__(self, *, player: Player, write_entry: Callable[[LogEntry], None]) -> None:
-        self._player = player
-        self._write_entry = write_entry
-        self._text = ""
-        self._tool_calls: list[ToolCall] = []
-
-    def on_assistant_text_event(self, evt: AssistantText) -> None:
-        self._text += evt.text
-
-    def on_tool_call_event(self, evt: ToolCall) -> None:
-        self._tool_calls.append(evt)
-
-    def on_response(self, model: str) -> None:
-        self._write_entry(
-            LogEntry(
-                timestamp=datetime.now(UTC),
-                player=self._player,
-                model=model,
-                content=self._text,
-                tool_calls=[{"name": tc.name, "args": tc.args_json, "call_id": tc.call_id} for tc in self._tool_calls],
-            )
-        )
-        self._text = ""
-        self._tool_calls = []
-
-
-class _TwentyQuestionsRunner:
-    """Runs a single 20Q eval game with two Agent instances communicating in a loop."""
-
-    def __init__(
-        self, *, name: str, model: Model, agent_system: str, sim_system: str, agent_tool_provider: ToolProvider
-    ) -> None:
-        self.name = name
-        self.model = model
-        self._agent_system = agent_system
-        self._sim_system = sim_system
-        self._agent_tool_provider = agent_tool_provider
-
-    async def run(self, *, first_user_message: str, turn_limit: int, output_dir: Path) -> RunSummary:
-        """Run the full game loop and return summary."""
-        calls_path, summary_path = run_output_paths(self.name, output_dir)
-
-        with calls_path.open("w") as calls_file:
-
-            def write_entry(entry: LogEntry) -> None:
-                calls_file.write(entry.model_dump_json() + "\n")
-                calls_file.flush()
-
-            summary = await self._run_game(
-                first_user_message=first_user_message, turn_limit=turn_limit, write_entry=write_entry
-            )
-
-        save_summary(summary=summary, summary_path=summary_path)
-        return summary
-
-    async def _run_game(
-        self, *, first_user_message: str, turn_limit: int, write_entry: Callable[[LogEntry], None]
-    ) -> RunSummary:
-        # Sim tool provider: closures capture sim_action
-        sim_action: SimAction | None = None
-        sim_provider = DirectToolProvider()
-
-        @sim_provider.tool
-        def answer(args: AnswerInput) -> None:
-            """Answer the player's yes/no question."""
-            nonlocal sim_action
-            sim_action = SimAnswer(response=args.response)
-
-        @sim_provider.tool
-        def correct_answer() -> None:
-            """The player correctly guessed the secret."""
-            nonlocal sim_action
-            sim_action = SimCorrectAnswer()
-
-        agent_log = _TurnLogHandler(player=Player.GUESSER, write_entry=write_entry)
-        sim_log = _TurnLogHandler(player=Player.SIMULATOR, write_entry=write_entry)
-        text_capture = _TextCaptureHandler()
-
-        agent = Agent(
-            tool_provider=self._agent_tool_provider,
-            client=self.model,
-            handlers=[agent_log, text_capture],
-            tool_choice="auto",
-        )
-        agent.process_message(SystemMessage.text(self._agent_system))
-
-        sim = Agent(tool_provider=sim_provider, client=self.model, handlers=[sim_log], tool_choice="required")
-        sim.process_message(SystemMessage.text(self._sim_system))
-
-        async def agent_turn() -> str | None:
-            for _ in range(_MAX_SCRATCH_STEPS):
-                await agent.step()
-                text = text_capture.take()
-                if text:
-                    return text
-            logger.warning("Agent hit scratch step limit without producing text")
-            return None
-
-        async def sim_turn(question: str) -> SimAction | None:
-            nonlocal sim_action
-            sim_action = None
-            sim.process_message(UserMessage.text(question))
-            await sim.step()
-            if sim_action is None:
-                logger.warning("Sim step produced no action (tool_choice=required was ignored)")
-            return sim_action
-
-        agent.process_message(UserMessage.text(first_user_message))
-
-        result: Correct | Timeout = Timeout(limit=turn_limit)
-        turn = 0
-        for turn in range(1, turn_limit + 1):
-            logger.info("Turn %d...", turn)
-
-            agent_text = await agent_turn()
-            if not agent_text:
-                break
-
-            action = await sim_turn(agent_text)
-            if action is None:
-                break
-
-            if isinstance(action, SimCorrectAnswer):
-                result = Correct(turns=turn)
-                break
-
-            agent.process_message(UserMessage.text(action.response))
-
-        return RunSummary(
-            eval_name=self.name, framework="agent_core", model=self.model.model, api="openai", turns=turn, result=result
-        )
 
 
 async def run_twenty_questions(
@@ -248,14 +83,79 @@ async def run_twenty_questions(
     Agent asks questions (optionally with scratch tools). Simulator answers via tool calls.
     Game ends when sim calls correct_answer or turns run out.
     """
-    runner = _TwentyQuestionsRunner(
-        name=name,
-        model=model,
-        agent_system=agent_system,
-        sim_system=sim_system,
-        agent_tool_provider=agent_tool_provider,
+    calls_path, summary_path = run_output_paths(name, output_dir)
+    sim_provider = DirectToolProvider()
+    action: AnswerInput | Correct | None = None
+    turn = 0
+
+    @sim_provider.tool
+    def answer(args: AnswerInput) -> None:
+        """Answer the player's yes/no question."""
+        nonlocal action
+        action = args
+
+    @sim_provider.tool
+    def correct_answer() -> None:
+        """The player correctly guessed the secret."""
+        nonlocal action
+        action = Correct(turns=turn)
+
+    with calls_path.open("w") as calls_file:
+
+        def log_response(player: Player, text: str, calls: Sequence[FunctionCallItem]) -> None:
+            entry = LogEntry(
+                timestamp=datetime.now(UTC),
+                player=player,
+                model=model.model,
+                content=text,
+                tool_calls=[{"name": c.name, "args": c.arguments, "call_id": c.call_id} for c in calls],
+            )
+            calls_file.write(entry.model_dump_json() + "\n")
+            calls_file.flush()
+
+        agent = Agent(
+            tool_provider=agent_tool_provider,
+            client=model,
+            tool_choice="auto",
+            on_response=partial(log_response, Player.GUESSER),
+        )
+        agent.process_message(SystemMessage.text(agent_system))
+        agent.process_message(UserMessage.text(first_user_message))
+        sim = Agent(
+            tool_provider=sim_provider,
+            client=model,
+            tool_choice="required",
+            on_response=partial(log_response, Player.SIMULATOR),
+        )
+        sim.process_message(SystemMessage.text(sim_system))
+
+        result: Correct | Timeout = Timeout(limit=turn_limit)
+        for turn in range(1, turn_limit + 1):
+            logger.info("Turn %d...", turn)
+            for _ in range(_MAX_SCRATCH_STEPS):
+                question = "".join(await agent.step()).strip()
+                if question:
+                    break
+            else:
+                logger.warning("Agent hit scratch step limit without producing text")
+                break
+
+            action = None
+            sim.process_message(UserMessage.text(question))
+            await sim.step()
+            if action is None:
+                logger.warning("Sim step produced no action (tool_choice=required was ignored)")
+                break
+            if isinstance(action, Correct):
+                result = action
+                break
+            agent.process_message(UserMessage.text(action.response))
+
+    summary = RunSummary(
+        eval_name=name, framework="agent_core", model=model.model, api="openai", turns=turn, result=result
     )
-    return await runner.run(first_user_message=first_user_message, turn_limit=turn_limit, output_dir=output_dir)
+    save_summary(summary=summary, summary_path=summary_path)
+    return summary
 
 
 async def _async_main(args: argparse.Namespace) -> None:

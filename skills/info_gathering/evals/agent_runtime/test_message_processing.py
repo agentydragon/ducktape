@@ -17,9 +17,9 @@ from openai_utils.model import (
 )
 from openai_utils.testing.responses import DecoratorMock, PlayGen
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME, EchoInput
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
+from skills.info_gathering.evals.agent_runtime.testing.steps import run_until_text
 
 
 async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
@@ -30,7 +30,7 @@ async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
         yield None
         yield [m.make_item_reasoning(), m.echo_call("hi"), m.assistant_text("done")]
 
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[], tool_choice="auto")
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, tool_choice="auto")
     agent.process_message(UserMessage.text("start"))
     await agent.step()
 
@@ -72,12 +72,11 @@ async def test_reasoning_and_call_ids_survive_multiple_turns(mcp_tool_provider_e
             expected = [*before, output]
         yield m.assistant_text("done")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, handlers=[capture], tool_choice="auto")
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=mock, tool_choice="auto")
     agent.process_message(SystemMessage.text("Use echo."))
     agent.process_message(UserMessage.text("say hi"))
 
-    res = await run_until_text(agent, capture)
+    res = await run_until_text(agent)
     assert res.strip() == "done"
 
 
