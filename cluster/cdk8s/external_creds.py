@@ -20,10 +20,10 @@ TANA_PAT = SecretRef(namespace=NAMESPACE, name="tana-agentydragon-gmail-com-acco
 
 @dataclass(frozen=True)
 class ApprovedConsumer:
-    """One explicitly approved ServiceAccount and its stable RoleBinding name."""
+    """An approved reader namespace, with an override for existing nonstandard RoleBinding names."""
 
     namespace: str
-    binding_name: str
+    binding_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,138 +42,108 @@ CREDENTIALS = (
     Credential(
         secret_file="ankiweb-credentials.sops.yaml",
         secret_name="ankiweb-credentials",
-        consumers=(ApprovedConsumer("haku-sandbox", "ankiweb-credentials-haku-sandbox-reader"),),
+        consumers=(ApprovedConsumer("haku-sandbox"),),
     ),
     Credential(
         secret_file="anthropic-haku.sops.yaml",
         secret_name="llm-anthropic-haku",
         consumers=(
-            ApprovedConsumer("litellm", "llm-anthropic-haku-litellm-reader"),
-            ApprovedConsumer("flux-system", "llm-anthropic-haku-flux-reader"),
+            ApprovedConsumer("litellm"),
+            ApprovedConsumer("flux-system", binding_name="llm-anthropic-haku-flux-reader"),
         ),
     ),
     Credential(
         secret_file="aws-route53-cert-manager.sops.yaml",
         secret_name="aws-route53-cert-manager-credentials",
-        consumers=(ApprovedConsumer("cert-manager", "aws-route53-cert-manager-credentials-cert-manager-reader"),),
+        consumers=(ApprovedConsumer("cert-manager"),),
     ),
     Credential(
         secret_file="aws-route53-dns-automation.sops.yaml",
         secret_name="aws-route53-dns-automation-credentials",
-        consumers=(ApprovedConsumer("flux-system", "aws-route53-dns-automation-credentials-flux-system-reader"),),
+        consumers=(ApprovedConsumer("flux-system"),),
     ),
     Credential(
         secret_file="aws-route53-external-dns.sops.yaml",
         secret_name="aws-route53-external-dns-credentials",
-        consumers=(ApprovedConsumer("external-dns", "aws-route53-external-dns-credentials-external-dns-reader"),),
+        consumers=(ApprovedConsumer("external-dns"),),
     ),
     Credential(
         secret_file="brave-search-api-key.sops.yaml",
         secret_name="brave-search-api-key",
-        consumers=(
-            ApprovedConsumer(
-                "agentplane-staging-egress-credentials",
-                "brave-search-api-key-agentplane-staging-egress-credentials-reader",
-            ),
-        ),
+        consumers=(ApprovedConsumer("agentplane-staging-egress-credentials"),),
     ),
     Credential(
         secret_file="ovh-billing-credentials.sops.yaml",
         secret_name="ovh-billing-credentials",
-        consumers=(ApprovedConsumer("agentplane-staging", "ovh-billing-credentials-agentplane-staging-reader"),),
+        consumers=(ApprovedConsumer("agentplane-staging"),),
     ),
     Credential(
         secret_file="coinbase-api-credentials.sops.yaml",
         secret_name="coinbase-api-credentials",
         consumers=(
-            ApprovedConsumer("haku-sandbox", "coinbase-api-credentials-haku-sandbox-reader"),
-            ApprovedConsumer("agentplane-staging", "coinbase-api-credentials-agentplane-staging-reader"),
-            ApprovedConsumer("plaid-mcp", "coinbase-api-credentials-plaid-mcp-reader"),
+            ApprovedConsumer("haku-sandbox"),
+            ApprovedConsumer("agentplane-staging"),
+            ApprovedConsumer("plaid-mcp"),
         ),
     ),
     Credential(
         secret_file="buildbuddy-api-key.sops.yaml",
         secret_name="buildbuddy-api-key",
         consumers=(
-            ApprovedConsumer("claude-sandbox", "buildbuddy-api-key-claude-sandbox-reader"),
-            ApprovedConsumer("agentplane-staging", "buildbuddy-api-key-agentplane-staging-reader"),
-            ApprovedConsumer("flux-system", "buildbuddy-api-key-flux-system-reader"),
-            ApprovedConsumer(
-                "agentplane-staging-egress-credentials",
-                "buildbuddy-api-key-agentplane-staging-egress-credentials-reader",
-            ),
+            ApprovedConsumer("claude-sandbox"),
+            ApprovedConsumer("agentplane-staging"),
+            ApprovedConsumer("flux-system"),
+            ApprovedConsumer("agentplane-staging-egress-credentials"),
         ),
     ),
     Credential(
         secret_file="gaffer-repo-fetch-pat.sops.yaml",
         secret_name="gaffer-repo-fetch-pat",
-        consumers=(ApprovedConsumer("flux-system", "gaffer-repo-fetch-pat-flux-system-reader"),),
+        consumers=(ApprovedConsumer("flux-system"),),
     ),
-    Credential(
-        secret_file="gemini.sops.yaml",
-        secret_name="llm-gemini",
-        consumers=(ApprovedConsumer("litellm", "llm-gemini-litellm-reader"),),
-    ),
+    Credential(secret_file="gemini.sops.yaml", secret_name="llm-gemini", consumers=(ApprovedConsumer("litellm"),)),
     Credential(
         secret_file="github-agentydragon-agent.sops.yaml",
         secret_name="github-agentydragon-agent",
         consumers=(
-            ApprovedConsumer("haku-console", "github-agentydragon-agent-haku-console-reader"),
-            ApprovedConsumer("monitoring", "github-agentydragon-agent-monitoring-reader"),
-            ApprovedConsumer(
-                "agentplane-staging-egress-credentials",
-                "github-agentydragon-agent-agentplane-staging-egress-credentials-reader",
-            ),
+            ApprovedConsumer("haku-console"),
+            ApprovedConsumer("monitoring"),
+            ApprovedConsumer("agentplane-staging-egress-credentials"),
         ),
     ),
     Credential(
         secret_file="github-agentydragon-2.sops.yaml",
         secret_name="github-agentydragon-2",
         consumers=(
-            ApprovedConsumer("flux-system", "github-agentydragon-2-flux-system-reader"),
-            ApprovedConsumer("agents-infra", "github-agentydragon-2-agents-infra-reader"),
-            ApprovedConsumer("nix-cache", "github-agentydragon-2-nix-cache-reader"),
-            ApprovedConsumer("monitoring", "github-agentydragon-2-monitoring-reader"),
+            ApprovedConsumer("flux-system"),
+            ApprovedConsumer("agents-infra"),
+            ApprovedConsumer("nix-cache"),
+            ApprovedConsumer("monitoring"),
         ),
     ),
     Credential(
         secret_file="github-agentydragon.sops.yaml",
         secret_name="github-agentydragon",
         consumers=(
-            ApprovedConsumer("flux-system", "github-agentydragon-flux-system-reader"),
-            ApprovedConsumer("agents-infra", "github-agentydragon-agents-infra-reader"),
-            ApprovedConsumer("nix-cache", "github-agentydragon-nix-cache-reader"),
-            ApprovedConsumer("monitoring", "github-agentydragon-monitoring-reader"),
+            ApprovedConsumer("flux-system"),
+            ApprovedConsumer("agents-infra"),
+            ApprovedConsumer("nix-cache"),
+            ApprovedConsumer("monitoring"),
         ),
     ),
-    Credential(
-        secret_file="groq.sops.yaml",
-        secret_name="llm-groq",
-        consumers=(ApprovedConsumer("litellm", "llm-groq-litellm-reader"),),
-    ),
-    Credential(
-        secret_file="mistral.sops.yaml",
-        secret_name="llm-mistral",
-        consumers=(ApprovedConsumer("litellm", "llm-mistral-litellm-reader"),),
-    ),
-    Credential(
-        secret_file="openai.sops.yaml",
-        secret_name="llm-openai",
-        consumers=(ApprovedConsumer("litellm", "llm-openai-litellm-reader"),),
-    ),
+    Credential(secret_file="groq.sops.yaml", secret_name="llm-groq", consumers=(ApprovedConsumer("litellm"),)),
+    Credential(secret_file="mistral.sops.yaml", secret_name="llm-mistral", consumers=(ApprovedConsumer("litellm"),)),
+    Credential(secret_file="openai.sops.yaml", secret_name="llm-openai", consumers=(ApprovedConsumer("litellm"),)),
     Credential(
         secret_file="openclaw-telegram-bot-token.sops.yaml",
         secret_name="openclaw-telegram-bot-token",
-        consumers=(ApprovedConsumer("claude-sandbox", "openclaw-telegram-bot-token-claude-sandbox-reader"),),
+        consumers=(ApprovedConsumer("claude-sandbox"),),
     ),
     Credential(secret_file="sfpl-credentials.sops.yaml", secret_name="sfpl-credentials"),
     Credential(
         secret_file=f"{TANA_PAT.secret.name}.sops.yaml",
         secret_name=TANA_PAT.secret.name,
-        consumers=(
-            ApprovedConsumer("agentplane-staging", "tana-agentydragon-gmail-com-account-pat-agentplane-staging-reader"),
-            ApprovedConsumer("tana-mcp", "tana-agentydragon-gmail-com-account-pat-tana-mcp-reader"),
-        ),
+        consumers=(ApprovedConsumer("agentplane-staging"), ApprovedConsumer("tana-mcp")),
     ),
 )
 
@@ -202,7 +172,10 @@ def chart(app: App) -> Chart:
                 RoleBinding(
                     chart,
                     f"binding-{credential.secret_name}-{index}",
-                    metadata=ApiObjectMetadata(name=consumer.binding_name, namespace=NAMESPACE),
+                    metadata=ApiObjectMetadata(
+                        name=consumer.binding_name or f"{credential.secret_name}-{consumer.namespace}-reader",
+                        namespace=NAMESPACE,
+                    ),
                     role=role,
                 ).add_subjects(
                     ServiceAccount.from_service_account_name(
