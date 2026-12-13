@@ -324,6 +324,12 @@ js_test(
     name = "exchanged_export_read_test",
     data = [
         "exchanged_export_read_test.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
+        "fixtures/certified_exchanged_export_read/changed_order/operations.json",
+        "fixtures/certified_exchanged_export_read/changed_order/prefix.mjs",
+        "fixtures/certified_exchanged_export_read/entry.mjs",
+        "fixtures/certified_exchanged_export_read/operations.json",
+        "fixtures/certified_exchanged_export_read/prefix.mjs",
         "fixtures/exchanged_export_read/entry.mjs",
         "fixtures/exchanged_export_read/operations.json",
         "fixtures/exchanged_export_read/prefix.mjs",
