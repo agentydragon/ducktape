@@ -50,10 +50,6 @@ service PolicyService {
   rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse);
   rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse);
 
-  rpc GetManagedServiceAccount(GetManagedServiceAccountRequest) returns (GetManagedServiceAccountResponse);
-  rpc CreateManagedServiceAccount(CreateManagedServiceAccountRequest) returns (CreateManagedServiceAccountResponse);
-  rpc UpdateManagedServiceAccount(UpdateManagedServiceAccountRequest) returns (UpdateManagedServiceAccountResponse);
-  rpc DeleteManagedServiceAccount(DeleteManagedServiceAccountRequest) returns (DeleteManagedServiceAccountResponse);
   rpc GetServiceAccountGrant(GetServiceAccountGrantRequest) returns (GetServiceAccountGrantResponse);
   rpc CreateServiceAccountGrant(CreateServiceAccountGrantRequest) returns (CreateServiceAccountGrantResponse);
   rpc UpdateServiceAccountGrant(UpdateServiceAccountGrantRequest) returns (UpdateServiceAccountGrantResponse);
@@ -448,38 +444,6 @@ message WatchPolicySetsResponse {
     PolicyResourceIdentity removed = 4;
   }
 }
-
-message ManagedServiceAccount {
-  PolicyResourceIdentity identity = 1;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 2;
-  // Deletion or expiry was committed. Get returns NotFound only after cleanup is confirmed.
-  google.protobuf.Timestamp removal_requested_at = 3;
-  repeated agentplane.policy.resource.v1.Condition conditions = 4;
-  agentplane.policy.resource.v1.CreatedServiceAccount service_account = 5;
-  int64 generation = 6;
-}
-message GetManagedServiceAccountRequest {
-  string name = 1;
-  string create_idempotency_key = 2;
-}
-message GetManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message CreateManagedServiceAccountRequest {
-  string name = 1;
-  string idempotency_key = 2;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
-}
-message CreateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message UpdateManagedServiceAccountRequest {
-  string name = 1;
-  string record_uid = 2;
-  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
-}
-message UpdateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
-message DeleteManagedServiceAccountRequest {
-  string name = 1;
-  string record_uid = 2;
-}
-message DeleteManagedServiceAccountResponse {}
 
 message ServiceAccountGrant {
   PolicyResourceIdentity identity = 1;

@@ -116,14 +116,6 @@ go_library(
 )
 
 genrule(
-    name = "managed_service_account_crd",
-    srcs = [":crds"],
-    outs = ["managedserviceaccounts.agentplane.m.allegedly.works.yaml"],
-    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_managedserviceaccounts.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
-)
-
-genrule(
     name = "service_account_grant_crd",
     srcs = [":crds"],
     outs = ["serviceaccountgrants.agentplane.m.allegedly.works.yaml"],

@@ -67,6 +67,13 @@ func TestOpenMigratesAndServesConnections(t *testing.T) {
 	}
 }
 
+func TestRetiredAccountCannotBeCreatedByAnOlderWriter(t *testing.T) {
+	store := openMigrated(t)
+	err := exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, object)
+		VALUES ('ManagedServiceAccount', 'temporary', $1, 1, '{}')`, firstUID)
+	constraintViolation(t, err, "23514")
+}
+
 func TestOpenAgainKeepsMigratedData(t *testing.T) {
 	url := integrationDatabase.Clone(t)
 	first, err := Open(t.Context(), url, 2)

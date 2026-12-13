@@ -149,7 +149,6 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
-		policypb.PolicyService_GetManagedServiceAccount_FullMethodName,
 		policypb.PolicyService_GetServiceAccountGrant_FullMethodName,
 		policypb.PolicyService_GetKubernetesRoleSet_FullMethodName,
 		policypb.PolicyService_GetPolicySet_FullMethodName,
@@ -179,9 +178,6 @@ var policyMutationMethods = []string{
 	policypb.PolicyService_CreateEgressCredential_FullMethodName,
 	policypb.PolicyService_UpdateEgressCredential_FullMethodName,
 	policypb.PolicyService_DeleteEgressCredential_FullMethodName,
-	policypb.PolicyService_CreateManagedServiceAccount_FullMethodName,
-	policypb.PolicyService_UpdateManagedServiceAccount_FullMethodName,
-	policypb.PolicyService_DeleteManagedServiceAccount_FullMethodName,
 	policypb.PolicyService_CreateServiceAccountGrant_FullMethodName,
 	policypb.PolicyService_UpdateServiceAccountGrant_FullMethodName,
 	policypb.PolicyService_DeleteServiceAccountGrant_FullMethodName,

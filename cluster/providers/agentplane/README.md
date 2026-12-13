@@ -80,12 +80,11 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 
 ## Kubernetes account intent
 
-ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
+ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
 authorization and create recovery rules as policy sets and bindings. Synced records can
-still be waiting for Kubernetes: account and grant Ready reflects PolicyService's
+still be waiting for Kubernetes: grant Ready reflects PolicyService's
 `KubernetesReady` for the current generation. Deletion remains pending until PolicyService
-observes target cleanup. Keep Git declarations free of expiry timestamps for standing accounts
-and grants.
+observes target cleanup. Keep Git declarations free of expiry timestamps for standing grants.
 
 ## EnvironmentTemplate
 

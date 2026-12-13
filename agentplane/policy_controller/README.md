@@ -1,6 +1,6 @@
 # Policy Controller
 
-PolicyService owns Identity and policy records, including Kubernetes account and grant intent,
+PolicyService owns Identity and policy records, including Kubernetes grant intent,
 in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, RoleBindings
 and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
 [staging cutover guide](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md).
@@ -55,7 +55,7 @@ Existing Identity rows, their keys and claims use the same database and tables. 
 read through PolicyService before any policies are created.
 
 The Policy Controller watches ServiceAccounts, roles and native bindings for PolicyBinding
-reconciliation. It reconciles Kubernetes account intent from PostgreSQL notifications and a
+reconciliation. It reconciles Kubernetes grant intent from PostgreSQL notifications and a
 periodic sweep, using uncached target reads to confirm cleanup. Only the leader writes native
 effects. Watch RPCs run on every replica and read PostgreSQL snapshots.
 Metrics are served on `:8080`. Health and readiness are served on `:8081`.
