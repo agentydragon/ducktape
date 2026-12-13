@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -117,7 +118,7 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 	}))
 	origin := "https://" + fixtureHost + ":" + portOf(server) + "/" + repo
 	credential := resources.Credential{
-		UID: testCredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
+		UID: policytest.CredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
 		Targets: []resources.Target{resources.BasicPassword{Header: "Authorization"}},
 	}
 	l.index.PutCredential(credential)

@@ -11,12 +11,12 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -36,29 +36,13 @@ var (
 )
 
 func secretCredential(name, key string, targets ...resources.Target) resources.Credential {
-	return resources.Credential{UID: testCredentialUID(name), Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
-}
-
-func testCredentialUID(name string) string { return "test-credential-" + name }
-
-func testPolicySetUID(name string) string { return "test-policy-set-" + name }
-
-func credentialRef(name string) *policyapi.CredentialRef {
-	return &policyapi.CredentialRef{Name: name, UID: testCredentialUID(name)}
-}
-
-func policySetRefs(names []string) []policyapi.SetReference {
-	refs := make([]policyapi.SetReference, len(names))
-	for i, name := range names {
-		refs[i] = policyapi.SetReference{Name: name, UID: testPolicySetUID(name)}
-	}
-	return refs
+	return resources.Credential{UID: policytest.CredentialUID(name), Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
 }
 
 func egress(hosts []string, methods []string, paths []string, credential string) policyapi.Rule {
 	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: hosts, Methods: methods, Paths: paths}
 	if credential != "" {
-		rule.CredentialRef = credentialRef(credential)
+		rule.CredentialRef = policytest.CredentialRef(credential)
 	}
 	return rule
 }
@@ -71,10 +55,9 @@ var (
 )
 
 func policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 1, UID: types.UID(testPolicySetUID(name))},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
-	}
+	set := policytest.Set(namespace, name, rules...)
+	set.Generation = 1
+	return set
 }
 
 func binding(name string, sets ...string) *policyapi.PolicyBinding {
@@ -85,7 +68,7 @@ func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *pol
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 3},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policySetRefs(sets),
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}
 }
@@ -550,7 +533,7 @@ func TestAllowedCarriesTheDecidingRulesClusterInternal(t *testing.T) {
 const apiServerHost = "kubernetes.test.invalid"
 
 var accountCredential = resources.Credential{
-	UID:     testCredentialUID("k8s-account-diagnostics"),
+	UID:     policytest.CredentialUID("k8s-account-diagnostics"),
 	Name:    "k8s-account-diagnostics",
 	Source:  resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
 	Targets: []resources.Target{bearer},
