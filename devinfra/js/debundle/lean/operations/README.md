@@ -117,6 +117,37 @@ read such as `globalThis` stops startup. The CLI refuses extra fields,
 and `--placement-only` with this profile. Publication requires the usual
 all-outcomes proof and a normal startup certificate.
 
+## Pinned Node function source
+
+The default reference realm declines `Function.prototype.toString`. Its result
+for a builtin is implementation-defined. To use the one observation checked
+by the [isolated Node tests](../integration/library_splits/native_source_test.mjs),
+pass `--deployment deployment.json` with the exact record below.
+
+```json
+{
+  "version": 1,
+  "profile": "node-native-source",
+  "node": "22.23.5",
+  "callee": "%Function.prototype.toString%",
+  "receiver": "Object.prototype.hasOwnProperty",
+  "source": "function hasOwnProperty() { [native code] }"
+}
+```
+
+The [dispatcher](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/NativeSource.lean)
+answers only an ordinary zero-argument call on those two intrinsic identities.
+A same-named function has a different identity. The record adds no binding
+observations or permission to compile strings. The example uses
+`--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
+a different record or a conflicting `window-startup` promise.
+
+The tests measure the call in separate fresh realms for the original and
+emitted entries. They check the own data descriptors and identities again
+after evaluation and compare the results. The CLI checks the supplied record
+against the pinned observation and reports it in the verdict. It does not run
+Node or validate other deployments.
+
 ## Window deployment configuration
 
 Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.

@@ -23,6 +23,7 @@ public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 public import EsmSplit.CoreJS.ConstructedOutput
 public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
 public import EsmSplit.ESTreeEmit
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
@@ -185,16 +186,28 @@ names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
   | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
   | standalone
+  | nodeNativeSource
   | window (configured : WindowDeployment)
 
 private def standaloneJson : Json :=
   Json.mkObj [("version", .num 1), ("profile", .str CoreJS.HostProfile.standaloneECMAScript.label)]
 
+/-- A single implementation-defined observation, also reported in the verdict.
+The Node integration tests compare this record with both isolated realms. -/
+private def nodeNativeSourceJson : Json :=
+  Json.mkObj [("version", .num 1), ("profile", .str "node-native-source"),
+    ("node", .str "22.23.5"), ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
+    ("receiver", .str CoreJS.IntrinsicName.objectHasOwnProperty), ("source", .str CoreJS.NativeSource.source)]
+
 private def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← (json.getObjValAs? String "profile").mapError fun error => s!"deployment.profile: {error}"
   if name == "window" then return .window (← WindowDeployment.parse json)
+  if name == "node-native-source" then
+    unless json == nodeNativeSourceJson do
+      throw "node-native-source requires the exact pinned Node version, callee, receiver and source observation"
+    return .nodeNativeSource
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
-    throw s!"unsupported deployment.profile {repr name} (expected window or standalone-ecmascript)"
+    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source or standalone-ecmascript)"
   unless json == standaloneJson do
     throw "standalone-ecmascript requires exactly version 1 and profile"
   return .standalone
@@ -205,12 +218,14 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
 
 private def Deployment.world : Deployment → CoreJS.World
   | .window d => d.world
+  | .nodeNativeSource => CoreJS.NativeSource.world referenceWorld
   | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
   | .standalone => referenceWorld
 
 private def Deployment.json? : Deployment → Option Json
   | .reference _ => none
   | .standalone => some standaloneJson
+  | .nodeNativeSource => some nodeNativeSourceJson
   | .window d => some d.json
 
 private def Deployment.startup? : Deployment → Option WindowDeployment
@@ -1016,6 +1031,9 @@ def main (args : List String) : IO UInt32 := do
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
   try
+    if let .nodeNativeSource := deployment then
+      if promises.contains .windowStartup then
+        throw (IO.userError "node-native-source conflicts with the window-startup promise")
     if let .standalone := deployment then
       unless host.entries.isEmpty do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")

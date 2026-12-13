@@ -148,6 +148,20 @@ eslint_test(
 )
 
 js_test(
+    name = "native_source_test",
+    size = "small",
+    data = [
+        "entry_graph.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "native_source_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "retrier_pending_test",
     size = "small",
     data = [

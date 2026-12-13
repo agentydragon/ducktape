@@ -136,8 +136,12 @@ private theorem hostAnswers_put {r R A} (away : Away r R A)
     (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
     (name : String) (this : Val) (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
     hostAnswers (s.put r H C) name this args = hostAnswers s name this args := by
+  have head : SafeVal A (args.headD .undef) := by
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons arg _ => exact safe arg (by simp)
   unfold hostAnswers
-  rw [regexpWordReplaceEligible_put away regexpRoot s H C name this args safe]
+  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplaceEligible_put away regexpRoot s H C name this args safe]
 
 private def hostWorldCall {W : World}
     (converse : Nat → List (Option Addr) → Told → M W Val) (name : String) (this : Val) (args : List Val) :

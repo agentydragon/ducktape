@@ -516,6 +516,33 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | cons v tail => exact safe v (by simp)
   · exact reachFrame_weakSetHas away this _ safeThis
 
+/-- Reachable arguments keep their callable evidence when replacing
+an unrelated region, including the choice to leave a call to the world. -/
+theorem objectIdentityEligible_put {r R A} (away : Away r R A) (s : State W)
+    (H : Array Obj) (C : Array Binding) (arg : Val) (safe : SafeVal A arg) :
+    objectIdentityEligible (s.put r H C) arg = objectIdentityEligible s arg := by
+  cases arg with
+  | obj a =>
+    have ne : a.region ≠ r := by
+      simpa [HeapNode.addr] using away.region (.obj a) (safeVal_obj.mp safe)
+    simp [objectIdentityEligible, State.objAt_put, ne]
+  | _ => rfl
+
+theorem reachFrame_objectIdentity {r R cells A} (away : Away r R A) (arg : Val)
+    (safe : SafeVal A arg) :
+    ReachFrame G r R cells A (SafeVal A) (objectIdentity arg : M W Val) := by
+  unfold objectIdentity
+  constructor
+  · intro s H C _ _
+    rw [objectIdentityEligible_put away s H C arg safe]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨safe, hs⟩
+    · exact hs
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
@@ -553,6 +580,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | cons a rest => exact safe a (by simp)
     split
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
+    split
+    · apply reachFrame_objectIdentity away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
     split
     · apply reachFrame_objectCreate args _ outside
       cases args with

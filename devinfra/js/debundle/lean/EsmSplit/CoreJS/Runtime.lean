@@ -30,6 +30,19 @@ namespace CoreJS
 
 variable {W : World}
 
+/-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) only needs
+the argument's identity when it is already an object. Recognize callable
+intrinsics and non-proxy heap functions from their internal slots. Do not
+infer object identity from a host-provided typeof string. -/
+def objectIdentityEligible (s : State W) : Val → Bool
+  | .host name => intrinsicType? name == some .function
+  | .obj a => (s.objAt a).any fun o => o.proxy.isNone && o.code.isSome
+  | _ => false
+
+def objectIdentity (arg : Val) : M W Val := fun s =>
+  if objectIdentityEligible s arg then .ok arg s
+  else .unknown (.model "Object requires a known callable object") s
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
@@ -59,6 +72,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == IntrinsicName.array then constructArray args
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
+  else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -79,7 +93,8 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
-    (worldArgs name this args).isSome
+    (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
+     else (worldArgs name this args).isSome)
 
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
