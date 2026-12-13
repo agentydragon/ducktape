@@ -355,6 +355,7 @@ js_test(
 js_test(
     name = "retained_entry_test",
     data = [
+        "exchange_checks.mjs",
         "fixtures/ambient_call/argument.mjs",
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
@@ -599,6 +600,7 @@ js_test(
     name = "constructor_identity_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/constructor_identity/entry.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],

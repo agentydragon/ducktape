@@ -100,9 +100,25 @@ test("retain allocated cells after a local call catches a thrown value", () => {
   const source = `(() => { let n = 0; try { throw n; } catch (e) { return e; } })();
     const catalog = { active: { label: "ready" } };
     const labels = [catalog.active.label]; export { labels };`;
-  const verdict = checkMove(source, [1, 2], 0);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  const { entry, operation, out } = stageMove(source, [1, 2]);
+  // The caught throw lets startup complete. The exchange is still only up-to-stop.
+  const strict = run([entry, operation, out], 1, []);
+  assert.equal(strict.status, "rejected");
+  assert.equal(strict.reference.end, "normal");
+  assert.deepEqual(strict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
+  assert.equal(strict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+
+  const preview = out + "-preview";
+  const verdict = run([entry, operation, preview], 0, ["--placement-only"]);
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(verdict.guarantees, strict.guarantees);
   assert.equal(verdict.reference.end, "normal");
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "", exports: { labels: ["ready"] } });
+  assert.deepEqual(observeModule(path.join(preview, "entry.mjs")), original);
 });
 
 const record = "var sizes = { small: 1, large: 2 };";

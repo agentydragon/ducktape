@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 function move(name, expectedExit, input = "entry.mjs") {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
@@ -191,10 +192,13 @@ test("a retained class cannot use direct eval to find an extracted name", () => 
 });
 
 test("keep evaluating a provider in entry order after moving its last entry reference", () => {
-  const { source, out, verdict } = move("retained_entry_import", 0);
-  assert.equal(verdict.status, "accepted");
+  const fixture = path.join(import.meta.dirname, "fixtures", "retained_entry_import");
+  const source = path.join(fixture, "entry.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "ordered");
+  certify(source, path.join(fixture, "operation.json"), out);
   const entry = path.join(out, "entry.mjs");
-  const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
+  const { body, sourceText } = parseModule(entry);
+  const imports = body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => [s.source.value, s.specifiers.map((spec) => spec.local.name)]),
     [
@@ -207,4 +211,12 @@ test("keep evaluating a provider in entry order after moving its last entry refe
   const original = observeModule(source);
   assert.deepEqual(original, { output: "", exports: { default: [1, 2, "first,second"] } });
   assert.deepEqual(observeModule(entry), original);
+
+  // The first provider is still reachable through use-first, but now runs second.
+  const copy = path.join(process.env.TEST_TMPDIR, "missing-request");
+  cpSync(out, copy, { recursive: true });
+  const changed = path.join(copy, "entry.mjs");
+  const bare = imports[1];
+  writeFileSync(changed, sourceText.slice(0, bare.start) + sourceText.slice(bare.end));
+  assert.deepEqual(observeModule(changed), { output: "", exports: { default: [2, 1, "second,first"] } });
 });
