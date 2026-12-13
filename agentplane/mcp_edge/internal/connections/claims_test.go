@@ -83,19 +83,18 @@ func (c *claimed) wantClaims(t *testing.T, want ...identityclaims.Claim) {
 
 func (c *claimed) boundIdentity(t *testing.T, id uuid.UUID) *auth.Identity {
 	t.Helper()
-	var document []byte
-	if err := c.db.QueryRowContext(context.Background(), `SELECT bound_identity FROM external_connection WHERE id = $1`, id).Scan(&document); err != nil {
+	var name *string
+	var uid *uuid.UUID
+	if err := c.db.QueryRowContext(context.Background(), `
+		SELECT bound_identity_name, bound_identity_uid FROM external_connection WHERE id = $1`, id).Scan(&name, &uid); err != nil {
 		t.Error(err)
 		return nil
 	}
-	if document == nil {
-		return nil
-	}
-	identity, err := decodeIdentity(document)
+	identity, err := identityFromColumns(name, uid)
 	if err != nil {
 		t.Error(err)
 	}
-	return &identity
+	return identity
 }
 
 func TestARebindClaimsTheNewIncarnationBeforeCommittingAndReleasesTheOldOneAfter(t *testing.T) {

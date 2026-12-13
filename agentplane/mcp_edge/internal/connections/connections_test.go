@@ -15,14 +15,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// accountOf is the historical ServiceAccount attribution in a grant.
-func accountOf(account *identitypb.ServiceAccount) *auth.Account {
-	if account == nil {
-		return nil
-	}
-	return &auth.Account{Namespace: account.GetNamespace(), Name: account.GetName()}
-}
-
 func wantBound(t *testing.T, what string, c *pb.Connection, want *auth.Identity) {
 	t.Helper()
 	var got *auth.Identity
@@ -42,9 +34,9 @@ func TestConnectionsAreListedOldestFirstWithEveryGrantInRevisionOrder(t *testing
 	s := serve(t)
 	start := now().Add(-time.Hour)
 	newer := s.connect(t, "test-newer", start.Add(time.Minute), &callerIdentity,
-		storedGrant{caller: auth.Account{Namespace: "legacy", Name: "old"}, status: grantRevoked},
+		storedGrant{status: grantRevoked},
 		storedGrant{identity: &callerIdentity, status: grantActive})
-	older := s.connect(t, "test-older", start, nil, storedGrant{caller: auth.Account{Namespace: "legacy", Name: "old"}, status: grantRevoked})
+	older := s.connect(t, "test-older", start, nil, storedGrant{status: grantRevoked})
 	listed, err := s.client.ListConnections(as(t, testOperator), &pb.ListConnectionsRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +50,7 @@ func TestConnectionsAreListedOldestFirstWithEveryGrantInRevisionOrder(t *testing
 	grants := got[1].GetGrants()
 	if len(grants) != 2 ||
 		grants[0].GetRevision() != 1 || grants[0].GetStatus() != pb.GrantStatus_GRANT_STATUS_REVOKED ||
-		*accountOf(grants[0].GetCaller()) != (auth.Account{Namespace: "legacy", Name: "old"}) || grants[0].GetRevokedAt() == nil ||
+		grants[0].GetCaller() != nil || grants[0].GetRevokedAt() == nil ||
 		grants[1].GetRevision() != 2 || grants[1].GetStatus() != pb.GrantStatus_GRANT_STATUS_ACTIVE ||
 		grants[1].GetIdentity().GetName() != callerIdentity.Name || grants[1].GetIdentity().GetUid() != callerIdentity.UID ||
 		grants[1].GetCaller() != nil || grants[1].GetActivatedAt() == nil || grants[1].GetRevokedAt() != nil {
@@ -177,6 +169,25 @@ func TestARebindRetargetsAnActiveConnectionToALabeledAccount(t *testing.T) {
 	s.identities.goStale()
 	_, err = rebind(c.GetId(), 2, callerIdentity)
 	wantCode(t, "a rebind while the view of Identities is stale", err, codes.FailedPrecondition)
+}
+
+func TestARebindToAReusedNameKeepsTheOriginalConsentUID(t *testing.T) {
+	s := serve(t)
+	connection := s.active(t, "test-reused-name", callerIdentity)
+	replacement := auth.Identity{Name: callerIdentity.Name, UID: "00000000-0000-4000-8000-000000000004"}
+	s.identities.live(replacement)
+	rebound, err := s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
+		ConnectionId: connection.GetId(), ExpectedVersion: connection.GetVersion(), Identity: identityMessage(replacement),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rebound.GetConnection()
+	wantBound(t, "the rebound Connection", got, &replacement)
+	if len(got.GetGrants()) != 1 || got.GetGrants()[0].GetIdentity().GetName() != callerIdentity.Name ||
+		got.GetGrants()[0].GetIdentity().GetUid() != callerIdentity.UID {
+		t.Errorf("original grant consent changed after same-name replacement: %v", got.GetGrants())
+	}
 }
 
 func TestAnUnbindRevokesEveryGrantOnce(t *testing.T) {

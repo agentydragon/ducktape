@@ -59,8 +59,8 @@ const (
 )
 
 var (
-	callerIdentity = workloadauth.Identity{Name: "test-caller", UID: "uid-test-caller"}
-	otherIdentity  = workloadauth.Identity{Name: "test-other-caller", UID: "uid-test-other-caller"}
+	callerIdentity = workloadauth.Identity{Name: "test-caller", UID: "00000000-0000-4000-8000-000000000001"}
+	otherIdentity  = workloadauth.Identity{Name: "test-other-caller", UID: "00000000-0000-4000-8000-000000000002"}
 )
 
 // testIdentities is a current view of the eligible Identities that the test sets, and their direct UID reader.
