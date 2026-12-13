@@ -231,6 +231,14 @@ private def bigIntCall (arg : WVal) : Request :=
 def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : Option Next := do
   let .host fn receiver args construct := msg | none
   if fn == Error.identity then return startError s receiver args construct
+  -- Return an engine error value, not a throw. A subclass can supply a
+  -- different prototype, and options or non-string messages can run code.
+  if fn == NativeErrorKind.type.identity && construct then
+    let .host target := receiver | return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    unless target == fn do return ⟨.unknown "TypeError requires its intrinsic new target", s, none⟩
+    let [.prim (.str message)] := args | return ⟨.unknown "TypeError requires one string message", s, none⟩
+    let some text := message.toString? | return ⟨.unknown "TypeError requires a well-formed string", s, none⟩
+    return ⟨.done (.error .type text), s, none⟩
   if fn == "%BigInt%" then
     if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
     return ⟨bigIntCall (args.headD (.prim .undef)), s, none⟩
@@ -286,6 +294,12 @@ def startNative (platformCallable : String → Bool) (msg : Told) (s : State) : 
     if let some next := ArrayHostCalls.start fn self args then return continueWith .array s next
     return request s (← NativeCalls.request? fn self args)
   | _, _, _, _ => none
+
+/-- Only a subsequent JavaScript throw raises this exact value. -/
+theorem typeError_message (platform : String → Bool) (s : State) (text : String) :
+    startNative platform (.host NativeErrorKind.type.identity (.host NativeErrorKind.type.identity)
+        [.prim (.str (.text text))] true) s = some ⟨.done (.error .type text), s, none⟩ := by
+  rfl
 
 /-- Exact conversion through native dispatch, without a frame or host effects. -/
 theorem bigint_from_string (platform : String → Bool) (s : State) (receiver : WVal)

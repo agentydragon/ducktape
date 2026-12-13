@@ -70,3 +70,35 @@ test("decline object coercion and fresh symbols whose descriptions are unavailab
     assert.match(verdict.reference.reason, reason);
   }
 });
+
+test("String of a moved binding reaches the original uncaught TypeError", async () => {
+  const { verdict, entry } = run("const a = 2; throw new TypeError(String(a)); export { a };", 1);
+  await assert.rejects(import(entry), { name: "TypeError", message: "2" });
+  assert.equal(verdict.reference.end, "threw", JSON.stringify(verdict));
+  assert.equal(verdict.reference.position, 1);
+});
+
+test("constructing the intrinsic TypeError does not itself throw", async () => {
+  await certified(
+    `
+    const error = new TypeError(String(a));
+    if (typeof error !== "object") throw 1;
+    export { a };
+  `,
+    { a: 2 }
+  );
+});
+
+test("an alternate TypeError new target needs its own prototype", async () => {
+  const { verdict, entry } = run(
+    `
+    const a = 2;
+    class Alternate extends TypeError {}
+    export const error = new Alternate(String(a));
+  `,
+    1
+  );
+  assert.equal((await import(entry)).error.message, "2");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /TypeError requires its intrinsic new target/);
+});
