@@ -53,7 +53,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 Remaining moves after the [Node frontend](../frontend/README.md) split: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; validator (`Translate*`, `TranslateMain`, `Correct`, `mutants/`) → `x/translation_validation/`. Also `effects/` + `LowerMain` → `x/effects/`, `experiments/` → `x/experiments/`. Paired gaffer PR for `host_inventory/run.sh`.
 
-Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`), `linked_replay_blocker_census_2026_11_25.md`: keep lessons in `docs/lessons_learned.md`, delete the rest. Split `operations/README.md` by section into `operations/docs/`.
+Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `operations/README.md` by section into `operations/docs/`.
 
 ## 5. Namespace = directory (last, only if the owner wants it)
 

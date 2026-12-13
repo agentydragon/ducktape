@@ -185,19 +185,20 @@ regressions. Close each ID with a test that fails on the documented bad
 case, a nearby valid control and the fixing commit. Use small fresh JS for
 language and checker features. Use complete inputs for package regressions.
 
-**First integration check.** At [the planning baseline](https://github.com/agentydragon/ducktape/commit/c84c92a2de8602f112c394c8322090b5f1f179c0)
-the following fixes are under review. Exercise them together on the CLI and
-Bazel paths before closing the corresponding audit items:
+**First integration check.** [Deployment consistency](https://github.com/agentydragon/ducktape/pull/24262)
+(P4, W1–W2) and [installed startup on readback](https://github.com/agentydragon/ducktape/pull/24267)
+(E1) have landed. The following fixes are still under review. Exercise all of
+them together on the CLI and Bazel paths before closing the corresponding
+audit items:
 
-- [Printed names](https://github.com/agentydragon/ducktape/pull/24273) (P1),
-  [lazy URLs, output formats and ignored imports](https://github.com/agentydragon/ducktape/pull/24265)
-  (P2–P3, Q2) and [deployment consistency](https://github.com/agentydragon/ducktape/pull/24262)
-  (P4, W1–W2). Reproduce all four refusals with no output and test nearby
-  valid cases with a native consumer.
-- [Installed startup on readback](https://github.com/agentydragon/ducktape/pull/24267)
-  (E1) and [declared selector inputs](https://github.com/agentydragon/ducktape/pull/24279)
-  (Q1, I1). Check the emitted tree and the consumed inputs independently.
-  Placement replay alone cannot show that the log represents the authored spec.
+- [Printed names](https://github.com/agentydragon/ducktape/pull/24273) (P1)
+  and [lazy URLs, output formats and ignored imports](https://github.com/agentydragon/ducktape/pull/24265)
+  (P2–P3, Q2). Together with P4, reproduce all four refusals with no output
+  and test nearby valid cases with a native consumer.
+- [Declared selector inputs](https://github.com/agentydragon/ducktape/pull/24279)
+  (Q1, I1). With E1, check the emitted tree and the consumed inputs
+  independently. Placement replay alone cannot show that the log represents
+  the authored spec.
 
 **Retiring previews.** Keep the full layouts in [the test matrix](#test-inputs).
 For Zod and Lodash require the original one-group moves, full input bundle,
