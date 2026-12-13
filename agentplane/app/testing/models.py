@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 from agentplane.env.runtime.harness import Harness
 
@@ -39,10 +40,10 @@ class ThreadView(BaseModel):
 
 
 class ThreadMetadata(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", alias_generator=AliasGenerator(validation_alias=to_camel))
 
-    thread_id: UUID = Field(validation_alias="threadId")
-    created_at: datetime = Field(validation_alias="createdAt")
+    thread_id: UUID
+    created_at: datetime
     name: str | None = None
 
     @property

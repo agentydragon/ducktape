@@ -19,6 +19,14 @@ from tana.graph.loader import load_workspace
 TESTDATA_PATH = Path(__file__).parent / "testdata"
 
 
+def test_export_keeps_completion_timestamp_and_checkbox_distinct():
+    props = {"name": "Task", "_done": 1700000000000, "done": True}
+    node = BaseNode.model_validate({"id": "task", "props": props})
+    assert node.props.done == props["_done"]
+    assert node.props.is_done is True
+    assert node.model_dump(by_alias=True, exclude_none=True)["props"] == props
+
+
 def _render_node_as_tanapaste(store: TanaGraph, node: BaseNode) -> str:
     return convert.format_tanapaste(convert.RenderContext(store, "tana").render_node(node))
 
