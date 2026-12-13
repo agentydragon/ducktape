@@ -61,3 +61,15 @@ valid("let x; [x = [...[5],]] = []; console.log(x[0]);", "5");
 valid("let x; ({x} = {...{x:6},}); console.log(x);", "6");
 valid("let x = []; ([x])[0] = 1; console.log(x.length);", "0");
 valid("let x; const a = [...x = [7]]; console.log(a[0]);", "7");
+
+const brand = (expression) => `class C { #x; test(o) { return ${expression}; } } console.log(new C().test(new C()));`;
+for (const expression of ["!§#x in o", "typeof §#x in o", "1 + §#x in o", "o < §#x in o", "#x in §#x in o"]) {
+  invalid(brand(expression), "private brand requires relational precedence");
+}
+valid(brand("!(#x in o)"), "false");
+valid(brand("1 + (#x in o)"), "2");
+const equality = valid(brand("true === #x in o"), "true");
+const comparison = equality.body[0].body.body[1].value.body.body[0].argument;
+assert.equal(comparison.operator, "===");
+assert.equal(comparison.right.operator, "in");
+assert.equal(comparison.right.left.type, "PrivateIdentifier");

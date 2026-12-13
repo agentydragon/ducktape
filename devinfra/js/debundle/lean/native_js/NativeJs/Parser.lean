@@ -322,6 +322,15 @@ private partial def coverExpr (minimum : Nat) (logical : Option Bool := none) : 
       if bare then return (← sequenceTail minimum (.yield none false), none)
       let delegate ← eat "*"
       return (← sequenceTail minimum (.yield (some (← expr 2)) delegate), none)
+  -- PrivateIdentifier `in` ShiftExpression is a RelationalExpression, never a
+  -- unary operand. Parentheses start a fresh expression at the lowest precedence.
+  let t ← look true
+  if let .privateName name := t.kind then
+    if minimum > 10 then failAt t "private brand requires relational precedence"
+    unless (← get).goal.inOperator do failAt t "private name outside an in-expression"
+    discard take
+    need "in"
+    return ← exprTail minimum (.privateIn name (← expr 11)) false logical
   let (left, unary, issue) ← prefixExpr
   exprTail minimum left unary logical issue
 
@@ -386,11 +395,7 @@ private partial def prefixExpr : P (Expr × Bool × PatternError) := do
     let (argument, _, _) ← prefixExpr
     discard (asPattern argument true)
     return (.update update true argument, false, none)
-  if let .privateName name := t.kind then
-    discard take
-    unless (← get).goal.inOperator do failAt t "private name outside an in-expression"
-    need "in"
-    return (.privateIn name (← expr 11), false, none)
+  if t.kind matches .privateName _ then failAt t "private brand requires relational precedence"
   let (left, issue) ← coverLeftHand true
   let next ← look
   if !next.lineBreak then
