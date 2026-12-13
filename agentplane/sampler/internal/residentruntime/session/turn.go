@@ -395,7 +395,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 	}
 	var step samplingStep
 	step.id, step.wire, step.snapshot, err = r.store.FinishToolAndBeginSampling(ctx, owner, intentID, call, result, next)
-	if err != nil && step.snapshot != nil {
+	if err != nil && (step.snapshot != nil || errors.As(err, new(*sessionstore.ProviderAdvanceReadError))) {
 		return samplingStep{}, &deferredProviderError{cause: err}
 	}
 	return step, err
