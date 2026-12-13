@@ -47,6 +47,10 @@ test("an all-outcomes placement with a stand-in cannot certify startup", () => {
   assert.equal(execute(input), "total 18\n");
   assert.equal(execute(preview), "total 18\n");
 
+  // A checked-in array hole would trip eslint's no-sparse-arrays.
+  const dependency = path.join(input, "dependency.mjs");
+  const source = readFileSync(dependency, "utf8");
+  writeFileSync(dependency, source.replace("(() => 2)?.();", "[, ...[2]];").replace("* parts;", "* parts[1];"));
   for (const flags of [[], ["--placement-only", "--lower-all"]]) {
     const out = path.join(tmp, flags.length ? "stand-in-lower-all" : "stand-in-certified");
     const refused = split(input, out, "entry.mjs", flags);
