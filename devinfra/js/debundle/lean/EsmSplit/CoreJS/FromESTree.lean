@@ -324,7 +324,7 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
     ESTreeName.stringLiteral l
   | .privateName _ | .computed _ => throw "expected an identifier"
 
-private def isAnonymousDefinition : Option ESTree.Expr → Bool
+def isAnonymousDefinition : Option ESTree.Expr → Bool
   | some (.arrow _) => true
   | some (.function_ f) => f.id.isNone
   | some (.class_ c) => c.id.isNone
