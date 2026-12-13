@@ -48,7 +48,7 @@ TEST_TIMEOUT_SECONDS = 120
 
 
 async def test_po_orchestrates_critic_with_system_prompt_check(synced_db, run_optimizer_critic):
-    @CriticMock.mock()
+    @CriticMock
     def critic_mock(m: CriticMock) -> PlayGen:
         # Capture first request to verify system message is present
         first_request = yield None
@@ -62,7 +62,7 @@ async def test_po_orchestrates_critic_with_system_prompt_check(synced_db, run_op
         yield m.submit(issues_count=0, summary="Critic completed")
 
     # Grader mock for zero-issue case: should never be woken
-    @GraderMock.mock()
+    @GraderMock
     def grader_mock(m: GraderMock) -> PlayGen:
         yield None  # First request (waits for drift)
         raise AssertionError("Grader should not be woken when critic submits 0 issues")
@@ -84,7 +84,7 @@ async def test_critic_cannot_push_images(e2e_stack, all_files_scope):
     """
     probes: list[BaseExecResult] = []
 
-    @CriticMock.mock()
+    @CriticMock
     def mock(m: CriticMock) -> PlayGen:
         yield None  # First request
         probes.append((yield from m.exec_roundtrip(["python3", CONTAINER_SCRIPT_PATH], timeout_ms=60000)))

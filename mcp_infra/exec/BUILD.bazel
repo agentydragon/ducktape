@@ -103,7 +103,7 @@ live_openai_py_test(
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime:agent",
         "//skills/info_gathering/evals/agent_runtime:mcp_provider",
-        "//skills/info_gathering/evals/agent_runtime/testing:handlers",
+        "//skills/info_gathering/evals/agent_runtime/testing:steps",
         "//util/exec:models",
         "@pypi//fastmcp_slim",
         "@pypi//pytest",

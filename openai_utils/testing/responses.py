@@ -66,7 +66,7 @@ class DecoratorMock(Model):
     The first yield primes the generator. Each later yield supplies the next response.
 
     Example:
-        @DecoratorMock.mock()
+        @DecoratorMock
         def my_mock(m: DecoratorMock):
             req = yield None
             yield m.assistant_text("Done")
@@ -79,12 +79,6 @@ class DecoratorMock(Model):
         self._reasoning_seq = 0
         self._gen = play_fn(self)
         next(self._gen)
-
-    @classmethod
-    def mock(cls) -> Callable[[Callable[[Self], PlayGen]], Self]:
-        """Decorate a generator that receives an instance of this mock class."""
-
-        return cls
 
     def tool_call(
         self, name: str, arguments: dict[str, Any] | BaseModel, call_id: str | None = None

@@ -17,8 +17,8 @@ from openai_utils.pydantic_strict_mode import OpenAIStrictModeBaseModel
 from openai_utils.testing.responses import DecoratorMock, PlayGen, raw_tool_roundtrip
 from skills.info_gathering.evals.agent_runtime.agent import Agent, _make_strict_function_tool, _tool_result_to_openai
 from skills.info_gathering.evals.agent_runtime.mcp_provider import MCPToolProvider
-from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.echo_server import ECHO_TOOL_NAME
+from skills.info_gathering.evals.agent_runtime.testing.steps import run_until_text
 from skills.info_gathering.evals.agent_runtime.tool_provider import ImageContent, TextContent, ToolResult
 
 
@@ -63,7 +63,7 @@ def validation_server() -> ValidationServer:
 
 
 async def test_tool_error_continues_turn(validation_server) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def mock(m: DecoratorMock):
         yield
         error = yield from raw_tool_roundtrip(
@@ -78,10 +78,9 @@ async def test_tool_error_continues_turn(validation_server) -> None:
         yield m.assistant_text("Successfully sent message")
 
     async with Client(validation_server) as client:
-        capture = TextCaptureHandler()
-        agent = Agent(tool_provider=MCPToolProvider(client), client=mock, handlers=[capture], tool_choice="required")
+        agent = Agent(tool_provider=MCPToolProvider(client), client=mock, tool_choice="required")
         agent.process_message(UserMessage.text("send message"))
-        assert await run_until_text(agent, capture) == "Successfully sent message"
+        assert await run_until_text(agent) == "Successfully sent message"
 
 
 @pytest.mark.parametrize(
@@ -89,7 +88,7 @@ async def test_tool_error_continues_turn(validation_server) -> None:
     [('{"text": "unterminated string', "Invalid JSON"), ('["not", "an", "object"]', "must be a JSON object")],
 )
 async def test_bad_arguments_do_not_block_other_calls(mcp_tool_provider_echo, arguments: str, error: str) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def client(m: DecoratorMock) -> PlayGen:
         yield None
         retry = yield [
@@ -103,17 +102,16 @@ async def test_bad_arguments_do_not_block_other_calls(mcp_tool_provider_echo, ar
         assert json.loads(outputs[1].output) == {"echo": "good call"}
         yield m.assistant_text("done")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="required")
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, tool_choice="required")
     agent.process_message(UserMessage.text("use echo"))
-    assert await run_until_text(agent, capture) == "done"
+    assert await run_until_text(agent) == "done"
 
 
 @pytest.mark.parametrize("output_first", [False, True])
 async def test_supplied_output_prevents_execution_and_survives_replay(
     mcp_tool_provider_echo, output_first: bool
 ) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def client(m: DecoratorMock) -> PlayGen:
         yield None
         call = m.tool_call(ECHO_TOOL_NAME, {"text": "do not run"}, call_id="supplied")
@@ -125,9 +123,8 @@ async def test_supplied_output_prevents_execution_and_survives_replay(
         assert replay.input == [*first, call]
         yield m.assistant_text("done")
 
-    capture = TextCaptureHandler()
-    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="auto")
-    assert await run_until_text(agent, capture) == "done"
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, tool_choice="auto")
+    assert await run_until_text(agent) == "done"
 
 
 @pytest.mark.parametrize("with_text_copy", [False, True])

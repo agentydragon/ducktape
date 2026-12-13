@@ -23,7 +23,7 @@ async def test_optimizer_orchestrates_critic(synced_db, test_snapshot, run_optim
     issue = "orchestration-test-001"
     file = "test.py"
 
-    @CriticMock.mock()
+    @CriticMock
     def critic_mock(m: CriticMock) -> PlayGen:
         yield None  # First request (system message)
 
