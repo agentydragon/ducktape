@@ -124,7 +124,11 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+	desired := cr.Spec.ForProvider
+	if err := desired.ProjectReferences(); err != nil {
+		return nil, err
+	}
+	spec, err := resourceproto.Encode(desired, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}
@@ -138,12 +142,13 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 		}
 	}
 	sets, err := resolveNamedUIDs(
-		ctx, spec.GetPolicySets(), previous.GetPolicySetUids(), spec.GetPolicySetUids(), setPolicies, "policySets", policySetUID(service),
+		ctx, spec.GetPolicySets(), previousPins(previous.GetPolicySetRefs(), previous.GetPolicySetUids()), spec.GetPolicySetUids(), setPolicies, "policySets", policySetUID(service),
 	)
 	if err != nil {
 		return nil, err
 	}
 	spec.PolicySetUids = sets
+	spec.PolicySetRefs = setReferences(spec.GetPolicySets(), sets)
 	identity := spec.GetSubject().GetIdentity()
 	if identity == nil {
 		if configured != nil && configured.Identity != nil {

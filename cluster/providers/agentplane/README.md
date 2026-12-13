@@ -50,7 +50,9 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   resolves each `roleSets` name to a KubernetesRoleSet UID.
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
-  missing. An explicit `uid`, `policySetUids` or `roleSetUids` value pins that UID directly; changing it in the declaration
+  missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
+  During rollout keep the ordered names in `policySets` or `roleSets` consistent with the references. The provider also
+  accepts the previous `policySetUids` and `roleSetUids` maps. Changing an explicit UID in the declaration
   can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
   replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
   later target. `Always` cannot be combined with an explicit UID.
