@@ -6,6 +6,7 @@ the Action groups (`mcp_servers.py`)."""
 
 from __future__ import annotations
 
+import json
 from http import HTTPStatus
 from uuid import UUID, uuid4
 
@@ -21,7 +22,7 @@ from agentplane.crd_group import GROUP
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
-from agentplane.system_tests.driver.action_cli import submission
+from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.action_requests import assert_echoed_result, decide_pending_action
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
@@ -34,7 +35,7 @@ from agentplane.system_tests.driver.operator_login import (
 )
 from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyObjects
 from agentplane.system_tests.driver.policy_service import policy_client
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 
@@ -159,12 +160,27 @@ async def launcher_drives_only_the_sandbox_it_launched(
             (f"{name}.launcher", launcher_set.identity.uid)
         ]
         launched_identity = await get_identity(cluster, name)
-        execution = {"name": name, "uid": launched_identity.uid}
+        # Resolve the execution Identity as the launcher, just as a real caller must do.
+        descriptor = json.loads(
+            await cluster.exec(
+                launcher_view.kubernetes_diagnostics.pod.name,
+                CLI,
+                "--json",
+                "environments",
+                "get",
+                environment_target.namespace,
+                name,
+                target["uid"],
+                container=ENVIRONMENT_RUNTIME_CONTAINER,
+            )
+        )
+        execution = {"name": descriptor["identity_name"], "uid": descriptor["identity_uid"]}
+        assert execution == {"name": name, "uid": launched_identity.uid}
         assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
             {"type": "session_access", "targetIdentity": execution, "operations": ["control", "create"]},
             {
                 "type": "environment",
-                "operations": ["bind_session"],
+                "operations": ["bind_session", "read"],
                 "environments": [{"sandbox": target, "boundIdentity": execution}],
             },
         ]
