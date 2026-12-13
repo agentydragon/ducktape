@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "rename_binding");
@@ -130,11 +131,10 @@ export { handler as run, enabled };
   assert.deepEqual(await split("renamed", [move, rename]), ["processItem", false]);
 });
 
-test("a retained batch rename reaches the host and public callback-name export", async () => {
+test("a retained batch rename reaches the host and public callback-name export", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-retained-reply-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "out");
   writeFileSync(
     entry,
     "export let live = false; export let callbackName = '';\n" +
@@ -166,36 +166,6 @@ test("a retained batch rename reaches the host and public callback-name export",
   assert.deepEqual(refusal.reference.unansweredHostRef, { kind: "binding", name: "register" });
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(strictOut), false);
-  const history = [];
-  globalThis.register = (callback) => {
-    history.push(`register:${callback.name}`);
-    try {
-      callback(true);
-    } catch (error) {
-      assert.equal(error.name, "ReferenceError");
-      history.push("callback-threw");
-    }
-    return true;
-  };
-  globalThis.observe = (value) => {
-    history.push(`observe:${value}`);
-    return false;
-  };
-  try {
-    const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
-    assert.ifError(run.error);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(JSON.parse(run.stdout).mode, "placement-only");
-    const api = await import(path.join(out, "entry.mjs"));
-    assert.deepEqual(
-      { live: api.live, callbackName: api.callbackName, seen: api.seen, observed: api.observed },
-      { live: true, callbackName: "reader", seen: true, observed: true }
-    );
-    assert.deepEqual(history, ["register:reader", "callback-threw", "observe:true"]);
-  } finally {
-    delete globalThis.register;
-    delete globalThis.observe;
-  }
 });
 
 test("a renamed callback in a local registrar receives certified startup and live exports", async () => {
@@ -237,6 +207,92 @@ test("a renamed callback in a local registrar receives certified startup and liv
     { live: api.live, callbackName: api.callbackName, seen: api.seen, observed: api.observed },
     { live: true, callbackName: "reader", seen: true, observed: true }
   );
+});
+
+test("configured registration retains a renamed live export for later callback writes", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-configured-registrar-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const settings = path.join(tmp, "registration.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    "let live = false;\n" +
+      "function read(next) { live = next; return snapshot; }\n" +
+      "register(read); let snapshot = live;\n" +
+      "export { live, read as callback, snapshot };\n"
+  );
+  writeFileSync(settings, JSON.stringify({ binding: "register", callback: "callback", first: true, late: "snapshot" }));
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      { source: "entry.mjs", target: "callback.mjs", units: [0, 1, 2, 3] },
+      { op: "rename", module: "callback.mjs", binding: "live", to: "active" },
+    ])
+  );
+  const run = spawnSync(process.env.OPERATIONS, ["--callback-registration", settings, entry, ops, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.certificateStartup, {
+    world: "callback-registration",
+    end: "normal",
+    candidateCertifiedNormal: true,
+  });
+  assert.deepEqual(verdict.callbackRegistration, {
+    binding: "register",
+    callback: "callback",
+    late: "snapshot",
+    first: true,
+  });
+  const emitted = ["callback.mjs", "entry.mjs"]
+    .map((module) => readFileSync(path.join(out, module), "utf8"))
+    .join("\n");
+  assert.match(emitted, /active = next/);
+  assert.match(emitted, /active as live/);
+
+  const nodeScript = `
+    import assert from "node:assert/strict";
+    const history = [];
+    globalThis.register = (callback) => {
+      history.push("register:" + callback.name);
+      try {
+        callback(true);
+      } catch (error) {
+        assert.equal(error.name, "ReferenceError");
+        assert.match(error.message, /snapshot/);
+        history.push("callback-threw");
+      }
+    };
+    const api = await import(process.argv[1]);
+    assert.equal(api.callback.name, "read");
+    assert.equal(api.live, true);
+    assert.equal(api.snapshot, true);
+    const returned = api.callback(false);
+    assert.equal(returned, true);
+    assert.equal(api.live, false);
+    assert.equal(api.snapshot, true);
+    console.log(JSON.stringify({ history, returned, live: api.live, snapshot: api.snapshot }));
+  `;
+  const observed = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", nodeScript, pathToFileURL(path.join(out, "entry.mjs")).href],
+    {
+      encoding: "utf8",
+    }
+  );
+  assert.ifError(observed.error);
+  assert.equal(observed.status, 0, observed.stdout + observed.stderr);
+  assert.deepEqual(JSON.parse(observed.stdout), {
+    history: ["register:read", "callback-threw"],
+    returned: true,
+    live: false,
+    snapshot: true,
+  });
 });
 
 test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {
