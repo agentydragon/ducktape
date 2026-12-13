@@ -54,14 +54,14 @@ variable {state : GraphState} {valueName callback late param : Name} {k : Nat}
 
 /-- The parameter must not shadow either lexical capture. Region checks
 ensure the two allocations are defined, including the post-startup call. -/
-structure Derived (copy : LateCopy r) where
+structure Derived {tail : List LinkedUnit} (copy : LateCopy r tail) where
   target : param ≠ c.scalar.spelling
   result : param ≠ late
   firstRow : Array CoreJS.Binding
   active : c.ready.cells[r.id + 1]? = some firstRow
   root : 0 < c.ready.cells.size
 
-variable {copy : LateCopy r}
+variable {tail : List LinkedUnit} {copy : LateCopy r tail}
 
 private def localEnv (closed : Env) (param : Name) (addr : Addr) : Env :=
   {closed with this := Val.undef, vars := (param, addr) :: closed.vars}
@@ -186,7 +186,7 @@ theorem Checked.raise (guard : c.guarded = true) (obj : s.objAt c.fn = some c.ob
   simp only [continueBody, M.bind_apply, stop]
   rfl
 
-structure Evidence (state : GraphState) where
+structure Evidence (state : GraphState) (tail : List LinkedUnit := []) where
   valueName : Name
   callback : Name
   late : Name
@@ -194,19 +194,19 @@ structure Evidence (state : GraphState) where
   k : Nat
   checked : Checked state valueName callback (.tdz late) (some k) (some param)
   site : Registration checked
-  snapshot : LateCopy site
+  snapshot : LateCopy site tail
   derived : Derived snapshot
 
 /-- Discover both public names by address. The schedule must end in a
 registration and a copy. Recheck the complete function and all captures
 against the linked graph, including the declaration owned by the rename. -/
-def derive (state : GraphState) : Except String (Evidence state) := do
+def deriveWithTail (state : GraphState) (extra : Nat) : Except String (Σ rest, Evidence state rest) := do
   let link ← checkLink state.installed
   let names ← EntryExports.resolve state.installed.entry link.linked
   let units := unitsOf link.linked
-  let k := units.length - 2
-  let [(_, .expr (.call (.prim (.globalRef _) []) [.var arg]), env),
-       (_, .decl .let_ _ (.var source), init)] := units.drop k
+  let k := units.length - (2 + extra)
+  let (_, .expr (.call (.prim (.globalRef _) []) [.var arg]), env) ::
+       (_, .decl .let_ _ (.var source), init) :: _ := units.drop k
     | throw "expected registration followed by a lexical copy"
   let some cell := init.vars.lookup source | throw "missing copy source"
   let some fnCell := env.vars.lookup arg | throw "missing registration argument"
@@ -219,13 +219,17 @@ def derive (state : GraphState) : Except String (Evidence state) := do
   let .ret (.var late) :: rest := body.reverse | throw "expected a returned binding"
   let checked ← check state valueName callback (.tdz late) (some k) (some param) (rest.length == 2)
   let site ← registration checked
-  let snapshot ← lateCopy site
+  let ⟨rest, snapshot⟩ ← splitCopy site
   let ⟨target⟩ ← verify (param ≠ checked.scalar.spelling) "shadowed write"
   let ⟨result⟩ ← verify (param ≠ late) "shadowed read"
   let ⟨some firstRow, active⟩ := inspectValue (checked.ready.cells[site.id + 1]?)
     | throw "missing registration region"
   let ⟨root⟩ ← verify (0 < checked.ready.cells.size) "missing root region"
-  return ⟨valueName, callback, late, param, k, checked, site, snapshot, ⟨target, result, firstRow, active, root⟩⟩
+  return ⟨rest, valueName, callback, late, param, k, checked, site, snapshot, ⟨target, result, firstRow, active, root⟩⟩
+
+def derive (state : GraphState) : Except String (Evidence state) := do
+  let ⟨[], e⟩ ← deriveWithTail state 0 | throw "expected a final lexical copy"
+  return e
 
 variable {first : Bool}
 
@@ -262,6 +266,8 @@ theorem Derived.retained (e : Derived copy) (h : Delivery r w [.prim (.bool firs
   · change ((e.thrown h d).assign copy.delayed (.bool first)).cellAt copy.delayed = _
     rw [State.cellAt_assign_self, thrown, kept _ _ copy.separate copy.uninitialized]
     rfl
+
+variable {copy : LateCopy r}
 
 theorem Derived.resume (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display)
     (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
