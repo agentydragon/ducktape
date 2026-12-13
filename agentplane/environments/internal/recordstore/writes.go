@@ -20,8 +20,8 @@ import (
 // A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
 // teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
 // record is still that incarnation at that resource version. A write that changes the row takes the next resource
-// version and notifies Channel in its transaction. The store checks nothing about the content: callers validate what
-// they write.
+// version and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
+// Identity on create and spec writes.
 
 var (
 	// ErrNameTaken: a Sandbox of that name is recorded, a deleting one included.
@@ -38,6 +38,9 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	if err := validateIdentityPin(sandbox); err != nil {
+		return err
+	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var now time.Time
 		if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
@@ -78,6 +81,9 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 
 // WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
 func (s *Store) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	if err := validateIdentityPin(sandbox); err != nil {
+		return err
+	}
 	spec := sandbox.Spec.DeepCopy()
 	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
 }
@@ -201,6 +207,18 @@ func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
 	}
 	second, err := record(b)
 	return bytes.Equal(first, second), err
+}
+
+func validateIdentityPin(sandbox *sandboxapi.Sandbox) error {
+	ref := sandbox.Spec.Identity
+	if ref == nil {
+		return nil
+	}
+	uid, err := uuid.Parse(ref.UID)
+	if ref.Name == "" || err != nil || uid == uuid.Nil || uid.String() != ref.UID {
+		return errors.New("acting Identity requires a name and canonical nonzero UUID")
+	}
+	return nil
 }
 
 func identityColumns(sandbox *sandboxapi.Sandbox) (name, uid string) {

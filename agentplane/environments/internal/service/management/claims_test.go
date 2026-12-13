@@ -1,6 +1,7 @@
 package management
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -41,13 +42,13 @@ func claimingAccess(t *testing.T, identityNames ...string) (*Access, sandboxRows
 	return access, rows, fake, identities
 }
 
-func createRequest(identity string) *environmentpb.CreateEnvironmentRequest {
-	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", Identity: identity}
+func createRequest(identity auth.Identity) *environmentpb.CreateEnvironmentRequest {
+	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", Identity: identity.Name, IdentityUid: identity.UID}
 }
 
 func TestCreateClaimsTheIdentityUnderTheNewSandboxKey(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
-	target, err := access.Create(t.Context(), createRequest("agent"))
+	target, err := access.Create(t.Context(), createRequest(identities["agent"]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestCreateClaimsTheIdentityUnderTheNewSandboxKey(t *testing.T) {
 
 func TestSetIdentityCanExplicitlyRebindToASameNameSuccessor(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
-	resource := rebindable(t, rows, "agent")
+	resource := rebindable(t, rows, identities["agent"])
 	resource.Spec.Identity.UID = sandboxUID
 	rows.record(t, resource)
 	current := identities["agent"]
@@ -80,9 +81,21 @@ func TestSetIdentityCanExplicitlyRebindToASameNameSuccessor(t *testing.T) {
 	}
 }
 
+func TestSetIdentityRequiresAnExactSelectedUID(t *testing.T) {
+	access, rows, _, identities := claimingAccess(t, "agent")
+	resource := rebindable(t, rows, identities["agent"])
+	var invalid *InvalidSandboxError
+	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: "agent"}); !errors.As(err, &invalid) {
+		t.Fatalf("name-only rebind = %v, want InvalidSandboxError", err)
+	}
+	if stored := rows.read(t, resource.Name); stored.Spec.Identity == nil || !stored.Spec.Identity.Matches("agent", identities["agent"].UID) {
+		t.Fatalf("name-only rebind changed the stored binding: %+v", stored.Spec.Identity)
+	}
+}
+
 func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
-	access, rows, fake, _ := claimingAccess(t, "agent")
-	request := createRequest("agent")
+	access, rows, fake, identities := claimingAccess(t, "agent")
+	request := createRequest(identities["agent"])
 	request.IdentityUid = sandboxUID
 	var invalid *InvalidSandboxError
 	if _, err := access.Create(t.Context(), request); !errors.As(err, &invalid) {
@@ -96,7 +109,7 @@ func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
 func TestCreateFailsClosedAndDeletesTheSandboxWhenTheClaimIsRefused(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
 	fake.SetUnavailable(true)
-	if _, err := access.Create(t.Context(), createRequest("agent")); err == nil {
+	if _, err := access.Create(t.Context(), createRequest(identities["agent"])); err == nil {
 		t.Fatal("a Sandbox was created while PolicyService was unavailable")
 	}
 	if rows.read(t, "claimed").DeletionTimestamp == nil {
@@ -109,7 +122,7 @@ func TestCreateFailsClosedAndDeletesTheSandboxWhenTheClaimIsRefused(t *testing.T
 	if err := fake.DeleteIdentity(identities["agent"]); err != nil {
 		t.Fatal(err)
 	}
-	_, err := access.Create(t.Context(), createRequest("agent"))
+	_, err := access.Create(t.Context(), createRequest(identities["agent"]))
 	var invalid *InvalidSandboxError
 	if !errors.As(err, &invalid) {
 		t.Fatalf("create on a dead incarnation = %v, want InvalidSandboxError", err)
@@ -120,18 +133,18 @@ func TestCreateFailsClosedAndDeletesTheSandboxWhenTheClaimIsRefused(t *testing.T
 }
 
 // rebindable records a stopped Sandbox acting as identity.
-func rebindable(t *testing.T, rows sandboxRows, identity string) *sandboxapi.Sandbox {
+func rebindable(t *testing.T, rows sandboxRows, identity auth.Identity) *sandboxapi.Sandbox {
 	t.Helper()
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
 	resource.Status.StopStage = observedstate.StopStageStopped
-	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: identity}
+	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 	rows.record(t, resource)
 	return resource
 }
 
 func TestSetIdentityRegistersBeforeTheWriteAndReleasesTheFormerClaimAfterIt(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
-	resource := rebindable(t, rows, "former")
+	resource := rebindable(t, rows, identities["former"])
 	key := namespace + "/rebind/" + string(resource.UID)
 	if err := fake.Register(t.Context(), identities["former"], key); err != nil {
 		t.Fatal(err)
@@ -156,9 +169,42 @@ func TestSetIdentityRegistersBeforeTheWriteAndReleasesTheFormerClaimAfterIt(t *t
 	}
 }
 
+func TestRebindingANameOnlyRecordDoesNotRecoverItsFormerClaim(t *testing.T) {
+	access, rows, fake, identities := claimingAccess(t, "former", "next")
+	resource := rebindable(t, rows, identities["former"])
+	resource.Spec.Identity.UID = ""
+	rows.record(t, resource)
+	key := sandboxclaims.Key(resource)
+	if err := fake.Register(t.Context(), identities["former"], key); err != nil {
+		t.Fatal(err)
+	}
+
+	next := identities["next"]
+	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Claims(); len(got) != 2 {
+		t.Fatalf("claims immediately after explicit rebind = %+v, want former claim left for sync and new claim registered", got)
+	}
+
+	if err := access.claims.Sync(t.Context(), func(ctx context.Context) ([]sandboxclaims.Binding, error) {
+		current := rows.read(t, resource.Name)
+		return []sandboxclaims.Binding{{
+			Sandbox:  types.NamespacedName{Namespace: namespace, Name: current.Name},
+			Key:      sandboxclaims.Key(current),
+			Identity: next,
+		}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Claims(); len(got) != 1 || got[0].Identity != next || got[0].Key != key {
+		t.Fatalf("claims after exact-pin sync = %+v, want only the new Identity", got)
+	}
+}
+
 func TestSetIdentityRefusesWhenUnavailable(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
-	resource := rebindable(t, rows, "former")
+	resource := rebindable(t, rows, identities["former"])
 	key := namespace + "/rebind/" + string(resource.UID)
 	if err := fake.Register(t.Context(), identities["former"], key); err != nil {
 		t.Fatal(err)
@@ -178,7 +224,7 @@ func TestSetIdentityRefusesWhenUnavailable(t *testing.T) {
 
 func TestSetIdentityCompensatesAFailedWrite(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
-	resource := rebindable(t, rows, "former")
+	resource := rebindable(t, rows, identities["former"])
 	recordstoretesting.RefuseWrites(t, rows.db, "true")
 	if err := fake.Register(t.Context(), identities["former"], namespace+"/rebind/"+string(resource.UID)); err != nil {
 		t.Fatal(err)
@@ -197,7 +243,7 @@ func TestSetIdentityCompensatesAFailedWrite(t *testing.T) {
 func TestSetIdentityRefusesARunningSandbox(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeRunning)
-	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: "former"}
+	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: "former", UID: identities["former"].UID}
 	rows.record(t, resource)
 	next := identities["next"]
 	for _, target := range []*identitypb.Identity{{Name: next.Name, Uid: next.UID}, nil} {

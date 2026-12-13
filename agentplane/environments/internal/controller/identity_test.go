@@ -61,14 +61,18 @@ func defaultIdentityOf(t *testing.T, r *Reconciler) auth.Identity {
 func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
-		spec.Identity = nil
-		if identity == defaultTestIdentity {
-			spec.Identity = &sandboxapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
-		} else if identity != "" {
+	if identity != "" && identity != defaultTestIdentity {
+		recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) {
 			spec.Identity = &sandboxapi.IdentityRef{Name: identity}
-		}
-	})
+		})
+	} else {
+		changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+			spec.Identity = nil
+			if identity == defaultTestIdentity {
+				spec.Identity = &sandboxapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
+			}
+		})
+	}
 	return r, c
 }
 
@@ -206,7 +210,7 @@ func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t 
 	}
 }
 
-func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
+func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *testing.T) {
 	r, c := newIdentityReconciler(t, "test-agent")
 	identity := defaultIdentityOf(t, r)
 	reconcileOnce(t, r)
@@ -214,21 +218,21 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	if pod == nil {
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
-	// A legacy row can recover the subject from this exact Environment's registration.
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
+	// A missing pin does not recover identity from the current name or this Sandbox's registration.
+	recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
 	reconcileOnce(t, r)
-	if ref := getSandbox(t, r).Spec.Identity; !ref.Matches(identity.Name, identity.UID) {
-		t.Fatalf("the running Environment's registration did not restore its binding: %+v", ref)
+	if ref := getSandbox(t, r).Spec.Identity; ref == nil || ref.UID != "" {
+		t.Fatalf("the controller recovered a missing binding: %+v", ref)
 	}
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
-		t.Fatal("pinning a legacy row replaced its running Pod")
+		t.Fatal("a missing pin replaced a running Pod")
 	}
 
 	deleteIdentity(t, r, identity)
 	policyOf(t, r).CreateIdentityAndWait(t, identity.Name)
 	reconcileOnce(t, r)
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
-		t.Fatalf("Pod = %v, want the running incarnation kept", current)
+		t.Fatalf("Pod = %v, want the running incarnation kept despite same-name replacement", current)
 	}
 	if subject := recordSubject(t, r); subject.Identity == nil || subject.Identity.UID != types.UID(identity.UID) {
 		t.Errorf("WorkloadCredential subject = %+v, want the incarnation's own", subject)

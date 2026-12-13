@@ -306,7 +306,7 @@ async def _start_sandbox(
     async with native_sandbox_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=SUPERVISION_TEMPLATE, identity=identity["name"]
+                name=name, template=SUPERVISION_TEMPLATE, identity=identity["name"], identity_uid=identity["uid"]
             )
         )
         evidence["sandbox"] = {"name": target.name, "uid": target.uid}

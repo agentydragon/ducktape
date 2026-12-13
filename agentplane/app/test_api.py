@@ -103,10 +103,15 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
 async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
 ) -> None:
-    await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
+    record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await http.post(
         "/upstream/environments/v1/environments",
-        json={"name": "created", "template": "test-template", "identity": "route-identity"},
+        json={
+            "name": "created",
+            "template": "test-template",
+            "identity": "route-identity",
+            "identityUid": record.identity.uid,
+        },
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
@@ -127,6 +132,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert created_response.json()["identityName"] == "route-identity"
     assert created.HasField("identity_name")
     assert created.identity_name == "route-identity"
+    assert created.identity_uid == record.identity.uid
 
     missing = await http.get(
         f"/upstream/environments/v1/environments/{target.namespace}/missing", params={"target.uid": "missing-uid"}
@@ -168,7 +174,8 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert (await http.get(route, params=params)).status_code == 404
 
     invalid = await http.post(
-        "/upstream/environments/v1/environments", json={"name": "missing-template", "identity": "route-identity"}
+        "/upstream/environments/v1/environments",
+        json={"name": "missing-template", "identity": "route-identity", "identityUid": record.identity.uid},
     )
     assert invalid.status_code == 400
 
