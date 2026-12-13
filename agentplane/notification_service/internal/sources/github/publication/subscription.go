@@ -16,14 +16,20 @@ import (
 func BindSubscriptionTx(ctx context.Context, tx transaction.Tx, appID, installationID, repositoryID int64,
 	kind, key string,
 ) (model.SubscriptionBinding, error) {
-	var start, commitSequence, prStateSequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position), 0) FROM github_delivery`).Scan(&start); err != nil {
-		return model.SubscriptionBinding{}, err
+	binding := model.SubscriptionBinding{
+		GitHubApp:          sql.NullInt64{Int64: appID, Valid: true},
+		GitHubInstallation: sql.NullInt64{Int64: installationID, Valid: true},
+		GitHubRepository:   sql.NullInt64{Int64: repositoryID, Valid: true},
+		GitHubSubjectKind:  sql.NullString{String: kind, Valid: true},
+		GitHubSubjectKey:   sql.NullString{String: key, Valid: true},
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(sequence), 0) FROM github_commit_event`).Scan(&commitSequence); err != nil {
-		return model.SubscriptionBinding{}, err
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(sequence), 0) FROM github_pr_state_event`).Scan(&prStateSequence); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT coalesce(max(position), 0) FROM github_delivery),
+		(SELECT coalesce(max(sequence), 0) FROM github_commit_event),
+		(SELECT coalesce(max(sequence), 0) FROM github_pr_state_event),
+		(SELECT coalesce(max(sequence), 0) FROM github_mergeability_event)`).Scan(
+		&binding.GitHubStartPosition, &binding.GitHubCommitAfterSequence,
+		&binding.GitHubPRStateAfterSequence, &binding.GitHubMergeabilityAfterSequence); err != nil {
 		return model.SubscriptionBinding{}, err
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -31,26 +37,12 @@ func BindSubscriptionTx(ctx context.Context, tx transaction.Tx, appID, installat
 		repositoryID, kind, key); err != nil {
 		return model.SubscriptionBinding{}, err
 	}
-	return model.SubscriptionBinding{
-		GitHubStartPosition:        sql.NullInt64{Int64: start, Valid: true},
-		GitHubCommitAfterSequence:  sql.NullInt64{Int64: commitSequence, Valid: true},
-		GitHubPRStateAfterSequence: sql.NullInt64{Int64: prStateSequence, Valid: true},
-		GitHubApp:                  sql.NullInt64{Int64: appID, Valid: true},
-		GitHubInstallation:         sql.NullInt64{Int64: installationID, Valid: true},
-		GitHubRepository:           sql.NullInt64{Int64: repositoryID, Valid: true},
-		GitHubSubjectKind:          sql.NullString{String: kind, Valid: true},
-		GitHubSubjectKey:           sql.NullString{String: key, Valid: true},
-	}, nil
+	return binding, nil
 }
 
 func InitializeSubscriptionTx(ctx context.Context, tx transaction.Tx, id uuid.UUID, source githubmodel.Source,
 	appID, installationID, repositoryID int64, kind, key string,
 ) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE subscription
-  SET github_mergeability_after_sequence = (SELECT coalesce(max(sequence), 0) FROM github_mergeability_event)
-  WHERE id = $1`, id); err != nil {
-		return err
-	}
 	if kind != "pull_request" {
 		return nil
 	}
