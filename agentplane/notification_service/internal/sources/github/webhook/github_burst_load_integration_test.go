@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"runtime"
 	"sort"
@@ -24,9 +23,14 @@ import (
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/google/uuid"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -43,8 +47,6 @@ const (
 	burstLoadFollowers      = 100
 	burstLoadInertPRs       = 12_500
 	burstLoadReceipts       = 500_000
-	burstLoadRequests       = 80
-	burstLoadInterval       = 25 * time.Millisecond
 	burstLoadBaseSHA        = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	burstLoadForkSHA        = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	burstLoadNoiseSHA       = "cccccccccccccccccccccccccccccccccccccccc"
@@ -54,30 +56,35 @@ const (
 )
 
 var (
-	burstWakeMode    = flag.String("wake_mode", "app", "GitHub subscription scheduling mode (app, shadow, targeted)")
+	burstAsync       = flag.Bool("async_receipts", true, "Queue GitHub receipts for the publication worker")
+	burstRequests    = flag.Int("requests", 80, "Number of signed CI webhooks in the burst")
+	burstInterval    = flag.Duration("interval", 25*time.Millisecond, "Time between scheduled CI requests")
+	burstWakeMode    = flag.String("wake_mode", "shadow", "GitHub subscription scheduling mode (app, shadow, targeted)")
 	burstConcurrency = flag.Int("webhook_concurrency", 8, "Maximum active webhook handlers during the replay")
 	burstQueueSize   = flag.Int("webhook_queue_size", 16, "Maximum webhook requests waiting for admission")
-	burstQueueWaitMS = flag.Int("webhook_queue_wait_ms", 250, "Admission wait budget in milliseconds")
+	burstTimeoutMS   = flag.Int("webhook_timeout_ms", settings.DefaultSettings().WebhookTimeoutMS, "Webhook request timeout in milliseconds")
+	burstQueueWaitMS = flag.Int("webhook_queue_wait_ms", 500, "Admission wait budget in milliseconds")
 )
 
 type burstLoadTarget struct {
-	db            *sql.DB
-	runner        *transaction.Runner
-	store         *subscriptionstore.Store
-	coordinator   *fanout.Coordinator
-	state         *githubstate.State
-	url           string
-	owner         subscriptionstore.Owner
-	source        githubmodel.Source
-	baseAccess    githubstate.AccessKey
-	forkAccess    githubstate.AccessKey
-	baseFence     githubstate.AccessFence
-	forkFence     githubstate.AccessFence
-	baseRepo      githubmodel.Repository
-	forkRepo      githubmodel.Repository
-	subject       githubstate.SubjectKey
-	subscriptions []uuid.UUID
-	health        healthpb.HealthClient
+	db          *sql.DB
+	runner      *transaction.Runner
+	store       *subscriptionstore.Store
+	coordinator *fanout.Coordinator
+	state       *githubstate.State
+	url         string
+	owner       subscriptionstore.Owner
+	source      githubmodel.Source
+	baseAccess  githubstate.AccessKey
+	forkAccess  githubstate.AccessKey
+	baseFence   githubstate.AccessFence
+	forkFence   githubstate.AccessFence
+	baseRepo    githubmodel.Repository
+	forkRepo    githubmodel.Repository
+	subject     githubstate.SubjectKey
+	mailbox     *mailboxtesting.Fake
+	queue       func() burstQueue
+	health      healthpb.HealthClient
 }
 
 type burstRequestResult struct {
@@ -117,7 +124,8 @@ func (s burstLoadHealthServer) Check(ctx context.Context, _ *healthpb.HealthChec
 
 func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 	t.Helper()
-	db := postgres.Open(t, integrationDatabase.Clone(t))
+	dsn := integrationDatabase.Clone(t)
+	db := postgres.Open(t, dsn)
 	db.SetMaxOpenConns(16)
 	db.SetMaxIdleConns(8)
 	runner := transaction.New(db)
@@ -128,22 +136,24 @@ func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 	serviceSettings := testSettings()
 	serviceSettings.AppID = burstLoadApp
 	serviceSettings.WakeMode = *burstWakeMode
+	serviceSettings.AsyncReceipts = *burstAsync
 	serviceSettings.WebhookConcurrency = *burstConcurrency
 	serviceSettings.WebhookQueueSize = *burstQueueSize
 	serviceSettings.WebhookQueueWaitMS = *burstQueueWaitMS
-	serviceSettings.WebhookTimeoutMS = 10000
+	serviceSettings.WebhookTimeoutMS = *burstTimeoutMS
 	if err := serviceSettings.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	publisher := publication.Adapter{Mode: serviceSettings.WakeMode}
 	coordinator := fanout.New(db, runner, store, mailbox, publisher)
-	t.Logf("wake_mode=%s webhook_concurrency=%d webhook_queue_size=%d webhook_queue_wait_ms=%d",
-		serviceSettings.WakeMode, serviceSettings.WebhookConcurrency, serviceSettings.WebhookQueueSize, serviceSettings.WebhookQueueWaitMS)
+	t.Logf("async_receipts=%t wake_mode=%s webhook_concurrency=%d webhook_queue_size=%d webhook_queue_wait_ms=%d webhook_timeout_ms=%d",
+		serviceSettings.AsyncReceipts, serviceSettings.WakeMode, serviceSettings.WebhookConcurrency, serviceSettings.WebhookQueueSize, serviceSettings.WebhookQueueWaitMS, serviceSettings.WebhookTimeoutMS)
 	handler := New(serviceSettings, settings.DefaultRetention(), coordinator)
 	url := serve(t, handler)
 	health := serveBurstLoadHealth(t, db)
 	target := burstLoadTarget{
-		db: db, runner: runner, store: store, coordinator: coordinator,
+		db: db, runner: runner, store: store, coordinator: coordinator, mailbox: mailbox,
+		queue: startReceiptWorker(t, dsn, coordinator),
 		state: githubstate.New(db, runner, 10*time.Minute, publisher), url: url,
 		owner:      subscriptionstore.Owner{Identity: model.Identity{Name: "burst-load", UID: "burst-load-identity"}},
 		health:     health,
@@ -162,12 +172,79 @@ func newBurstLoadTarget(t *testing.T) burstLoadTarget {
 	return target
 }
 
-func serveBurstLoadHealth(t *testing.T, db *sql.DB) healthpb.HealthClient {
+type burstQueue struct {
+	pending, enqueued, applied, failures int64
+}
+
+// Mirror the running service, including its startup drain and PostgreSQL notifications.
+func startReceiptWorker(t *testing.T, dsn string, c *fanout.Coordinator) func() burstQueue {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	provider, reader := metrics.New(t)
+	registration, err := c.RegisterReceiptMetrics(provider.Meter("replay"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = registration.Unregister() })
+	signals := testwakeups.ListenWakeups(t, dsn, wakeup.GitHubReceiptChannel)
+	done := make(chan error, 1)
+	go func() { done <- c.RunReceipts(t.Context(), signals[wakeup.GitHubReceiptChannel]) }()
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	return func() burstQueue {
+		t.Helper()
+		const prefix = "agentplane_notifications_github_receipt_queue_"
+		sample := metrics.Collect(t, reader)
+		counter := func(name string) int64 {
+			sum, ok := sample[prefix+name+"_total"].Data.(metricdata.Sum[int64])
+			if !ok || len(sum.DataPoints) != 1 {
+				t.Fatalf("expected one queue counter for %s", name)
+			}
+			return sum.DataPoints[0].Value
+		}
+		depth, ok := sample[prefix+"depth"].Data.(metricdata.Gauge[int64])
+		if !ok || len(depth.DataPoints) != 1 {
+			t.Fatal("missing receipt queue depth")
+		}
+		return burstQueue{
+			pending:  depth.DataPoints[0].Value,
+			enqueued: counter("enqueued"), applied: counter("applied"), failures: counter("failures"),
+		}
+	}
+}
+
+// A 202 only confirms storage. Wait after the last response at each boundary so no
+// receipt can still change the scheduling or matching assertions for that phase.
+func (l burstLoadTarget) awaitPublication(t *testing.T, accepted int) {
+	t.Helper()
+	want := int64(0)
+	if *burstAsync {
+		want = int64(accepted)
+	}
+	started := time.Now()
+	first := l.queue()
+	if first.enqueued != want {
+		t.Fatalf("queue after HTTP = %+v, want %d enqueues", first, want)
+	}
+	last := first
+	if first.pending != 0 || first.applied != want {
+		eventually.Eventually(t, "all accepted GitHub receipts to publish", func() bool {
+			last = l.queue()
+			return last.pending == 0 && last.applied == want
+		}, func() string { return fmt.Sprintf("queue = %+v, want %d applications", last, want) })
+	}
+	if last.failures != 0 {
+		t.Fatalf("receipt worker failed during replay: %+v", last)
+	}
+	t.Logf("publication pending_after_http=%d drain_wait=%s enqueued=%d applied=%d failures=%d",
+		first.pending, time.Since(started), last.enqueued, last.applied, last.failures)
+}
+
+func serveBurstLoadHealth(t *testing.T, db *sql.DB) healthpb.HealthClient {
+	t.Helper()
+	listener := listenertest.Loopback(t)
 	server := grpc.NewServer()
 	healthpb.RegisterHealthServer(server, burstLoadHealthServer{db: db})
 	go func() {
@@ -237,14 +314,13 @@ func (l *burstLoadTarget) seed(t *testing.T) {
 		burstLoadReceipts, burstLoadInertPRs, time.Since(seeded))
 
 	for i := range burstLoadFollowers {
-		created, err := l.store.Subscribe(ctx, l.owner, sourceadapter.Subscribe{
+		_, err := l.store.Subscribe(ctx, l.owner, sourceadapter.Subscribe{
 			SessionID: fmt.Sprintf("burst-load-session-%03d", i), IdempotencyKey: "burst-load-follower",
 			Source: sourceadapter.WrapGitHubSource(l.source), LifetimeDays: 7,
 		}, sourceadapter.GitHubAuthorization{Access: l.baseAccess})
 		if err != nil {
 			t.Fatalf("create follower %d: %v", i, err)
 		}
-		l.subscriptions = append(l.subscriptions, created.ID)
 	}
 }
 
@@ -304,8 +380,7 @@ func (l burstLoadTarget) drain(t *testing.T) burstDrainResult {
 		fences := []githubstate.AccessFence{l.baseFence, l.forkFence}
 		matched, err := l.coordinator.Deliveries(ctx, fanout.Match{
 			SubscriptionID: claim.SubscriptionID, AppID: burstLoadApp, Subject: l.subject,
-			Filters: l.source.Filters(), ObserveCheckRuns: l.source.CheckRunObservationsSelected(),
-			ObserveCommitStatuses: l.source.CommitStatusObservationsSelected(), Fences: fences,
+			Filters: l.source.Filters(), Observations: l.source.CommitObservationSelection(), Fences: fences,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -408,15 +483,20 @@ func percentile(durations []time.Duration, percentile int) time.Duration {
 }
 
 func TestGitHubWebhookBurstReplay(t *testing.T) {
+	requests, interval := *burstRequests, *burstInterval
+	if requests <= 0 || interval <= 0 {
+		t.Fatal("requests and interval must be positive")
+	}
 	l := newBurstLoadTarget(t)
 	initial := l.drain(t)
 	if initial.dueAfter != 0 || initial.claims != burstLoadFollowers {
 		t.Fatalf("initial follower drain = %+v, want %d claims and no due work", initial, burstLoadFollowers)
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: time.Duration(*burstTimeoutMS)*time.Millisecond + 20*time.Second}
 	ctx := t.Context()
 	lateResult := postBurstRequest(ctx, client, l.url, "late-check", l.checkRun(900001, l.forkRepo, burstLoadForkInstall, burstLoadForkSHA))
 	requireAcceptedLoadReceipt(t, lateResult, "unassociated fork check")
+	l.awaitPublication(t, 1)
 	wantClaims := burstLoadFollowers
 	if *burstWakeMode == "targeted" {
 		wantClaims = 0
@@ -426,6 +506,7 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 	}
 	associationResult := postBurstRequest(ctx, client, l.url, "late-association", l.lateForkAssociation())
 	requireAcceptedLoadReceipt(t, associationResult, "late fork association")
+	l.awaitPublication(t, 2)
 	associationDrain := l.drain(t)
 	if associationDrain.matched != burstLoadFollowers || associationDrain.dueAfter != 0 {
 		t.Fatalf("late fork association drain = %+v, want one match per follower and no due work", associationDrain)
@@ -436,15 +517,15 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 
 	branch := l.branchMove()
 	started := time.Now()
-	results := make(chan burstRequestResult, burstLoadRequests+1)
+	results := make(chan burstRequestResult, requests+1)
 	healthResults := make(chan burstHealthResult, 1)
-	ticker := time.NewTicker(burstLoadInterval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for i := range burstLoadRequests {
+	for i := range requests {
 		<-ticker.C
 		request := l.checkRun(910000+i, l.baseRepo, burstLoadInstallation, burstLoadBaseSHA)
 		go func() { results <- postBurstRequest(ctx, client, l.url, "check-run", request) }()
-		if i == burstLoadRequests/2 {
+		if i == requests/2 {
 			go func() { results <- postBurstRequest(ctx, client, l.url, "branch-move", branch) }()
 			go func() {
 				healthStarted := time.Now()
@@ -459,8 +540,8 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 			}()
 		}
 	}
-	burstResults := make([]burstRequestResult, 0, burstLoadRequests+1)
-	for range burstLoadRequests + 1 {
+	burstResults := make([]burstRequestResult, 0, requests+1)
+	for range requests + 1 {
 		burstResults = append(burstResults, <-results)
 	}
 	burstElapsed := time.Since(started)
@@ -509,10 +590,23 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 	if unexpected != 0 {
 		t.Fatalf("%d CI burst requests had an unexpected HTTP status", unexpected)
 	}
+	// The two fork fixtures and one branch move each contribute one unique receipt.
+	l.awaitPublication(t, accepted+3)
 	drain := l.drain(t)
 	if drain.matched != accepted*burstLoadFollowers || drain.dueAfter != 0 {
 		t.Fatalf("burst drain = %+v, want %d accepted checks for %d followers and no due work",
 			drain, accepted, burstLoadFollowers)
+	}
+	// Check each mailbox independently. Matching the aggregate alone could hide a missed follower.
+	delivered := make(map[string]int)
+	for _, entry := range l.mailbox.Entries() {
+		delivered[entry.SessionID]++
+	}
+	for i := range burstLoadFollowers {
+		session := fmt.Sprintf("burst-load-session-%03d", i)
+		if got := delivered[session]; got != accepted+1 {
+			t.Fatalf("mailbox %s has %d distinct entries, want the late fork check and %d burst checks", session, got, accepted)
+		}
 	}
 	changedSubjects := postgres.Count(t, l.db, `SELECT count(*) FROM github_subject
 		WHERE repository_id = $1 AND kind = 'pull_request' AND subject_key BETWEEN '10000' AND $2::text AND generation > 0`,
@@ -532,7 +626,7 @@ func TestGitHubWebhookBurstReplay(t *testing.T) {
 	pool := l.db.Stats()
 	t.Logf("post_burst_drain seeded receipts=%d inert_pr_subjects=%d followers=%d", burstLoadReceipts, burstLoadInertPRs, burstLoadFollowers)
 	t.Logf("post_burst_drain burst requests=%d interval=%s elapsed=%s scheduled_rate=%.1f/s accepted=%d busy=%d unavailable=%d accepted_p50=%s accepted_p95=%s accepted_p99=%s",
-		burstLoadRequests, burstLoadInterval, burstElapsed, float64(burstLoadRequests)/burstElapsed.Seconds(),
+		requests, interval, burstElapsed, 1/interval.Seconds(),
 		accepted, busy, unavailable, percentile(acceptedLatencies, 50), percentile(acceptedLatencies, 95), percentile(acceptedLatencies, 99))
 	t.Logf("post_burst_drain health_during_burst status=%s latency=%s db_pool open=%d in_use=%d idle=%d wait_count=%d wait_duration=%s heap_alloc=%d heap_sys=%d",
 		healthResult.status, healthResult.latency, pool.OpenConnections, pool.InUse, pool.Idle, pool.WaitCount, pool.WaitDuration,
