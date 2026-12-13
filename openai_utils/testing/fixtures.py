@@ -2,44 +2,11 @@
 
 from __future__ import annotations
 
-import enum
-import json
 import os
 
-import httpx2
-import openai
 import pytest
 
 from openai_utils.client_factory import build_client
-from openai_utils.model import Model, ResponsesModel
-
-
-class ClientMode(enum.Enum):
-    MOCK = "mock"
-    LIVE = "live"
-
-
-mock_and_live = pytest.mark.parametrize(
-    "mode",
-    [
-        pytest.param(ClientMode.MOCK, id="mock"),
-        pytest.param(ClientMode.LIVE, id="live", marks=pytest.mark.live_openai_api),
-    ],
-)
-
-
-def error_transport(code: str, message: str) -> httpx2.MockTransport:
-    """Transport returning a 400 with an OpenAI-shaped error body."""
-    body = json.dumps({"error": {"message": message, "type": "invalid_request_error", "code": code}})
-    return httpx2.MockTransport(
-        lambda _request: httpx2.Response(400, content=body, headers={"content-type": "application/json"})
-    )
-
-
-def mock_openai_client(transport: httpx2.MockTransport) -> Model:
-    """Build ResponsesModel backed by a mock transport (no retries)."""
-    inner = openai.AsyncOpenAI(api_key="test-key", http_client=httpx2.AsyncClient(transport=transport))
-    return ResponsesModel(client=inner, model="test")
 
 
 @pytest.fixture
@@ -49,13 +16,10 @@ def live_openai_model() -> str:
 
 
 @pytest.fixture(
-    params=[
-        pytest.param(ClientMode.MOCK, id="mock"),
-        pytest.param(ClientMode.LIVE, id="live", marks=pytest.mark.live_openai_api),
-    ]
+    params=[pytest.param(False, id="mock"), pytest.param(True, id="live", marks=pytest.mark.live_openai_api)]
 )
 def mock_or_live(request, live_openai_model):
-    """Parametrized fixture that replaces @mock_and_live + if/else branching.
+    """Select a scripted model or the live client for the same test.
 
     In MOCK mode, delegates to mock_cls.mock() so the generator runs.
     In LIVE mode, returns a live OpenAI client; the generator is never executed.
@@ -70,10 +34,9 @@ def mock_or_live(request, live_openai_model):
 
             agent = Agent(client=client, ...)
     """
-    mode = request.param
 
     def factory(mock_cls, *args, **kwargs):
-        if mode is ClientMode.LIVE:
+        if request.param:
             live_client = build_client(live_openai_model)
             return lambda fn: live_client
         return mock_cls.mock(*args, **kwargs)
