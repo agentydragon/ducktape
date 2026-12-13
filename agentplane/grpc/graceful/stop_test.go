@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -58,10 +59,7 @@ func (l *closeSignalingListener) Close() error {
 // the server has stopped.
 func stopping(t *testing.T, ctx context.Context) (*blockingHealth, <-chan call, <-chan struct{}, <-chan error) {
 	t.Helper()
-	tcp, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tcp := listenertest.Loopback(t)
 	listener := &closeSignalingListener{Listener: tcp, closed: make(chan struct{})}
 	health := &blockingHealth{entered: make(chan struct{}), release: make(chan struct{})}
 	server := grpc.NewServer()

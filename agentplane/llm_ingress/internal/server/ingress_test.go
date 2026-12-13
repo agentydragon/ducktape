@@ -41,6 +41,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -852,10 +853,7 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(settingsYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	port := listener.Addr().(*net.TCPAddr).Port
 	address := listener.Addr().String()
 	_ = listener.Close()

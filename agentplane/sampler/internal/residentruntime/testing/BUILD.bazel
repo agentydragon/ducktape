@@ -17,6 +17,7 @@ go_library(
     deps = [
         "//agentplane/env/jsonrpc",
         "//agentplane/sampler/internal/codemode",
+        "//agentplane/testing/listenertest",
         "@io_bazel_rules_go//go/runfiles",
     ],
 )

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
@@ -176,7 +176,7 @@ type fixture struct {
 	server     *grpc.Server
 	connection *grpc.ClientConn
 	tokenFile  string
-	listener   net.Listener
+	target     string
 	source     *Source
 }
 
@@ -192,18 +192,14 @@ func newFixture(t *testing.T) fixture {
 	}
 	server := grpc.NewServer()
 	actionpb.RegisterActionServiceServer(server, service)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+
+	target := grpcserver.Serve(t, server)
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(tokenFile, []byte("test-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f := fixture{
-		db: db, service: service, server: server, listener: listener, tokenFile: tokenFile,
+		db: db, service: service, server: server, target: target, tokenFile: tokenFile,
 		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
 	}
 	f.mailbox = &fakeMailbox{}
@@ -213,7 +209,7 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) client(t *testing.T, timeoutSeconds float64) actionpb.ActionServiceClient {
 	t.Helper()
-	connection, err := bearer.Dial(f.listener.Addr().String(), f.tokenFile, time.Duration(timeoutSeconds*float64(time.Second)), nil)
+	connection, err := bearer.Dial(f.target, f.tokenFile, time.Duration(timeoutSeconds*float64(time.Second)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

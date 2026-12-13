@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -165,10 +165,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	server := grpc.NewServer()
 	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	httpListener := listenertest.Loopback(t)
 	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, pb.RegisterConnectionServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)

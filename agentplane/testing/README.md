@@ -73,7 +73,8 @@ here or in the owning service's `testing/`.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
-- [`listenertest`](listenertest/): `InheritedTCP` hands a service an independently owned `fd:` address.
+- [`listenertest`](listenertest/): `Loopback` opens a local TCP listener and closes it at cleanup.
+  `InheritedTCP` hands a service an independently owned `fd:` address.
   Use `RefusingAddress` when a dial must fail. It holds a bound port without listening until cleanup, so
   another process cannot claim the port between setup and the dial.
 - [`grpcserver`](grpcserver/): `ServeRegistered` and `ConnectInMemory` for test peers. Use `StartService` for a

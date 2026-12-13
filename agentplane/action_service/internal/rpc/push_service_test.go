@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -74,10 +74,7 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(s.gate.UnaryInterceptor), grpc.ChainStreamInterceptor(s.gate.StreamInterceptor))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, NewPushService(push.NewSubscriptions(s.db), identity, updates, s.gate))
 	grpcAddr := grpcserver.Serve(t, grpcServer)
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	httpListener := listenertest.Loopback(t)
 	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, web_push_servicepb.RegisterWebPushServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)

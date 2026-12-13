@@ -84,6 +84,7 @@ go_test(
         "//agentplane/testing/configtest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/kubeapiserver",
+        "//agentplane/testing/listenertest",
         "//agentplane/watchhealth",
         "@com_github_jackc_pgx_v5//pgconn",
         "@com_github_jackc_pgx_v5//pgproto3",

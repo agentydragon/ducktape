@@ -21,6 +21,7 @@ go_test(
     deps = [
         ":graceful",
         "//agentplane/testing/grpcserver",
+        "//agentplane/testing/listenertest",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
         "@org_golang_google_grpc//health/grpc_health_v1",
