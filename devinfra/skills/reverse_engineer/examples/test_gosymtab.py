@@ -16,7 +16,7 @@ def test_gosymtab(runfiles: Runfiles, tmp_path: Path) -> None:
     # The rules_go runner locates the SDK from the workspace containing third_party/go.mod.
     workspace = Path(str(files / os.environ["GO_MOD"])).parent.parent
     goroot = subprocess.check_output([files / os.environ["GO"], "env", "GOROOT"], cwd=workspace, text=True).strip()
-    go = Path(goroot) / "bin/go"
+    go = str(Path(goroot) / "bin/go")
     env = dict(os.environ, GOROOT=goroot, GOCACHE=str(tmp_path / "gocache"))
     objdump = [go, "tool", "objdump", "-s", r"^main\.main$"]
     baseline = subprocess.run([*objdump, binary], env=env, capture_output=True, text=True, check=False)
