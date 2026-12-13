@@ -30,7 +30,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -105,7 +104,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("service_database", err)
 	}
 	defer db.Close()
-	poolMetrics, err := samplermetrics.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), "sampler", db.Stats)
 	if err != nil {
 		return atStartupStage("database_pool_metrics", err)
 	}
