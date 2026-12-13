@@ -2077,6 +2077,13 @@ test_runner(
 )
 
 js_test(
+    name = "ordered_delivery_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "ordered_delivery_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "display_move_test",
     data = [
         ":display_move_runner",
