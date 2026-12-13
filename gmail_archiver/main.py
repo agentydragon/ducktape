@@ -387,9 +387,7 @@ def classify_event(
 
     # Create Email object from raw bytes (using dummy metadata for local .eml)
     message_id = eml_file.stem
-    email = Email(
-        id=message_id, thread_id=None, label_ids=[], internal_date=datetime.now(UTC), snippet=None, raw_bytes=raw_bytes
-    )
+    email = Email(id=message_id, label_ids=[], internal_date=datetime.now(UTC), raw_bytes=raw_bytes)
 
     console.print("\n[bold]Email Details:[/bold]")
     console.print(f"  Message ID: {message_id}")
