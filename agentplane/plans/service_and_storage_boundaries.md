@@ -543,7 +543,8 @@ choice: the Dispatcher answers the append from the mailbox.
 ### Which records can stay as stubs, and which data needs a real delete?
 
 **Operator preference, December 13.** Prioritize reclaiming the gigabytes used by History
-and the central sampler. A Session can remain identifiable after its content is gone.
+and the central sampler. A full purge that removes the Session record itself is acceptable,
+as is retaining a small stub after removing its content. Neither option is required.
 For small records such as Sandboxes and Identities, soft deletion is an acceptable default
 where it simplifies the design. A separate purge for housekeeping is lower priority.
 
@@ -564,14 +565,15 @@ Today on `devel` nothing deletes a Session's bulky data:
 
 A candidate split, for review:
 
-- **Small records stay deactivated.** Identity, Environment and Session rows remain as the stubs
+- **Small records stay deactivated.** Identity and Environment rows remain as the stubs
   that attribution links resolve to: UID, name, owner, and creation and deactivation times.
   Wherever names must be unique, enforce uniqueness only among live records in the same scope,
   as [Identity already does](../policy_controller/internal/identitystore/migrations/00019_baseline.sql).
   Reusing a name creates a new UID. Historical links still resolve to the old UID.
 - **Purge Session content to reclaim space.** Trace context items, tool outputs and provider
   requests and responses kept for debugging through both stores, including journals, packed
-  blocks and derived views. A link could show a single “content purged” placeholder. Verify
+  blocks and derived views. Compare deleting the Session entirely, so old links return
+  “not found”, with keeping a stub that shows “content purged”. In either case, verify
   that the underlying payloads are gone and measure space reclaimed in each store. Hiding
   the transcript while keeping a full copy for replay would defeat the goal.
 - **Decide the trigger separately.** Compare explicit purge with expiry after a Session stops.
@@ -592,7 +594,7 @@ A candidate split, for review:
   [Delete one Session by ID](#delete-one-session-by-id)
 - Whether deactivated Identities become readable, and to whom.
   [Deactivated records](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
-- How long bulky per-Session data is kept, what deletes it, and what its stub shows afterwards.
+- How long to keep Session data, what triggers a purge and whether to retain a stub.
   [Stubs and bulky data](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
 - Where a check that spans services runs: claims, a finalizer marker, or a foreign key in a shared
   database. [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
