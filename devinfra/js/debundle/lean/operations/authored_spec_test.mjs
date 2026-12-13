@@ -282,3 +282,36 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("authored startup reconciles ambient promises with represented Window values", () => {
+  const deployment = path.join(tmp, "promises.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, startup, promise, checkValue) => {
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    writeFileSync(entry, declarations + checkValue);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment, "--host-promise", promise] });
+  };
+  const string = { windowStrings: { mode: "demo" } };
+  const promised = "window-property-undefined:mode";
+  const probe = "if (window.mode !== undefined) throw 1;";
+  for (const [name, code] of [
+    ["read", probe],
+    ["unused", ""],
+  ]) {
+    const { status, verdict, out } = check(name, string, promised, code);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.match(verdict.reason, /window\.mode/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  for (const { status, verdict } of [
+    check("matching", { windowUndefined: ["mode"] }, promised, probe),
+    check("distinct", string, "window-property-undefined:other", 'if (window.mode !== "demo") throw 1;'),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+  }
+});

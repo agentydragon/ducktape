@@ -746,7 +746,10 @@ def main (args : List String) : IO UInt32 := do
   let referenceDeployment ← try
     flagged.deployment.mapM fun file => do
       let json ← readJson file
-      IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
+      let deployment ← IO.ofExcept ((WindowDeployment.parse json).mapError fun error => s!"{file}: {error}")
+      let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
+      IO.ofExcept (deployment.checkPromises facts)
+      pure deployment
     catch e =>
       IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
       return 1
