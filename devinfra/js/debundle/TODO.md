@@ -7,6 +7,9 @@ Rust analysis pipeline work items: <rust_pipeline/TODO.md>.
 This file is the dispatch queue, not a design record or changelog. Detailed
 plans and evidence live here:
 
+- [Lean Operations](lean/operations/PLAN.md) tracks the behavior proof, the
+  checks on emitted files and the [test inputs](lean/operations/PLAN.md#test-inputs)
+  from individual moves through Excalidraw. Use that plan for checker work.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
 - <plans/selector_language.md> — the remaining selector-language work.
