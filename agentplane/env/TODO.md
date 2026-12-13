@@ -10,6 +10,19 @@ operations, error data, reconnect and HTTP edge cases; current tests cover selec
 protocol parity. Discovery V2 and environment configuration reads are not implemented. Separate
 the backend's memory budget from its commands so a tool OOM does not kill the execution owner.
 
+## Reassess which environment variables the native executor should filter
+
+For each of the six names the [native executor](runtime/execution/README.md) strips even after
+explicit overrides, trace who sets it, whether it can reach the executor, and what access a child
+would gain. Identify which restrictions Agentplane needs for isolation, which Codex clients rely on
+for compatibility, and which can go.
+
+Review the default case-insensitive `*KEY*`, `*SECRET*` and `*TOKEN*` filters separately. They apply
+only to inherited variables and callers can disable them. Check for harmless names they hide (such
+as `KEYBOARD_LAYOUT`) and credentials they miss (such as `DATABASE_PASSWORD`). Before changing either
+rule, test the intended child environment through both gRPC and the Codex WebSocket shim with
+inheritance, policy overrides and explicit values.
+
 ## Resolve legacy Codex inputs without a client message ID
 
 Some retained Codex inputs predate `clientUserMessageId`. A matching historical text item does
