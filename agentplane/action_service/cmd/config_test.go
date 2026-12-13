@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -47,13 +48,7 @@ const requiredFile = requiredRPC + requiredPolicyService + `policy_namespace: te
 caller_service_account_namespaces: [test-agentplane]
 `
 
-func loadTestConfig(t *testing.T, file string, environ ...string) (config, error) {
-	t.Helper()
-	return configtest.Load(t, settingPrefix, loadConfig, append([]string{
-		settingPrefix + "CONFIG_FILE=" + configtest.WriteSettings(t, file),
-		databaseURLEnv,
-	}, environ...))
-}
+var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
 func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
@@ -62,6 +57,24 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 	if c.DatabaseURL == "" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.operatorsEnabled() {
 		t.Errorf("settings: %+v", c)
+	}
+}
+
+func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
+	const settings = requiredFile + `execution_profiles:
+  broker:
+    mode: action_service
+    description: Use service authority.
+`
+	c, err := loadTestConfig(t, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile, found := c.ActionGroups.Profile("broker"); !found || profile.ID != "broker" {
+		t.Fatalf("profile = %+v, found = %v", profile, found)
+	}
+	if _, err := loadTestConfig(t, settings+"    id: override\n"); err == nil {
+		t.Fatal("accepted an embedded execution profile ID")
 	}
 }
 
@@ -280,7 +293,6 @@ mcp_servers:
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown key":                    requiredFile + "test_unknown_setting: never-print-this\n",
 		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
 		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
@@ -313,14 +325,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
     server_id: test_server
     server_url: https://never-print-this.example/mcp
     redirect_uri: https://test-app.example/mcp-linkage/callback
-`,
-		"unknown MCP server field": requiredFile + `mcp_servers:
-  test_server:
-    server_id: test_server
-    server_url: https://test-mcp.example/mcp
-    client_id: test-client
-    redirect_uri: https://test-app.example/mcp-linkage/callback
-    client_secret: never-print-this
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -420,7 +424,7 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
   environments:
     title: Environments
     description: same-principal environments
-    executor: {kind: session_delegation, description: forwards the caller}
+    executor: {kind: environments, description: forwards the caller}
 `
 	const dispatcher = `session_delegation_dispatcher:
   target: test-dispatcher:8080
@@ -432,25 +436,84 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
   token_file: /test/delegated-history-token
   request_timeout_s: 40
 `
-	c, err := loadTestConfig(t, requiredFile+group+dispatcher+history)
+	const historyGroup = `action_groups:
+  history:
+    title: History
+    description: Retained history
+    executor: {kind: history, description: forwards the caller}
+`
+	if _, err := loadTestConfig(t, requiredFile+historyGroup+history); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadTestConfig(t, requiredFile+group+dispatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.SessionDelegationDispatcher == nil || c.SessionDelegationDispatcher.Target != "test-dispatcher:8080" ||
-		c.SessionDelegationHistory == nil || c.SessionDelegationHistory.Target != "test-history:8080" {
+		c.SessionDelegationHistory != nil {
 		t.Fatalf("delegation peers: dispatcher=%+v history=%+v", c.SessionDelegationDispatcher, c.SessionDelegationHistory)
 	}
 	for name, file := range map[string]string{
 		"delegation group missing the shared dispatcher peer": group + history,
-		"delegation group missing History":                    group + dispatcher,
+		"history missing its peer":                            historyGroup + dispatcher,
+		"unused History":                                      group + dispatcher + history,
 		"delegation peers without a delegation group":         dispatcher + history,
-		"delegate peer without a token file":                  group + strings.Replace(dispatcher, "  token_file: /test/delegated-dispatcher-token\n", "", 1) + history,
+		"delegate peer without a token file":                  group + strings.Replace(dispatcher, "  token_file: /test/delegated-dispatcher-token\n", "", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
 				t.Fatal("accepted")
 			}
 		})
+	}
+}
+
+func TestOrchestrationCallerProfilesRequireOnlyDelegatedPeers(t *testing.T) {
+	const profiles = `execution_profiles:
+  caller:
+    mode: caller_identity
+    description: Use the submitting Identity.
+  broker:
+    mode: action_service
+    description: Use Action Service authority.
+action_groups:
+  orchestration_v1:
+    title: Orchestration
+    description: Launch and drive a Session Sandbox.
+    executor: {kind: orchestration_v1, description: brokered orchestration, namespace: test-agentplane}
+    actions:
+      launch_sandbox: {description: Create a Sandbox, allowed_profiles: [broker]}
+      get_session: {description: Read one Session, allowed_profiles: [caller, broker]}
+      list_sessions: {description: List retained Sessions, allowed_profiles: [caller, broker]}
+`
+	const orchestrationPeers = `session_dispatcher:
+  target: test-dispatcher:8080
+  token_file: /test/dispatcher-token
+  request_timeout_s: 15
+history_service:
+  target: test-history:8080
+  token_file: /test/history-token
+  request_timeout_s: 15
+`
+	const callerPeers = `session_delegation_dispatcher:
+  target: test-dispatcher:8080
+  token_file: /test/delegated-dispatcher-token
+  request_timeout_s: 40
+session_delegation_history:
+  target: test-history:8080
+  token_file: /test/delegated-history-token
+  request_timeout_s: 40
+`
+	c, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers+callerPeers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := c.ActionGroups.Profile("caller"); !found {
+		t.Fatal("caller profile is not in the Action catalog")
+	}
+	if _, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers); err == nil ||
+		!strings.Contains(err.Error(), "session_delegation_dispatcher is required") {
+		t.Fatalf("load without caller peers = %v, want delegated peer requirement", err)
 	}
 }
 
@@ -492,6 +555,91 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 				t.Fatal("accepted invalid environment_service configuration")
 			}
 		})
+	}
+}
+
+func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
+	const profile = `execution_profiles:
+  selected:
+    mode: action_service
+    description: Use service authority.
+action_groups:
+  %s:
+    title: Existing operations
+    description: Operate on an existing resource.
+    executor: {kind: %s, description: Existing resources}
+    actions:
+      %s: {allowed_profiles: [selected]}
+`
+	const delegatedPeer = `%s:
+  target: test-peer:8080
+  token_file: /test/delegated-token
+  request_timeout_s: 10
+`
+	settingsFor := func(group, action string) string {
+		kind := group
+		if group == "sessions" {
+			kind = "session_dispatcher"
+		}
+		settings := requiredFile + fmt.Sprintf(profile, group, kind, action)
+		switch group {
+		case "sessions":
+			settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
+		case "history":
+			settings += fmt.Sprintf(delegatedPeer, "session_delegation_history")
+		}
+		return settings
+	}
+	peer := func(key, server string) string {
+		return fmt.Sprintf(`%s:
+  target: test-peer:8080
+  request_timeout_s: 10
+  tls:
+    ca_file: /trust/ca.pem
+    server_uri: %s
+    cert_file: /svid/actions.crt
+    key_file: /svid/actions.key
+    client_uri: spiffe://agentplane/actions
+`, key, server)
+	}
+	environment := peer("environment_service", peertls.SandboxControllerURI)
+	dispatcher := peer("session_service_dispatcher", peertls.SessionDispatcherURI)
+	history := peer("session_service_history", peertls.HistoryIngressURI)
+	for _, test := range []struct {
+		group, action  string
+		peers, missing string
+	}{
+		{"environments", "list", environment, "environment_service"},
+		{"sessions", "create", environment + dispatcher, "environment_service"},
+		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
+		{"history", "read_turns", history, "session_service_history"},
+		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
+		{"history", "wait_for_turn", history, "session_service_history"},
+		{"history", "get_session_summary", history, "session_service_history"},
+		{"history", "read_session_events", history, "session_service_history"},
+	} {
+		t.Run(test.group+"/"+test.action, func(t *testing.T) {
+			settings := settingsFor(test.group, test.action)
+			// The dedicated Environment peer also carries delegated calls.
+			withPeers := settings + test.peers
+			if test.group == "environments" {
+				settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
+			}
+			if _, err := loadTestConfig(t, withPeers); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadTestConfig(t, settings); err == nil || !strings.HasPrefix(err.Error(), test.missing+" is required") {
+				t.Fatalf("load without direct peers = %v, want required %s", err, test.missing)
+			}
+		})
+	}
+	readTurns := settingsFor("history", "read_turns")
+	if _, err := loadTestConfig(t, readTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
+		t.Fatalf("load with unused Dispatcher peer = %v", err)
+	}
+	wrongHistory := peer("session_service_history", peertls.AppURI)
+	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.HasPrefix(err.Error(), "session_service_history.tls.server_uri") {
+		t.Fatalf("load with untrusted History peer = %v", err)
 	}
 }
 
@@ -546,7 +694,7 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
   environments:
     title: Environments
     description: same-principal environments
-    executor: {kind: session_delegation, description: forwards the caller}
+    executor: {kind: environments, description: forwards the caller}
 `
 	const peer = `
   target: peer:8443
@@ -558,7 +706,7 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
     key_file: /svid/tls.key
     client_uri: spiffe://agentplane/actions
 `
-	source := requiredFile + group + "session_delegation_dispatcher:" + peer + "session_delegation_history:" + peer
+	source := requiredFile + group + "session_delegation_dispatcher:" + peer
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)
 	}
@@ -575,39 +723,22 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
 	}
 	// Orchestration peers share the same validation and service role.
 	source = strings.ReplaceAll(source, "session_delegation_dispatcher:", "session_dispatcher:")
-	source = strings.ReplaceAll(source, "session_delegation_history:", "history_service:")
-	source = strings.Replace(source, "kind: session_delegation, description: forwards the caller", "kind: orchestration_v1, description: test executor, namespace: test-agentplane", 1)
+	source += "history_service:" + peer
+	source = strings.Replace(source, "kind: environments, description: forwards the caller", "kind: orchestration_v1, description: test executor, namespace: test-agentplane", 1)
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsActions(t *testing.T) {
-	block := func(target, clientURI, serverURI string) string {
-		return "policy_service:\n  target: \"" + target + "\"\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + serverURI +
-			"\n    cert_file: /test/actions.crt\n    key_file: /test/actions.key\n    client_uri: " + clientURI + "\n"
-	}
-	actions, policy := peertls.ActionsURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("test-policy-controller:8443", actions, policy), true},
-		{"no target", block("", actions, policy), false},
-		{"another caller identity", block("test-policy-controller:8443", peertls.MCPEdgeURI, policy), false},
-		{"another server", block("test-policy-controller:8443", actions, peertls.ActionsURI), false},
-		{"absent", "", false},
-		{"no client SVID", "policy_service:\n  target: test-policy-controller:8443\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadTestConfig(t, strings.Replace(requiredFile, requiredPolicyService, tc.settings, 1))
-			if tc.valid && (err != nil || c.PolicyService.Target != "test-policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
+	configtest.CheckPolicyService(t, peertls.ActionsURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
+		c, err := loadTestConfig(t, strings.Replace(requiredFile, requiredPolicyService, block, 1))
+		return c.PolicyService.Target, err
+	})
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

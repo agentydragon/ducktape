@@ -1,6 +1,6 @@
 # Defaults for bb remote, shared by bbr and GitHub Actions.
 # CI passes explicit resource and candidate-image overrides when needed.
-remote --container_image=docker://ghcr.io/agentydragon/buildbuddy-remote-runner@sha256:e4c9af0ba1e6c7e3f8fdfc56210aacc4e554a946a8c2f9a7307b7de7ac781904
+remote --container_image=docker://ghcr.io/agentydragon/buildbuddy-remote-runner@sha256:a27eade01f5396581129d6e2333cad5fdb2537214cc28cc4aa587da934ff726a
 remote --runner_exec_properties=EstimatedFreeDiskBytes=100000000000
 remote --runner_exec_properties=EstimatedComputeUnits=8
 remote --runner_exec_properties=workload-isolation-type=firecracker

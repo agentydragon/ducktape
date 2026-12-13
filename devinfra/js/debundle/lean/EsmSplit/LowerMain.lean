@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.Cli
 import EsmSplit.ESTree.Decode
 import EsmSplit.Effects
@@ -7,7 +9,7 @@ open Lean Lower Effects
 
 /-- Print one footprint per source ordinal for an annotated Program, or per executable unit
 for a translation-checker bundle. The premises used by the analysis go to stderr. -/
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   let (premPath?, args) := EsmSplit.takeFlag "--premises" args
   let [path] := args |
     IO.eprintln "usage: lower <bundle.json> [--premises <file>]";

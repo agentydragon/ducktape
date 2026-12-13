@@ -1,4 +1,4 @@
-# Examples Table
+# Examples View
 
 Training/validation examples define what a critic reviews.
 

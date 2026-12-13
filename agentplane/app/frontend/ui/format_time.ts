@@ -6,7 +6,11 @@ export function clockTime(value: string): string {
 }
 
 /** Compact elapsed time for the fixed-width activity column. */
-export function timeAgo(value: string | number | Date, now: number = Date.now()): string {
+export function timeAgo(
+  value: string | number | Date,
+  now: number = Date.now(),
+  { showDirection = true }: { showDirection?: boolean } = {}
+): string {
   const seconds = Math.trunc((now - new Date(value).getTime()) / 1000);
   for (const [period, unit] of [
     [86400, "d"],
@@ -16,6 +20,7 @@ export function timeAgo(value: string | number | Date, now: number = Date.now())
   ] as const) {
     if (Math.abs(seconds) >= period) {
       const label = `${Math.floor(Math.abs(seconds) / period)} ${unit}`;
+      if (!showDirection) return label;
       return seconds < 0 ? `in ${label}` : `${label} ago`;
     }
   }

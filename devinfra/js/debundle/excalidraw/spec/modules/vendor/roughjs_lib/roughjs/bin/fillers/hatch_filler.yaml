@@ -1,0 +1,12 @@
+# Upstream: roughjs@4.6.4/bin/fillers/hatch-filler.js.
+source_matches:
+  - match: |
+      var HatchFiller = class extends HachureFiller {
+        fillPolygons(polygonList, o) {
+          let set = this._fillPolygons(polygonList, o),
+            o2 = Object.assign({}, o, { hachureAngle: o.hachureAngle + 90 }),
+            set2 = this._fillPolygons(polygonList, o2);
+          return ((set.ops = set.ops.concat(set2.ops)), set);
+        }
+      };
+    bindings: [HatchFiller]

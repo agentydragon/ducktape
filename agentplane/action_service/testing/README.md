@@ -1,5 +1,8 @@
 # Action Service test fixtures
 
+[`executortest`](executortest/) checks execution outcomes and decodes typed Action results.
+[`serviceexec`](serviceexec/) provides recording peers for Environment, Dispatcher and History executor tests.
+
 ## MCP fixture selection
 
 | Boundary under test                                       | Fixture                                                                                                                                                                                                                                                                 |

@@ -60,16 +60,10 @@ _FACADE_OIDC = SecretRef(namespace=_NAMESPACE, name="tana-mcp-facade-oidc")
 _TANA = Port(name="mcp", number=8262)
 # Tana's MCP through the nginx sidecar, which rewrites Host/Origin so Tana accepts cluster
 # clients: the facade's upstream, and agentplane-staging's Action Service calls it too.
-MCP_PROXY = ServiceRef(
-    name=_NAME,
-    port=Port(name="mcp-proxy", number=8263),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-)
+MCP_PROXY = ServiceRef.for_app(namespace=_NAMESPACE, name=_NAME, port=Port(name="mcp-proxy", number=8263))
 _NOVNC = ServiceRef(name=MCP_PROXY.name, port=Port(name="novnc", number=6080), pods=MCP_PROXY.pods)
 _FACADE_HTTP = ServiceRef(
-    name="facade",
-    port=Port(name="http", number=8765),
-    pods=Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _FACADE),)),
+    name="facade", port=Port(name="http", number=8765), pods=Pods.for_app(namespace=_NAMESPACE, name=_FACADE)
 )
 _FACADE_METRICS = ServiceRef(name=_FACADE_HTTP.name, port=Port(name="metrics", number=9090), pods=_FACADE_HTTP.pods)
 _TANA_HEALTH = f"http://127.0.0.1:{_TANA.number}/health"

@@ -104,7 +104,7 @@ func ReadAcknowledgement(ctx context.Context, reader controller.Reader, id strin
 
 func SessionResource(id string, record *Record) *SessionRecord {
 	return typed.NewResource[sessionSpec, sessionRecordExtension](resource.NewMetadata(lifecycle.Namespace, SessionRecordType, id, resource.VersionUndefined),
-		resourcepb.NewResourceSpec(proto.Clone(record).(*Record)))
+		resourcepb.NewResourceSpec(proto.CloneOf(record)))
 }
 
 func validateSessionResource(value resource.Resource) error {
@@ -182,7 +182,7 @@ func (s *Store) Read(id string) (*Record, error) {
 	if err := validateRecord(record); err != nil {
 		return nil, err
 	}
-	return proto.Clone(record).(*Record), nil
+	return proto.CloneOf(record), nil
 }
 
 func (s *Store) Write(id string, record *Record) error {
@@ -192,7 +192,7 @@ func (s *Store) Write(id string, record *Record) error {
 	if err := validateRecord(record); err != nil {
 		return err
 	}
-	record = proto.Clone(record).(*Record)
+	record = proto.CloneOf(record)
 	directory, err := s.Directory(id)
 	if err != nil {
 		return err
@@ -203,7 +203,7 @@ func (s *Store) Write(id string, record *Record) error {
 		return err
 	}
 	return safe.StateModify(context.Background(), s.state, SessionResource(id, record), func(value *SessionRecord) error {
-		value.TypedSpec().Value = proto.Clone(record).(*Record)
+		value.TypedSpec().Value = proto.CloneOf(record)
 		return nil
 	}, state.WithUpdateOwner(lifecycle.EnvironmentOwner))
 }
@@ -219,7 +219,7 @@ func (s *Store) update(id string, change func(*Record)) error {
 		if err := validateRecord(value.TypedSpec().Value); err != nil {
 			return err
 		}
-		record := proto.Clone(value.TypedSpec().Value).(*Record)
+		record := proto.CloneOf(value.TypedSpec().Value)
 		change(record)
 		if err := validateRecord(record); err != nil {
 			return err

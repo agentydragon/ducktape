@@ -1,4 +1,8 @@
+module
+
 import Selector.Alpha
+
+public section
 
 open Selector.Alpha
 
@@ -26,3 +30,5 @@ def main : IO Unit := do
   let second := push (pop first) .function_
   let some second := reference second "external" "b" .alpha | throw (IO.userError "second free reference")
   check ((freeBindings second).isEmpty) "inconsistent free binding was reported"
+
+end

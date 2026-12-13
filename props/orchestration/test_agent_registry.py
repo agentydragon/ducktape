@@ -53,10 +53,10 @@ class _FakeExecutor:
         pass
 
 
-def _registry(db: Database) -> AgentRegistry:
-    # Real DB; only the container runtime is faked. _collect_run touches just self._db.
+def _registry(db: Database, *, model_parallelism_limits: dict[str, int] | None = None) -> AgentRegistry:
     return AgentRegistry(
         executor=cast(ContainerExecutor, _FakeExecutor()),
+        model_parallelism_limits=model_parallelism_limits,
         db=db,
         db_config=DatabaseConfig(host="h", port=5432, database="d", user="u", password="p"),
         backend_url="http://backend",
@@ -246,20 +246,28 @@ async def test_background_critic_start_cancellation_finalizes_run(
         await asyncio.Event().wait()  # block forever — only a cancel unblocks us
         raise AssertionError("unreachable")
 
-    registry = _registry(synced_db)
+    registry = _registry(synced_db, model_parallelism_limits={"test-model": 1})
     monkeypatch.setattr(registry, "_start_agent", start_agent_and_block)
     with synced_db.session() as session:
         ensure_fake_agent_definitions(session)
         session.commit()
 
-    agent_run_id = await registry.start_critic(
-        image=ResolvedImage(digest=FAKE_CRITIC_DIGEST, oci_ref=f"registry/critic@{FAKE_CRITIC_DIGEST}"),
-        example=all_files_scope,
-        model="test-model",
-        timeout_seconds=120,
-        parent_run_id=None,
-        budget_usd=1.0,
-    )
+    # Background calls must expose a pollable row even when another run holds the only slot.
+    async with registry._model_slot("test-model"), asyncio.timeout(5):
+        agent_run_id = await registry.run_critic(
+            image=ResolvedImage(digest=FAKE_CRITIC_DIGEST, oci_ref=f"registry/critic@{FAKE_CRITIC_DIGEST}"),
+            example=all_files_scope,
+            model="test-model",
+            wait_for_exit=False,
+            timeout_seconds=120,
+            parent_run_id=None,
+            budget_usd=1.0,
+        )
+
+        with synced_db.session() as session:
+            queued = session.get(AgentRun, agent_run_id)
+            assert queued is not None
+            assert queued.status == AgentRunStatus.IN_PROGRESS
 
     await asyncio.wait_for(started.wait(), timeout=5)
     task = registry._running_agents[agent_run_id]

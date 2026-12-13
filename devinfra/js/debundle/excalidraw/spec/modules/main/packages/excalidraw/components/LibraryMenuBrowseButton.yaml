@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LibraryMenuBrowseButton = AST_CONTAINS_STRING("library-menu-browse-button"),
+        LibraryMenuBrowseButton_default = LibraryMenuBrowseButton,
+        DECLARATORS_AFTER = null;
+    bindings: [LibraryMenuBrowseButton, LibraryMenuBrowseButton_default]

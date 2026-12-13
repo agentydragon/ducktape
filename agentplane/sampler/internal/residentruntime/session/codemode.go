@@ -12,8 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/promptimage"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
@@ -26,10 +26,10 @@ const defaultCodeModeMaxOutputTokens = 10_000
 
 type CodeMode struct {
 	*codemode.Session
-	store    *sessionstore.Store
-	owner    sessionstore.Owner
-	executor *executor.Executor
-	actions  *actions.Session
+	store      *sessionstore.Store
+	owner      sessionstore.Owner
+	invokeTool func(context.Context, string, json.RawMessage) (any, error)
+	actions    *actions.Session
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {
@@ -48,6 +48,7 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 	if err != nil {
 		return nil, err
 	}
+	samplermetrics.ResultReady(ctx)
 	var observation tooloutput.Observation
 	if !prepared.execute {
 		observation, err = tooloutput.DecodeWaitObservation(value)
@@ -97,17 +98,24 @@ func (r *CodeMode) prepareCall(ctx context.Context, call protocol.ToolInvocation
 	if err != nil {
 		return preparedCall{}, &toolcontract.Rejection{Message: err.Error()}
 	}
-	return r.prepareExecute(ctx, call.CallID, source)
+	return r.prepareExecute(call.CallID, source)
 }
 
-func (r *CodeMode) prepareExecute(ctx context.Context, callID string, source toolcontract.ExecSource) (preparedCall, error) {
-	hostDefinitions, err := r.hostTools(ctx)
+// execPreparationError means session/execute was never sent to the host.
+type execPreparationError struct{ cause error }
+
+func (e *execPreparationError) Error() string {
+	return "Error: JavaScript was not executed because tool preparation failed: " + e.cause.Error()
+}
+
+func (r *CodeMode) prepareExecute(callID string, source toolcontract.ExecSource) (preparedCall, error) {
+	hostDefinitions, err := r.hostTools()
 	if err != nil {
-		return preparedCall{}, err
+		return preparedCall{}, &execPreparationError{cause: err}
 	}
 	definitions, err := json.Marshal(hostDefinitions)
 	if err != nil {
-		return preparedCall{}, err
+		return preparedCall{}, &execPreparationError{cause: err}
 	}
 	request := codemode.ExecuteRequest{ToolCallID: callID, Source: source.Code, EnabledTools: definitions, YieldTimeMS: source.YieldTimeMS, MaxOutputTokens: source.MaxOutputTokens}
 	return preparedCall{
@@ -126,7 +134,7 @@ func (r *CodeMode) prepareJSONCall(ctx context.Context, call protocol.ToolInvoca
 	if parsed.Wait != nil {
 		return r.prepareWaitArguments(ctx, *parsed.Wait)
 	}
-	return r.prepareExecute(ctx, call.CallID, *parsed.Source)
+	return r.prepareExecute(call.CallID, *parsed.Source)
 }
 
 func (r *CodeMode) prepareWait(ctx context.Context, input string) (preparedCall, error) {
@@ -181,7 +189,7 @@ func (r *CodeMode) observe(ctx context.Context, observation tooloutput.Observati
 	return r.store.CellResult(ctx, r.owner, r.CellHandle(observation.Cell.CellID), status)
 }
 
-func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
+func (r *CodeMode) Interrupt(ctx context.Context, timeout time.Duration) (map[string]any, error) {
 	state, err := r.store.ExecutionState(ctx, r.owner)
 	if err != nil {
 		return nil, err
@@ -196,7 +204,7 @@ func (r *CodeMode) Interrupt(ctx context.Context) (map[string]any, error) {
 			outcomes[cell.ID] = map[string]any{"error": err.Error()}
 			continue
 		}
-		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		requestCtx, cancel := context.WithTimeout(ctx, timeout)
 		value, requestErr := r.Request(requestCtx, codemode.TerminateOperation{SessionOperation: codemode.SessionOperation{Method: "session/terminate", SessionID: r.ID()}, CellID: nativeID}, false)
 		cancel()
 		if requestErr != nil {

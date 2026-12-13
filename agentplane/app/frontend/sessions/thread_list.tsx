@@ -2,10 +2,10 @@
  * Threads grouped by their Sandbox, including threadless Sandboxes and retained Threads whose
  * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
  */
-import { SandboxStatusTooltip } from "../sandboxes/status_tooltip";
+import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconFingerprint, IconSearch } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
 import { type JSX, useState } from "react";
 import { Link, useMatch, useNavigate } from "react-router";
 
@@ -14,7 +14,8 @@ import { displayableError } from "../transport/client";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
-import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { sandboxSummary } from "../sandboxes/sandbox_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
@@ -27,27 +28,42 @@ import {
   archiveBlockReason,
   sessionMaterializationLabel,
   sessionActivityFresh,
-  threadStatusFromSnapshot,
+  threadDisplayStatus,
 } from "./thread_status";
 import { timestampLabel } from "./thread_presentation";
 
-function GroupStateIcon({ sandbox }: { sandbox: EnvironmentDescriptor | null }): JSX.Element {
-  if (sandbox === null) {
+function GroupStateIcon({
+  inventoryFresh,
+  sandbox,
+  historical,
+}: {
+  inventoryFresh: boolean;
+  sandbox: EnvironmentDescriptor | null;
+  historical: boolean;
+}): JSX.Element {
+  if (historical) {
     return (
-      <Tooltip label="Sandbox deleted" withArrow>
-        <span className="agentplane-thread-list-state-icon" data-status="gone">
-          <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} />
+      <Tooltip label="Retained history; no live Session" withArrow>
+        <span className="agentplane-thread-list-state-icon" data-status="historical">
+          <IconHistory size={15} />
         </span>
       </Tooltip>
     );
   }
-  const { kind } = sandboxSummary(sandbox);
+  if (sandbox === null && !inventoryFresh) return <span aria-label="Waiting for Sandbox inventory">·</span>;
+  if (sandbox === null) {
+    return (
+      <Tooltip label="Sandbox deleted" withArrow>
+        <span className="agentplane-thread-list-state-icon" data-status="gone">
+          <IconWithBadges>
+            <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
+          </IconWithBadges>
+        </span>
+      </Tooltip>
+    );
+  }
   return (
-    <Tooltip label={<SandboxStatusTooltip sandbox={sandbox} />} multiline withArrow>
-      <span className="agentplane-thread-list-state-icon" data-status={kind}>
-        <MarkGlyph mark={SANDBOX_STATUS_MARKS[kind]} />
-      </span>
-    </Tooltip>
+    <SandboxStatusTrigger stale={!inventoryFresh} sandbox={sandbox} className="agentplane-thread-list-state-icon" />
   );
 }
 
@@ -77,8 +93,9 @@ function ThreadRow({
   const harness = attachedHarness(summary.attached);
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
-  const readonly = sandbox === null;
-  const status = threadStatusFromSnapshot(thread, fresh);
+  const historical = thread.historical === true;
+  const readonly = historical || sandbox === null;
+  const status = threadDisplayStatus(thread, fresh);
   const archiveBlock = archiveBlockReason(thread, fresh);
   const className = [
     "agentplane-thread-list-row",
@@ -95,7 +112,9 @@ function ThreadRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={readonly ? "Sandbox deleted — read only" : undefined}
+      title={
+        historical ? "Historical Thread — read only" : sandbox === null ? "Sandbox deleted — read only" : undefined
+      }
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -106,8 +125,11 @@ function ThreadRow({
       }}
     >
       <ThreadStatusIndicator
+        threadId={threadId}
         kind={status.kind}
         label={status.label}
+        stale={status.stale}
+        closed={status.closed}
         status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
       />
@@ -147,6 +169,7 @@ function ThreadRow({
 }
 
 function ThreadGroupSection({
+  inventoryFresh,
   group,
   fresh,
   current,
@@ -157,6 +180,7 @@ function ThreadGroupSection({
   onOpen,
   onToggleArchived,
 }: {
+  inventoryFresh: boolean;
   group: ThreadGroup;
   fresh: boolean;
   current: string | null;
@@ -167,14 +191,13 @@ function ThreadGroupSection({
   onOpen: (thread: ThreadView) => void;
   onToggleArchived: (thread: ThreadView) => void;
 }): JSX.Element {
-  const deleted = group.sandbox === null;
+  const deleted = inventoryFresh && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
     : undefined;
   const groupLabel = (
     <>
-      <GroupStateIcon sandbox={group.sandbox} />
       <span className="agentplane-thread-list-group-name" style={groupNameStyle}>
         {group.sandboxName}
       </span>
@@ -183,20 +206,23 @@ function ThreadGroupSection({
   return (
     <div>
       <div className="agentplane-thread-group-links">
-        {deleted ? (
-          <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>{groupLabel}</div>
-        ) : (
-          <Link
-            className={`agentplane-thread-list-group-label agentplane-thread-list-group-link${currentSandbox ? " current" : ""}`}
-            aria-current={currentSandbox ? "page" : undefined}
-            // A suspended Sandbox's name is the gray of its icon rather than the link blue.
-            style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
-            to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
-            onClick={onNavigate}
-          >
-            {groupLabel}
-          </Link>
-        )}
+        <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>
+          <GroupStateIcon inventoryFresh={inventoryFresh} sandbox={group.sandbox} historical={group.historical} />
+          {group.sandbox === null ? (
+            groupLabel
+          ) : (
+            <Link
+              className="agentplane-thread-list-group-link"
+              aria-current={currentSandbox ? "page" : undefined}
+              // A suspended Sandbox's name is the gray of its icon rather than the link blue.
+              style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
+              to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
+              onClick={onNavigate}
+            >
+              {groupLabel}
+            </Link>
+          )}
+        </div>
         {group.sandbox?.identityName && (
           <Link
             className="agentplane-thread-identity-link"
@@ -245,7 +271,7 @@ export function ThreadList({
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredThreadsLive();
   const sandboxesLive = useRequiredSandboxesLive();
-  const { listing, setListing, searchInput, setSearchInput } = useThreadListing();
+  const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useThreadListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
   const [error, setError] = useState<string | null>(null);
@@ -259,12 +285,15 @@ export function ThreadList({
     current
   );
   const archived = data?.archived_count ?? 0;
-  const notices = useThreadNotices(threads.map((thread) => thread.metadata.threadId));
+  const notices = useThreadNotices(
+    threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
+  );
 
   async function toggleArchived(thread: ThreadView): Promise<void> {
     setError(null);
     try {
-      await archiveThread(thread.metadata.threadId, !thread.metadata.archived);
+      const updated = await archiveThread(thread.metadata.threadId, !thread.metadata.archived, thread.historical);
+      if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
     } catch (reason: unknown) {
       setError(displayableError(reason));
     }
@@ -302,6 +331,7 @@ export function ThreadList({
       )}
       {groups.map((group) => (
         <ThreadGroupSection
+          inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
           key={group.identity}
           group={group}
           fresh={fresh}

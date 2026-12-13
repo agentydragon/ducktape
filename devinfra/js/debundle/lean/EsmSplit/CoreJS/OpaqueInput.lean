@@ -1,6 +1,13 @@
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.Lower
+module
+
+public import EsmSplit.CoreJS.FromESTree
+public import EsmSplit.CoreJS.OpaqueContext
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.ESTree.Syntax
+public import EsmSplit.Lower
+
+public section
 
 /-! Build a top-level opaque statement for structural proofs from a parsed, scope-annotated source unit.
 The parser and scope resolver supply identifier classifications. The caller must bind the code ID
@@ -49,7 +56,7 @@ def unit (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List Name) := n
   if let some why := Lower.outsideModel (.statement s) then
     throw why
   if
-      FromESTree.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
+      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
         loaderNames.isSome) then
     throw "opaque unit requires source-module or method context"
   let kind := (ESTree.Node.stmt s).type
@@ -92,7 +99,7 @@ def unitStructural (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List 
   if let some why := Lower.outsideModel (.statement s) then
     throw (.unclassified why)
   if
-      FromESTree.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
+      OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
         loaderNames.isSome) then
     throw (.coded .opaqueUnitContext "opaque unit requires source-module or method context")
   (unit origin s loaderNames).mapError StructuralRefusal.unclassified

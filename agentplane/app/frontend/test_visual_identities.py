@@ -2,20 +2,30 @@
 
 import pytest
 import pytest_bazel
-from playwright.async_api import expect
+from playwright.async_api import Locator, expect
 
 from agentplane.app.frontend.testing.app import AgentplaneFixture, Flag
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, routed_content_width
 from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.viewports import Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 async def _open_identity(view: VisualPage, app: AgentplaneFixture, name: str) -> None:
     await app.mount_app(f"/identities/{name}")
-    # Both the binding watch and the credential watch have answered once the grants table renders.
-    await expect(view.page.get_by_role("region", name=f"Grants for {name}")).to_be_visible()
+    # The tabs render after the binding and policy set watches have answered.
+    await expect(view.page.get_by_role("tab", name="Policy sets")).to_be_visible()
     await expect(view.page.get_by_role("region", name="Delete identity")).to_be_visible()
+
+
+@DESKTOP_AND_MOBILE
+async def test_identity_action_policy(view: VisualPage, app: AgentplaneFixture) -> None:
+    await _open_identity(view, app, "sandbox-policy-identity")
+    await view.page.get_by_role("tab", name="Action policy").click()
+    panel = view.page.get_by_role("tabpanel", name="Action policy")
+    await expect(panel.get_by_text("github: create_issue", exact=True)).to_be_visible()
+    await view.capture(target=panel)
 
 
 @DESKTOP_AND_MOBILE
@@ -82,65 +92,114 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.bind_sandbox_identity("ready-sandbox", "sandbox-policy-identity")
     await app.mount_app("/sandboxes/ready-sandbox")
     await view.page.get_by_role("button", name="New thread", exact=True).click()
     form = view.page.get_by_role("group", name="New thread")
+    settings = form.get_by_role("region", name="Thread settings")
+    for field in ("Harness", "Model", "Reasoning effort"):
+        await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")
     await expect(identity).to_be_visible()
-    await expect(identity.get_by_text("referenced-identity ·")).to_be_visible()
-    grants = identity.get_by_role("table")
-    await expect(grants.get_by_text("referenced-identity-operator-grant")).to_be_visible()
-    await expect(identity.get_by_role("button", name="Revoke")).to_have_count(0)
-    await view.check(context="existing environment identity and grants loaded read-only")
-    await view.capture(target=view.page.locator("#app"))
+    await expect(identity.get_by_text("sandbox-policy-identity ·")).to_be_visible()
+    sets = identity.get_by_role("list", name="Effective policy sets")
+    await expect(sets.get_by_role("listitem").filter(has_text="harness-push").locator("time")).to_have_text("3 h")
+    await expect(sets.get_by_role("listitem").filter(has_text="github-public")).to_have_text("github-public")
+    reviews = sets.get_by_role("listitem").filter(has_text="harness-reviews")
+    await expect(reviews).to_have_count(1)
+    await expect(reviews).to_have_text("harness-reviews")
+    await expect(sets.get_by_text("pypi", exact=True)).to_have_count(0)
+    await expect(sets.get_by_text("harness-release", exact=True)).to_have_count(0)
+    await identity.scroll_into_view_if_needed()
+    await expect(identity).to_be_in_viewport(ratio=1)
+    await view.capture(target=identity)
+    policy_set = sets.get_by_role("button", name="github-public")
+    await settings.get_by_role("combobox", name="Harness", exact=True).focus()
+    for _ in range(32):
+        await view.page.keyboard.press("Tab")
+        if await policy_set.evaluate("(element) => element === document.activeElement"):
+            break
+    else:
+        raise AssertionError("The PolicySet preview button was not reachable by keyboard navigation")
+    await expect(policy_set).to_be_focused()
+    assert await policy_set.evaluate("(element) => element.matches(':focus-visible')")
+    preview = view.page.get_by_role("tooltip")
+    await expect(preview).to_contain_text("api.github.com")
+    await expect(preview).to_contain_text("ready-sandbox-github-public")
+    await expect(preview).to_be_in_viewport(ratio=1)
+    await view.capture("thread-form-policy-set-preview", target=sets, include=preview)
+    directory = form.get_by_role("textbox", name="Working directory")
+    await directory.fill("/state/draft-workspace")
+    await policy_set.press("Enter")
+    details = view.page.get_by_role("dialog", name="Policy set: github-public")
+    await expect(details).to_contain_text("api.github.com")
+    await expect(details).to_contain_text("resolves for egress")
+    await view.capture("thread-form-policy-set-details", target=details)
+    await view.page.keyboard.press("Escape")
+    await expect(details).to_have_count(0)
+    await expect(directory).to_have_value("/state/draft-workspace")
+    await policy_set.click()
+    await details.get_by_role("link", name="ready-sandbox-github-public").click()
+    bindings = view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")
+    binding = bindings.get_by_role("row").filter(has_text="ready-sandbox-github-public")
+    await expect(binding).to_be_focused()
+    await expect(bindings.get_by_text("ready-sandbox-push-afternoon", exact=True)).to_be_visible()
+    await expect(bindings.get_by_role("button", name="Grant policy sets")).to_be_visible()
+    await expect(binding.get_by_role("button", name="Revoke")).to_have_attribute("data-disabled", "true")
+    await view.page.get_by_role("tab", name="Policy sets").click()
+    panel = view.page.get_by_role("tabpanel", name="Policy sets")
+    await expect(panel.get_by_role("list", name="Effective policy sets")).to_be_visible()
+    await panel.scroll_into_view_if_needed()
+    await view.capture("identity_policy_sets", target=panel)
+
+
+async def _mount_identity(app: AgentplaneFixture, viewport: Viewport, name: str | None) -> Locator:
+    await app.mount_environment_identity(name, width=routed_content_width(viewport))
+    return app.page.get_by_role("region", name="Environment identity")
 
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_when_the_environment_has_no_identity(
-    view: VisualPage, app: AgentplaneFixture
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
-    await app.environment_identity(None)
-    await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
-    form = view.page.get_by_role("group", name="New thread")
-    identity = form.get_by_role("region", name="Environment identity")
+    identity = await _mount_identity(app, viewport, None)
     await expect(identity.get_by_text("No identity is assigned to this environment.")).to_be_visible()
-    await view.check(context="existing environment explicitly has no identity")
-    await view.capture(target=view.page.locator("#app"))
+    await view.capture(target=identity)
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_form_reports_a_missing_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.environment_identity("missing-visual-identity")
-    await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
-    identity = view.page.get_by_role("group", name="New thread").get_by_role("region", name="Environment identity")
-    await expect(identity.get_by_role("alert", name="Environment identity is missing")).to_be_visible()
-    await view.check(context="the configured environment Identity is missing")
-    await view.capture(target=view.page.locator("#app"))
+async def test_session_form_reports_a_missing_environment_identity(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
+    identity = await _mount_identity(app, viewport, "missing-visual-identity")
+    await expect(identity.get_by_role("alert", name="Environment identity is missing")).to_contain_text(
+        "missing-visual-identity"
+    )
+    await view.capture(target=identity)
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_form_reports_an_identity_watch_error(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_form_reports_an_identity_watch_error(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
     await app.set_flag(Flag.IDENTITY_WATCH_UNAVAILABLE)
-    await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
-    identity = view.page.get_by_role("group", name="New thread").get_by_role("region", name="Environment identity")
-    await expect(identity.get_by_role("alert", name="Could not load the environment identity")).to_be_visible()
-    await view.check(context="the Identity watch is unavailable")
-    await view.capture(target=view.page.locator("#app"))
+    identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
+    await expect(identity.get_by_role("alert", name="Could not load the environment identity")).to_contain_text(
+        "identity watch is unavailable"
+    )
+    await view.capture(target=identity)
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_form_reports_an_identity_bindings_error(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_session_form_reports_an_identity_bindings_error(
+    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
+) -> None:
     await app.set_flag(Flag.IDENTITY_BINDINGS_UNAVAILABLE)
-    await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
-    identity = view.page.get_by_role("group", name="New thread").get_by_role("region", name="Environment identity")
-    await expect(identity.get_by_role("alert", name="Could not load identity bindings")).to_be_visible()
-    await view.check(context="the Identity bindings watch is unavailable")
-    await view.capture(target=view.page.locator("#app"))
+    identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
+    await expect(identity.get_by_role("alert", name="Could not load identity bindings")).to_contain_text(
+        "identity bindings watch is unavailable"
+    )
+    await view.capture(target=identity)
 
 
 async def test_deleting_an_unreferenced_identity_returns_to_the_list(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -203,7 +262,7 @@ async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: Ag
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity removed-identity too")).to_be_disabled()
-    await expect(dialog.get_by_text("The named identity is no longer present")).to_be_visible()
+    await expect(dialog.get_by_text("The bound Identity incarnation is unavailable.")).to_be_visible()
     await view.check(context="Sandbox deletion explains missing Identity without blocking Sandbox deletion")
     await view.capture(target=dialog)
 

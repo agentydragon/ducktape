@@ -56,15 +56,7 @@ def Res.Keeps {α : Type} (base : State W) : Res W α → Prop
 theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', m s = .ok a s' → Extends base s' → (f a s').Keeps base) :
     ((m >>= f) s).Keeps base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).Keeps
-      base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' h hm
@@ -160,10 +152,17 @@ theorem inert_bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Inert m
   | fuel => trivial
   | violated _ => trivial
 
-theorem inert_getObj (a : Addr) : Inert (getObj a : M W Obj) := by
+theorem inert_getNonProxyObj (a : Addr) : Inert (getNonProxyObj a : M W Obj) := by
   intro s
-  unfold getObj
-  cases s.objAt a <;> rfl
+  unfold getNonProxyObj
+  cases s.objAt a with
+  | none => rfl
+  | some o => cases h : o.proxy <;> simp [h, unknown]
+
+theorem inert_lookupProp (a : Addr) (key : PropertyKey) : Inert (lookupProp a key : M W (Option Property)) := by
+  intro s
+  unfold lookupProp
+  cases proxyLookup s a key <;> cases hostConstructorLookup s a key <;> rfl
 
 theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) := by
   unfold readVar
@@ -176,65 +175,58 @@ theorem inert_readVar (env : Env) (x : Name) : Inert (readVar env x : M W Val) :
 
 /-! ## The steps that change the state -/
 
+private def rowAt (rows : Array (Array α)) (a : Addr) : Option α :=
+  (rows[a.region]?).bind (·[a.index]?)
+
+private theorem rowAt_push {rows : Array (Array α)} {r : Nat} {row : Array α}
+    (h : rows[r]? = some row) (x : α) (a : Addr) :
+    rowAt (rows.set! r (row.push x)) a = if a = ⟨r, row.size⟩ then some x else rowAt rows a := by
+  have hlt : r < rows.size := by
+    rcases Nat.lt_or_ge r rows.size with lt | ge
+    · exact lt
+    · rw [Array.getElem?_eq_none ge] at h; cases h
+  rcases a with ⟨q, i⟩
+  by_cases hr : q = r
+  · subst q
+    have heq : rows[r] = row := by simpa [Array.getElem?_eq_getElem hlt] using h
+    by_cases hi : i = row.size
+    · subst i; simp [rowAt, hlt]
+    · simp [rowAt, hlt, hi, Array.getElem?_push, heq]
+  · have hne : ¬r = q := fun eq => hr eq.symm
+    simp [rowAt, hr, hne]
+
+private theorem rowAt_modify (rows : Array (Array α)) (a : Addr) (f : α → α) (a' : Addr)
+    (h : a' ≠ a) : rowAt (rows.modify a.region (·.modify a.index f)) a' = rowAt rows a' := by
+  rcases a with ⟨r, i⟩
+  rcases a' with ⟨r', i'⟩
+  by_cases hr : r = r'
+  · subst hr
+    have hi : ¬i = i' := fun h' => h (by rw [h'])
+    simp only [rowAt, Array.getElem?_modify, ite_true]
+    cases rows[r]? <;> simp [Array.getElem?_modify, hi]
+  · simp [rowAt, Array.getElem?_modify, hr]
+
 theorem objAt_push {s : State W} {objs : Array Obj} (h : s.heap[s.region]? = some objs) (o : Obj)
     (a : Addr) :
     ({ s with heap := s.heap.set! s.region (objs.push o) } : State W).objAt a =
-      if a = ⟨s.region, objs.size⟩ then some o else s.objAt a := by
-  have hlt : s.region < s.heap.size := by
-    rcases Nat.lt_or_ge s.region s.heap.size with h' | h'
-    · exact h'
-    · rw [Array.getElem?_eq_none h'] at h; cases h
-  rcases a with ⟨r, i⟩
-  by_cases hr : r = s.region
-  · subst hr
-    have heq : s.heap[s.region] = objs := by simpa [Array.getElem?_eq_getElem hlt] using h
-    by_cases hi : i = objs.size
-    · subst hi; simp [State.objAt, hlt]
-    · simp [State.objAt, hlt, hi, Array.getElem?_push, heq]
-  · have hne : ¬s.region = r := fun h' => hr h'.symm
-    simp [State.objAt, hr, hne]
+      if a = ⟨s.region, objs.size⟩ then some o else s.objAt a :=
+  rowAt_push h o a
 
 theorem cellAt_push {s : State W} {bs : Array Binding} (h : s.cells[s.region]? = some bs)
     (b : Binding) (a : Addr) :
     ({ s with cells := s.cells.set! s.region (bs.push b) } : State W).cellAt a =
-      if a = ⟨s.region, bs.size⟩ then some b else s.cellAt a := by
-  have hlt : s.region < s.cells.size := by
-    rcases Nat.lt_or_ge s.region s.cells.size with h' | h'
-    · exact h'
-    · rw [Array.getElem?_eq_none h'] at h; cases h
-  rcases a with ⟨r, i⟩
-  by_cases hr : r = s.region
-  · subst hr
-    have heq : s.cells[s.region] = bs := by simpa [Array.getElem?_eq_getElem hlt] using h
-    by_cases hi : i = bs.size
-    · subst hi; simp [State.cellAt, hlt]
-    · simp [State.cellAt, hlt, hi, Array.getElem?_push, heq]
-  · have hne : ¬s.region = r := fun h' => hr h'.symm
-    simp [State.cellAt, hr, hne]
+      if a = ⟨s.region, bs.size⟩ then some b else s.cellAt a :=
+  rowAt_push h b a
 
 theorem objAt_modify (s : State W) (a : Addr) (f : Obj → Obj) (a' : Addr) (h : a' ≠ a) :
     ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a' =
-      s.objAt a' := by
-  rcases a with ⟨r, i⟩
-  rcases a' with ⟨r', i'⟩
-  by_cases hr : r = r'
-  · subst hr
-    have hi : ¬i = i' := fun h' => h (by rw [h'])
-    simp only [State.objAt, Array.getElem?_modify, ite_true]
-    cases s.heap[r]? <;> simp [Array.getElem?_modify, hi]
-  · simp [State.objAt, Array.getElem?_modify, hr]
+      s.objAt a' :=
+  rowAt_modify s.heap a f a' h
 
 theorem cellAt_modify (s : State W) (a : Addr) (f : Binding → Binding) (a' : Addr) (h : a' ≠ a) :
     ({ s with cells := s.cells.modify a.region (·.modify a.index f) } : State W).cellAt a' =
-      s.cellAt a' := by
-  rcases a with ⟨r, i⟩
-  rcases a' with ⟨r', i'⟩
-  by_cases hr : r = r'
-  · subst hr
-    have hi : ¬i = i' := fun h' => h (by rw [h'])
-    simp only [State.cellAt, Array.getElem?_modify, ite_true]
-    cases s.cells[r]? <;> simp [Array.getElem?_modify, hi]
-  · simp [State.cellAt, Array.getElem?_modify, hr]
+      s.cellAt a' :=
+  rowAt_modify s.cells a f a' h
 
 /-- `alloc` gives an address that was free, and extends the state. -/
 theorem alloc_ok {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
@@ -294,6 +286,13 @@ theorem modifyObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Ex
   show State.objAt _ a' = some o
   rw [objAt_modify s a f a' hne]
   exact hb.objs a' o h
+
+theorem initializeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Extends base s)
+    (ha : base.objAt a = none) : (initializeObj a f s).Keeps base := by
+  unfold initializeObj
+  split
+  · exact modifyObj_keeps a f hb ha
+  · exact hb
 
 theorem writeObj_keeps (a : Addr) (f : Obj → Obj) {base s : State W} (hb : Extends base s)
     (ha : base.objAt a = none) : (writeObj a f s).Keeps base := by
@@ -381,7 +380,7 @@ theorem initSelf_keeps {env env1 : Env} {self : Bool} {x : Name} (v : Val) {base
 theorem addPrototype_keeps (a : Addr) (kind : FuncKind) {base s : State W} (hb : Extends base s)
     (ha : base.objAt a = none) : (addPrototype a kind s).Keeps base := by
   unfold addPrototype
-  exact keeps_bind (alloc_keeps _ hb) fun p s' _ hb' => modifyObj_keeps a _ hb' ha
+  exact keeps_bind (alloc_keeps _ hb) fun p s' _ hb' => initializeObj_keeps a _ hb' ha
 
 theorem makeFunc_keeps (env : Env) (f : Func) {base s : State W} (hb : Extends base s)
     (displayName : DisplayName := f.display) : (makeFunc env f displayName s).Keeps base := by
@@ -407,7 +406,7 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
     (hb : Extends base s) (ha : base.objAt a = none) : (defineOwn a k d s).Keeps base := by
   unfold defineOwn
-  refine keeps_bind ((inert_getObj a).keeps hb) fun o s1 _ hb1 => ?_
+  refine keeps_bind ((inert_getNonProxyObj a).keeps hb) fun o s1 _ hb1 => ?_
   split
   · exact (inert_throwErr _ _).keeps hb1
   split
@@ -555,7 +554,7 @@ theorem finishDerived_plain_keeps (n : Nat) (env : Env) (name : DisplayName) (me
   have hp : base.objAt proto = none := hb.fresh (alloc_ok h1).1
   refine keeps_bind (alloc_keeps _ hb1) fun c s2 h2 hb2 => ?_
   have hc : base.objAt c = none := hb1.fresh (alloc_ok h2).1
-  refine keeps_bind (modifyObj_keeps proto _ hb2 hp) fun _ s3 _ hb3 => ?_
+  refine keeps_bind (initializeObj_keeps proto _ hb2 hp) fun _ s3 _ hb3 => ?_
   refine keeps_bind (evalMembers_plain_keeps n env proto c members h hb3 hp hc) fun _ s4 _ hb4 => ?_
   exact keeps_bind ((inert_pure ()).keeps hb4) fun _ s5 _ hb5 => (inert_pure _).keeps hb5
 
@@ -680,7 +679,7 @@ theorem allocOnly_keeps (n : Nat) :
         have hp : base.objAt proto = none := hb1.fresh (alloc_ok h2).1
         refine keeps_bind (alloc_keeps _ hb2) fun c s3 h3 hb3 => ?_
         have hc : base.objAt c = none := hb2.fresh (alloc_ok h3).1
-        refine keeps_bind (modifyObj_keeps proto _ hb3 hp) fun _ s4 _ hb4 => ?_
+        refine keeps_bind (initializeObj_keeps proto _ hb3 hp) fun _ s4 _ hb4 => ?_
         refine
           keeps_bind
             (evalMembers_literal_keeps n env1 proto c members (allocOnlyClassMembers_literal he) hb4
@@ -776,15 +775,7 @@ theorem Inert.keepsBut {α : Type} {m : M W α} (h : Inert m) (c : Option Addr) 
 theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr}
     {base s : State W} (hm : (m s).KeepsBut c base) (hf : ∀ a, Inert (f a)) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm
@@ -805,15 +796,7 @@ theorem keepsBut_bind_inert {α β : Type} {m : M W α} {f : α → M W β} {c :
 theorem keeps_bind_but {α β : Type} {m : M W α} {f : α → M W β} {c : Option Addr} {base s : State W}
     (hm : (m s).Keeps base) (hf : ∀ a s', Extends base s' → (f a s').KeepsBut c base) :
     ((m >>= f) s).KeepsBut c base := by
-  show
-    (match m s with
-          | .ok a s' => f a s'
-          | .throw v s' => .throw v s'
-          | .unknown why s' => .unknown why s'
-          | .fuel => .fuel
-          | .violated promise => .violated promise :
-          Res W β).KeepsBut
-      c base
+  rw [M.bind_apply]
   cases h : m s with
   | ok a s' =>
     rw [h] at hm; exact hf a s' hm

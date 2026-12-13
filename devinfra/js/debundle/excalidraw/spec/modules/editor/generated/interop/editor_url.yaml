@@ -1,0 +1,6 @@
+# Esbuild namespace wrapper for the URL sanitizer imported by data/url.ts.
+source_matches:
+  - match: |
+      var sanitizeUrlNamespace = toESM(requireSanitizeUrl());
+      var base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    bindings: [sanitizeUrlNamespace]

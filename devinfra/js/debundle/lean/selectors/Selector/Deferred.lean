@@ -1,4 +1,8 @@
-import Selector.Resolution
+module
+
+public import Selector.Resolution
+
+@[expose] public section
 
 /-!
 # Deferred selector candidate replay
@@ -19,7 +23,7 @@ structure Entry where
   anchors : Array String
   deriving Repr, BEq, Inhabited
 
-private def uniqueStrings (values : Array String) : Bool := Id.run do
+def uniqueStrings (values : Array String) : Bool := Id.run do
   let mut seen := #[]
   for value in values do
     if seen.contains value then return false
@@ -88,3 +92,5 @@ def settle (initial : Array Entity) (deferred : Array Entry)
   return results
 
 end Selector.Deferred
+
+end

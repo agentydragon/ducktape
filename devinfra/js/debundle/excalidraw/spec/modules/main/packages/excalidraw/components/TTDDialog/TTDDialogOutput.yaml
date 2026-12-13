@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ErrorComp = AST_CONTAINS_STRING("ttd-dialog-output-error"),
+        TTDDialogOutput = AST_CONTAINS_STRING("ttd-dialog-output-canvas-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [ErrorComp, TTDDialogOutput]

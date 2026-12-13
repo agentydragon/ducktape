@@ -10,7 +10,11 @@ from cdk8s import App, Chart
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
-from cluster.cdk8s.agentplane.egress_staging_credentials import AIQUOTA_READ_POLICY, add_staging_egress_credentials
+from cluster.cdk8s.agentplane.egress_staging_credentials import (
+    AIQUOTA_READ_POLICY,
+    GAFFER_CONTRIBUTE_POLICY,
+    add_staging_egress_credentials,
+)
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -27,7 +31,10 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
 @pytest.mark.parametrize(
     ("credential", "source_namespace", "secret", "key"),
     [
-        ("forgejo-haku", "haku-sandbox", "haku-forgejo-git", "password"),
+        ("finance-agent-agentplane", "gitlab", "finance-agent-agentplane", "password"),
+        ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
+        ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
+        ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
         (
             clickhouse.AIQUOTA_HISTORY_CREDENTIALS,
             clickhouse.NAMESPACE,
@@ -91,6 +98,57 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
             "paths": ["/agentydragon/gaffer-private/legacy.tar.gz/*"],
         },
     ]
+
+
+def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
+    credentials: list[dict[str, Any]], scratch_app: App
+) -> None:
+    name = gaffer_archive.DUCKTAPE_CONTRIBUTOR_TOKEN
+    objects = gaffer_archive.chart(scratch_app).to_json()
+    for token_name, repo in ((name, "ducktape"), (gaffer_archive.CONTRIBUTOR_TOKEN, "gaffer-private")):
+        token = find_resource(objects, "GithubAccessToken", token_name)["spec"]
+        assert token["repositories"] == [repo]
+        assert token["permissions"] == {"contents": "write", "pull_requests": "write"}
+    credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
+    assert credential["source"]["secretRef"] == {"name": name, "key": "token"}
+    secret = find_resource(objects, "ExternalSecret", name)["spec"]
+    assert secret["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] == name
+    assert secret["target"]["name"] == name
+
+    policy = find_resource(credentials, "PolicySet", GAFFER_CONTRIBUTE_POLICY)
+    git, api = [rule for rule in policy["spec"]["forProvider"]["rules"] if rule.get("credentialRef") == {"name": name}]
+    agent_refs = "refs/heads/agent/*"
+    assert git["type"] == "gitSmartHttp"
+    assert git["gitSmartHttp"] == {
+        "repositoryUrl": "https://github.com/agentydragon/ducktape.git",
+        "fetch": True,
+        "push": [{"refs": agent_refs, "operations": ["create", "forcePush", "delete"]}],
+    }
+    assert api["type"] == "githubApi"
+    assert api["githubApi"] == {
+        "repository": "agentydragon/ducktape",
+        "credentialPrincipalId": "281469510",
+        "pullRequests": {
+            "read": True,
+            "create": {"headRefs": [agent_refs]},
+            "edit": {"author": "credentialPrincipal"},
+            "close": {"author": "credentialPrincipal"},
+        },
+        "stacks": {
+            "read": True,
+            "create": True,
+            "append": True,
+            "unstack": True,
+            "memberPullRequests": {"author": "credentialPrincipal", "headRefs": [agent_refs]},
+        },
+    }
+
+    [gaffer_api] = [
+        rule["githubApi"]
+        for rule in policy["spec"]["forProvider"]["rules"]
+        if rule["type"] == "githubApi" and rule["credentialRef"] == {"name": gaffer_archive.CONTRIBUTOR_TOKEN}
+    ]
+    assert gaffer_api["stacks"] == api["githubApi"]["stacks"]
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:
@@ -164,3 +222,27 @@ def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[di
 
 if __name__ == "__main__":
     pytest_bazel.main()
+
+
+def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[dict[str, Any]]) -> None:
+    name = "plaid-postgres-read"
+    assert find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]["targets"] == [
+        {"method": "postgresPassword"}
+    ]
+    assert find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"] == [
+        {
+            "type": "postgres",
+            "credentialRef": {"name": name},
+            "postgres": {
+                "host": "plaid-mcp-db-rw.plaid-mcp.svc.cluster.local",
+                "port": 5432,
+                "databases": ["plaidmcp"],
+                "username": "plaid_ro",
+                "clusterInternal": True,
+            },
+        }
+    ]
+    ca_copy = find_resource(credentials, "ExternalSecret", "agentplane-plaid-postgres-ca", namespace="cert-manager")
+    assert ca_copy["spec"]["data"] == [
+        {"secretKey": "ca.crt", "remoteRef": {"key": "plaid-mcp-db-ca", "property": "ca.crt"}}
+    ]

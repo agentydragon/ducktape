@@ -11,6 +11,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -105,7 +108,7 @@ func testWorkspaceVMTemplate(image string) *recordstore.Template {
 			disk.Disk = &kubevirtv1.DiskTarget{Bus: "virtio"}
 		}
 	}
-	template.Spec.WorkspaceVolume = &sandboxapi.WorkspaceVolume{Name: workspaceVolume, Layout: sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}, Claim: corev1.PersistentVolumeClaimSpec{
+	template.Spec.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: workspaceVolume, Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}, Claim: corev1.PersistentVolumeClaimSpec{
 		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 		Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
 			corev1.ResourceStorage: resource.MustParse("2Gi"),
@@ -187,7 +190,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if !runtimecredentials.VMRunning(vm) {
 		t.Errorf("VM run strategy = %v, want Always", vm.Spec.RunStrategy)
 	}
-	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[sandboxapi.SandboxLabel] != sandboxName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
+	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[reference.SandboxLabel] != sandboxName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
 		t.Errorf("VMI template labels = %v; the VMI and its virt-launcher Pod need the Sandbox label", labels)
 	}
 	state := volume(vm, contract.State.VolumeName)
@@ -319,7 +322,7 @@ func TestStopHaltsTheVMAndKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Errorf("stopStage = %q, want Stopped", stage)
 	}
 	if getPVC(t, c) == nil {
@@ -352,7 +355,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			if tc.legacyPublished {
 				sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: launcher.Name, UID: string(launcher.UID)}
 				if !tc.scheduleOnDelete {
-					sandbox.Status.StopStage = sandboxapi.StopStageQuiescing
+					sandbox.Status.StopStage = observedstate.StopStageQuiescing
 					sandbox.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{
 						RunnerPodUID: string(launcher.UID), AttemptedAt: metav1.NewTime(testNow),
 					}
@@ -410,7 +413,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			}
 			reconcileOnce(t, r)
 			status := getSandbox(t, r).Status
-			if status.StopStage != sandboxapi.StopStageStopped || status.QuiesceAttempt != nil || status.QuiescedIncarnation != nil {
+			if status.StopStage != observedstate.StopStageStopped || status.QuiesceAttempt != nil || status.QuiescedIncarnation != nil {
 				t.Fatalf("stage=%q, attempt=%v, sealed=%v, want Stopped without a seal", status.StopStage, status.QuiesceAttempt, status.QuiescedIncarnation)
 			}
 			if tc.legacyPublished && (status.Incarnation == nil || status.Incarnation.UID != string(launcher.UID)) {
@@ -522,7 +525,7 @@ func TestWorkspaceVolumeIsAPVCOfTheSandboxAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !ownedBy(pvc, getSandbox(t, r)) || pvc.Labels[sandboxapi.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
+	if !ownedBy(pvc, getSandbox(t, r)) || pvc.Labels[reference.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
 		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox's labels alone must make it the Sandbox's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {

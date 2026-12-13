@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 import pytest_bazel
-from sqlalchemy import create_engine, insert, select, text
+from sqlalchemy import Engine, insert, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
@@ -24,22 +22,13 @@ from finance.plaid.db.models import (
     PlaidApiEventRow,
     SecurityRow,
 )
-from testing.postgres import DatabaseNames, create_temporary_database
 from util.alembic_upgrade import upgrade
 from util.db_url import render_postgresql_url
 
-
-@contextmanager
-def _connection(db_url: str) -> Iterator[Connection]:
-    with ExitStack() as resources:
-        engine = create_engine(db_url)
-        resources.callback(engine.dispose)
-        yield resources.enter_context(engine.begin())
-
-
-def _upgrade_to_revision(db_url: str, revision: str) -> None:
-    with _connection(db_url) as connection:
-        upgrade(connection, _MIGRATIONS_DIR, revision)
+_CAPTURE_ID_NULLABLE = text(
+    "SELECT is_nullable FROM information_schema.columns "
+    "WHERE table_schema = current_schema() AND table_name = 'holding_snapshots' AND column_name = 'capture_id'"
+)
 
 
 def _insert_holding_snapshot(connection: Connection, *, capture_linked: bool) -> int:
@@ -119,97 +108,66 @@ def _insert_holding_snapshot(connection: Connection, *, capture_linked: bool) ->
     ).scalar_one()
 
 
-async def test_concurrent_initialization_serializes_migrations(
-    postgres_admin_url: str, database_names: DatabaseNames
-) -> None:
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url:
-        async_url = render_postgresql_url(db_url, "postgresql+asyncpg")
-        stores = await asyncio.gather(PlaidLinkStorage.initialize(async_url), PlaidLinkStorage.initialize(async_url))
-        try:
-            with _connection(db_url) as connection:
-                assert connection.scalar(text("SELECT count(*) FROM holding_captures")) == 0
-                assert (
-                    connection.scalar(
-                        text(
-                            "SELECT is_nullable FROM information_schema.columns "
-                            "WHERE table_name='holding_snapshots' AND column_name='capture_id'"
-                        )
-                    )
-                    == "NO"
-                )
-        finally:
-            await asyncio.gather(*(store.close() for store in stores))
+async def test_concurrent_initialization_serializes_migrations(empty_postgres_engine: Engine) -> None:
+    async_url = render_postgresql_url(empty_postgres_engine.url, "postgresql+asyncpg")
+    stores = await asyncio.gather(PlaidLinkStorage.initialize(async_url), PlaidLinkStorage.initialize(async_url))
+    try:
+        with empty_postgres_engine.begin() as connection:
+            assert connection.scalar(text("SELECT count(*) FROM holding_captures")) == 0
+            assert connection.execute(_CAPTURE_ID_NULLABLE).scalar_one() == "NO"
+    finally:
+        await asyncio.gather(*(store.close() for store in stores))
 
 
-async def test_required_capture_migration_preserves_existing_snapshot(
-    postgres_admin_url: str, database_names: DatabaseNames
-) -> None:
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url:
-        _upgrade_to_revision(db_url, "0010")
-        with _connection(db_url) as connection:
-            snapshot_id = _insert_holding_snapshot(connection, capture_linked=True)
-            before = dict(
-                connection.execute(select(HoldingSnapshotRow.__table__).where(HoldingSnapshotRow.id == snapshot_id))
-                .mappings()
-                .one()
+async def test_required_capture_migration_preserves_existing_snapshot(empty_postgres_engine: Engine) -> None:
+    with empty_postgres_engine.begin() as connection:
+        upgrade(connection, _MIGRATIONS_DIR, "0010")
+    with empty_postgres_engine.begin() as connection:
+        snapshot_id = _insert_holding_snapshot(connection, capture_linked=True)
+        before = dict(
+            connection.execute(select(HoldingSnapshotRow.__table__).where(HoldingSnapshotRow.id == snapshot_id))
+            .mappings()
+            .one()
+        )
+
+    store = await PlaidLinkStorage.initialize(render_postgresql_url(empty_postgres_engine.url, "postgresql+asyncpg"))
+    await store.close()
+
+    with empty_postgres_engine.begin() as connection:
+        after = dict(
+            connection.execute(select(HoldingSnapshotRow.__table__).where(HoldingSnapshotRow.id == snapshot_id))
+            .mappings()
+            .one()
+        )
+        assert after == before
+        assert connection.execute(_CAPTURE_ID_NULLABLE).scalar_one() == "NO"
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            connection.execute(
+                text("UPDATE holding_snapshots SET capture_id = NULL WHERE id = :snapshot_id"),
+                {"snapshot_id": snapshot_id},
             )
 
-        store = await PlaidLinkStorage.initialize(render_postgresql_url(db_url, "postgresql+asyncpg"))
-        await store.close()
 
-        with _connection(db_url) as connection:
-            after = dict(
-                connection.execute(select(HoldingSnapshotRow.__table__).where(HoldingSnapshotRow.id == snapshot_id))
-                .mappings()
-                .one()
+async def test_required_capture_migration_refuses_unassigned_snapshot(empty_postgres_engine: Engine) -> None:
+    with empty_postgres_engine.begin() as connection:
+        upgrade(connection, _MIGRATIONS_DIR, "0010")
+    with empty_postgres_engine.begin() as connection:
+        snapshot_id = _insert_holding_snapshot(connection, capture_linked=False)
+
+    async_url = render_postgresql_url(empty_postgres_engine.url, "postgresql+asyncpg")
+    with pytest.raises(IntegrityError, match="capture_id"):
+        await PlaidLinkStorage.initialize(async_url)
+
+    with empty_postgres_engine.begin() as connection:
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM holding_snapshots WHERE id = :snapshot_id AND capture_id IS NULL"),
+                {"snapshot_id": snapshot_id},
             )
-            assert after == before
-            assert (
-                connection.scalar(
-                    text(
-                        "SELECT is_nullable FROM information_schema.columns "
-                        "WHERE table_name='holding_snapshots' AND column_name='capture_id'"
-                    )
-                )
-                == "NO"
-            )
-            with pytest.raises(IntegrityError), connection.begin_nested():
-                connection.execute(
-                    text("UPDATE holding_snapshots SET capture_id = NULL WHERE id = :snapshot_id"),
-                    {"snapshot_id": snapshot_id},
-                )
-
-
-async def test_required_capture_migration_refuses_unassigned_snapshot(
-    postgres_admin_url: str, database_names: DatabaseNames
-) -> None:
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url:
-        _upgrade_to_revision(db_url, "0010")
-        with _connection(db_url) as connection:
-            snapshot_id = _insert_holding_snapshot(connection, capture_linked=False)
-
-        async_url = render_postgresql_url(db_url, "postgresql+asyncpg")
-        with pytest.raises(IntegrityError, match="capture_id"):
-            await PlaidLinkStorage.initialize(async_url)
-
-        with _connection(db_url) as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
-            assert (
-                connection.scalar(
-                    text("SELECT count(*) FROM holding_snapshots WHERE id = :snapshot_id AND capture_id IS NULL"),
-                    {"snapshot_id": snapshot_id},
-                )
-                == 1
-            )
-            assert (
-                connection.scalar(
-                    text(
-                        "SELECT is_nullable FROM information_schema.columns "
-                        "WHERE table_name='holding_snapshots' AND column_name='capture_id'"
-                    )
-                )
-                == "YES"
-            )
+            == 1
+        )
+        assert connection.execute(_CAPTURE_ID_NULLABLE).scalar_one() == "YES"
 
 
 if __name__ == "__main__":

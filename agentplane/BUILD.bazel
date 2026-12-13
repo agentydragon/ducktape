@@ -2,6 +2,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 
 # Generated Python modules are emitted outside their proto source package.
 # gazelle:proto file
+# gazelle:alias_kind runtime_integration_test py_test
 # gazelle:resolve py agentplane.egress.api.admin.egress_admin_pb2 //agentplane/egress/api/admin:egress_admin_pb2
 # gazelle:resolve py agentplane.egress.api.admin.egress_admin_pb2_grpc //agentplane/egress/api/admin:egress_admin_pb2_grpc
 # gazelle:resolve py agentplane.egress.api.rules.egress_rules_pb2 //agentplane/egress/api/rules:egress_rules_pb2
@@ -29,6 +30,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 # gazelle:resolve py agentplane.session_dispatcher.dispatcher.api.session.session_dispatcher_pb2_grpc //agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc
 # gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
 # gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2_grpc //agentplane/action_service/api/contracts:action_service_pb2_grpc
+# gazelle:resolve py agentplane.action_service.api.contracts.operator_action_service_pb2_grpc //agentplane/action_service/api/contracts:operator_action_service_pb2_grpc
 # gazelle:resolve py agentplane.action_service.api.contracts.operator_action_service_pb2 //agentplane/action_service/api/contracts:operator_action_service_pb2
 # gazelle:resolve py agentplane.mcp_edge.api.connection.connection_service_pb2 //agentplane/mcp_edge/api/connection:connection_service_pb2
 # gazelle:resolve py agentplane.notification_service.api.notifications.notifications_pb2 //agentplane/notification_service/api/notifications:notifications_pb2

@@ -44,7 +44,8 @@ type ManagedServiceAccountList struct {
 
 type ServiceAccountGrantSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.ServiceAccountGrantSpec `json:"forProvider"`
+	ForProvider              policyapi.ServiceAccountGrantSpec     `json:"forProvider"`
+	ReferencePolicies        *ServiceAccountGrantReferencePolicies `json:"referencePolicies,omitempty"`
 }
 
 type ServiceAccountGrantStatus struct {

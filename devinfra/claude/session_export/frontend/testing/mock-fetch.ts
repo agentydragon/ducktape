@@ -16,11 +16,8 @@ import {
   pairedStatus,
   peerHoldEventPage,
   peerMessageEventPage,
-  readFileEventPage,
   sessionPage,
   sidebarSessions,
-  subagentEventPage,
-  toolResultEventPage,
   unpairedStatus,
 } from "./pages";
 
@@ -100,19 +97,13 @@ export function createMockFetch(fixture: string): (input: RequestInfo | URL) => 
           })
         );
       const events =
-        fixture === "file-result"
-          ? readFileEventPage
-          : fixture === "tool-result"
-            ? toolResultEventPage
-            : fixture === "subagent"
-              ? subagentEventPage
-              : fixture === "peer-message"
-                ? peerMessageEventPage
-                : fixture === "peer-hold"
-                  ? peerHoldEventPage
-                  : fixture === "local-commands"
-                    ? localCommandEventPage
-                    : eventPage;
+        fixture === "peer-message"
+          ? peerMessageEventPage
+          : fixture === "peer-hold"
+            ? peerHoldEventPage
+            : fixture === "local-commands"
+              ? localCommandEventPage
+              : eventPage;
       return Promise.resolve(json(events));
     }
     return Promise.reject(new Error(`Unmocked session sync request: ${url.pathname}`));

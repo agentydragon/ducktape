@@ -1,4 +1,5 @@
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 
 package(
     default_testonly = True,
@@ -32,11 +33,7 @@ ts_library(
     ],
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = [
-        "fixture.ts",
-        "test_support.ts",
-    ],
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )

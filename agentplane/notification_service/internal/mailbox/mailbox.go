@@ -4,9 +4,11 @@ package mailbox
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 )
 
 // Appender is the part of the Session Dispatcher's API a source uses to record an event.
@@ -35,5 +37,6 @@ func Append(ctx context.Context, appender Appender, sessionID string, event Even
 			SubscriptionIds: []string{event.SubscriptionID.String()}, Payload: event.Payload,
 		},
 	})
+	transaction.RecordRPCCode(ctx, transaction.RPCCodeFromGRPC(status.Code(err)))
 	return err
 }

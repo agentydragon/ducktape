@@ -262,6 +262,9 @@ pub fn decode_transform_spec(v: pb::TransformSpec) -> Result<spec::TransformSpec
                 ))
             })
             .collect::<Result<_>>()?,
+        // The Rust pipeline wire format carries execution inputs. Authored
+        // Operations imports are carried by the selector placement export.
+        chunk_imports: BTreeMap::new(),
         chunk_renames: decode_map(v.chunk_renames, decode_chunk_renames)?,
         unassigned_mode: decode_map(v.unassigned_mode, decode_unassigned_mode)?,
         chunk_analysis_options: decode_map(

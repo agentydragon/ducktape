@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -43,11 +45,11 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 			t.Errorf("subscription row %s records error kind %q", sub.ID, state.errorKind.String)
 		}
 	}
-	if got := g.count(t, `SELECT count(*) FROM github_repository_access WHERE app_id = $1`, g.app); got != 1 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_repository_access WHERE app_id = $1`, g.app); got != 1 {
 		t.Errorf("%d access rows, want the one both share", got)
 	}
-	if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-		t.Errorf("page %+v, want an untouched mailbox", page)
+	if entries := g.entries(t, g.sessionID); len(entries) != 0 {
+		t.Errorf("entries %+v, want an untouched mailbox", entries)
 	}
 }
 
@@ -88,8 +90,8 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 			if subscription := g.get(t, sub.ID); subscription.Failure != nil || subscription.LastSuccessAt != nil || subscription.RetryAt != nil {
 				t.Errorf("subscription %+v took on the shared grant's state", subscription)
 			}
-			if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-				t.Errorf("page %+v, want an untouched mailbox", page)
+			if entries := g.entries(t, g.sessionID); len(entries) != 0 {
+				t.Errorf("entries %+v, want an untouched mailbox", entries)
 			}
 		})
 	}

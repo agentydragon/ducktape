@@ -2,6 +2,25 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Which operator owns a pending browser command?
+
+[LocalCommands](sessions/local_commands.ts) keys unsent commands, retained input echoes and watch
+recovery state by Session. Two tabs for one operator can recover the same submission after a lost
+reply. The stored records do not identify that operator. In contrast, [history](sessions/thread_cache.ts)
+requires a verified account scope, and [drafts](sessions/composer_drafts.ts) keep unverified edits
+in the originating tab. Explicit logout clears the history storage bucket, not the outbox.
+
+Proposal: key new outbox records and their storage-event subscriptions by verified account and
+Session. Preserve the command ID across reload and retry. Before the account is known, do not show
+or replay persisted commands. A Session ID identifies the destination; it does not identify who
+made a local submission.
+
+Decide what to do with existing records before changing the key format. Automatically assigning
+them to the next signed-in account cannot establish ownership; silently deleting them can lose
+unsent input. One option is to leave legacy records untouched and offer an explicit recovery
+decision. Confirm the intended retention at logout as part of that choice. Verify same-account
+cross-tab recovery, an account switch with the same Session, and a lost reply during a transition.
+
 ## Identity grants in the Sandbox launch form
 
 Today the form can grant selected policy sets to a newly created Identity. Selecting an existing
@@ -51,11 +70,12 @@ tool's JSON); decide whether they also need inline markers or an approval-card w
 
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
-payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
-read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
-ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the
-client can leave bodies past a size to be read when shown, and a memory budget across the retained threads.
+**Deferred until the browser [moves from Electric to a History-owned API](../../plans/task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream).**
+Then revisit byte limits for prefetch and memory retained across Threads.
+
+A fresh Electric window reads ahead up to 20 bodies per request, even for unopened tool outputs.
+`ThreadPayloadReference` carries only a chunk count. The fold manifest already stores `content_bytes`.
+Consider exposing a size estimate in the replacement API so the client can fetch large bodies on demand.
 
 ## Multi-operator Action outcome notifications
 

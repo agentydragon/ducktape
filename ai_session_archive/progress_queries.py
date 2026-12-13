@@ -1,18 +1,11 @@
 """Read the snapshot and file import ledger."""
 
-from datetime import datetime
-
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from ai_session_archive.database import MachineRow, ResticSnapshotRow, SnapshotFileRow
 from ai_session_archive.models import Machine, MachineImportProgress, SnapshotImportState
-from ai_session_archive.statuses import (
-    CodexMetadataStatus,
-    SnapshotFileStatus,
-    SnapshotInventoryStatus,
-    SnapshotProcessingStatus,
-)
+from ai_session_archive.statuses import CodexMetadataStatus, SnapshotFileStatus
 
 
 def list_machines(session: DbSession) -> list[Machine]:
@@ -26,7 +19,6 @@ def list_import_progress(session: DbSession) -> list[MachineImportProgress]:
         machine.id: MachineImportProgress(machine_id=machine.id, display_name=machine.display_name)
         for machine in machines
     }
-    snapshots_by_machine: dict[str, list[tuple[datetime, SnapshotImportState]]] = {}
     for machine_id, captured_at, inventory_status, processing_status, codex_metadata_status in session.execute(
         select(
             ResticSnapshotRow.machine_id,
@@ -41,14 +33,14 @@ def list_import_progress(session: DbSession) -> list[MachineImportProgress]:
             # A newly registered machine can commit between these queries under READ COMMITTED.
             # The next poll will include it in the machine list.
             continue
-        state = _snapshot_import_state(inventory_status, processing_status, codex_metadata_status)
+        state = SnapshotImportState.from_ledger(inventory_status, processing_status, codex_metadata_status)
         machine_progress.known_snapshot_count += 1
-        if (
-            inventory_status == SnapshotInventoryStatus.COMPLETE
-            and processing_status == SnapshotProcessingStatus.COMPLETE
-            and codex_metadata_status in (CodexMetadataStatus.COMPLETE, CodexMetadataStatus.PARTIAL)
-        ):
+        if state is SnapshotImportState.COMPLETE:
             machine_progress.completed_snapshot_count += 1
+        elif machine_progress.oldest_unfinished_snapshot_at is None:
+            # Rows arrive oldest first, with ties broken by snapshot ID.
+            machine_progress.oldest_unfinished_snapshot_at = captured_at
+            machine_progress.oldest_unfinished_snapshot_state = state
         if state in (
             SnapshotImportState.INVENTORY_FAILED,
             SnapshotImportState.PROCESSING_FAILED,
@@ -61,13 +53,6 @@ def list_import_progress(session: DbSession) -> list[MachineImportProgress]:
             machine_progress.codex_metadata_failed_snapshot_count += 1
         elif codex_metadata_status == CodexMetadataStatus.PARTIAL:
             machine_progress.codex_metadata_partial_snapshot_count += 1
-        snapshots_by_machine.setdefault(machine_id, []).append((captured_at, state))
-
-    for machine_id, snapshots in snapshots_by_machine.items():
-        unfinished = [row for row in snapshots if row[1] is not SnapshotImportState.COMPLETE]
-        if unfinished:
-            progress[machine_id].oldest_unfinished_snapshot_at = unfinished[0][0]
-            progress[machine_id].oldest_unfinished_snapshot_state = unfinished[0][1]
 
     processed_statuses = {
         SnapshotFileStatus.NOT_INDEXED,
@@ -92,21 +77,3 @@ def list_import_progress(session: DbSession) -> list[MachineImportProgress]:
             machine_progress.failed_file_count += count
 
     return [progress[machine.id] for machine in machines]
-
-
-def _snapshot_import_state(
-    inventory_status: str, processing_status: str, codex_metadata_status: str
-) -> SnapshotImportState:
-    if inventory_status == SnapshotInventoryStatus.FAILED:
-        return SnapshotImportState.INVENTORY_FAILED
-    if processing_status == SnapshotProcessingStatus.FAILED:
-        return SnapshotImportState.PROCESSING_FAILED
-    if codex_metadata_status == CodexMetadataStatus.FAILED:
-        return SnapshotImportState.CODEX_METADATA_FAILED
-    if inventory_status != SnapshotInventoryStatus.COMPLETE:
-        return SnapshotImportState.INVENTORY_PENDING
-    if codex_metadata_status == CodexMetadataStatus.PENDING:
-        return SnapshotImportState.CODEX_METADATA_PENDING
-    if processing_status != SnapshotProcessingStatus.COMPLETE:
-        return SnapshotImportState.PROCESSING_PENDING
-    return SnapshotImportState.COMPLETE

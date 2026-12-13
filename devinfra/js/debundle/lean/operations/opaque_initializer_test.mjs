@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
+import { checkMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "opaque_initializer");
 
 function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);
 }
 
 function importsOf(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((spec) => spec.local.name).toSorted()]);
 }
@@ -54,28 +55,21 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
   assert.equal(existsSync(out), false);
 });
 
-function checkAst(source, units, expectedExit) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-input-"));
-  const ast = path.join(tmp, "input.json");
-  const request = path.join(tmp, "move.json");
-  writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(request, JSON.stringify([operation(units)]));
-  return run([ast, request], expectedExit);
-}
-
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  assert.equal(checkAst(source, [0, 1], 0).status, "accepted");
-  assert.match(checkAst(source, [0], 1).reason, /assignment to imported binding n/);
+  assert.equal(checkMove(source, [0, 1], 0).status, "accepted");
+  assert.match(checkMove(source, [0], 1).reason, /assignment to imported binding n/);
 });
 
 test("refuse opaque initializers requiring the original module context", () => {
   assert.match(
-    checkAst("const value = factory(import.meta.url); export const result = value;", [0], 1).reason,
+    checkMove("const value = factory(import.meta.url); export const result = value;", [0], 1).reason,
     /unit 0 uses import\(\) or import\.meta and must stay/
   );
-  assert.match(
-    checkAst('const value = factory(eval("x")); export const result = value;', [0], 1).reason,
-    /direct `eval`/
-  );
+});
+
+test("refuse direct eval in a factory argument before checking the move", () => {
+  const { entry, operation, out } = stageMove('const value = factory(eval("x")); export const result = value;', [0]);
+  assert.match(run([entry, operation, out], 1).reason, /direct `eval`/);
+  assert.equal(existsSync(out), false);
 });

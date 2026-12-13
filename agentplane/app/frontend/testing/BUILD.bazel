@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -33,6 +34,18 @@ py_library(
 )
 
 TSCONFIG = "//agentplane/app/frontend:tsconfig"
+
+ts_library(
+    name = "topbar",
+    srcs = ["topbar.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/shell:topbar",
+        "//util/frontend:react_test_utils",
+    ],
+)
 
 ts_library(
     name = "watch",
@@ -69,12 +82,8 @@ py_library(
     deps = ["@pypi//playwright"],
 )
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -98,6 +107,12 @@ js_library(
 )
 
 ts_library(
+    name = "shell_call_data",
+    srcs = ["shell_call_data.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "visual_entry_lib",
     srcs = [
         "disclosure_visual.tsx",
@@ -111,9 +126,11 @@ ts_library(
         ":mount",
         ":network",
         ":policies",
+        ":realistic_policy_grants",
         ":runtime_diagnostics",
         ":sandbox",
         ":sandbox_inventory",
+        ":shell_call_data",
         ":thread_fixture",
         ":thread_ids",
         ":thread_rows",
@@ -121,8 +138,10 @@ ts_library(
         ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//:node_modules/react-router",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app:app_service_pb",
@@ -131,13 +150,24 @@ ts_library(
         "//agentplane/app/frontend/actions/testing:visual_fixtures",
         "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/egress:decision_fixture",
+        "//agentplane/app/frontend/notifications:notification_status",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/sandboxes:live",
+        "//agentplane/app/frontend/sandboxes:sandbox_status",
+        "//agentplane/app/frontend/sandboxes:sandbox_status_view",
+        "//agentplane/app/frontend/sessions:chronological_debug",
         "//agentplane/app/frontend/sessions:client",
+        "//agentplane/app/frontend/sessions:environment_identity",
+        "//agentplane/app/frontend/sessions:history_row_views",
+        "//agentplane/app/frontend/sessions:history_rows",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:local_commands",
+        "//agentplane/app/frontend/sessions:thread_evidence",
+        "//agentplane/app/frontend/sessions:thread_sync",
         "//agentplane/app/frontend/sessions/testing:electric_entity",
+        "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
+        "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/shell:app",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:live",
@@ -160,6 +190,7 @@ ts_library(
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
         "//util/frontend/transcript:history_sizes",
+        "//util/frontend/transcript:retained_disclosures",
     ],
 )
 
@@ -244,6 +275,7 @@ ts_library(
         ":clock",
         ":policies",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
         "//agentplane/app/frontend/policy:metadata",
         "//agentplane/policy/v1:policy_service_pb",
     ],
@@ -305,6 +337,7 @@ ts_library(
     srcs = ["thread_rows.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":shell_call_data",
         ":thread_fixture",
         ":thread_ids",
         ":threads",
@@ -322,3 +355,15 @@ filegroup(
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "realistic_policy_grants",
+    srcs = ["realistic_policy_grants.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/connections/testing:fixture",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)

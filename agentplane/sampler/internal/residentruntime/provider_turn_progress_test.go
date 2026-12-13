@@ -124,7 +124,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 		}
 		var initialLease time.Time
 		if err := store.DB().QueryRowContext(r.Context(), `SELECT provider_attempt_lease_until FROM sampler_intent
-			WHERE provider_command_id=$1 AND request->>'kind'='sampling' AND result IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
+			WHERE provider_command_id=$1 AND effect_kind='sampling' AND result_json IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
 			t.Errorf("read initial provider attempt lease: %v", err)
 			return
 		}
@@ -175,7 +175,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 			t.Fatal("turn expiry did not cancel the progressing provider stream")
 		}
 		var status, failureClass string
-		if err := store.DB().QueryRowContext(t.Context(), `SELECT result->>'status',result->>'failure_class' FROM sampler_intent
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_result_status,provider_failure_class FROM sampler_intent
 			WHERE provider_command_id=$1`, "long-provider-turn").Scan(&status, &failureClass); err != nil {
 			t.Fatal(err)
 		}
@@ -209,7 +209,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	}
 	var finalLease, checkedAt time.Time
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_lease_until,clock_timestamp()
-		FROM sampler_intent WHERE provider_command_id=$1 AND request->>'kind'='sampling'`, "long-provider-turn").Scan(&finalLease, &checkedAt); err != nil {
+		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='sampling'`, "long-provider-turn").Scan(&finalLease, &checkedAt); err != nil {
 		t.Fatal(err)
 	}
 	// The final progress event follows the entire buffered stream. Its lease covers

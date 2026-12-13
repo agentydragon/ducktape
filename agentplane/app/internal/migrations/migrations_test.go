@@ -31,16 +31,20 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var archived bool
+	var archivedColumnExists bool
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT archived
-		  FROM thread
-		 WHERE id = '00000000-0000-0000-0000-000000000001'
-	`).Scan(&archived); err != nil {
+		SELECT EXISTS (
+			SELECT 1
+			  FROM information_schema.columns
+			 WHERE table_schema = current_schema()
+			   AND table_name = 'thread'
+			   AND column_name = 'archived'
+		)
+	`).Scan(&archivedColumnExists); err != nil {
 		t.Fatal(err)
 	}
-	if archived {
-		t.Fatalf("unexpected current thread defaults: archived=%v", archived)
+	if archivedColumnExists {
+		t.Fatal("current thread schema retains the legacy archived column")
 	}
 
 	if err := Up(t.Context(), db); err != nil {
@@ -52,7 +56,7 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 func TestUpRejectsUnknownAndPartialSchemas(t *testing.T) {
 	t.Run("unmarked partial app schema", func(t *testing.T) {
 		db := openDatabase(t)
-		exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
+		postgres.Exec(t, db, `CREATE TABLE thread (id uuid PRIMARY KEY)`)
 		if err := Up(t.Context(), db); err == nil {
 			t.Fatal("Up accepted a partial unmarked app schema")
 		}
@@ -101,12 +105,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id IN (3, 4, 5, 6) AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 11 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 4 {
-		t.Fatalf("expected Goose versions 3 through 6 applied once, got %d rows", applied)
+	if applied != 1 {
+		t.Fatalf("expected Goose version 11 applied once, got %d rows", applied)
 	}
 }
 
@@ -131,12 +135,5 @@ func assertNotCreated(t *testing.T, db *sql.DB, table string) {
 	}
 	if exists {
 		t.Fatalf("unexpected table %s exists", table)
-	}
-}
-
-func exec(t *testing.T, db *sql.DB, query string) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), query); err != nil {
-		t.Fatal(err)
 	}
 }

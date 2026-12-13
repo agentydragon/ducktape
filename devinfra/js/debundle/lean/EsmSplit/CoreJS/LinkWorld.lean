@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.LinkedBehavior
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+
+@[expose] public section
 
 /-! The linker constructs scopes and allocates hoisted functions. Its result
 can be checked in one concrete world and transported to every initial host
@@ -77,10 +81,16 @@ private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (all
   simp only [alloc, linkState]
   split <;> rfl
 
+private theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
+    WorldIndependent w display (initializeObj a f) (initializeObj a f) := by
+  intro s
+  by_cases same : a.region = s.region <;>
+    simp only [initializeObj, linkState, same, ↓reduceIte, modifyObj, transportResult]
+
 private theorem wi_addPrototype (w : World) (a : Addr) (kind : FuncKind) :
     WorldIndependent w display (addPrototype a kind) (addPrototype a kind) := by
   unfold addPrototype
-  exact (wi_alloc w _).bind fun _ _ => rfl
+  exact (wi_alloc w _).bind fun _ => wi_initializeObj w _ _
 
 private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
     WorldIndependent w display (initVar env name v) (initVar env name v) := by
@@ -223,7 +233,7 @@ def BindingCache.ofProgram (p : Program) : BindingCache :=
   p.modules.foldl (fun cache m => m.body.foldl (fun cache (id, stmt) =>
     cache.insert id ⟨stmt, stmt.bindings, rfl⟩) cache) {}
 
-private def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
+def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
     {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
   -- Moves share the original statement objects. Even when an ID is reused for
   -- different syntax, this shortcut can return only the actual bindings.
@@ -234,13 +244,13 @@ private def CachedBindings.forStmt (entry : CachedBindings) (stmt : Stmt) :
   else
     ⟨stmt.bindings, rfl⟩
 
-private def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
+def BindingCache.lookupBindings (cache : BindingCache) (id : Nat) (stmt : Stmt) :
     {bindings : List (Name × Binding) // bindings = stmt.bindings} :=
   match cache[id]? with
   | some entry => entry.forStmt stmt
   | none => ⟨stmt.bindings, rfl⟩
 
-private def declareTopsCached {W : World} (cache : BindingCache) :
+def declareTopsCached {W : World} (cache : BindingCache) :
     List (Nat × Stmt) → M W (List (Nat × List (Name × Addr)))
   | [] => pure []
   | (id, stmt) :: rest => do
@@ -256,11 +266,11 @@ private theorem declareTopsCached_eq {W : World} (cache : BindingCache) (tops : 
     rcases top with ⟨id, stmt⟩
     simp only [declareTopsCached, declareTops, (cache.lookupBindings id stmt).property, ih]
 
-private def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
+def checkLinkUsing (p : Program) (run : M World.probe (List (Module × Env)))
     (same : run = link p) : Except String (CheckedLink p World.probe []) :=
   match h : run (initialState World.probe p.regions []) with
   | .ok linked ready => .ok ⟨linked, ready, by rw [← same]; exact h⟩
-  | .unknown reason _ => .error reason
+  | .unknown reason _ => .error reason.message
   | .throw _ _ => .error "the module graph threw during linking"
   | .fuel => .error "linking exhausted fuel"
   | .violated promise => .error s!"linking violated the promise {promise}"
@@ -298,3 +308,5 @@ theorem CheckedProbePair.sameExports {source candidate : Program}
   exact exportsMatched
 
 end CoreJS.LinkedBehavior
+
+end

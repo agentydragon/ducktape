@@ -2,8 +2,11 @@ package responses
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -25,12 +28,12 @@ func TestStoreRecordSharesCompleteNativeItemsAndPreservesProviderFields(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		providertest.AssertJSONEqual(t, original, memory[id].Payload)
+		jsonassert.RequireEqual(t, memory[id].Payload, original)
 		roundTripped, err := RestoreRecord(memory, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		providertest.AssertJSONEqual(t, original, roundTripped)
+		jsonassert.RequireEqual(t, roundTripped, original)
 		repeatedID, err := StoreRecord(memory, original)
 		if err != nil {
 			t.Fatal(err)
@@ -38,6 +41,18 @@ func TestStoreRecordSharesCompleteNativeItemsAndPreservesProviderFields(t *testi
 		if repeatedID != id || len(memory) != index+1 {
 			t.Fatalf("repeated item added storage: first=%s second=%s rows=%d", id, repeatedID, len(memory))
 		}
+	}
+}
+
+func TestRestoreRecordRejectsToolReference(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	// Tool definitions also have a type field and pass the native item shape check.
+	id, err := memory.PutContent(ContentOpenAITool, json.RawMessage(`{"type":"function","name":"exec"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreRecord(memory, id); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("RestoreRecord(tool) error = %v, want ErrInvalid", err)
 	}
 }
 
@@ -90,7 +105,22 @@ func TestStoreRequestSharesProfileContentAcrossCallsAndRendersNativeRequest(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	providertest.AssertJSONEqual(t, want, rendered)
+	jsonassert.RequireEqual(t, rendered, want)
+
+	empty, err := RestoreRequest(memory, profileID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Input json.RawMessage `json:"input"`
+	}
+	mustUnmarshal(t, empty, &envelope)
+	jsonassert.RequireEqual(t, envelope.Input, []byte(`[]`))
+	for _, invalid := range []string{`null`, `[]`, `{"type":}`, `{} {}`} {
+		if _, err := RestoreRequest(memory, profileID, []json.RawMessage{json.RawMessage(invalid)}); err == nil {
+			t.Errorf("accepted invalid request input %s", invalid)
+		}
+	}
 
 	var firstProfile storedRequestProfile
 	mustUnmarshal(t, memory[profileID].Payload, &firstProfile)
@@ -229,7 +259,7 @@ func TestIncrementalProjectionRecognizesOutputsInRetainedPrefix(t *testing.T) {
 				if len(suffix) != 1 {
 					t.Fatalf("suffix has %d records", len(suffix))
 				}
-				providertest.AssertJSONEqual(t, all[2], suffix[0])
+				jsonassert.RequireEqual(t, suffix[0], all[2])
 				var item Item
 				if err := json.Unmarshal(suffix[0], &item); err != nil {
 					t.Fatal(err)

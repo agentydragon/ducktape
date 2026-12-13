@@ -25,7 +25,7 @@ from finance.augur.sim.session import ActionSession
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import finish
 from finance.augur.sim.testing.tax_authority import filer
-from finance.augur.sim.world import World
+from finance.augur.sim.world import Capture, World
 
 ALICE = AgentId("alice")
 IRS = AgentId("irs")
@@ -148,9 +148,9 @@ def _sell_and_pay(decisions: list[Decision], sale_month: int) -> list[DecisionAc
     return responses
 
 
-def _run(case: Situation, *, sale_month: int, rollout_ids: list[int]) -> Finished:
+def _run(case: Situation, *, sale_month: int, rollout_ids: list[int], capture: Capture = "forensic") -> Finished:
     return finish(
-        ActionSession({id_: _compose(case, id_) for id_ in rollout_ids}, ALICE),
+        ActionSession({id_: _compose(case, id_) for id_ in rollout_ids}, ALICE, capture=capture),
         lambda batch: _sell_and_pay(batch, sale_month),
     )
 
@@ -266,6 +266,17 @@ def test_liability_changes_and_settlement_belong_to_their_path(population: dict[
     assert quiet.trace.books[24].tax_liabilities == quiet.trace.books[25].tax_liabilities
     assert any(liability.amount_owed > 0 for liability in taxed_path.trace.books[24].tax_liabilities)
     assert all(liability.amount_owed == 0 for liability in taxed_path.trace.books[25].tax_liabilities)
+
+
+@pytest.mark.parametrize("mode", ["summary", "dense"])
+def test_summary_and_dense_keep_the_forensic_tax_history(
+    independent_paths: Situation, population: dict[int, Rollout], mode: Capture
+) -> None:
+    replay = _run(independent_paths, sale_month=15, rollout_ids=[QUIET, TAXED], capture=mode)
+    assert {rollout.rollout_id for rollout in replay.rollouts} == population.keys()
+    for rollout in replay.rollouts:
+        assert rollout.summary == population[rollout.rollout_id].summary
+        assert (rollout.trace is None) == (mode == "summary")
 
 
 def test_selected_reordered_replay_matches_original_paths(

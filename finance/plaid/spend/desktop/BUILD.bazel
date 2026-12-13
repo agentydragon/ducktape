@@ -43,6 +43,7 @@ py_library(
         "//util:network_monitor",
         "@pypi//dbus_fast",
         "@pypi//httpx",
+        "@pypi//httpx_sse",
         "@pypi//platformdirs",
     ],
 )
@@ -86,9 +87,10 @@ py_test(
         ":oauth",
         "//:conftest",
         "@pypi//httpx",
-        "@pypi//platformdirs",
+        "@pypi//httpx_sse",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//respx",
     ],
 )
 
@@ -148,6 +150,7 @@ py_wheel(
         "ducktape-network-monitor",
         "dbus-fast>=4.0.0",
         "httpx>=0.27.0",
+        "httpx-sse>=0.4.3",
         "httpx2>=2.13.0",
         "Authlib>=1.8.0",
         "platformdirs>=3.0",

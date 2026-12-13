@@ -22,11 +22,11 @@ Sandbox.
 History tags are a set-typed list in `Sandbox.spec`, beside `spec.inboxTags`, written and gated the
 same way (Flux and the app; Sandbox RBAC only).
 
-|                                | Inbox tags (shipped)                     | History tags                            |
-| ------------------------------ | ---------------------------------------- | --------------------------------------- |
-| Gates                          | sends into the Sandbox's Session inboxes | reads of the Sandbox's retained history |
-| Checked by                     | Notifications, against the live CR       | History, against its own record         |
-| Once the Sandbox CR is deleted | gone with it                             | kept by History as it last saw them     |
+|                           | Inbox tags (shipped)                                                          | History tags                            |
+| ------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- |
+| Gates                     | sends into the Sandbox's Session inboxes                                      | reads of the Sandbox's retained history |
+| Checked by                | the Dispatcher's send path, against the live Environment record's `InboxTags` | History, against its own record         |
+| When the live record goes | gone with it                                                                  | kept by History as it last saw them     |
 
 The operator keeps them apart because they are "permission gates for different services", and
 inbox tags do "not make sense to archive" (2026-10-20 00:21). Each is named for the service where it
@@ -37,7 +37,7 @@ counts (04:04). "Transcript tags", with History renamed to a transcript service,
 
 Reads take a different kind of rule from sends, as they take a different kind of tag (2026-10-21
 03:43). Its shape is held with `THREAD_READ_POLICY_DESIGN`. Whatever its shape, a read grant matches
-history tags on History's record, never on the live CR, so a read is checked the same way before and
+history tags on History's record, never on the live Environment record, so a read is checked the same way before and
 after the Sandbox is deleted.
 
 ## History's record of a Sandbox

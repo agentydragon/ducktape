@@ -10,14 +10,14 @@ each with the spec entities scoped to it, and returns one `SelectorOutcome`
 per entity. Every command that resolves selectors calls it, directly or as
 `Chunk::resolve` of one chunk:
 
-| Caller                                                                         | Chunks and entities                                                                                                                                                    | Uses the outcomes                                                                                     |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `run` (`lowering/materialize/`)                                                | every chunk, with every module of it (of every tree scoped to it), less what `run` claims itself: import-specifier pins, duplicate claims, pins on undeclared bindings | claims each resolved entity, records the rest in `selector_diagnostics.json`                          |
-| `spec validate --spec`                                                         | as `run` (it is a keep-going dry run)                                                                                                                                  | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
-| `spec validate --source-file` (`cli/validate.rs`)                              | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
-| `spec match-selector` (`selectors/authoring/match_selector.rs`)                | the probe alone                                                                                                                                                        | reports its outcome                                                                                   |
-| `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`)       | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                              |
-| edit gate, `describe`, `peel` (`selectors/resolution/anonymous_resolution.rs`) | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims |
+| Caller                                                                   | Chunks and entities                                                                                                                                                    | Uses the outcomes                                                                                     |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `run` (`rust_pipeline/lowering/materialize/`)                            | every chunk, with every module of it (of every tree scoped to it), less what `run` claims itself: import-specifier pins, duplicate claims, pins on undeclared bindings | claims each resolved entity, records the rest in `selector_diagnostics.json`                          |
+| `spec validate --spec`                                                   | as `run` (it is a keep-going dry run)                                                                                                                                  | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
+| `spec validate --source-file` (`rust_pipeline/cli/validate.rs`)          | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
+| `spec match-selector` (`selectors/authoring/match_selector.rs`)          | the probe alone                                                                                                                                                        | reports its outcome                                                                                   |
+| `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`) | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                              |
+| edit gate, `describe`, `peel` (`rust_pipeline/anonymous_resolution.rs`)  | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims |
 
 A command that needs a selector unique on its own resolves it as a spec of one
 entity: its outcome is then its own candidates' verdict.
@@ -54,9 +54,13 @@ The JSON object contains:
 - `import_order`: the authored priority restricted to owners with retained
   units, in authored order. It is not a computed evaluation schedule.
 - `module_imports` (omitted when empty): the [declared import lists](../SPEC.md#declared-module-imports)
-  of owners in `import_order`, keyed by owner, copied verbatim. An owner
-  without one is absent; the consumer derives its imports. Every `chunk:`
-  entry must name an input chunk.
+  of owners in `import_order`, keyed by owner. The consumer derives imports
+  for owners without a declared list.
+- `chunk_imports` contains the requests declared for the original chunk.
+
+In a subset export, both lists retain bare requests for original chunks and
+requests for generated modules with selected units, in their declared order.
+`--canonical-out` writes the complete lists from the same resolution.
 
 Success establishes which units the selectors identify. A consumer must check
 the fingerprint, assignment and its own execution and emission semantics.

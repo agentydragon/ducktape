@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Request.Frame
+module
+
+public import EsmSplit.CoreJS.Request.Frame
+
+@[expose] public section
 
 /-!
 # Reachability frames for lexical scopes
@@ -26,7 +30,8 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
     unfold newCell
     split
     · rename_i bs hb
-      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_⟩
+      refine ⟨rfl, by simp [hr.1], ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h, ?_,
+        ⟨rfl, by simp⟩⟩
       · intro a ha
         rw [cellAt_push hb]
         split
@@ -42,6 +47,14 @@ theorem reachFrame_newCell {r R cells A} (away : Away r R A)
       · intro a ha
         rw [cellAt_push hb]
         split <;> simp_all
+      · intro a ⟨old, found⟩
+        refine ⟨old, ?_⟩
+        rw [cellAt_push hb]
+        split
+        · rename_i fresh
+          subst a
+          simp [State.cellAt, hb] at found
+        · exact found
     · exact Preserves.refl r R s
   · intro s hs hr
     unfold newCell
@@ -79,7 +92,7 @@ theorem reachFrame_newCells {r R cells A} (away : Away r R A)
 
 theorem reachFrame_declare {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a)) (env : Env) (bs : List (Name × Binding))
-    (henv : ∀ n ∈ env.nodes, A n) (safe : ∀ p ∈ bs, ∀ n ∈ p.2.nodes, A n) :
+    (henv : Env.Safe A env) (safe : ∀ p ∈ bs, ∀ n ∈ p.2.nodes, A n) :
     ReachFrame G r R cells A (fun env' => ∀ n ∈ env'.nodes, A n) (declare env bs : M W Env) := by
   unfold declare
   apply (reachFrame_newCells away outside bs safe).bind
@@ -92,12 +105,12 @@ theorem reachFrame_declare {r R cells A} (away : Away r R A)
   · exact henv _ (List.mem_append_left _ (List.mem_map.mpr ⟨p, hp, rfl⟩))
   · exact henv _ (List.mem_append_right _ (List.mem_append.mpr (hn.imp List.mem_map.mpr id)))
 
-theorem Env.nodes_lookup {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n)
+theorem Env.Safe.lookup {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env)
     {name : Name} {a : Addr} (ha : env.vars.lookup name = some a) : A (.cell a) :=
   safe _ (List.mem_append_left _ (List.mem_map.mpr ⟨(name, a), lookup_mem ha, rfl⟩))
 
-theorem Env.nodes_capture {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n)
-    (names : List Name) : ∀ n ∈ (env.capture names).nodes, A n := by
+theorem Env.Safe.capture {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env)
+    (names : List Name) : Env.Safe A (env.capture names) := by
   intro node h
   rcases List.mem_append.mp h with cells | this
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp cells
@@ -107,15 +120,15 @@ theorem Env.nodes_capture {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ 
     | some addr =>
       simp only [found, Option.map_some, Option.some.injEq] at mapped
       subst p
-      exact Env.nodes_lookup safe found
+      exact safe.lookup found
   · exact safe _ (List.mem_append_right _ this)
 
-theorem Env.nodes_this {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n) :
+theorem Env.Safe.this {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env) :
     SafeVal A env.this := fun node hn =>
   safe node (List.mem_append_right _ (List.mem_append_right _ hn))
 
-theorem Env.nodes_setThis {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n)
-    {this : Val} (hs : SafeVal A this) : ∀ n ∈ ({ env with this } : Env).nodes, A n := by
+theorem Env.Safe.setThis {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env)
+    {this : Val} (hs : SafeVal A this) : Env.Safe A { env with this } := by
   intro node h
   rcases List.mem_append.mp h with cells | recv
   · exact safe node (List.mem_append_left _ cells)
@@ -123,13 +136,13 @@ theorem Env.nodes_setThis {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ 
     · exact safe node (List.mem_append_right _ (List.mem_append_left _ home))
     · exact hs node recv
 
-theorem Env.nodes_home {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n) {home : Addr}
+theorem Env.Safe.home {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env) {home : Addr}
     (found : env.home = some home) : A (.obj home) :=
   safe _ (by simp [Env.nodes, found])
 
-theorem Env.nodes_setHome {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ env.nodes, A n)
+theorem Env.Safe.setHome {A : HeapNode → Prop} {env : Env} (safe : Env.Safe A env)
     (home : Option Addr) (hs : ∀ a ∈ home, A (.obj a)) :
-    ∀ n ∈ ({ env with home } : Env).nodes, A n := by
+    Env.Safe A { env with home } := by
   intro node h
   simp only [Env.nodes, List.mem_append, List.mem_map] at h ⊢
   rcases h with cells | ⟨a, ha, rfl⟩ | recv
@@ -139,7 +152,7 @@ theorem Env.nodes_setHome {A : HeapNode → Prop} {env : Env} (safe : ∀ n ∈ 
 
 theorem reachFrame_selfScope {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a)) (env : Env) (self : Bool) (name : Name)
-    (safe : ∀ node ∈ env.nodes, A node) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (fun e => ∀ node ∈ e.nodes, A node)
       (selfScope env self name : M W Env) := by
   cases self
@@ -150,16 +163,16 @@ theorem reachFrame_selfScope {r R cells A} (away : Away r R A)
     cases hn
 
 theorem reachFrame_initVar {r R cells A} (away : Away r R A) (env : Env) (name : Name) (v : Val)
-    (safe : ∀ node ∈ env.nodes, A node) (hv : SafeVal A v) :
+    (safe : Env.Safe A env) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (initVar env name v : M W Unit) := by
   unfold initVar
   split
   · rename_i address resolved
-    exact reachFrame_setCell away _ (Env.nodes_lookup safe resolved) v hv
+    exact reachFrame_setCell away _ (safe.lookup resolved) v hv
   · exact reachFrame_unknown r R cells A _ _
 
 theorem reachFrame_initSelf {r R cells A} (away : Away r R A) (env : Env) (self : Bool)
-    (name : Name) (v : Val) (safe : ∀ node ∈ env.nodes, A node) (hv : SafeVal A v) :
+    (name : Name) (v : Val) (safe : Env.Safe A env) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (initSelf env self name v : M W Unit) := by
   cases self
   · exact reachFrame_pure r R cells A () trivial
@@ -186,7 +199,7 @@ private theorem ReachFrame.bind_stateRead {β : Type} {r R cells A} {P : β → 
     ReachFrame G r R cells A Q
       (do
         next (read (← getState))) := by
-  simpa only [M.bind_assoc, M.pure_bind] using before.bind after
+  simpa only [bind_assoc, pure_bind] using before.bind after
 
 theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessible : A (.cell a)) :
     ReachFrame G r R cells A (fun value => ∀ b ∈ value, ∀ n ∈ b.nodes, A n)
@@ -208,7 +221,7 @@ theorem reachFrame_cellAt {r R cells A} (away : Away r R A) (a : Addr) (accessib
     exact hs.closed _ _ accessible (.cell hb hn)
 
 theorem reachFrame_readVar {r R cells A} (away : Away r R A) (env : Env) (x : Name)
-    (safe : ∀ node ∈ env.nodes, A node) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (SafeVal A) (readVar env x : M W Val) := by
   have reference why : ReachFrame G r R cells A (SafeVal A) (throwErr .reference why : M W Val) :=
     reachFrame_errorValue (.error .reference why) (fun _ hn => by cases hn)
@@ -220,7 +233,7 @@ theorem reachFrame_readVar {r R cells A} (away : Away r R A) (env : Env) (x : Na
     let next : Option Binding → M W Val
       | some { value := some v, .. } => pure v
       | _ => throwErr .reference s!"cannot access '{x}' before initialization"
-    apply (reachFrame_cellAt away a (Env.nodes_lookup safe found)).bind_stateRead (next := next)
+    apply (reachFrame_cellAt away a (safe.lookup found)).bind_stateRead (next := next)
     intro b hb
     cases b with
     | none => exact reference _
@@ -233,7 +246,7 @@ theorem reachFrame_readVar {r R cells A} (away : Away r R A) (env : Env) (x : Na
           reachFrame_pure r R cells A v (fun n hn => hb _ rfl n (by simpa [Binding.nodes] using hn))
 
 theorem reachFrame_writeVar {r R cells A} (away : Away r R A) (env : Env) (x : Name) (v : Val)
-    (safe : ∀ node ∈ env.nodes, A node) (hv : SafeVal A v) :
+    (safe : Env.Safe A env) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (writeVar env x v : M W Unit) := by
   have reference why :
     ReachFrame G r R cells A (fun _ => True) (throwErr .reference why : M W Unit) :=
@@ -242,7 +255,7 @@ theorem reachFrame_writeVar {r R cells A} (away : Away r R A) (env : Env) (x : N
   cases found : env.vars.lookup x with
   | none => exact reference _
   | some a =>
-    have ha := Env.nodes_lookup safe found
+    have ha := safe.lookup found
     simp only []
     let next : Option Binding → M W Unit
       | some { value := some _, mutable := true } => setCell a v
@@ -263,7 +276,7 @@ theorem reachFrame_writeVar {r R cells A} (away : Away r R A) (env : Env) (x : N
         · exact reachFrame_setCell away a ha v hv
 
 private theorem reachFrame_boundCells {r R cells A} (away : Away r R A) (env : Env) (xs : List Name)
-    (safe : ∀ node ∈ env.nodes, A node) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (fun bs => ∀ p ∈ bs, ∀ n ∈ p.2.nodes, A n)
       (do
         pure (boundCells (← getState) env xs) : M W (List (Name × Binding))) := by
@@ -276,7 +289,7 @@ private theorem reachFrame_boundCells {r R cells A} (away : Away r R A) (env : E
       cases found : env.vars.lookup name with
       | none => rfl
       | some a =>
-        have outside : a.region ≠ r := away.region _ (Env.nodes_lookup safe found)
+        have outside : a.region ≠ r := away.region _ (safe.lookup found)
         let rest (b : Binding) : Option (Name × Binding) := some (name, b)
         change ((s.put r H C).cellAt a).bind rest = (s.cellAt a).bind rest
         rw [State.cellAt_put, ite_eq_right outside]
@@ -297,11 +310,11 @@ private theorem reachFrame_boundCells {r R cells A} (away : Away r R A) (env : E
       | some b =>
         have eq : (name, b) = p := by simpa [he, hc] using hp
         subst p
-        exact hs.closed _ _ (Env.nodes_lookup safe he) (.cell hc hn)
+        exact hs.closed _ _ (safe.lookup he) (.cell hc hn)
 
 theorem reachFrame_copyBindings {r R cells A} (away : Away r R A)
     (outside : ∀ a, Runs G r a.region → A (.cell a)) (env : Env) (xs : List Name)
-    (safe : ∀ n ∈ env.nodes, A n) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (fun env' => ∀ n ∈ env'.nodes, A n) (copyBindings env xs : M W Env) :=
   (reachFrame_boundCells away env xs safe).bind_stateRead fun bs hb =>
     reachFrame_declare away outside env bs safe hb
@@ -317,7 +330,7 @@ theorem reachFrame_addPrototype {r R cells A} {kind : FuncKind} (away : Away r R
   unfold addPrototype
   apply (allocate _ ?_).bind
   · intro p hp
-    apply reachFrame_modifyObj away a ha
+    apply reachFrame_initializeObj away a ha
     intro o node hn
     simp [Obj.nodes, Property.nodes, Val.nodes] at hn ⊢
     rcases hn with h | h | rfl | h
@@ -335,18 +348,18 @@ theorem reachFrame_addPrototype {r R cells A} {kind : FuncKind} (away : Away r R
       subst node
       exact root
 
-theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
-    (outside : ∀ a, Runs G r a.region → A (.cell a))
+theorem reachFrame_makeFuncWithScope {r R cells A} (away : Away r R A)
     (prototypeRoot : ∀ kind : FuncKind, A (.obj kind.instanceProto))
     (functionRoot : ∀ f : Func, A (.obj f.intrinsicProto))
     (allocate :
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func) (displayName : DisplayName := f.display) :
+    (env : Env) (f : Func)
+    (scope : ReachFrame G r R cells A (fun e => ∀ node ∈ Env.nodes e, A node) (selfScope env f.self f.name : M W Env)) (displayName : DisplayName := f.display) :
     ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) := by
   unfold makeFunc
-  apply (reachFrame_selfScope away outside env f.self f.name safe).bind
+  apply scope.bind
   intro e he
   apply (allocate _ ?_).bind
   · intro a ha
@@ -367,10 +380,23 @@ theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
     all_goals
       rcases hn with rfl | captures
       · exact functionRoot f
-      · have closed := Env.nodes_capture he f.closes
+      · have closed := Env.Safe.capture he f.closes
         split at captures
-        · exact Env.nodes_setHome closed none (by simp) node captures
+        · exact Env.Safe.setHome closed none (by simp) node captures
         · exact closed node captures
+
+theorem reachFrame_makeFunc {r R cells A} (away : Away r R A)
+    (outside : ∀ a, Runs G r a.region → A (.cell a))
+    (prototypeRoot : ∀ kind : FuncKind, A (.obj kind.instanceProto))
+    (functionRoot : ∀ f : Func, A (.obj f.intrinsicProto))
+    (allocate :
+      ∀ o : Obj,
+        (∀ node ∈ o.nodes, A node) →
+          ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
+    (env : Env) (safe : Env.Safe A env) (f : Func) (displayName : DisplayName := f.display) :
+    ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
+  reachFrame_makeFuncWithScope away prototypeRoot functionRoot allocate env f
+    (reachFrame_selfScope away outside env f.self f.name safe) displayName
 
 private theorem ReachFrame.forM {r R cells A} {α : Type} {f : α → M W PUnit} (xs : List α)
     (step : ∀ x ∈ xs, ReachFrame G r R cells A (fun _ => True) (f x)) :
@@ -389,7 +415,7 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
-    (env : Env) (safe : ∀ node ∈ env.nodes, A node) (body : List Stmt) :
+    (env : Env) (safe : Env.Safe A env) (body : List Stmt) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterBlock env body : M W Env) := by
   unfold enterBlock
@@ -409,7 +435,7 @@ theorem reachFrame_enterBlock {r R cells A} (away : Away r R A)
 theorem literalArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto)) (vs : List Val)
     (h : ∀ v ∈ vs, SafeVal A v) : ∀ node ∈ (arrayObject vs).nodes, A node := by
   intro node hn
-  simp only [arrayObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [arrayObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -429,7 +455,7 @@ private theorem fixedParameterBindings_safe {A : HeapNode → Prop} (names : Lis
     rw [List.getD_eq_getElem?_getD]
     cases h : args[i]? with
     | none => exact fun _ hn => by cases hn
-    | some v => exact ha v (list_index_mem h)
+    | some v => exact ha v (List.mem_of_getElem? h)
   exact arg node (by simpa [Binding.nodes] using hn)
 
 private theorem reachFrame_parameterBindings {r R cells A} (root : A (.obj arrayProto))
@@ -457,7 +483,7 @@ private theorem strictArguments_nodes {A : HeapNode → Prop} (root : A (.obj ob
     (vs : List Val) (h : ∀ v ∈ vs, SafeVal A v) :
     ∀ node ∈ (strictArgumentsObject vs).nodes, A node := by
   intro node hn
-  simp only [strictArgumentsObject, Obj.nodes, List.mem_append, List.mem_flatMap, List.mem_map,
+  simp only [strictArgumentsObject, Obj.nodes, Obj.internalNodes, List.nil_append, List.mem_append, List.mem_flatMap, List.mem_map,
     Option.toList_some, List.mem_singleton, Option.toList_none, List.flatMap_nil, List.mem_nil_iff,
     or_false] at hn
   rcases hn with hroot | ⟨p, hmem, hnode⟩
@@ -476,7 +502,7 @@ theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
       ∀ o : Obj,
         (∀ node ∈ o.nodes, A node) →
           ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr))
-    (f : Func) (closed : Env) (safe : ∀ node ∈ closed.nodes, A node) (this : Val)
+    (f : Func) (closed : Env) (safe : Env.Safe A closed) (this : Val)
     (ht : SafeVal A this) (args : List Val) (ha : ∀ arg ∈ args, SafeVal A arg) (newTarget : Val)
     (safeTarget : SafeVal A newTarget) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
@@ -498,11 +524,11 @@ theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
   intro implicitArgs safeArgs
   apply (reachFrame_parameterBindings arrayRoot allocate f args ha).bind
   intro bindings bindingsSafe
-  apply (reachFrame_declare away outside _ _ (Env.nodes_setThis safe ?_) ?_).bind
+  apply (reachFrame_declare away outside _ _ (safe.setThis ?_) ?_).bind
   · intro e he
     exact reachFrame_enterBlock away outside prototypeRoot functionRoot allocate e he f.body
   · split
-    · exact Env.nodes_this safe
+    · exact safe.this
     · exact ht
   · intro p hp node hn
     rcases List.mem_append.mp hp with ordinary | target
@@ -519,3 +545,5 @@ theorem reachFrame_enterFunction {r R cells A} (away : Away r R A)
       · cases target
 
 end CoreJS
+
+end

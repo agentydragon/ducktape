@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { dump } from "../translation/parser.mjs";
+import { dump } from "../frontend/parser.mjs";
 
 const native = process.env.NATIVE_JS;
 assert.ok(native, "NATIVE_JS must point to the native parser executable");
@@ -14,7 +14,7 @@ assert.ok(typed, "NATIVE_JS_TYPED must point to the typed differential executabl
 
 function referenceProgram(source) {
   const program = dump(source, { includeOpaqueCaptures: true });
-  // module_io also retains the interpreter line in the typed Program.
+  // Lean retains the hashbang in the typed Program; the reference dumper omits it.
   if (source.startsWith("#!")) program.hashbang = source.split(/[\r\n\u2028\u2029]/, 1)[0];
   return program;
 }
@@ -97,7 +97,7 @@ function filesUnder(path) {
   return files;
 }
 
-const syntheticFiles = ["lexical", "scopes", "modern"].map((name) =>
+const syntheticFiles = ["lexical", "scopes", "modern", "lexer_lookahead"].map((name) =>
   fileURLToPath(new URL(`./testdata/${name}.mjs.txt`, import.meta.url))
 );
 const runfilePaths = (process.env.CORPUS_FILES ?? "").split(/\s+/).filter(Boolean);

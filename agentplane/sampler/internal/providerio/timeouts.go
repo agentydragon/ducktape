@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -53,9 +52,9 @@ type idleClockPausedSink struct {
 	recording func() func()
 }
 
-func (s idleClockPausedSink) Record(ctx context.Context, evidence protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
+func (s idleClockPausedSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
 	defer s.recording()()
-	return s.sink.Record(ctx, evidence, semanticProgress, observations...)
+	return s.sink.RecordBatch(ctx, records)
 }
 
 // idleClock is a timer that can be paused. While running, deadline is when silence expires; while

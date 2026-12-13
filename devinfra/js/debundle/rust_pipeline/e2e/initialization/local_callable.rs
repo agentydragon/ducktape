@@ -822,7 +822,7 @@ function readLater() { later; }
             ],
         )
         .with_import_order(&["values/dynamic", "values/later", "residual"])
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
         &["values/dynamic", "values/later"],
         &[],
     );
@@ -879,7 +879,7 @@ console.log(cache.value, reader.read(), later);
 export { Reader, reader, Cache, cache, marker, later };
 "#;
     let peers = [("static/peer", "export function prepare() { return {}; }")];
-    let mut fixture = FixtureOpts::new(
+    let fixture = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon(
@@ -891,8 +891,8 @@ export { Reader, reader, Cache, cache, marker, later };
         ],
     )
     .with_extra_chunks(&peers)
-    .with_unassigned_mode(unassigned_mode_inline());
-    fixture.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    .with_unassigned_mode(unassigned_mode_inline())
+    .without_synchronous_module_loader();
     let fixture = run_fixture(fixture);
     assert_module_exports(
         &fixture.out_root,
@@ -922,7 +922,7 @@ console.log(cache.value, reader.read(), later);
 export { Reader, reader, Cache, cache, marker, later };
 "#;
     let peers = [("static/peer", "export function prepare() { return {}; }")];
-    let mut fixture = FixtureOpts::new(
+    let fixture = FixtureOpts::new(
         source,
         vec![
             logical_module(
@@ -933,8 +933,8 @@ export { Reader, reader, Cache, cache, marker, later };
         ],
     )
     .with_extra_chunks(&peers)
-    .with_unassigned_mode(unassigned_mode_inline());
-    fixture.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    .with_unassigned_mode(unassigned_mode_inline())
+    .without_synchronous_module_loader();
     assert_preserved_entry_output(&run_fixture(fixture), "0 42 42\n");
 }
 
@@ -990,13 +990,13 @@ export { Cache, cache, marker, later, observed };
         ),
     ] {
         println!("case: {label}");
-        let mut colocated = FixtureOpts::new(source, vec![])
+        let colocated = FixtureOpts::new(source, vec![])
             .with_extra_chunks(&peers)
-            .with_unassigned_mode(unassigned_mode_inline());
-        colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+            .with_unassigned_mode(unassigned_mode_inline())
+            .without_synchronous_module_loader();
         assert_preserved_entry_output(&run_fixture(colocated), "0 42\n");
 
-        let mut split = FixtureOpts::new(
+        let split = FixtureOpts::new(
             source,
             vec![
                 logical_module_with_anon(
@@ -1008,8 +1008,8 @@ export { Cache, cache, marker, later, observed };
             ],
         )
         .with_extra_chunks(&peers)
-        .with_unassigned_mode(unassigned_mode_inline());
-        split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+        .with_unassigned_mode(unassigned_mode_inline())
+        .without_synchronous_module_loader();
         expect_atomic_conflict_rejection(split, &["values/cache", "values/later"], &[]);
     }
 }

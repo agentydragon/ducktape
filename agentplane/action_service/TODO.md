@@ -47,11 +47,10 @@ keys against the pinned ha-mcp's `ha_call_service` input schema.
 
 ## Executors that answer as MCP tools
 
-The [standalone MCP edge frontend](../mcp_edge/internal/mcpserver/results.go) renders outcomes per executor kind: it
-relays an MCP group's stored `CallToolResult`, and returns a Sandbox group's result object as
-structured content and one text block. Unifying the executors behind MCP, with the Sandbox executor
-answering as an MCP tool and storing a `CallToolResult` too, would leave one result shape and remove
-that dispatch.
+The MCP edge and sampler share an [Action result formatter](actionresult/results.go). It
+relays an MCP group's stored `CallToolResult` and wraps the JSON objects returned by the Sandbox
+and other service executors. If all executors store a `CallToolResult`, the formatter can drop
+its per-executor dispatch.
 
 ## Submit only if a policy decides
 
@@ -78,10 +77,36 @@ any, needs a per-caller selection, e.g. on the ServiceAccount or the Connection.
 
 ## Consider a shared GitHub observation service
 
-Consider whether Actions' anonymous repository-visibility checks and Notifications' durable
-GitHub webhook, repository, App-access and subject observations should share a small GitHub
-service owning refresh, backoff and invalidation. Keep public visibility, App-installation access
-and operator access distinct; they are not interchangeable authorization facts. Actions would
-retain policy decisions and operator-linked MCP execution; Notifications would retain
-subscriptions, matching and inbox delivery. This is a possibility to evaluate, not a committed
-extraction.
+See [`GITHUB_OBSERVATION_SERVICE`](../plans/task_dag.md#github_observation_service--shared-github-observations)
+for the design decision, including Actions' anonymous repository-visibility checks.
+
+## Expose Actions as MCP tasks only once every harness supports the extension
+
+Added 2026-12-10 after closing PR #9673, which implements `start_action_task` and `tasks/get`
+and passed CI; the implementation stays available there.
+
+The benefit would be one protocol: MCP tasks carrying our async work in place of the separate
+Action request, receipt and event surfaces. That holds only if every harness we target implements
+the tasks extension, and they do not. Codex CLI has no MCP tasks support, and the pinned captures
+to re-check are Codex app-server 0.157.0 and Claude Code 2.1.252
+([driver tools](../docs/driver_tools.md)). In 2.1.252 the active v2 `tools/call` path does not wire
+the task and input-request scaffolding, so driver-hosted MCP task semantics must stay unsupported.
+Claude CLI additionally sits behind an Anthropic account feature flag the operator's account lacks,
+which is account-specific and not evidence about the CLI itself; both readings are recorded in
+PR #9673's comments.
+
+Adopting tasks now keeps two representations of one execution alive, the tasks tools and the
+ordinary Action surface, for as long as any targeted harness lacks task support, which is the cost
+without the saving. Revisit when each harness we intend to support implements MCP tasks end to end
+in its pinned version, checking pinned binaries rather than release notes, and re-run the comparison
+the plan asks for
+([`HARNESS_MCP_TASKS_EVAL`](../plans/task_freezer.md#harness_mcp_tasks_eval--compare-with-action-receipts)).
+
+## Extend catalog watches if resource membership becomes dynamic
+
+`WatchActionGroups` now covers all executors with explicit filters, field selection and
+upserts. MCP connection health is part of the group view. `WatchExecutionProfiles` sends
+a complete snapshot because profile configuration is static per replica. Today a reconnect
+replaces each set on a roll. If groups or profiles become removable at runtime, add explicit
+removal frames and profile upserts. Test filtered membership changes and reconnects without
+exposing operator-only diagnostics or waking tool consumers for health-only changes.

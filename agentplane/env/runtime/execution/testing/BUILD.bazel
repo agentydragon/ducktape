@@ -7,7 +7,7 @@ py_library(
     srcs = ["executor_companion.py"],
     data = [
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: companion process launched by the fixture
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: pinned Codex process mounted by the fixture
+        "//agentplane/native/codex:pinned_cli",  # keep: pinned Codex process mounted by the fixture
     ],
     visibility = [
         "//agentplane/env/e2e:__pkg__",
@@ -21,10 +21,26 @@ py_library(
         "//devinfra/oci",
         "//testing:container_logs",
         "//third_party/containers:debian_slim",
+        "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "process_output",
+    srcs = ["process_output.py"],
+    visibility = [
+        "//agentplane/env/e2e:__pkg__",
+        "//agentplane/session_dispatcher:__pkg__",
+    ],
+    deps = [
+        "//agentplane/env/runtime/execution:executor_pb2",
+        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
     ],
 )

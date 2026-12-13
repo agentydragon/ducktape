@@ -2,10 +2,10 @@ package settings
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 
+	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
@@ -47,13 +47,21 @@ type Settings struct {
 	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
 	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
 	ProviderIdleTimeoutSeconds             *int                        `json:"provider_idle_timeout_seconds,omitempty"`
+	ProviderBatchEvents                    *int                        `json:"provider_batch_events,omitempty"`
+	ProviderReadBufferBytes                *int                        `json:"provider_read_buffer_bytes,omitempty"`
 	ProviderProgressLeaseCoalescingSeconds *int                        `json:"provider_progress_lease_coalescing_seconds,omitempty"`
 	ProviderRetryInitialBackoffSeconds     *int                        `json:"provider_retry_initial_backoff_seconds,omitempty"`
 	ProviderRetryMaxBackoffSeconds         *int                        `json:"provider_retry_max_backoff_seconds,omitempty"`
 	ProviderCapacityRetryWindowSeconds     *int                        `json:"provider_capacity_retry_window_seconds,omitempty"`
+	ProviderRetryWindowSeconds             *int                        `json:"provider_retry_window_seconds,omitempty"`
 	ProviderAttemptBudget                  *int                        `json:"provider_attempt_budget,omitempty"`
 	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
 	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
+	EffectJournalTimeoutSeconds            *int                        `json:"effect_journal_timeout_seconds,omitempty"`
+	DatabaseOperationTimeoutSeconds        *int                        `json:"database_operation_timeout_seconds,omitempty"`
+	ExecutorCleanupTimeoutSeconds          *int                        `json:"executor_cleanup_timeout_seconds,omitempty"`
+	InterruptCleanupTimeoutSeconds         *int                        `json:"interrupt_cleanup_timeout_seconds,omitempty"`
+	HistoryExportTimeoutSeconds            *int                        `json:"history_export_timeout_seconds,omitempty"`
 	CodeModeObservationTimeoutSeconds      *int                        `json:"code_mode_observation_timeout_seconds,omitempty"`
 	ExecutorInitializeTimeoutSeconds       *int                        `json:"executor_initialize_timeout_seconds,omitempty"`
 	ExecutorReconnectTimeoutSeconds        *int                        `json:"executor_reconnect_timeout_seconds,omitempty"`
@@ -118,16 +126,17 @@ func DecodeSettings(reader io.Reader) (Settings, error) {
 }
 
 func decodeSettings(reader io.Reader) (Settings, error) {
-	// Deviation: preserve the sampler's existing strict JSON configuration contract during the Go rewrite.
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	var settings Settings
-	if err := decoder.Decode(&settings); err != nil {
+	contents, err := io.ReadAll(reader)
+	if err != nil {
 		return Settings{}, err
 	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return Settings{}, errors.New("configuration must contain exactly one JSON object")
+	object, err := configfile.JSONCompatibleObject(contents)
+	if err != nil {
+		return Settings{}, err
+	}
+	var settings Settings
+	if err := json.Unmarshal(object, &settings); err != nil {
+		return Settings{}, err
 	}
 	return settings, nil
 }

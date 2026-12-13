@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/dropdownMenu/common.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var getDropdownMenuItemClassName = (className="", selected=!1, hovered=!1) => EXPR;
+    bindings:
+      - local: getDropdownMenuItemClassName
+        name: getDropdownMenuItemClassName

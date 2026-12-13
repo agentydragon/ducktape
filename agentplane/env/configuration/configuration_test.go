@@ -93,6 +93,7 @@ func configurationPodExecutor() map[string]any {
 	return map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
 		"owner": map[string]any{"kind": backend.OwnerCompanion, "socket": "/run/test/executor.sock"},
+		"shell": map[string]string{"name": "bash", "path": "/bin/bash"},
 	}
 }
 
@@ -100,6 +101,7 @@ func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
 		"owner": map[string]any{"kind": backend.OwnerSystemd},
+		"shell": map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 	}
 	resources := environment["resources"].(map[string]any)
 	resources["executor"] = map[string]any{"cpu_quota_micros": 100000, "memory_max_bytes": 67108864, "pids_max": 128, "read_bps": 52428800, "write_bps": 20971520, "read_iops": 1000, "write_iops": 500}
@@ -116,6 +118,55 @@ func configurationVMSystemdExecutor(environment map[string]any) {
 	resources["executor_workload"] = workload
 }
 
+func TestConfigurationExecutorShell(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	for _, kind := range []string{"pid1", "systemd"} {
+		for _, test := range []struct {
+			name, implementation, want string
+			shell                      map[string]string
+		}{
+			{name: "native shell", shell: map[string]string{"name": "zsh", "path": "/bin/zsh"}},
+			{name: "missing native shell", want: "executor shell is required"},
+			{name: "relative shell", shell: map[string]string{"name": "bash", "path": "bin/bash"}, want: "absolute path"},
+			{name: "unsupported shell", shell: map[string]string{"name": "fish", "path": "/bin/fish"}, want: "supported name"},
+			{name: "upstream discovers its shell", implementation: backend.ImplementationCodex},
+			{name: "upstream rejects configured shell", implementation: backend.ImplementationCodex, shell: map[string]string{"name": "bash", "path": "/bin/bash"}, want: "only for the native implementation"},
+		} {
+			t.Run(kind+"/"+test.name, func(t *testing.T) {
+				value, path, launch := configurationFixture(t)
+				env := map[string]any{"supervision": "pid1", "executor": configurationPodExecutor()}
+				if kind == "systemd" {
+					env = configurationSystemdEnvironment()
+					configurationVMExecutor(env)
+				}
+				executor := env["executor"].(map[string]any)
+				executor["implementation"] = test.implementation
+				executor["shell"] = test.shell
+				value["environment"] = env
+				writeJSONFixture(t, path, value)
+				config, _, _, err := load(path, launch)
+				if test.want != "" {
+					if err == nil || !strings.Contains(err.Error(), test.want) {
+						t.Fatalf("load error = %v, want %q", err, test.want)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := config.ExecutionBackend.Shell
+				if test.shell == nil {
+					if got != nil {
+						t.Fatalf("unexpected shell %v", got)
+					}
+				} else if got == nil || got.Name != test.shell["name"] || got.Path != test.shell["path"] {
+					t.Fatalf("shell = %v, want %v", got, test.shell)
+				}
+			})
+		}
+	}
+}
+
 func TestConfigurationVMSystemdExecutorPlacement(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, test := range []struct {
@@ -126,7 +177,10 @@ func TestConfigurationVMSystemdExecutorPlacement(t *testing.T) {
 		{name: "separate shared workload budget"},
 		{"missing workload budget", func(_, resources map[string]any) { delete(resources, "executor_workload") }, "budget must be supplied together"},
 		{"direct with workload budget", func(executor, _ map[string]any) { executor["placement"] = backend.PlacementDirect }, "budget must be supplied together"},
-		{"Codex with systemd", func(executor, _ map[string]any) { executor["implementation"] = backend.ImplementationCodex }, "requires a native executor with a systemd owner"},
+		{"Codex with systemd", func(executor, _ map[string]any) {
+			executor["implementation"] = backend.ImplementationCodex
+			delete(executor, "shell")
+		}, "requires a native executor with a systemd owner"},
 		{"workload exceeds memory headroom", func(_, resources map[string]any) {
 			resources["executor_workload"].(map[string]any)["memory_max_bytes"] = 33554433
 		}, "remaining service memory high"},
@@ -639,12 +693,15 @@ func TestVMExecutionLimits(t *testing.T) {
 	if !strings.Contains(config.ExecutionBackend.LimitsJSON, `"max_sessions":3`) {
 		t.Fatalf("limits = %q", config.ExecutionBackend.LimitsJSON)
 	}
+	shell := executor["shell"]
 	executor["implementation"] = "codex"
+	delete(executor, "shell")
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err == nil {
 		t.Fatal("accepted native limits with Codex backend")
 	}
 	executor["implementation"] = "native"
+	executor["shell"] = shell
 	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 0}}
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err == nil {

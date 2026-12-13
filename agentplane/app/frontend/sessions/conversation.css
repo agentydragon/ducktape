@@ -9,8 +9,7 @@
   cursor: pointer;
 }
 
-/* On narrow viewports, shrink the Model selector instead of pushing Send out of
-   view. Reasoning effort and the two action buttons retain usable widths. */
+/* Desktop keeps both settings in the toolbar. Phones open the same controls in a dialog. */
 .agentplane-composer-settings {
   min-width: 0;
 }
@@ -68,20 +67,36 @@
   }
 }
 
+.agentplane-composer-settings-mobile {
+  display: none;
+}
+
 @media (max-width: 760px) {
   .agentplane-composer-settings {
-    flex: 1 1 0;
+    display: none;
   }
 
-  .agentplane-composer-model {
+  .agentplane-composer-settings-mobile {
+    display: inline-flex;
     flex: 1 1 0;
     min-width: 0;
-    width: auto;
+    max-width: max-content;
   }
 
-  .agentplane-composer-effort {
-    flex: 0 0 96px;
+  .agentplane-composer-model-label {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .agentplane-composer-settings-mobile .mantine-Button-label {
+    min-width: 0;
+  }
+
+  .agentplane-composer-effort-label {
+    flex: none;
+    margin-inline-start: 0.25em;
   }
 }
 
@@ -328,4 +343,61 @@
 
 .agentplane-control-command-bubble:has(> .transcript-inspection-toggle) {
   padding-right: 2.25rem;
+}
+
+.agentplane-drafts-control {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: auto;
+}
+
+.agentplane-composer-drafts {
+  flex-shrink: 0;
+  width: var(--button-height);
+  padding-inline: 0;
+  overflow: visible;
+}
+
+.agentplane-composer-drafts .mantine-Button-label {
+  overflow: visible;
+}
+
+.agentplane-drafts-icon {
+  display: block;
+}
+
+.agentplane-composer-draft-feedback {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(100% + var(--mantine-spacing-xs));
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 2rem));
+  transform: translateY(-50%);
+}
+
+@media (max-width: 760px) {
+  .agentplane-composer-draft-feedback {
+    position: fixed;
+    top: calc(3.5rem + var(--mantine-spacing-xs));
+    right: var(--mantine-spacing-xs);
+    bottom: auto;
+    left: auto;
+    transform: none;
+  }
+}
+
+.agentplane-drafts-dropdown {
+  max-width: calc(100vw - 24px);
+  max-height: min(45vh, 24rem);
+  overflow-y: auto;
+}
+
+.agentplane-drafts-dropdown .mantine-Menu-itemLabel {
+  min-width: 0;
+}
+
+.agentplane-draft-item-state {
+  white-space: nowrap;
 }

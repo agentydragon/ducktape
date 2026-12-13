@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
@@ -38,7 +39,10 @@ import (
 
 // Options is everything the proxy needs to run; none of it has a default.
 type Options struct {
-	TLSPassthroughTargets []string
+	TLSPassthroughTargets          []string
+	FeatureGates                   FeatureGates
+	GitHubAuthorTimeout            time.Duration
+	GitHubStackPRLookupParallelism int
 	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
 	IdleTimeout time.Duration
 	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
@@ -54,15 +58,21 @@ type Options struct {
 	RecordDenial func(decision.Record)
 	// CommitAdmission must acknowledge a durable admission record before a request or tunnel proceeds.
 	CommitAdmission func(context.Context, decision.Record) error
+	// PostgresCancels routes query cancellations to the replica owning a PostgreSQL session.
+	PostgresCancels      PostgresCancellation
+	PostgresSetupTimeout time.Duration
+	PostgresDrainGrace   time.Duration
 }
 
 // Proxy serves egress requests until Drain.
 type Proxy struct {
-	options  Options
-	leaves   *leafIssuer
-	producer uuid.UUID
-	flights  *flights
-	tunnels  tunnels
+	options         Options
+	leaves          *leafIssuer
+	producer        uuid.UUID
+	flights         *flights
+	tunnels         tunnels
+	postgresTunnels tunnels
+	postgresFlights *flights
 	// upstreams pools upstream connections by the pin they were dialed for.
 	upstreams *upstreams
 	server    *http.Server
@@ -78,6 +88,10 @@ func New(options Options) (*Proxy, error) {
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
 	}
+	if (options.PostgresCancels == nil) != (options.PostgresSetupTimeout == 0) || options.PostgresSetupTimeout < 0 ||
+		(options.PostgresCancels == nil) != (options.PostgresDrainGrace == 0) || options.PostgresDrainGrace < 0 {
+		return nil, errors.New("PostgreSQL cancellation, setup timeout, and drain grace must be configured together")
+	}
 	if err := validatePassthroughTargets(options.TLSPassthroughTargets); err != nil {
 		return nil, err
 	}
@@ -86,7 +100,7 @@ func New(options Options) (*Proxy, error) {
 		return nil, err
 	}
 	p := &Proxy{
-		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(),
+		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(), postgresFlights: newFlights(),
 		upstreams: newUpstreams(options.UpstreamRoots),
 	}
 	p.server = &http.Server{
@@ -109,13 +123,23 @@ func (p *Proxy) Serve(listener net.Listener) error { return p.server.Serve(liste
 
 // Drain stops the proxy admitting anything new and lets the requests in flight finish and their
 // responses reach the client. It returns once they have, or ctx ends, and either way closes every
-// tunnel before it returns: a tunnel with nothing in flight does not delay it.
+// tunnel before it returns. Opaque PostgreSQL sessions get a separate grace
+// window because the proxy cannot distinguish an idle session from a live query.
 func (p *Proxy) Drain(ctx context.Context) error {
 	p.options.Policy.Health.MarkDraining()
+	postgresDrained := make(chan struct{})
+	go func() {
+		defer close(postgresDrained)
+		grace, cancel := context.WithTimeout(ctx, p.options.PostgresDrainGrace)
+		defer cancel()
+		_ = p.postgresFlights.wait(grace)
+		p.postgresTunnels.closeAll()
+	}()
 	// Shutdown closes the listeners first; requests inside tunnels are invisible to it, so they are
 	// waited for separately, and then each tunnel is shut down to let what they answered be written.
 	err := errors.Join(p.server.Shutdown(ctx), p.flights.wait(ctx), p.tunnels.shutdown(ctx))
 	p.tunnels.closeAll()
+	<-postgresDrained
 	p.upstreams.closeIdle()
 	return errors.Join(err, p.server.Close())
 }
@@ -171,6 +195,10 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := newConnection(r)
+	if r.Host == postgresTunnelAuthority {
+		p.connectPostgres(w, r, client)
+		return
+	}
 	if slices.Contains(p.options.TLSPassthroughTargets, r.Host) {
 		p.connectPassthrough(w, r, client, host, int(portNumber))
 		return
@@ -299,7 +327,9 @@ func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, client *connec
 			return
 		}
 		defer stop()
-		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port))
+		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port), result.authorized, func(reason decision.Reason) {
+			p.recordDenial(req, client, host, int(portNumber), reason, result.caller)
+		})
 	}
 }
 
@@ -328,15 +358,7 @@ type replayedBody struct {
 
 // relay forwards an admitted request to the address the gate pinned for target, with the
 // credentials the decision substituted.
-func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string) {
-	for _, rewrite := range admitted.Rewrites {
-		rewrite.Apply(req.Header)
-	}
-	if admitted.BodyRewrite != nil {
-		req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
-		req.ContentLength = int64(len(admitted.BodyRewrite.Content))
-		req.TransferEncoding = nil
-	}
+func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.Allowed, pin upstream.Pin, target string, authorized func(known bool) bool, recordDenial func(decision.Reason)) {
 	transport := p.upstreams.transport(upstreamKey{
 		target: strings.ToLower(target),
 		dialed: net.JoinHostPort(pin.Address.Unmap().String(), strconv.Itoa(pin.Port)),
@@ -345,18 +367,60 @@ func (p *Proxy) relay(w http.ResponseWriter, req *http.Request, admitted policy.
 		// An upgrade (WebSocket) is HTTP/1.1 only.
 		attemptHTTP2: req.Header.Get("Upgrade") == "",
 	})
+	scoped := admitted.ProtocolRule != nil
+	if scoped {
+		if err := prepareProtocolRequest(req, admitted, transport, p.options.GitHubAuthorTimeout, p.options.GitHubStackPRLookupParallelism); err != nil {
+			if refusal, ok := err.(githubapi.GraphQLRefusal); ok {
+				recordDenial(decision.ProtocolRuleForbidden)
+				denyGitHubGraphQL(w, refusal)
+				return
+			}
+			reason, detail := protocolRefusal(err)
+			recordDenial(reason)
+			if detail != "" {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+			}
+			deny(w, reason)
+			if detail != "" {
+				io.WriteString(w, "Agentplane egress: "+detail+"\n")
+			}
+			return
+		}
+		if req.Context().Err() != nil || !authorized(false) {
+			deny(w, decision.Unavailable)
+			return
+		}
+	} else {
+		for _, rewrite := range admitted.Rewrites {
+			rewrite.Apply(req.Header)
+		}
+		if admitted.BodyRewrite != nil {
+			req.Body = io.NopCloser(bytes.NewReader(admitted.BodyRewrite.Content))
+			req.ContentLength = int64(len(admitted.BodyRewrite.Content))
+			req.TransferEncoding = nil
+		}
+	}
 	authority := req.URL.Host
 	(&httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) { out.Out.Host = "" },
+		ModifyResponse: func(resp *http.Response) error {
+			// This header identifies a decision made by the proxy, never the upstream.
+			resp.Header.Del(deniedHeader)
+			if scoped && resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "" {
+				return errors.New("protocol upstream redirects are not supported")
+			}
+			return nil
+		},
 		Transport: roundTripperFunc(func(out *http.Request) (*http.Response, error) {
 			if out.URL.Host != authority {
 				return nil, errors.New("authority changed after admission")
 			}
 			return transport.RoundTrip(out)
 		}),
-		// Upstream errors can contain private URLs: report only the status.
+		// Upstream errors can contain private URLs: return only a bounded diagnostic.
 		ErrorLog:     log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { deny(w, decision.Unavailable) },
 	}).ServeHTTP(w, req)
 }
 

@@ -29,7 +29,10 @@ const settingPrefix = "AGENTPLANE_NOTIFICATIONS_"
 type config struct {
 	DatabaseURL string `mapstructure:"-"`
 	// Namespace is the workload credential, Identity and destination Sandbox namespace.
-	Namespace string `mapstructure:"namespace"`
+	Namespace       string `mapstructure:"namespace"`
+	SourceWorkers   int    `mapstructure:"source_workers"`
+	DatabaseMaxOpen int    `mapstructure:"database_max_open"`
+	DatabaseMaxIdle int    `mapstructure:"database_max_idle"`
 	// OperatorReaderServices are exact service SVIDs admitted to the same read-only diagnostic methods.
 	OperatorReaderServices []string                 `mapstructure:"operator_reader_services"`
 	Quotas                 subscriptionstore.Quotas `mapstructure:"quotas"`
@@ -111,6 +114,7 @@ type githubConfig struct {
 
 func defaultConfig() config {
 	return config{
+		SourceWorkers: 4, DatabaseMaxOpen: 16, DatabaseMaxIdle: 8,
 		Quotas: subscriptionstore.Quotas{
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		},
@@ -130,7 +134,7 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("Notification Service settings file path is required")
 	}
 	c := defaultConfig()
-	raw, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{})
+	raw, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"database_url", "github.private_key", "github.webhook_secret", "runner_gateway"}})
 	if err != nil {
 		return config{}, configfile.RedactMapstructureError("Notification Service", err)
 	}
@@ -197,6 +201,15 @@ func (c *config) validate() error {
 	}
 	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
 		return errors.New("http_port must be between 1 and 65535")
+	}
+	if c.SourceWorkers < 1 || c.SourceWorkers > 256 {
+		return errors.New("source_workers must be between 1 and 256")
+	}
+	if c.DatabaseMaxOpen < 1 || c.DatabaseMaxOpen > 1024 {
+		return errors.New("database_max_open must be between 1 and 1024")
+	}
+	if c.DatabaseMaxIdle < 0 || c.DatabaseMaxIdle > c.DatabaseMaxOpen {
+		return errors.New("database_max_idle must be between 0 and database_max_open")
 	}
 	if err := c.RPC.Validate(); err != nil {
 		return fmt.Errorf("rpc listener: %w", err)

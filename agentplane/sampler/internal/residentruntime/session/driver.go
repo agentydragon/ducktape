@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -219,7 +221,7 @@ func (r *Driver) cleanupTimeout() time.Duration {
 	timeout := time.Duration(r.settings.RPCTimeoutSeconds) * time.Second
 	shutdownDeadline := r.slot.ShutdownDeadline()
 	if !shutdownDeadline.IsZero() {
-		timeout = min(timeout, 5*time.Second, time.Until(shutdownDeadline))
+		timeout = min(timeout, r.settings.ExecutorCleanupTimeout(), time.Until(shutdownDeadline))
 	}
 	return timeout
 }
@@ -309,7 +311,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 	var live *liveHost
 	defer func() {
 		if live != nil {
-			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			if err := live.Close(closeCtx); err != nil {
 				slog.Error("central sampler host close failed", "session_id", sessionID, "error", err)
 			}
@@ -332,7 +334,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			held = true
 		}
 		if live != nil && live.code.Err() != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			_ = live.Close(closeCtx)
 			closeCancel()
 			live = nil
@@ -372,7 +374,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			}
 			if len(state.Cells) == 0 && !runningProcess {
 				if live != nil {
-					closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					closeCtx, cancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 					closeErr := live.Close(closeCtx)
 					cancel()
 					live = nil
@@ -483,6 +485,8 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		} else {
 			turnCtx, cancel = context.WithCancel(ctx)
 		}
+		turnCtx = samplermetrics.WithTurn(turnCtx)
+		turnCtx = sessionstore.WithTurnCheckpoint(turnCtx)
 		var result sessionstore.TurnResult
 		if payload.GetCompact() != nil {
 			conversation, readErr := r.store.Read(turnCtx, owner)
@@ -497,7 +501,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		} else {
 			for {
 				if live != nil && live.code.Err() != nil {
-					closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+					closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 					_ = live.Close(closeCtx)
 					closeCancel()
 					live = nil
@@ -511,39 +515,44 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					continue
 				}
 				if release, releaseErr := r.drainReleases(turnCtx, sessionID, owner, activeCommand, &drainContinued); releaseErr != nil || release {
+					samplermetrics.EndTurn(turnCtx, true)
 					cancel()
 					return activeCommand, releaseErr
 				}
-				conversation, readErr := r.store.Read(turnCtx, owner)
-				if readErr != nil {
-					err = readErr
-					break
-				}
-				if live == nil && conversation.Pending == nil {
-					state, stateErr := r.store.ExecutionState(turnCtx, owner)
-					if stateErr != nil {
-						err = stateErr
+				// advance reads the conversation after checking interrupts. Only a
+				// disconnected executor needs an earlier read to decide whether to connect.
+				if live == nil {
+					conversation, readErr := r.store.Read(turnCtx, owner)
+					if readErr != nil {
+						err = readErr
 						break
 					}
-					calls, callErr := conversation.Transcript.PendingCalls()
-					if callErr != nil {
-						err = callErr
-						break
-					}
-					needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(r.settings.Models[session.Model].ExecEncoding)
-					if needsHost {
-						interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
-						if interruptErr != nil {
-							err = interruptErr
+					if conversation.Pending == nil {
+						state, stateErr := r.store.ExecutionState(turnCtx, owner)
+						if stateErr != nil {
+							err = stateErr
 							break
 						}
-						if len(interrupts) == 0 || len(state.Cells) > 0 {
-							live, err = r.connectHost(ctx, sessionID, owner)
-							if errors.Is(err, codemode.ErrHostInstanceChanged) {
-								continue
-							}
-							if err != nil {
+						calls, callErr := conversation.Transcript.PendingCalls()
+						if callErr != nil {
+							err = callErr
+							break
+						}
+						needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(r.settings.Models[session.Model].ExecEncoding)
+						if needsHost {
+							interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
+							if interruptErr != nil {
+								err = interruptErr
 								break
+							}
+							if len(interrupts) == 0 || len(state.Cells) > 0 {
+								live, err = r.connectHost(ctx, sessionID, owner)
+								if errors.Is(err, codemode.ErrHostInstanceChanged) {
+									continue
+								}
+								if err != nil {
+									break
+								}
 							}
 						}
 					}
@@ -554,6 +563,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				}
 			}
 		}
+		samplermetrics.EndTurn(turnCtx, result == sessionstore.TurnInterrupted)
 		if errors.Is(err, errProviderCommandFailed) {
 			cancel()
 			activeCommand = nil
@@ -611,7 +621,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			return nil, nil
 		}
 		if result == sessionstore.TurnInterrupted && live != nil {
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			closeCtx, closeCancel := context.WithTimeout(context.Background(), r.settings.ExecutorCleanupTimeout())
 			_ = live.Close(closeCtx)
 			closeCancel()
 			live = nil
@@ -629,7 +639,10 @@ func (r *Driver) settleExpiredProviderCommand(ctx context.Context, owner session
 	if err != nil {
 		return false, err
 	}
-	const reason = "configured turn time limit exceeded"
+	reason := "turn time limit reached"
+	if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
+		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", time.Duration(*seconds)*time.Second)
+	}
 	if attempt != nil {
 		if attempt.CommandID != commandID {
 			warnExpiryDecline(sessionID, commandID, "current_provider_attempt_belongs_to_another_command",

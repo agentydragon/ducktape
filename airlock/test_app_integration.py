@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import json
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
@@ -15,7 +13,6 @@ import httpx
 import pytest
 import pytest_bazel
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
-from itsdangerous import TimestampSigner
 
 from airlock.app import create_app
 from airlock.auth import session_cookie_name
@@ -24,6 +21,7 @@ from airlock.oauth.k8s_client import K8sTokenStore
 from airlock.oauth.provider import ACCESS_TOKEN_FIELDS, GenericOAuth2Provider, TokenData
 from airlock.settings import Settings
 from testing.asgi import BoundHTTPServer, bind_http_server
+from testing.oidc_session import login_cookie
 
 
 @pytest.fixture
@@ -67,18 +65,14 @@ async def http(
 
 
 def _operator_cookies(settings: Settings, subject: str = "operator") -> dict[str, str]:
-    session = {
-        "user": {
-            "issuer": settings.oidc_issuer,
-            "subject": subject,
-            "username": subject,
-            "expires_at": time.time() + 3600,
-        }
-    }
-    payload = base64.b64encode(json.dumps(session).encode("utf-8"))
-    # Match SessionMiddleware's default TimestampSigner configuration.
-    signer = TimestampSigner(settings.oidc_session_secret.get_secret_value())
-    return {session_cookie_name(settings): signer.sign(payload).decode("ascii")}
+    value = login_cookie(
+        settings.oidc_session_secret,
+        issuer=settings.oidc_issuer,
+        subject=subject,
+        username=subject,
+        expires_at=time.time() + 3600,
+    )
+    return {session_cookie_name(settings): value}
 
 
 async def test_oauth_api_works_after_startup(

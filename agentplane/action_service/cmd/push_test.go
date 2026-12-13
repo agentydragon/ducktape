@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -72,13 +73,13 @@ func TestTheServiceDeliversWebPushAndGatesWebPushService(t *testing.T) {
 	if _, err := rand.Read(auth); err != nil {
 		t.Fatal(err)
 	}
-	if err := push.NewSubscriptions(db).Save(t.Context(), testOperator, push.Registration{
+	if err := push.NewSubscriptions(db).Save(t.Context(), dispatchtest.Operator, push.Registration{
 		Endpoint: "https://push.test/test-browser",
 		P256dh:   base64.RawURLEncoding.EncodeToString(browser.PublicKey().Bytes()), Auth: base64.RawURLEncoding.EncodeToString(auth),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
+	if _, err := service.Store.Submit(t.Context(), dispatchtest.Caller,
 		store.ActionRequestInput{
 			IdempotencyKey: "test-awaiting", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
 			Arguments: json.RawMessage(`{}`), Title: "test title",

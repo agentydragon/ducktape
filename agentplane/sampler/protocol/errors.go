@@ -31,9 +31,8 @@ type KnownFailureError struct {
 // ProviderTransientError marks an upstream transport, status, or incomplete response failure that
 // is safe to resample because provider sampling has no external mutation effect.
 type ProviderTransientError struct {
-	Cause         error
-	RetryAfter    time.Duration
-	ExtendedRetry bool
+	Cause      error
+	RetryAfter time.Duration
 }
 
 func (e *ProviderTransientError) Error() string {
@@ -67,7 +66,14 @@ type ProviderPhaseTimeoutError struct {
 }
 
 func (e *ProviderPhaseTimeoutError) Error() string {
-	return fmt.Sprintf("provider %s timeout after %s: %v", e.Phase, e.Timeout, e.Cause)
+	phase := string(e.Phase)
+	switch e.Phase {
+	case ProviderTimeoutResponseHeader:
+		phase = "response header"
+	case ProviderTimeoutSemanticIdle:
+		phase = "semantic idle"
+	}
+	return fmt.Sprintf("provider %s timeout limit reached (maximum: %s): %v", phase, e.Timeout, e.Cause)
 }
 
 func (e *ProviderPhaseTimeoutError) Unwrap() error { return e.Cause }

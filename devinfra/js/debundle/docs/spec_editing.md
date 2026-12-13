@@ -434,7 +434,7 @@ A binding that cannot yet be stabilized records its blocker in a `note:`:
 ## Renaming or disabling a module
 
 Rename whole modules with the gated `modules merge --batch` workflow in
-<cli.md#whole-module-merge-batches>, using one source and a new target per entry.
+<../rust_pipeline/docs/cli.md#whole-module-merge-batches>, using one source and a new target per entry.
 This retains attached claims and metadata and validates the whole batch before
 writing. Explicit `.yaml` targets preserve filename casing.
 

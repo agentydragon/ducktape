@@ -1,14 +1,27 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 namespace EsmSplit
+
+/-- Split a URL path using lists so concrete renderings reduce in the kernel. -/
+def pathSegments (path : String) : List String :=
+  let parts :=
+    path.toList.foldr
+      (fun c (acc : List (List Char)) =>
+        if c == '/' then [] :: acc else (c :: acc.headD []) :: acc.drop 1)
+      [[]]
+  parts.map String.ofList
 
 /-- Output module names are URL paths inside the output tree. Restrict their spelling so the same names are
 interpreted as the same relative paths by the filesystem and by the module loader. -/
 def safeModulePath (path : String) : Bool :=
   Id.run do
-    if path.isEmpty || path.startsWith "/" || path.toList.any (· == '\\') then
+    if path.isEmpty || path.toList.head? == some '/' || path.toList.any (· == '\\') then
       return false
-    for segment in path.splitOn "/" do
+    for segment in pathSegments path do
       if segment.isEmpty || segment == "." || segment == ".." then
         return false
       for c in segment.toList do
@@ -42,7 +55,7 @@ def normalizePathFrom (path spec : String) : String :=
       []
   "/".intercalate stack.reverse
 
-private def commonPrefixLength (left right : List String) : Nat :=
+def commonPrefixLength (left right : List String) : Nat :=
   Id.run do
     let mut n := 0
     for (a, b) in left.zip right do
@@ -50,15 +63,6 @@ private def commonPrefixLength (left right : List String) : Nat :=
         break
       n := n + 1
     return n
-
-/-- Split the validated URL path using lists so concrete renderings reduce in the kernel. -/
-private def pathSegments (path : String) : List String :=
-  let parts :=
-    path.toList.foldr
-      (fun c (acc : List (List Char)) =>
-        if c == '/' then [] :: acc else (c :: acc.headD []) :: acc.drop 1)
-      [[]]
-  parts.map String.ofList
 
 /-- A URL-relative specifier from one generated module file to another. -/
 def relativeUrlSpecifier (fromFile targetFile : String) : String :=
@@ -75,7 +79,7 @@ def relativeUrlSpecifier (fromFile targetFile : String) : String :=
     let relative := "/".intercalate parts
     return if parts.head? == some ".." then relative else "./" ++ relative
 
-private def safeRelativeRequest (source : String) : Bool :=
+def safeRelativeRequest (source : String) : Bool :=
   Id.run do
     if !(source.startsWith "./" || source.startsWith "../") then
       return false
@@ -110,3 +114,5 @@ def rebaseRelativeRequest (fromFile modulePath source : String) : Except String 
   return relativeUrlSpecifier modulePath target
 
 end EsmSplit
+
+end

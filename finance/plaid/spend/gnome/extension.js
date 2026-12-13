@@ -4,15 +4,14 @@ import GObject from "gi://GObject";
 import St from "gi://St";
 import Clutter from "gi://Clutter";
 
-import { DBusGetter, loadInterfaceXml } from "./dbus.js";
+import { DBusGetter, ViewDaemon } from "./dbus.js";
+import { actorGeometry, exportShellTest } from "./shellTest.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
 
-const BUS_NAME = "works.allegedly.PlaidSpend";
-const OBJECT_PATH = "/works/allegedly/PlaidSpend";
 const TEST_START_NOW_MS = (() => {
   if (GLib.getenv("PLAID_SPEND_TEST") !== "1") return null;
   const value = GLib.getenv("PLAID_SPEND_TEST_NOW");
@@ -24,7 +23,6 @@ const TEST_START_NOW_MS = (() => {
   return timestamp;
 })();
 let TEST_NOW_MS = TEST_START_NOW_MS;
-const [INTERFACE_INFO] = Gio.DBusNodeInfo.new_for_xml(loadInterfaceXml("daemon.xml")).interfaces;
 
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
@@ -36,11 +34,6 @@ function unpackString(value, fallback = "") {
   } catch (_error) {
     return fallback;
   }
-}
-
-function unpackNumber(value, fallback = 0) {
-  const unpacked = value?.deep_unpack();
-  return typeof unpacked === "number" && Number.isFinite(unpacked) ? unpacked : fallback;
 }
 
 function relativeNowMs() {
@@ -248,18 +241,27 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._hasView = false;
-      this._viewGetter = new DBusGetter("GetView");
+      this._daemon = new ViewDaemon({
+        name: "works.allegedly.PlaidSpend",
+        onView: this._acceptView.bind(this),
+        onProperties: this._readProperties.bind(this),
+        onOwnerChanged: () => {
+          this._historyGetter.cancel();
+          this._history = null;
+        },
+        onConnectError: this._daemonConnectFailed.bind(this),
+        onReadError: (error) => {
+          this._error = error.message;
+          this._render();
+        },
+      });
       this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
-      this._proxyHandlerIds = [];
       this._daemonConnection = null;
-      this._daemonConnectCancellable = new Gio.Cancellable();
       const fixturePath = GLib.getenv("PLAID_SPEND_FIXTURE");
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("PLAID_SPEND_TEST") === "1" || Boolean(fixturePath);
-      this._testIface = null;
-      this._testBusOwnerId = 0;
       this._timingItem = null;
       this._timingRefreshId = 0;
 
@@ -311,7 +313,7 @@ const PlaidSpendIndicator = GObject.registerClass(
           hostBusAddress,
           Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
           null,
-          this._daemonConnectCancellable,
+          this._daemon.cancellable,
           (_source, result) => {
             try {
               const connection = Gio.DBusConnection.new_for_address_finish(result);
@@ -327,32 +329,14 @@ const PlaidSpendIndicator = GObject.registerClass(
                 this._error = "Host session bus disconnected";
                 this._render();
               });
-              Gio.DBusProxy.new(
-                connection,
-                Gio.DBusProxyFlags.NONE,
-                INTERFACE_INFO,
-                BUS_NAME,
-                OBJECT_PATH,
-                INTERFACE_INFO.name,
-                this._daemonConnectCancellable,
-                (_source, proxyResult) => this._proxyReady(proxyResult, false)
-              );
+              this._daemon.connect(connection);
             } catch (error) {
               this._daemonConnectFailed(error);
             }
           }
         );
       } else {
-        Gio.DBusProxy.new_for_bus(
-          Gio.BusType.SESSION,
-          Gio.DBusProxyFlags.NONE,
-          INTERFACE_INFO,
-          BUS_NAME,
-          OBJECT_PATH,
-          INTERFACE_INFO.name,
-          this._daemonConnectCancellable,
-          (_source, result) => this._proxyReady(result, true)
-        );
+        this._daemon.connect();
       }
       this._render();
     }
@@ -364,49 +348,12 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._render();
     }
 
-    _proxyReady(result, sessionBus) {
-      try {
-        const proxy = sessionBus ? Gio.DBusProxy.new_for_bus_finish(result) : Gio.DBusProxy.new_finish(result);
-        if (this._destroyed) return;
-        this._proxy = proxy;
-        this._proxyHandlerIds.push(
-          this._proxy.connect("g-signal", (proxy, sender, name, parameters) => {
-            if (name !== "ViewChanged") return;
-            if (sender !== proxy.g_name_owner) return;
-            const [rawView] = parameters.deep_unpack();
-            this._acceptView(rawView);
-          })
-        );
-        this._proxyHandlerIds.push(this._proxy.connect("g-properties-changed", () => this._readProperties()));
-        this._proxyHandlerIds.push(
-          this._proxy.connect("notify::g-name-owner", () => {
-            this._viewGetter.cancel();
-            this._historyGetter.cancel();
-            this._history = null;
-            this._readProperties();
-            if (this._proxy.g_name_owner) this._fetchView();
-          })
-        );
-        this._readProperties();
-        if (this._proxy.g_name_owner) this._fetchView();
-        this._render();
-      } catch (error) {
-        this._daemonConnectFailed(error);
-      }
-    }
-
-    _readProperties() {
-      if (!this._proxy) return;
+    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
+      this._lastAttemptAt = lastAttemptAt;
+      this._nextRetryAt = nextRetryAt;
       const previousStatus = this._status;
-      this._status = unpackString(this._proxy.get_cached_property("Status"), this._status);
-      this._error = unpackString(this._proxy.get_cached_property("LastError"), this._error);
-      if (!this._proxy.g_name_owner) {
-        this._lastAttemptAt = 0;
-        this._nextRetryAt = 0;
-      } else {
-        this._lastAttemptAt = unpackNumber(this._proxy.get_cached_property("LastAttemptAt"));
-        this._nextRetryAt = unpackNumber(this._proxy.get_cached_property("NextRetryAt"));
-      }
+      this._status = unpackString(proxy.get_cached_property("Status"), this._status);
+      this._error = unpackString(proxy.get_cached_property("LastError"), this._error);
       if (previousStatus !== "ready" && this._status === "ready") this._fetchHistory();
       this._render();
     }
@@ -435,18 +382,6 @@ const PlaidSpendIndicator = GObject.registerClass(
       if (text) this._timingItem.label.set_text(text);
     }
 
-    _fetchView() {
-      if (this._destroyed) return;
-      this._viewGetter.read(
-        this._proxy,
-        (rawView) => this._acceptView(rawView),
-        (error) => {
-          this._error = error.message;
-          this._render();
-        }
-      );
-    }
-
     _fetchHistory() {
       if (this._fixtureMode) return;
       this._history = null;
@@ -463,7 +398,7 @@ const PlaidSpendIndicator = GObject.registerClass(
         return;
       }
       this._historyGetter.read(
-        this._proxy,
+        this._daemon.proxy,
         (raw) => {
           const history = JSON.parse(raw);
           if (!history || history.status !== "active" || !Array.isArray(history.windows))
@@ -584,7 +519,7 @@ const PlaidSpendIndicator = GObject.registerClass(
       try {
         const view = JSON.parse(rawView);
         if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
-        this._viewGetter.cancel();
+        this._daemon.viewGetter.cancel();
         this._view = view;
         this._hasView = true;
         this._fetchHistory();
@@ -719,9 +654,7 @@ const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      // Only exported in fixture mode. It lets the Bazel screenshot test
-      // switch synthetic views and inspect the real panel/menu actors.
-      this._testIface = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("shell-test.xml"), {
+      this._unexportTestInterface = exportShellTest(this.menu, {
         Reload: (path) => this._loadFixtureFile(path),
         AdvanceClock: (seconds) => {
           if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
@@ -730,21 +663,9 @@ const PlaidSpendIndicator = GObject.registerClass(
           TEST_NOW_MS += seconds * 1000;
           this._renderPopup();
         },
-        WaitForPaintAsync: (_params, invocation) => {
-          const signal = global.stage.connect("after-paint", () => {
-            global.stage.disconnect(signal);
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-              invocation.return_value(null);
-              return GLib.SOURCE_REMOVE;
-            });
-          });
-          global.stage.queue_redraw();
-        },
-        OpenMenu: () => this.menu.open(false),
         OpenPreferences: () => this._openPreferences(),
         HideOverview: () => Main.overview.hide(),
         GetOverviewVisible: () => Main.overview.visible,
-        CloseMenu: () => this.menu.close(false),
         GetPanelLabel: () => this._panelText,
         GetPanelState: () => {
           const actors = new Map([
@@ -761,44 +682,14 @@ const PlaidSpendIndicator = GObject.registerClass(
             window: this._settings.get_string("pace-window"),
           });
         },
-        GetDaemonOwner: () => this._proxy?.g_name_owner || "",
+        GetDaemonOwner: () => this._daemon.proxy?.g_name_owner || "",
         GetMenuText: () =>
           this.menu
             ._getMenuItems()
             .map((item) => item.label?.get_text() || "")
             .join("\n"),
-        GetMenuGeometry: () => {
-          const actor = this.menu.actor;
-          const [x, y] = actor.get_transformed_position();
-          const [width, height] = actor.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-        },
-        GetSparklineGeometry: () => {
-          const [x, y] = this._sparkline.get_transformed_position();
-          const [width, height] = this._sparkline.get_transformed_size();
-          return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
-        },
+        GetSparklineGeometry: () => actorGeometry(this._sparkline),
       });
-      this._testIface.export(Gio.DBus.session, "/works/allegedly/PlaidSpendTest");
-      this._testBusOwnerId = Gio.bus_own_name(
-        Gio.BusType.SESSION,
-        "works.allegedly.PlaidSpendTest",
-        Gio.BusNameOwnerFlags.NONE,
-        null,
-        null,
-        null
-      );
-    }
-
-    _unexportTestInterface() {
-      if (this._testBusOwnerId) {
-        Gio.bus_unown_name(this._testBusOwnerId);
-        this._testBusOwnerId = 0;
-      }
-      if (this._testIface) {
-        this._testIface.unexport();
-        this._testIface = null;
-      }
     }
 
     _addReadOnly(text, styleClass = null) {
@@ -839,7 +730,9 @@ const PlaidSpendIndicator = GObject.registerClass(
 
       if (this._status === "authentication-required") {
         const login = new PopupMenu.PopupMenuItem("Sign in with Authentik…");
-        login.connect("activate", () => this._proxy?.call("Login", null, Gio.DBusCallFlags.NONE, -1, null, null));
+        login.connect("activate", () =>
+          this._daemon.proxy?.call("Login", null, Gio.DBusCallFlags.NONE, -1, null, null)
+        );
         this.menu.addMenuItem(login);
       }
 
@@ -964,16 +857,13 @@ const PlaidSpendIndicator = GObject.registerClass(
       this._destroyed = true;
       this._stopTimingRefresh();
       if (this._menuOpenId) this.menu.disconnect(this._menuOpenId);
-      this._viewGetter.cancel();
       this._historyGetter.cancel();
-      this._daemonConnectCancellable.cancel();
+      this._daemon.destroy();
       this._settings.disconnect(this._settingsChangedId);
-      for (const handlerId of this._proxyHandlerIds) this._proxy.disconnect(handlerId);
-      this._proxyHandlerIds = [];
       if (this._daemonConnection) this._daemonConnection.close(null, null);
       this._daemonConnection = null;
-      this._unexportTestInterface();
-      this._proxy = null;
+      this._unexportTestInterface?.();
+      this._unexportTestInterface = null;
       super.destroy();
     }
   }

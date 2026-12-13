@@ -3,6 +3,7 @@ package resolution
 
 import (
 	"fmt"
+	"slices"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -17,20 +18,21 @@ type NumberedRule[R any] struct {
 // PolicySet is a set as one reader sees it: only the rules of its type.
 type PolicySet[R any] struct {
 	Name       string
+	UID        string
 	Generation int64
 	Rules      []NumberedRule[R]
 }
 
 // Catalog caches parsed sets for one rule type. The owner synchronizes access.
 type Catalog[R any] struct {
-	ruleType string
-	parse    func(policyapi.Rule) (R, error)
-	sets     map[string]PolicySet[R]
-	refused  map[string]Refusal
+	ruleTypes []string
+	parse     func(policyapi.Rule) (R, error)
+	sets      map[string]PolicySet[R]
+	refused   map[string]Refusal
 }
 
-func New[R any](ruleType string, parse func(policyapi.Rule) (R, error)) *Catalog[R] {
-	return &Catalog[R]{ruleType: ruleType, parse: parse, sets: map[string]PolicySet[R]{}, refused: map[string]Refusal{}}
+func New[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Catalog[R] {
+	return &Catalog[R]{ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse, sets: map[string]PolicySet[R]{}, refused: map[string]Refusal{}}
 }
 
 // ParsedSet holds a parsed set or the error that prevents it from contributing rules.
@@ -41,9 +43,9 @@ type ParsedSet[R any] struct {
 
 // Parse examines rules of this catalog's type. It does not mutate the catalog.
 func (c *Catalog[R]) Parse(set *policyapi.PolicySet) ParsedSet[R] {
-	parsed := PolicySet[R]{Name: set.Name, Generation: set.Generation}
+	parsed := PolicySet[R]{Name: set.Name, UID: string(set.UID), Generation: set.Generation}
 	for number, raw := range set.Spec.Rules {
-		if raw.Type != c.ruleType {
+		if !slices.Contains(c.ruleTypes, raw.Type) {
 			continue
 		}
 		rule, err := c.parse(raw)
@@ -61,7 +63,7 @@ func (c *Catalog[R]) Replace(parsed ParsedSet[R]) error {
 	set := parsed.set
 	c.Delete(set.Name)
 	if parsed.err != nil {
-		c.refused[set.Name] = Refusal{Set: set.Name, Generation: set.Generation, Reason: parsed.err.Error()}
+		c.refused[set.Name] = Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()}
 		return parsed.err
 	}
 	c.sets[set.Name] = set
@@ -82,6 +84,7 @@ func (c *Catalog[R]) Get(name string) (PolicySet[R], bool) {
 // Refusal is a set with a rule of this type that does not parse, and why.
 type Refusal struct {
 	Set        string
+	UID        string
 	Generation int64
 	Reason     string
 }
@@ -106,11 +109,17 @@ func (r Resolution[R]) Rules() int {
 
 // Resolve classifies each referenced set.
 func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
+	return c.ResolvePinned(names, nil)
+}
+
+// ResolvePinned treats a replacement as missing. A nil map is the legacy
+// name-only representation. Once populated, missing or empty pins grant nothing.
+func (c *Catalog[R]) ResolvePinned(names []string, pins map[string]string) Resolution[R] {
 	var resolution Resolution[R]
 	for _, name := range names {
-		if set, ok := c.Get(name); ok {
+		if set, ok := c.Get(name); ok && (pins == nil || pins[name] != "" && pins[name] == set.UID) {
 			resolution.Sets = append(resolution.Sets, set)
-		} else if refusal, ok := c.refused[name]; ok {
+		} else if refusal, ok := c.refused[name]; ok && (pins == nil || pins[name] != "" && pins[name] == refusal.UID) {
 			resolution.Refused = append(resolution.Refused, refusal)
 		} else {
 			resolution.Missing = append(resolution.Missing, name)

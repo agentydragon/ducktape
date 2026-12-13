@@ -14,7 +14,7 @@ import {
 import { create, toJson } from "@bufbuild/protobuf";
 
 let fetchMock: ReturnType<typeof stubWatchFetch>;
-let frames: WatchMcpServersResponse[];
+let frames: WatchMcpServersResponse["frame"][];
 let connections: StreamConnection[];
 let stop: () => void = () => undefined;
 
@@ -130,7 +130,9 @@ it("replays generated linkage snapshots and upserts", async () => {
   });
   await settle();
 
-  expect(frames.map((frame) => toJson(WatchMcpServersResponseSchema, frame))).toEqual([
+  expect(
+    frames.map((frame) => toJson(WatchMcpServersResponseSchema, create(WatchMcpServersResponseSchema, { frame })))
+  ).toEqual([
     {
       snapshot: {
         linkages: [

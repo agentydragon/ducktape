@@ -1,50 +1,6 @@
 source_matches:
   - match: |
       var ANYTHING = ANYTHING,
-        filterOutDeletedFiles = (elements, files) => {
-          let nextFiles = {};
-          for (let element of elements)
-            !element.isDeleted && "fileId" in element && element.fileId &&
-              files[element.fileId] && (nextFiles[element.fileId] = files[element.fileId]);
-          return nextFiles;
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - filterOutDeletedFiles
-
-  - match: |
-      var ANYTHING = ANYTHING,
-        serializeAsJSON = (elements, appState, files, type) => {
-          let data = {
-            type: EXPR,
-            version: EXPR,
-            source: EXPR,
-            elements: type === "local" ? EXPR : EXPR,
-            appState: type === "local" ? EXPR : EXPR,
-            files: type === "local" ? EXPR : EXPR,
-          };
-          return JSON.stringify(data, null, 2);
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - serializeAsJSON
-
-  - match: |
-      var ANYTHING = ANYTHING,
-        saveAsJSON = AST_CONTAINS_STRING("Excalidraw file"),
-        ANYTHING = ANYTHING;
-    bindings:
-      - saveAsJSON
-
-  - match: |
-      var ANYTHING = ANYTHING,
-        loadFromJSON = AST_CONTAINS_STRING("Excalidraw files"),
-        ANYTHING = ANYTHING;
-    bindings:
-      - loadFromJSON
-
-  - match: |
-      var ANYTHING = ANYTHING,
         isValidExcalidrawData = (data) =>
           data?.type === EXPORT_DATA_TYPES.excalidraw &&
           (!data.elements || Array.isArray(data.elements) &&
@@ -64,23 +20,29 @@ source_matches:
       - isValidLibrary
 
   - match: |
-      var ANYTHING = ANYTHING,
-        serializeLibraryAsJSON = (libraryItems) => {
-          let data = {
-            type: EXPR,
-            version: EXPR,
-            source: EXPR,
-            libraryItems: libraryItems,
-          };
-          return JSON.stringify(data, null, 2);
-        },
-        ANYTHING = ANYTHING;
-    bindings:
-      - serializeLibraryAsJSON
+      var filterOutDeletedFiles = AST_CONTAINS_STRING("fileId");
+    bindings: [filterOutDeletedFiles]
 
   - match: |
-      var ANYTHING = ANYTHING,
-        saveLibraryAsJSON = AST_CONTAINS_STRING("Excalidraw library file"),
-        ANYTHING = ANYTHING;
-    bindings:
-      - saveLibraryAsJSON
+      var saveAsJSON = async (elements, appState, files, name=appState.name||DEFAULT_FILENAME) => { STMT_LIST; };
+    bindings: [saveAsJSON]
+
+  - match: |
+      var loadFromJSON = AST_CONTAINS_STRING("Excalidraw files");
+    bindings: [loadFromJSON]
+
+  - match: |
+      var serializeLibraryAsJSON = (libraryItems) => { STMT_LIST; return JSON.stringify(data,null,2); };
+    bindings: [serializeLibraryAsJSON]
+
+  - match: |
+      var saveLibraryAsJSON = AST_CONTAINS_STRING("Excalidraw library file");
+    bindings: [saveLibraryAsJSON]
+
+# Initialize the embeddable action, SVG renderer, and filesystem before the JSON helpers.
+imports:
+  - module: packages/excalidraw/data/filesystem
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/data/blob
+  - chunk: editor

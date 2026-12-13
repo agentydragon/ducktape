@@ -26,6 +26,7 @@ export type ThreadStatusKind =
   | "suspended"
   | "failed"
   | "archived"
+  | "unobserved"
   | "unknown"
   | "environment_down"
   | "pending"
@@ -86,6 +87,7 @@ export const THREAD_STATUS_MARKS: Record<ThreadStatusKind, ThreadStatusMark> = {
   // Archived, whatever its retained history says. An arrow onto a bar reads as filing away at tab-title size; box shapes read as a missing-glyph box
   // there.
   archived: { icon: IconArchive, color: GRAY, favicon: "archive", glyph: "↧" },
+  unobserved: { icon: StatusDot, color: GRAY, favicon: "dot", glyph: "·" },
   unknown: { icon: StatusDot, color: YELLOW, favicon: "dot", glyph: "?" },
   environment_down: { icon: StatusDot, color: GRAY, favicon: "dot", glyph: "○" },
   pending: { icon: StatusDot, color: YELLOW, favicon: "dot", glyph: "◷" },

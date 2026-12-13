@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 import pytest_bazel
@@ -17,11 +17,8 @@ from devinfra.pr_visuals.github_comment import success_comment_body
 from devinfra.pr_visuals.metadata import ReviewBundleMetadata, ReviewIssue, ReviewIssueSource, ReviewResult
 from devinfra.pr_visuals.targets import list_ci_failures
 from devinfra.pr_visuals.testing.outputs import Blob, FakeArtifactRunner, output_observation, result_artifact
-from devinfra.testing.output_writer import BoundTestOutputs
-
-if TYPE_CHECKING:
-    pass
 from devinfra.pr_visuals.testing.publisher import FakeBaselineSource, png, single_asset_test
+from devinfra.testing.output_writer import BoundTestOutputs
 
 
 def test_collection_preserves_case_and_checkpoint_identity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -52,6 +49,40 @@ def test_collection_preserves_case_and_checkpoint_identity(monkeypatch: pytest.M
         tests, required_pixel_digests={hashlib.sha256(body).hexdigest()}, run=FakeArtifactRunner({Blob(body).uri: body})
     )
     assert all(asset.variants[0].local_path.read_bytes() == body for asset in tests[0].assets)
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_identical_screenshots_across_targets_share_one_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, conflict: bool
+) -> None:
+    body = png(tmp_path / "source.png").read_bytes()
+    blob = Blob(body)
+    observations = [
+        output_observation(
+            body,
+            key=OutputKey("owner/repo", target, "case", None, "screenshot"),
+            result=ResultKey(invocation, target, "cfg", 1, 1, 1),
+        )
+        for target, invocation in (("//ui:desktop", "first"), ("//ui:mobile", "second"))
+    ]
+    if conflict:
+        observations[1] = replace(observations[1], size=len(body) + 1)
+    results = tuple(ResultCoverage(o.result, "PASSED", "PASSED", 1, True, ()) for o in observations)
+    collected = CollectedOutputs(tuple(observations), tuple(observations), results, (), True)
+    monkeypatch.setattr("devinfra.pr_visuals.bundle.collect_outputs", lambda *_a, **_k: collected)
+    if conflict:
+        with pytest.raises(ValueError, match="inconsistent BuildBuddy CAS sizes"):
+            collect_visual_tests(["first", "second"], tmp_path / "tests", repository="owner/repo")
+        return
+
+    tests = collect_visual_tests(["first", "second"], tmp_path / "tests", repository="owner/repo")
+    run = FakeArtifactRunner({blob.uri: body})
+    materialize_visual_tests(tests, required_pixel_digests={blob.digest}, run=run)
+    assert [len(manifest) for manifest in run.manifests] == [1]
+    variants = [test.assets[0].variants[0] for test in tests]
+    assert [v.results[0].invocation for v in variants] == ["first", "second"]
+    assert variants[0].local_path == variants[1].local_path
+    assert variants[0].local_path.read_bytes() == body
 
 
 def test_collection_marks_variant_and_target_status_issues(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -133,11 +164,11 @@ def test_failed_shards_are_grouped_and_linked_in_comment_and_gallery(
     )
     tests = collect_visual_tests([invocation], tmp_path / "downloads", repository="owner/repo")
     bundle = build_bundle(tests, tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha="a" * 40)
-    test = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text()).tests[0]
+    test = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text()).tests[0]
     comment = success_comment_body(
         repository="owner/repo", commit_sha="b" * 40, url="https://visuals/", review_tests=[test], base_sha="a" * 40
     )
-    page = (bundle / "tests" / test.slug / "index.html").read_text()
+    page = (bundle.directory / "tests" / test.slug / "index.html").read_text()
     for rendered in (comment, page):
         assert rendered.count(message) == 1
         assert "shards 1-3, 5, 10-11" in rendered
@@ -284,8 +315,8 @@ def test_unstable_variant_provenance_groups_shards_and_uses_distinguishable_link
     )
     base_sha = "a" * 40
     bundle = build_bundle([test], tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha=base_sha)
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    page = (bundle / "tests" / test.slug / "index.html").read_text()
+    metadata = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text())
+    page = (bundle.directory / "tests" / test.slug / "index.html").read_text()
     comment = success_comment_body(
         repository="owner/repo",
         commit_sha="b" * 40,
@@ -335,9 +366,9 @@ def test_fallback_target_title_is_not_repeated_in_gallery_or_comment(tmp_path: P
     source = CollectedVisualTest(source.target_label, source.slug, label, source.assets, source.configuration, [])
     base_sha = "a" * 40
     bundle = build_bundle([source], tmp_path / "site", commit_sha="b" * 40, repository="owner/repo", base_sha=base_sha)
-    metadata = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_text())
-    index = (bundle / "index.html").read_text()
-    page = (bundle / "tests" / source.slug / "index.html").read_text()
+    metadata = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_text())
+    index = (bundle.directory / "index.html").read_text()
+    page = (bundle.directory / "tests" / source.slug / "index.html").read_text()
     asset = metadata.tests[0].assets[0].model_copy(update={"classification": "new"})
     comment_test = metadata.tests[0].model_copy(update={"assets": [asset]})
     comment = success_comment_body(
@@ -470,7 +501,7 @@ def test_produced_outputs_survive_collection_and_content_addressed_publication(t
         base_sha="b" * 40,
         baseline_source=FakeBaselineSource({}),
     )
-    review = ReviewBundleMetadata.model_validate_json((bundle / "metadata.json").read_bytes()).tests[0]
+    review = ReviewBundleMetadata.model_validate_json((bundle.directory / "metadata.json").read_bytes()).tests[0]
     assert review.baseline_eligible
     assert not review.issues
     assert review.notices

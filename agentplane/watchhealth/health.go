@@ -151,8 +151,6 @@ func KindByPath(requested *url.URL) Kind { return Kind(path.Base(requested.Path)
 
 // RecordingAs names every request kind, for a resource watched in several namespaces whose path
 // alone does not tell them apart.
-func RecordingAs(kind Kind) func(*url.URL) Kind { return func(*url.URL) Kind { return kind } }
-
 type recordingTransport struct {
 	next   http.RoundTripper
 	health *Health

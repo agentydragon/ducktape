@@ -1,0 +1,11 @@
+# Upstream owner: packages/excalidraw/distribute.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var distributeElements = (elements, elementsMap, distribution) => {
+        let [start, mid, end, extent] = distribution.axis === "x"
+          ? ["minX", "midX", "maxX", "width"]
+          : ["minY", "midY", "maxY", "height"], DECLARATORS_AFTER;
+        STMT_LIST;
+      };
+    bindings:
+      - distributeElements

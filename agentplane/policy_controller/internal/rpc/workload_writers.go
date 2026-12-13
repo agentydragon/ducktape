@@ -174,7 +174,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}
-	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
+	live, found, err := s.GetIdentityUID(ctx, subject.GetName())
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}

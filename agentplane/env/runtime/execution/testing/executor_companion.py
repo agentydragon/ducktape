@@ -3,7 +3,6 @@
 import http.client
 import os
 import shlex
-import socket
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -20,6 +19,7 @@ from agentplane.env.runtime.execution.companion.control import control_pb2, cont
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
 from third_party.containers import debian_slim
+from util.net import refusing_tcp_endpoint
 
 # The generated gRPC stubs resolve protobuf's own stubs through direct deps.
 # gazelle:include_dep @pypi//protobuf
@@ -72,10 +72,8 @@ def _reserve_ports() -> tuple[str, int]:
     Another process can take one in between, so this serves only the Codex backend, which takes a URL and cannot
     inherit a listener.
     """
-    with socket.socket() as executor_listener, socket.socket() as health_listener:
-        executor_listener.bind(("127.0.0.1", 0))
-        health_listener.bind(("127.0.0.1", 0))
-        return f"ws://127.0.0.1:{executor_listener.getsockname()[1]}", int(health_listener.getsockname()[1])
+    with refusing_tcp_endpoint() as (host, port), refusing_tcp_endpoint() as (_, health_port):
+        return f"ws://{host}:{port}", health_port
 
 
 @pytest.fixture

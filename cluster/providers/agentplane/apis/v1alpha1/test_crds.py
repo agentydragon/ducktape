@@ -14,8 +14,18 @@ from agentplane.testing.kubernetes_apiserver import kubernetes_apiserver
 GROUP = "agentplane.m.allegedly.works"
 
 
-def _resource(kind: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
-    return {"apiVersion": f"{GROUP}/v1alpha1", "kind": kind, "metadata": {"name": name}, "spec": {"forProvider": spec}}
+def _resource(
+    kind: str, name: str, spec: dict[str, Any], reference_policies: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    resource: dict[str, Any] = {
+        "apiVersion": f"{GROUP}/v1alpha1",
+        "kind": kind,
+        "metadata": {"name": name},
+        "spec": {"forProvider": spec},
+    }
+    if reference_policies is not None:
+        resource["spec"]["referencePolicies"] = reference_policies
+    return resource
 
 
 async def test_generated_crds_validate_the_agentplane_specs() -> None:
@@ -53,6 +63,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
             ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
+            (
+                "StandingWorkloadRegistration",
+                "standingworkloadregistrations",
+                {"identityName": "test-agent", "identityUid": "identity-uid"},
+                {"identityName": ""},
+            ),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
             (
                 "EnvironmentTemplate",
@@ -74,6 +90,8 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         await _check_egress_credentials(api)
         await _check_policy_set_rules(api)
         await _check_policy_bindings(api)
+        await _check_reference_policies(api)
+        await _check_standing_workload_reference_policies(api)
 
 
 async def _check_egress_credentials(api: k8s.CustomObjectsApi) -> None:
@@ -193,6 +211,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"},
         {"type": "egress", "hosts": ["api.example.com"], "credentialRef": {"name": "token"}, "clusterInternal": False},
         action("exact_actions"),
+        action("exact_actions", executionProfileId=None),
+        action("exact_actions", executionProfileId="calling-identity"),
         action("argument_schema", schema={"type": "object", "x-extension": {"keep": True}}),
         action("argument_schema", schema={}),
         action("github_repository", owner="owner", repository="repo"),
@@ -219,8 +239,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
     for index, rule in enumerate(rules):
         created = await create(f"policy-{index}", rule)
         policy = rule.get("policy", {})
-        if "schema" in policy:
-            assert created["spec"]["forProvider"]["rules"][0]["policy"]["schema"] == policy["schema"]
+        for field in ("schema", "executionProfileId"):
+            if field in policy:
+                assert created["spec"]["forProvider"]["rules"][0]["policy"][field] == policy[field]
 
     invalid_rules = (
         {"type": "action_auto_approve"},
@@ -236,6 +257,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         {"type": "egress", "hosts": ["*"], "credentialRef": {"name": "token"}},
         {"type": "egress", "hosts": ["*"], "clusterInternal": True},
         action("exact_actions", schema={}),
+        action("exact_actions", executionProfileId=""),
+        action("exact_actions", executionProfileId="*"),
         action("argument_schema"),
         action("github_repository", owner="owner"),
         action("home_assistant_entity_control"),
@@ -265,6 +288,21 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         with pytest.raises(ApiException) as rejected:
             await create("invalid-rule", rule)
         assert rejected.value.status == 422, rejected.value.body
+
+    credential_ref = {
+        "type": "egress",
+        "hosts": ["api.example.com"],
+        "credentialRef": {"name": "token", "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"},
+    }
+    resource = _resource(
+        "PolicySet",
+        "resolved-credential",
+        {"rules": [credential_ref]},
+        {"credentials": {"token": {"resolve": "Always"}}},
+    )
+    created = await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "policysets", resource)
+    assert created["spec"]["forProvider"]["rules"][0]["credentialRef"] == credential_ref["credentialRef"]
+    assert created["spec"]["referencePolicies"] == {"credentials": {"token": {"resolve": "Always"}}}
 
 
 async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
@@ -301,6 +339,61 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
         await rejects_create(spec)
     for policy_sets in ([], [""]):
         await rejects_create({"subject": service_account, "policySets": policy_sets})
+
+
+async def _check_reference_policies(api: k8s.CustomObjectsApi) -> None:
+    service_account_grant = _resource(
+        "ServiceAccountGrant",
+        "role-set-resolution",
+        {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
+        {"roleSets": {"read": {"resolve": "Always"}}},
+    )
+    created = await api.create_namespaced_custom_object(
+        GROUP, "v1alpha1", "test", "serviceaccountgrants", service_account_grant
+    )
+    assert created["spec"]["referencePolicies"] == {"roleSets": {"read": {"resolve": "Always"}}}
+
+    binding = _resource(
+        "PolicyBinding",
+        "identity-resolution",
+        {"subject": {"identity": {"name": "test-agent"}}, "policySets": ["basic"]},
+        {"identity": {"resolve": "IfNotPresent"}, "policySets": {"basic": {"resolve": "Always"}}},
+    )
+    created = await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "policybindings", binding)
+    assert created["spec"]["referencePolicies"] == binding["spec"]["referencePolicies"]
+
+    invalid = _resource(
+        "PolicyBinding",
+        "invalid-reference-policy",
+        {"subject": {"identity": {"name": "test-agent"}}, "policySets": ["basic"]},
+        {"policySets": {"basic": {"resolve": "Sometimes"}}},
+    )
+    with pytest.raises(ApiException) as rejected:
+        await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "policybindings", invalid)
+    assert rejected.value.status == 422, rejected.value.body
+
+
+async def _check_standing_workload_reference_policies(api: k8s.CustomObjectsApi) -> None:
+    declaration = _resource(
+        "StandingWorkloadRegistration",
+        "identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Always"}},
+    )
+    created = await api.create_namespaced_custom_object(
+        GROUP, "v1alpha1", "test", "standingworkloadregistrations", declaration
+    )
+    assert created["spec"]["referencePolicies"] == declaration["spec"]["referencePolicies"]
+
+    invalid = _resource(
+        "StandingWorkloadRegistration",
+        "invalid-identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Sometimes"}},
+    )
+    with pytest.raises(ApiException) as rejected:
+        await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "standingworkloadregistrations", invalid)
+    assert rejected.value.status == 422, rejected.value.body
 
 
 if __name__ == "__main__":

@@ -79,7 +79,6 @@ func newBackendFixture(t *testing.T, url string) *backendFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startInformers(t, service)
 	if err := service.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +215,8 @@ func TestIdempotentCreateRetryReturnsTheFirstIdentity(t *testing.T) {
 		}
 		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "changed", IdempotencyKey: "launch-1"})
 		wantCode(t, "same key, other request", err, codes.AlreadyExists)
+		_, err = f.provider.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other", Description: "test", IdempotencyKey: "launch-1"})
+		wantCode(t, "same key, different caller and name", err, codes.AlreadyExists)
 		_, err = f.app.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-2"})
 		wantCode(t, "other key, taken name", err, codes.AlreadyExists)
 		long := make([]byte, 201)
@@ -376,27 +377,6 @@ func TestOwnedBindingsFollowTheirIdentity(t *testing.T) {
 		if got, want := f.bindings(t), []string{keptGrant}; !slices.Equal(got, want) {
 			t.Fatalf("bindings after the cascade = %v, want %v (the deleted Identity's was %s)", got, want, doomedGrant)
 		}
-	})
-}
-
-func TestSandboxGrantResolvesItsIdentity(t *testing.T) {
-	withDatabase(t, func(t *testing.T, f *backendFixture) {
-		identity := f.create(t, "agent-worker")
-		sandbox := &sandboxRecord{namespace: policyNS, name: "worker", uid: "sandbox-uid", identity: "agent-worker"}
-		f.environments.record(sandbox)
-		granted, err := f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: sandbox.uid, PolicySets: []string{"base"},
-		})
-		if err != nil || granted.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != identity.GetIdentity().GetName() {
-			t.Fatalf("grant = %v, %v", granted, err)
-		}
-		// The Sandbox's grant names the Identity without owning it, so the Identity is not deletable until it is revoked.
-		removePolicy(t, f.store, identitystore.Binding, granted.GetBinding().GetIdentity().GetName())
-		f.deleteIdentity(t, identity)
-		_, err = f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
-			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: sandbox.uid, PolicySets: []string{"base"},
-		})
-		wantCode(t, "grant after the Identity was deleted", err, codes.FailedPrecondition)
 	})
 }
 

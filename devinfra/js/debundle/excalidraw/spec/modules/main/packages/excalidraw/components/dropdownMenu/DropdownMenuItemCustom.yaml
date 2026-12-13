@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DropdownMenuItemCustom = AST_CONTAINS_STRING("dropdown-menu-item--selected"),
+        DropdownMenuItemCustom_default = DropdownMenuItemCustom,
+        DECLARATORS_AFTER = null;
+    bindings: [DropdownMenuItemCustom, DropdownMenuItemCustom_default]

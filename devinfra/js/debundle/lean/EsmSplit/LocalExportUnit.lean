@@ -1,4 +1,8 @@
-import EsmSplit.Bundle
+module
+
+public import EsmSplit.Bundle
+
+@[expose] public section
 
 /-! One typed source export-list unit. The source producer supplies the exact
 original ordinal and its own ordered `(public, local)` pairs; an aggregate
@@ -79,3 +83,5 @@ theorem LocalExportUnit.local_use_and_public {unit : LocalExportUnit} {B : Bundl
       List.mem_map.mpr ⟨(publicName, localName), pair, rfl⟩⟩
 
 end EsmSplit
+
+end

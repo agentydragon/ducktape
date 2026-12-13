@@ -3,14 +3,15 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Self
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import grpc
 from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.grpc.calls import call_unary, dial
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 
 # gazelle:include_dep @pypi//protobuf
@@ -44,15 +45,11 @@ class SessionDispatcherClient:
         TraceContextTextMapPropagator().inject(headers)
         return await call_unary(call, request, timeout_s=self.request_timeout_s, metadata=tuple(headers.items()))
 
-    async def submit_input(
-        self, session_id: str, command_id: str, sandbox: str, sandbox_uid: str, text: str
-    ) -> session_dispatcher_pb2.Dispatch:
-        """Submit against the caller's pinned Sandbox incarnation; preserve the id on retries."""
+    async def submit_input(self, session_id: str, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
+        """Submit by Session ID and preserve the command ID on retries."""
         response = await self.unary(
             self.stub.SubmitInput,
-            session_dispatcher_pb2.SubmitInputRequest(
-                session_id=session_id, command_id=command_id, expected_sandbox_uid=sandbox_uid, text=text
-            ),
+            session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text),
         )
         return response.dispatch
 
@@ -63,34 +60,36 @@ class SessionDispatcherClient:
         )
         return response.session
 
-    async def session_target(self, session_id: str) -> tuple[str, str]:
-        """Read the Session's immutable destination, never the current Sandbox by name."""
-        session = await self.get_session(session_id)
-        match session.placement.WhichOneof("kind"):
-            case "environment_hosted":
-                target = session.placement.environment_hosted.environment
-            case "central_sampler_v1":
-                target = session.placement.central_sampler_v1.executor_environment
-            case _:
-                raise ValueError(f"Session {session_id} has no recorded placement")
-        if not target.name or not target.uid:
-            raise ValueError(f"Session {session_id} has no recorded Sandbox destination")
-        return target.name, target.uid
+
+async def create_and_wait(
+    dispatcher: SessionDispatcherClient,
+    spec: session_pb2.SessionSpec,
+    identity: identity_pb2.Identity,
+    *,
+    session_id: str | None = None,
+    setup_script: str | None = None,
+) -> str:
+    """Create once and return the ID after acceptance. Never replay an uncertain mutation."""
+    if session_id is None:
+        session_id = str(uuid4())
+    request = session_dispatcher_pb2.CreateSessionRequest(
+        session_id=session_id, spec=spec, identity=identity, setup_script=setup_script
+    )
+    await dispatcher.unary(dispatcher.stub.CreateSession, request)
+    await accepted_session(dispatcher, session_id)
+    return session_id
 
 
-async def accepted_session(dispatcher: SessionDispatcherClient, session_id: UUID) -> None:
-    """Return once the placement owner has accepted the Session."""
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
-        with attempt:
-            response = await dispatcher.unary(
-                dispatcher.stub.GetSession, session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
-            )
-            assert (
-                response.session.status.materialization
-                == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-            ), response.session
+@retry(stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError))
+async def accepted_session(
+    dispatcher: SessionDispatcherClient, session_id: UUID | str
+) -> session_dispatcher_pb2.Session:
+    """Return the Session observed as accepted by its placement owner."""
+    session = await dispatcher.get_session(str(session_id))
+    assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED, (
+        session
+    )
+    return session
 
 
 async def admitted(

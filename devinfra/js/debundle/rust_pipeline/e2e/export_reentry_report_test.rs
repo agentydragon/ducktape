@@ -217,7 +217,7 @@ fn builtin_leaf_does_not_remove_application_require_or_static_cycle_blockers() {
         .with_chunk_id(CHUNK_ID)
         .with_chunk_import_order(CHUNK_ID, &["residual"])
         .with_extra_chunks(&extra_chunks)
-        .with_admission_overrides(&["a5_import_meta"])
+        .with_admission_overrides(&[AdmissionCheck::A5ImportMeta])
         .with_host_behavior(builtin_policy(&[NodeBuiltinModule::Path])),
     );
     let report: Value = read_json(&fixture.report_path(REPORT_NAME));

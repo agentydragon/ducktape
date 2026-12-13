@@ -1,0 +1,10 @@
+# Source: png-chunks-encode@1.0.0 / png-chunks-encode/index.js.
+source_matches:
+  - match: |
+      var requirePngChunksEncode = __commonJSMin((exports, module) => {
+        var sliced = requireSliced(),
+          crc32 = requireCrc32();
+        module.exports = encodeChunks;
+        STMT_LIST;
+      });
+    bindings: [requirePngChunksEncode]

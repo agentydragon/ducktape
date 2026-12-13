@@ -79,13 +79,20 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var identityName, identityUID string
+	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+		identityName, identityUID = ref.Name, ref.UID
+	}
 	sandbox.ResourceVersion = notified(t, db, sandbox.Namespace+"/"+sandbox.Name, `INSERT INTO sandbox_record
-		(uid, namespace, name, object, resource_version)
-		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')))
+		(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')),
+			NULLIF($6, '')::uuid, NULLIF($7, ''), NULLIF($8, '')::uuid)
 		ON CONFLICT (namespace, name)
-		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version
+		DO UPDATE SET uid = EXCLUDED.uid, object = EXCLUDED.object, resource_version = EXCLUDED.resource_version,
+			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END,
+			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion)
+		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID)
 }
 
 // Forget deletes the named Sandbox's row and notifies its change as a store write does.
@@ -96,7 +103,7 @@ func Forget(t *testing.T, db *sql.DB, name types.NamespacedName) {
 }
 
 // RefuseWrites makes db refuse each change of a Sandbox's row to an object satisfying condition, an SQL boolean
-// expression over NEW.object (jsonb), until allow is called. The writer gets an error Refused recognizes.
+// expression over NEW.object, until allow is called. The writer gets an error Refused recognizes.
 func RefuseWrites(t *testing.T, db *sql.DB, condition string) (allow func()) {
 	t.Helper()
 	if _, err := db.ExecContext(t.Context(), `CREATE FUNCTION refuse_sandbox_record_write() RETURNS trigger

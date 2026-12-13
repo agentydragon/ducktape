@@ -156,7 +156,7 @@ func Open(ctx context.Context, path, sourceID string) (*Journal, error) {
 		}
 		if _, err := conn.ExecContext(
 			ctx,
-			"INSERT INTO checkpoint (id, source_id, through_cursor, harness_running, active_turn_id) VALUES (1, ?, 0, 0, '')",
+			"INSERT INTO checkpoint (id, source_id, through_cursor, harness_running, active_turn_id, harness_failure_through_cursor) VALUES (1, ?, 0, 0, '', 0)",
 			sourceID,
 		); err != nil {
 			return rollback(fmt.Errorf("create journal recovery checkpoint: %w", err))
@@ -263,6 +263,7 @@ func (j *Journal) Close() error {
 		return nil
 	}
 	j.closed = true
+	j.notifyLocked()
 	return errors.Join(j.conn.Close(), j.db.Close())
 }
 
@@ -296,7 +297,7 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	}
 	rows, err := j.conn.QueryContext(
 		ctx,
-		"SELECT cursor, payload FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
+		"SELECT cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details FROM event_entry WHERE cursor > ? AND cursor <= ? ORDER BY cursor LIMIT ?",
 		afterCursor, through, limit,
 	)
 	if err != nil {
@@ -308,13 +309,27 @@ func (j *Journal) Since(ctx context.Context, afterCursor uint64, limit int) ([]*
 	for rows.Next() {
 		var cursor int64
 		var payload []byte
-		if err := rows.Scan(&cursor, &payload); err != nil {
+		var kind sql.NullInt64
+		var seconds, nanos sql.NullInt64
+		var metadata, details []byte
+		if err := rows.Scan(&cursor, &payload, &kind, &seconds, &nanos, &metadata, &details); err != nil {
 			return nil, err
 		}
 		if cursor < 0 || uint64(cursor) != expected {
 			return nil, errors.New("gap in stored Environment Runtime EventEntry prefix")
 		}
-		entry, err := decodeEntry(payload, j.sourceID, expected)
+		var entry *eventlogpb.EventEntry
+		if kind.Valid {
+			entry, err = joinEvent(kind.Int64, metadata, details)
+			if err == nil && (entry.GetCursor() != expected || entry.GetOrigin().GetSourceId() != j.sourceID || entry.GetOrigin().GetSequence() != expected) {
+				err = errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
+			}
+			if err == nil && (!seconds.Valid || !nanos.Valid || entry.GetEvent().GetAt() == nil || seconds.Int64 != entry.GetEvent().GetAt().GetSeconds() || nanos.Int64 != int64(entry.GetEvent().GetAt().GetNanos())) {
+				err = errors.New("stored Environment Runtime EventEntry timestamp does not match metadata")
+			}
+		} else {
+			entry, err = decodeEntry(payload, j.sourceID, expected)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -340,6 +355,15 @@ func decodeEntry(payload []byte, sourceID string, cursor uint64) (*eventlogpb.Ev
 		return nil, errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
 	}
 	return entry, nil
+}
+
+// ChangesSince signals a committed append, seal change, failure or close.
+// Subscribe before reading Since and SealState so a change between the read
+// and the wait cannot be missed. Recheck the journal after each wakeup.
+func (j *Journal) ChangesSince() <-chan struct{} {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.changed
 }
 
 func (j *Journal) WaitBeyond(ctx context.Context, cursor uint64) error {
@@ -607,10 +631,11 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	var through int64
 	var harnessRunning bool
 	var model, effort *string
+	var failureCursor, failureThrough sql.NullInt64
 	if err := j.conn.QueryRowContext(
 		ctx,
-		"SELECT source_id, through_cursor, harness_running, active_turn_id, model, reasoning_effort FROM checkpoint WHERE id = 1",
-	).Scan(&checkpointSource, &through, &harnessRunning, &activeTurn, &model, &effort); err != nil {
+		"SELECT source_id, through_cursor, harness_running, active_turn_id, model, reasoning_effort, harness_failure_cursor, harness_failure_through_cursor FROM checkpoint WHERE id = 1",
+	).Scan(&checkpointSource, &through, &harnessRunning, &activeTurn, &model, &effort, &failureCursor, &failureThrough); err != nil {
 		return nil, storageError("read journal checkpoint", err)
 	}
 	if checkpointSource != j.sourceID || through != last {
@@ -641,7 +666,7 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		}
 	}
 	cursor := uint64(last + 1)
-	copyEvent := proto.Clone(event).(*eventpb.Event)
+	copyEvent := proto.CloneOf(event)
 	// Configuration and its terminal receipt share this writer transaction. Derive
 	// previous values here, including earlier changes in the same native batch.
 	var configurationCommand string
@@ -682,15 +707,32 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 	if err != nil {
 		return nil, storageError("encode Environment Runtime EventEntry", err)
 	}
-	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload) VALUES (?, ?)", cursor, payload); err != nil {
+	kind, metadata, details, err := splitEvent(entry)
+	if err != nil {
+		return nil, storageError("split Environment Runtime EventEntry", err)
+	}
+	if _, err := j.conn.ExecContext(ctx, "INSERT INTO event_entry (cursor, payload, kind, timestamp_seconds, timestamp_nanos, metadata, details) VALUES (?, ?, ?, ?, ?, ?, ?)", cursor, payload, kind, copyEvent.At.Seconds, copyEvent.At.Nanos, metadata, details); err != nil {
 		return nil, storageError("insert Environment Runtime EventEntry", err)
 	}
 	nextState := RecoveryState{ThroughCursor: uint64(through), HarnessRunning: harnessRunning, ActiveTurnID: activeTurn, Model: model, ReasoningEffort: effort}
 	applyCheckpoint(&nextState, entry)
+	// A relevant observation establishes the answer even when an old journal has
+	// not been backfilled. Other events can only advance a valid checkpoint.
+	if copyEvent.GetHarnessStarted() != nil {
+		failureCursor = sql.NullInt64{}
+		failureThrough = sql.NullInt64{Int64: int64(cursor), Valid: true}
+	} else if copyEvent.GetHarnessLaunchFailed() != nil || copyEvent.GetHarnessExited() != nil && !copyEvent.GetHarnessExited().GetStoppedByRunner() {
+		failureCursor = sql.NullInt64{Int64: int64(cursor), Valid: true}
+		failureThrough = sql.NullInt64{Int64: int64(cursor), Valid: true}
+	} else if failureThrough.Valid && failureThrough.Int64 == through {
+		failureThrough.Int64 = int64(cursor)
+	} else {
+		failureThrough = sql.NullInt64{}
+	}
 	if _, err := j.conn.ExecContext(
 		ctx,
-		"UPDATE checkpoint SET through_cursor = ?, harness_running = ?, active_turn_id = ?, model = ?, reasoning_effort = ? WHERE id = 1",
-		nextState.ThroughCursor, nextState.HarnessRunning, nextState.ActiveTurnID, nextState.Model, nextState.ReasoningEffort,
+		"UPDATE checkpoint SET through_cursor = ?, harness_running = ?, active_turn_id = ?, model = ?, reasoning_effort = ?, harness_failure_cursor = ?, harness_failure_through_cursor = ? WHERE id = 1",
+		nextState.ThroughCursor, nextState.HarnessRunning, nextState.ActiveTurnID, nextState.Model, nextState.ReasoningEffort, failureCursor, failureThrough,
 	); err != nil {
 		return nil, storageError("update journal checkpoint", err)
 	}
@@ -747,7 +789,7 @@ func (j *Journal) appendEntry(ctx context.Context, batch *journalBatch, event *e
 		}
 	}
 	batch.appended = append(batch.appended, entry)
-	return proto.Clone(entry).(*eventlogpb.EventEntry), nil
+	return proto.CloneOf(entry), nil
 }
 
 func (j *Journal) Append(ctx context.Context, event *eventpb.Event, options AppendOptions) (*eventlogpb.EventEntry, error) {
@@ -768,7 +810,7 @@ func (j *Journal) Admit(ctx context.Context, command *commandpb.Command, expecte
 	if command == nil || command.GetCommandId() == "" || command.ProtoReflect().WhichOneof(command.ProtoReflect().Descriptor().Oneofs().ByName("operation")) == nil {
 		return nil, false, errors.New("command requires command_id and operation")
 	}
-	commandCopy := proto.Clone(command).(*commandpb.Command)
+	commandCopy := proto.CloneOf(command)
 	payload, err := proto.Marshal(commandCopy)
 	if err != nil {
 		return nil, false, err

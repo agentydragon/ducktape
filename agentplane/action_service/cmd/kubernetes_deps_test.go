@@ -18,7 +18,7 @@ func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 	if err := yaml.Unmarshal([]byte(source), &settings); err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings, time.Second)
+	groups, err := catalog.New(settings, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

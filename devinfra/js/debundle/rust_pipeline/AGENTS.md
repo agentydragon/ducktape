@@ -33,7 +33,7 @@ the validator enforces) before working on the splitting pipeline.
 `perf_report_flat_symbols.txt`; callgraphs: the children report. Keep production
 telemetry coarse.
 
-For measurements, use the public Excalidraw benchmark in
+For measurements, use the public benchmark suite in
 <docs/bazel_integration.md#public-performance-workflow>. Cite the BuildBuddy
 invocation and inspect its raw tool outputs; analysis is a separate task.
 

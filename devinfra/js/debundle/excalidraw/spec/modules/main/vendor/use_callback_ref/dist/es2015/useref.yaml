@@ -1,0 +1,16 @@
+# Published module: use-callback-ref/dist/es2015/useRef.js.
+source_matches:
+  - match: |
+      function assignRef(ref, value) {
+        return (typeof ref == "function" ? ref(value) : ref && (ref.current = value), ref);
+      }
+      var callbackRefHookReact = toESM(requireReact());
+    bindings: [callbackRefHookReact]
+
+  - match: |
+      var callbackRefHookReact = toESM(requireReact());
+      function useScrollCallbackRef(initialValue, callback) {
+        STMT_LIST;
+      }
+      var mergeRefsReact = toESM(requireReact());
+    bindings: [useScrollCallbackRef]

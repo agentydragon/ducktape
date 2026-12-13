@@ -33,11 +33,9 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
 from starlette.middleware.sessions import SessionMiddleware
 
-from aiquota.cache import _assemble, _instantiate_accounts
+from aiquota.cache import _instantiate_accounts, poll_quotas
 from aiquota.config import Config
 from aiquota.models import (
-    AllQuotas,
-    FetchError,
     FetchSuccess,
     HistoryObservation,
     HistorySnapshot,
@@ -431,47 +429,7 @@ class QuotaAPIService:
                 return self._snapshot
             factory = _CapturingClientFactory()
             providers = await _instantiate_accounts(self._config, factory, self._cli_proxy_api_key)
-            outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
-            prior = (
-                {(quota.provider, quota.account_id): quota for quota in self._snapshot.quotas.providers}
-                if self._snapshot
-                else {}
-            )
-            assembled = [
-                _assemble(
-                    provider.name,
-                    output,
-                    prior.get((provider.name, provider.account_id)),
-                    account_id=provider.account_id,
-                    account_label=provider.account_label,
-                    plan_type=provider.plan_type,
-                    account_tier=provider.account_tier,
-                )
-                for provider, output in zip(providers, outputs, strict=True)
-            ]
-            # Discovery can fail before a credential can be identified. Keep any
-            # previously identified accounts as stale rather than transferring
-            # their last success to an unknown or different account.
-            unidentified_errors = {
-                q.provider: q.last_output
-                for q in assembled
-                if q.account_id is None and isinstance(q.last_output.result, FetchError)
-            }
-            present = {(q.provider, q.account_id) for q in assembled}
-            for key, previous in prior.items():
-                if key[1] is not None and key not in present and key[0] in unidentified_errors:
-                    assembled.append(
-                        _assemble(
-                            previous.provider,
-                            unidentified_errors[key[0]],
-                            previous,
-                            account_id=previous.account_id,
-                            account_label=previous.account_label,
-                            plan_type=previous.plan_type,
-                            account_tier=previous.account_tier,
-                        )
-                    )
-            quotas = AllQuotas(providers=assembled, fetched_at=datetime.now(UTC))
+            quotas = await poll_quotas(providers, self._snapshot.quotas if self._snapshot else None)
             self._snapshot = QuotaSnapshot(quotas=quotas, raw_responses=factory.responses)
             return self._snapshot
 

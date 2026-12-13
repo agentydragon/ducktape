@@ -32,6 +32,7 @@ from agentplane.env.runtime.execution.testing.executor_companion import (
     ExecutorCompanionStatus,
     inspect_executor_companion,
 )
+from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
@@ -159,14 +160,6 @@ def _detached_command(marker: str) -> str:
     return f"setsid sh -c {shlex.quote(script)} {shlex.quote(marker)} </dev/null >/dev/null 2>&1 &"
 
 
-async def _codex_process(driver: RunnerDriver) -> session_pb2.HarnessProcessStatus:
-    runner = await driver.gateway.control.runner()
-    status: session_pb2.EnvironmentRuntimeStatus = await runner.GetStatus(session_pb2.GetStatusRequest())
-    (process,) = status.processes
-    assert process.harness == session_pb2.HARNESS_CODEX
-    return process
-
-
 async def _reply_to_tool(
     model: ScriptedModel, session: SessionFollow, call_id: str, command: str, result_text: str, expected_output: str
 ) -> None:
@@ -242,7 +235,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     initial_executor = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
     assert initial_executor.owned
     await asyncio.to_thread(executor_companion.check_health)
-    initial_app_server = await _codex_process(driver)
+    initial_app_server = await driver.codex_process()
     assert initial_app_server.HasField("pid")
 
     await asyncio.to_thread(_kill_execution_backend, executor_companion)
@@ -251,7 +244,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     restarted_executor = await _wait_for_generation(executor_companion.socket, initial_executor.generation, owned=True)
     await asyncio.to_thread(executor_companion.check_health)
 
-    recovered_app_server = await _codex_process(driver)
+    recovered_app_server = await driver.codex_process()
     assert recovered_app_server.pid == initial_app_server.pid
 
     second_detached_marker = f"detached-child-{uuid4().hex}"
@@ -266,7 +259,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     )
     second_detached_host_pid = await asyncio.to_thread(_wait_for_host_pid, executor_companion, second_detached_marker)
     assert restarted_executor.generation != initial_executor.generation
-    assert (await _codex_process(driver)).pid == initial_app_server.pid
+    assert (await driver.codex_process()).pid == initial_app_server.pid
 
     await runner.crash()
     await asyncio.wait_for(wait_for_exit(second_detached_host_pid), timeout=30)
@@ -289,7 +282,7 @@ async def test_executor_companion_recovers_without_restarting_app_server(
     assert owned_executor.generation == idle_executor.generation
 
     third_detached_host_pid = await asyncio.to_thread(_wait_for_host_pid, executor_companion, third_detached_marker)
-    app_server = await _codex_process(driver)
+    app_server = await driver.codex_process()
     assert app_server.HasField("pid")
     app_server_host_pid = await runner.host_pid(app_server.pid)
     quiescing = asyncio.create_task(driver.quiesce())
@@ -456,26 +449,9 @@ async def test_process_output_resume_files_and_incarnation_fence(
                 timeout=10,
             )
             assert excess.status.message == "process limit reached"
-        before = bytearray()
-        cursor: int | None = None
+        output = ProcessOutput(scope, session, process, metadata)
         async with asyncio.timeout(10):
-            while bytes(before) != b"first":
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                before.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
+            await output.expect_prefix(client, b"first")
         # Closing the gRPC stream detaches the native session; resume keeps the
         # process identity and output cursor without starting the command again.
         opened.cancel()
@@ -500,29 +476,8 @@ async def test_process_output_resume_files_and_incarnation_fence(
             timeout=10,
         )
         assert written.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        output = bytearray()
         async with asyncio.timeout(10):
-            while True:
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                output.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
-                if read.exited:
-                    assert read.exit_code == 0
-                    break
-        assert output == b"second"
+            assert await output.read_to_exit(client) == b"second"
         authored = tmp_path / "authored.txt"
         authored.write_bytes(b"retained authored file")
         handle = uuid4().hex

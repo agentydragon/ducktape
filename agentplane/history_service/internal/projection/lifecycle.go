@@ -50,7 +50,7 @@ func projectLifecycle(
 			if attached == nil || cursor != attached.GetLastCursor() {
 				end = nil
 			}
-			attached = proto.Clone(feed.GetAttached()).(*sessionpb.Attached)
+			attached = proto.CloneOf(feed.GetAttached())
 		}
 	}
 	if attached == nil {

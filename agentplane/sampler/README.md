@@ -48,8 +48,9 @@ The [HarnessHost API](../harness_host/harness_host.proto) and
 `service_callers` grants the lifecycle and command API;
 `admin_service_callers` separately grants diagnostics, provider-request reads and recovery. Both
 use the same mTLS listener and retain the exact caller SPIFFE ID for Session ownership.
-[sampler.proto](api/sampler.proto) retains internal command and status types and the legacy creation
-request shape needed to decode stored configuration; it declares no gRPC service.
+The store and History exporter use the same Session description as `SamplerAdmin.GetSession`.
+[CommandOutcome](api/sampler.proto) fixes the numeric values shared by the command table and
+`SamplerAdmin.GetCommand`.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
 
 Agentplane owns the sampler's provider loop and stores provider and tool-effect evidence in its
@@ -65,39 +66,25 @@ reason and linked evidence without replaying an uncertain operation.
 Build `//agentplane/sampler/cmd:main_bin`. Supply a JSON file matching the Go
 [`Settings`](internal/settings/) package, then run the binary with `--config PATH` to serve. Use a PostgreSQL URL
 (`postgresql://`). Startup applies Goose migrations before opening the service database connection
-or starting workers. Baseline 15 creates the current schema on an empty database and adopts fully upgraded
-version-14 databases after checking their history and schema. Adoption preserves Session records,
-conversation state, evidence, and export checkpoints. Older or partial histories must first finish
-migrating with the previous image.
+or starting workers. Check the [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines)
+before starting against an existing database.
 For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and pass
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
-Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
-of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
-attempt-keyed projection for sampling recovery: dispatch
-turn/sequence, source sequences attached to started items, and deduplicated started item IDs. It
-stores no provider payloads or conversation content. Complete projected attempts recover without
-scanning journal blocks; legacy attempts and projections invalidated by an older writer fall back to
-the journal, which remains authoritative. Settlement removes the projection in the same transaction
-that no longer needs it. During a mixed-version roll, an older binary's journal append clears the
-projection's completeness marker so a new owner cannot mistake partial metadata for a complete
-report. Image rollback leaves the journal intact for the older recovery path. See
-[journal packing and verification](#apb-v1-journal-repacking-and-verification) for writer settings,
-rollback and manual maintenance.
+For the effect payload backfill and JSONB column retirement, see the
+[rollout guide](docs/effect_json_rollout.md).
+
+For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
+[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).
+An image that appends journal entries without maintaining the recovery projection can leave
+the next owner with incomplete evidence of started items.
 
 `context_source_writes` enables sourced context entries. Deploy the reader to every sampler
 replica before enabling writes. With the setting omitted, the sampler reads both formats and
 writes bare native records. After enabling writes, keep a reader that understands sourced context
 entries as the rollback floor. Disabling writes and rolling that reader preserves existing
 entries and stops adding sources to new records.
-
-Migration 16 adds required durable provider-attempt metadata to every sampling and compaction intent.
-It preserves existing Sessions, conversations, raw evidence, and History export checkpoints, but the
-new constraint prevents an older sampler image from inserting provider intents. Staging uses its
-inherited rolling profile. To roll back to a pre-migration image, stop new writers and restore a
-pre-migration database backup before starting it; an image-only rollback cannot write provider
-intents under the new required-metadata constraint.
 
 `//agentplane/sampler/cmd:service_image` packages the service and pinned code-mode host.
 The [k3s acceptance scenarios](../system_tests/README.md#central-sampler) run that image in its
@@ -135,8 +122,24 @@ Optional `actions` settings contain `target` and a complete `tls` service-SVID s
 service identity and verifies the Action Service SVID. There is no token, insecure mode or auth
 fallback for this path. Omitted settings preserve the existing tool surface.
 
-Before configuring this client, deploy and pin the Action Service image that accepts sampler
-Session delegation, then enable its explicit sampler trust setting. Deploy the sampler image before
+Each replica opens one `WatchActionGroups` and one `WatchExecutionProfiles` stream with its
+service SVID. Tool definitions are
+shared across Session identities. Revisit that assumption if discovery becomes caller-specific.
+Before the first snapshot, JavaScript and native tools work without Actions. During reconnects
+the sampler retains each stream’s last complete view. Action Service checks each delegated submission
+against current policy and schemas.
+
+Code Mode withholds an Action until every allowed profile ID resolves.
+Profiled tools take `{arguments, execution_profile_id}`. The
+normal Action input remains nested in `arguments`, and the selected profile is submission metadata.
+Profile metadata contains its ID, mode and server-provided description. Approval follows policy
+matching, including an optional exact profile selector; a policy without that selector matches only
+unprofiled submissions. Unprofiled Actions keep their existing raw arguments. See the
+[Action tools contract](SPEC.md#action-tools) for principal and recovery behavior.
+
+Before configuring this client, deploy and pin the Action Service image that serves
+both watches and accepts sampler Session delegation. Enable its explicit sampler trust setting.
+Deploy the sampler image before
 adding `actions` to its strict settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
@@ -445,11 +448,33 @@ Session creation accepts harness and model choices. The Dispatcher uses its one 
 sampler target; the app catalog, browser, Actions inputs and stored session specs carry no routing
 metadata.
 
-Staging offers official OpenAI ChatGPT routes through wrapped Codex and third-party coding models
-through the central sampler with standard Responses and JSON exec. Adding a third-party route to
-Agentplane's coding-model selection automatically gives it that contract. The Haku preset uses
-the central sampler for Qwen; existing sessions keep their harness. Backend model contracts and
-Codex metadata remain available for existing sessions.
+Staging offers subscription-backed GPT-6 routes through wrapped Codex and the central sampler.
+Those sampler routes use Responses Lite with freeform Code exec. The four direct OpenAI API routes
+also use Responses Lite so the sampler can request provider compaction, while keeping JSON `exec`
+and the reasoning efforts declared by each OpenAI API route. Responses dialect and exec encoding
+are separate settings; direct API routes do not inherit the subscription route's freeform tool
+contract. The empty effort remains an omitted `reasoning.effort`; an explicit `none` is available
+only where that route's OpenAI API metadata declares it. Their automatic-compaction thresholds
+are 829,800 tokens: OpenAI documents 1,050,000 total context and 128,000 output, leaving a
+922,000-token input budget; compaction starts at 90% to leave room for output and overhead. The
+Astra and Sol pages list that input ceiling directly, while the Terra and Luna pages give total
+context and output ceilings. See the [Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
+[Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol),
+[Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), and
+[Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) model pages. Subscription route
+thresholds remain based on their separately pinned Codex metadata. The generated direct OpenAI
+Codex entries use the same published 1,050,000 context and 829,800 compaction values (including
+`max_context_window` when that field is present), while retaining the other pinned Codex metadata.
+
+Each direct OpenAI model passed an individual live sampler-shaped probe: it seeded a marker,
+requested `remote_compaction_v2`, observed one encrypted compaction item, and replayed it with the
+marker retained. This establishes provider continuity for that request shape on each model; it does
+not establish sampler-runtime end-to-end behavior or cross-model or cross-account replay.
+The direct API routes therefore have no shared context-compatibility group with each other or with
+the ChatGPT subscription routes. Other third-party coding models use standard Responses with JSON
+exec.
+The Haku preset uses the central sampler for Qwen; existing sessions keep their harness. Backend
+model contracts and Codex metadata remain available for existing sessions.
 
 Staging combines Agentplane-owned compatibility policy with shared model reasoning metadata.
 A model change always preserves the API. An idle, settled ChatGPT Responses Lite Session can
@@ -517,8 +542,6 @@ central-sampler ownership reverse --account-uid <account-uid> --manifest <sessio
   service identity if a bearer-only caller needs access to them after rollback.
 
 Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
-Rolling back [migration 18](migrations/schema/0018_service_session_owners.sql) requires restoring
-every service-owned Session first.
 
 Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
 `cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match

@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "git_smart_http",
+    srcs = [
+        "receive_pack.go",
+        "smart_http.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http",
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "//agentplane/egress/internal/gitref",
+        "//agentplane/egress/internal/httpsendpoint",
+    ],
+)
+
+go_test(
+    name = "git_smart_http_test",
+    srcs = [
+        "smart_http_e2e_test.go",
+        "smart_http_test.go",
+    ],
+    embed = [":git_smart_http"],
+)

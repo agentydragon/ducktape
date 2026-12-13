@@ -63,12 +63,9 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(
-			settings.DirectExecutorTarget,
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			observability.GRPCClientOption(),
+		connection, err = grpc.NewClient(settings.DirectExecutorTarget, observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
-		)
+		)...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -111,8 +108,10 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	executor.transport = transport.New(transport.Config{
 		Client: client, Connection: connection, Journal: bindings, Bindings: bindings, ProcessChanges: processChanges,
 		Scope: scope, Lifetime: ctx, InitialSessionID: initialSessionID,
-		RPCTimeout:        time.Duration(settings.RPCTimeoutSeconds) * time.Second,
-		InitializeTimeout: settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
+		RPCTimeout:           time.Duration(settings.RPCTimeoutSeconds) * time.Second,
+		EffectJournalTimeout: settings.EffectJournalTimeout(),
+		CleanupTimeout:       settings.ExecutorCleanupTimeout(),
+		InitializeTimeout:    settings.ExecutorInitializeTimeout(), ReconnectTimeout: settings.ExecutorReconnectTimeout(),
 	})
 	return executor, executor.close, nil
 }
@@ -233,11 +232,12 @@ func (e *Executor) outcomeToolError(ctx context.Context, err error) error {
 				return fmt.Errorf("record unknown process %s outcome after %s transport failure: %w", transportFailure.ProcessID, transportFailure.Method, abandonErr)
 			}
 		}
-		message, encodeErr := executionFailureMessage(executionFailureProjection(transportFailure))
+		failure := executionFailureProjection(transportFailure)
+		message, encodeErr := executionFailureMessage(failure)
 		if encodeErr != nil {
 			return fmt.Errorf("encode observed process failure: %w", encodeErr)
 		}
-		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: executionFailureProjection(transportFailure).intentEvidence()}
+		return &ToolOutcomeError{rejection: &toolcontract.Rejection{Message: message}, evidence: failure.intentEvidence()}
 	}
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {
 		if rejected.Method == transport.MethodProcessRead {

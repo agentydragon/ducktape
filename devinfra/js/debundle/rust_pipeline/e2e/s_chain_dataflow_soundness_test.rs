@@ -55,7 +55,7 @@ fn assert_eager_edge(graph: &DependencyGraphReport, reader: &str, declaration: &
 }
 
 fn assert_eager_read_split_rejected(source: &str) {
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "runtime/all",
@@ -63,8 +63,8 @@ fn assert_eager_read_split_rejected(source: &str) {
             &["value = 42;", "console.log(snapshot, value);"],
         )],
     )
-    .with_unassigned_mode(unassigned_mode_inline());
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    .with_unassigned_mode(unassigned_mode_inline())
+    .without_synchronous_module_loader();
     let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, "0 42\n");
     let graph = fixture.dependency_graph();
@@ -79,14 +79,14 @@ fn assert_eager_read_split_rejected(source: &str) {
         source_unit_for_ordinal(&graph, 1),
     );
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon("values/value", &[Member::new("value")], &["value = 42;"]),
             logical_module("values/snapshot", &[Member::new("snapshot")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["values/value", "values/snapshot"], &[]);
 }
 
@@ -122,7 +122,7 @@ value = 42;
 console.log(snapshot === undefined, value);
 export { snapshot, value };
 "#;
-    let mut colocated = FixtureOpts::new(
+    let colocated = FixtureOpts::new(
         source,
         vec![logical_module_with_anon(
             "runtime/all",
@@ -130,8 +130,8 @@ export { snapshot, value };
             &["value = 42;", "console.log(snapshot === undefined, value);"],
         )],
     )
-    .with_unassigned_mode(unassigned_mode_inline());
-    colocated.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    .with_unassigned_mode(unassigned_mode_inline())
+    .without_synchronous_module_loader();
     let fixture = run_fixture_with_graphs(colocated);
     assert_preserved_entry_output(&fixture, "true 42\n");
     let graph = fixture.dependency_graph();
@@ -141,14 +141,14 @@ export { snapshot, value };
         source_unit_for_ordinal(&graph, 1),
     );
 
-    let mut split = FixtureOpts::new(
+    let split = FixtureOpts::new(
         source,
         vec![
             logical_module_with_anon("values/value", &[Member::new("value")], &["value = 42;"]),
             logical_module("values/snapshot", &[Member::new("snapshot")]),
         ],
-    );
-    split.host_behavior.synchronous_module_loader = SynchronousModuleLoader::None;
+    )
+    .without_synchronous_module_loader();
     expect_atomic_conflict_rejection(split, &["values/value", "values/snapshot"], &[]);
 }
 
@@ -436,7 +436,7 @@ export { tagB, got };
             ],
         )
         .with_dataflow_aware_s_chain()
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     assert_entry_output(&fixture, "ab t\n");
     let graph = fixture.dependency_graph();

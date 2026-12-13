@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -30,7 +29,10 @@ func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actio
 }
 
 func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
-	code := &CodeMode{store: m.store, owner: owner, executor: executor}
+	code := &CodeMode{store: m.store, owner: owner}
+	if executor != nil {
+		code.invokeTool = executor.Invoke
+	}
 	if m.actions != nil {
 		retained, err := m.store.GetSessionForConversation(ctx, owner)
 		if err != nil {
@@ -101,9 +103,12 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if invocation.ToolName.Name == "" {
 		return empty, empty, errors.New("code-mode tool invocation has no supported tool name")
 	}
-	requestJournal, err := jsonwire.Object(invocation)
-	if err != nil {
-		return empty, empty, err
+	requestJournal := map[string]any{
+		"cell_id":              invocation.CellID,
+		"runtime_tool_call_id": invocation.RuntimeToolCallID,
+		"tool_name":            invocation.ToolName,
+		"tool_kind":            invocation.ToolKind,
+		"input":                invocation.Input,
 	}
 	if invocation.CellID != "" {
 		requestJournal["cell_id"] = session.CellHandle(invocation.CellID)
@@ -115,14 +120,14 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if invocation.ToolName.Namespace != nil {
 		return r.invokeAction(ctx, intent, invocation)
 	}
-	if r.executor == nil {
+	if r.invokeTool == nil {
 		reply := codemode.DelegateResult{Status: "error", Message: "this tool requires an attached environment"}
 		if err := r.store.FinishNested(ctx, r.owner, intent, map[string]any{"error": reply.Message}); err != nil {
 			return empty, empty, err
 		}
 		return reply, reply, nil
 	}
-	result, err := r.executor.Invoke(ctx, invocation.ToolName.Name, invocation.Input)
+	result, err := r.invokeTool(ctx, invocation.ToolName.Name, invocation.Input)
 	var rejected *toolcontract.Rejection
 	if errors.As(err, &rejected) {
 		// A known rejection settles the nested intent before rejecting the host promise.
@@ -140,22 +145,19 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if err != nil {
 		return empty, empty, err
 	}
-	var evidence map[string]any
-	if viewed, ok := result.(*executor.ViewImageResult); ok {
-		evidence = viewed.Evidence()
-	} else if evidence, err = jsonwire.Object(result); err != nil {
-		return empty, empty, err
-	}
-	if err := r.store.FinishNested(ctx, r.owner, intent, evidence); err != nil {
-		return empty, empty, err
-	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return empty, empty, err
 	}
-	encodedEvidence, err := json.Marshal(evidence)
-	if err != nil {
+	evidence := encoded
+	if viewed, ok := result.(*executor.ViewImageResult); ok {
+		evidence, err = json.Marshal(viewed.Evidence())
+		if err != nil {
+			return empty, empty, err
+		}
+	}
+	if err := r.store.FinishNested(ctx, r.owner, intent, json.RawMessage(evidence)); err != nil {
 		return empty, empty, err
 	}
-	return codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}, codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encodedEvidence}}, nil
+	return codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}, codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: evidence}}, nil
 }

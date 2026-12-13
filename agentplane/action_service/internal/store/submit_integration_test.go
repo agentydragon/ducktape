@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -52,7 +54,7 @@ func TestSubmitStoresAPendingRequestWithItsFirstEvent(t *testing.T) {
 	if !reflect.DeepEqual(events, want) {
 		t.Errorf("events = %+v, want %+v", events, want)
 	}
-	if f.count(t, `SELECT count(*) FROM action_request WHERE history_at IS NOT NULL`) != 0 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE history_at IS NOT NULL`) != 0 {
 		t.Error("a pending request is in history")
 	}
 }
@@ -154,7 +156,7 @@ func TestADecisiveVoteCommitsItsDecisionWithTheInsert(t *testing.T) {
 				!events[0].At.Equal(events[1].At) || events[1].Sequence != 2 {
 				t.Errorf("events %+v", events)
 			}
-			if f.count(t, `SELECT count(*) FROM action_request WHERE history_at = updated_at`) != 1 {
+			if postgres.Count(t, f.db, `SELECT count(*) FROM action_request WHERE history_at = updated_at`) != 1 {
 				t.Error("the request did not enter history when it was decided")
 			}
 		})
@@ -172,7 +174,7 @@ func TestAnInvalidSubmissionStoresNothing(t *testing.T) {
 	if _, err := f.Submit(t.Context(), caller, input("invalid"), Admission{RequestID: uuid.New(), Vote: vote}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a vote that does not decide: %v", err)
 	}
-	if f.count(t, `SELECT count(*) FROM action_request`) != 0 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_request`) != 0 {
 		t.Error("an invalid submission was stored")
 	}
 }

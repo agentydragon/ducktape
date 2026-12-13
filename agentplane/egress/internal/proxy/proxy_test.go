@@ -158,7 +158,7 @@ func newLab(t *testing.T) *lab {
 
 func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
-	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.EgressProxyURI)
+	identityPolicy := policyservice.New(t, policyNamespace, peertls.EgressProxyURI)
 	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
 }
 
@@ -167,7 +167,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
+	workload := workloadauthtesting.NewWorkload(t, kube, identityPolicy, runner.Namespace, name)
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),
@@ -798,7 +798,7 @@ func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
 			response := l.send(t, "GET", portOf(upstream), "/allowed", nil, nil)
 			defer response.Body.Close()
 			records := l.records.all()
-			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" ||
+			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != egressRefusal("unavailable") ||
 				counted.accepts.Load() != 0 || len(records) != 1 || records[0].Outcome != decision.Allow {
 				t.Fatalf("status=%d TCP accepts=%d history=%+v", response.StatusCode, counted.accepts.Load(), records)
 			}

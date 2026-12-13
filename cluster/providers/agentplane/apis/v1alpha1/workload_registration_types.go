@@ -11,11 +11,15 @@ type StandingWorkloadRegistrationParameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="replace this declaration to change the subject"
 	IdentityName string `json:"identityName"`
+	// IdentityUID optionally pins the Identity record incarnation. When omitted, the provider resolves
+	// IdentityName according to spec.referencePolicies.identity.resolve.
+	IdentityUID string `json:"identityUid,omitempty"`
 }
 
 type StandingWorkloadRegistrationSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              StandingWorkloadRegistrationParameters `json:"forProvider"`
+	ForProvider              StandingWorkloadRegistrationParameters         `json:"forProvider"`
+	ReferencePolicies        *StandingWorkloadRegistrationReferencePolicies `json:"referencePolicies,omitempty"`
 }
 
 type StandingWorkloadRegistrationStatus struct {

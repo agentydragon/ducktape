@@ -1,0 +1,16 @@
+# Upstream owner: packages/excalidraw/actions/actionGroup.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var allElementsInSameGroup = (elements) => { STMT_LIST; return!1; };
+    bindings:
+      - local: allElementsInSameGroup
+        name: allElementsInSameGroup
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        allElementsInSameGroup = (elements) => { STMT_LIST; return!1; },
+        enableActionGroup = EXPR,
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: enableActionGroup
+        name: enableActionGroup

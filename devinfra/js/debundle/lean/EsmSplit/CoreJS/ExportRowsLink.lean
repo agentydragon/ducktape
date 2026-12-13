@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.ExportRows
-import EsmSplit.CoreJS.IndexedEntryLink
-import EsmSplit.CoreJS.OrderedRegion
-import EsmSplit.PlanGlue
+module
+
+public import EsmSplit.CoreJS.ExportRows
+public import EsmSplit.CoreJS.IndexedEntryLink
+public import EsmSplit.CoreJS.OrderedRegion
+public import EsmSplit.PlanGlue
+
+@[expose] public section
 
 /-! Link the actual indexed constructor's complete public surface from
 source-indexed local-export rows and the authored plan. -/
@@ -303,3 +307,5 @@ theorem rows_resolved_from_mkPlan {body : List (Nat × Stmt)} {B : EsmSplit.Bund
     (EsmSplit.PlanGlue.mkPlan_no_extra_glue planEntry covered) sourceDefs
 
 end CoreJS.ExportRows
+
+end

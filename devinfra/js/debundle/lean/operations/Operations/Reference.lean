@@ -1,60 +1,33 @@
-import EsmSplit.CoreJS.LinkWorld
-import Lean.Data.Json
+module
+
+import Operations.UnitTrace
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Runtime.Web.Startup
+public import Lean.Data.Json
+
+public section
 
 /-! Where a run of the original stops, in one concrete world, to report how
 much of each accepted move the guarantee covers. A move's guarantee says
 nothing about effects after the source stops (`StopEquivalent`), so a moved
 unit that runs after this world's stop has no modeled behavior in this world.
-This run is a report, not part of any proof. -/
+A normal run in a world admitted by the selected promises can also certify
+startup completion. -/
 
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS
-open CoreJS.LinkedBehavior (CheckedLink linkState)
+open CoreJS.LinkedBehavior (CheckedLink)
 
-/-- Prefix of every answer the reference world declines with. -/
-def referencePrefix : String :=
-  "reference world: "
-
-/-- The global bindings the reference world answers, with the identities
-CoreJS gives those intrinsics (`hostMember`, `hostNamespaces`). -/
-def referenceIntrinsics : List (String × String) :=
-  [("Symbol", "intrinsic.Symbol"), ("Array", "intrinsic.Array"), ("Object", "intrinsic.Object"),
-    ("Math", "Math"), ("Number", "Number"), ("String", "String")]
-
-/-- The reference world gives only answers a browser whose intrinsics are
-unreplaced gives too: the intrinsic bindings above, and members of an
-intrinsic as `receiver.key`. It declines every other request: other host
-bindings and properties, host function calls, `typeof` of a host name, and
-opaque code, which includes every stand-in module. So, under the stand-in
-premise's reading (i), its run is a prefix of such a browser's run: it stops at
-or before the browser's first stop. A stop on a declined request may continue in
-another world; a stop the evaluator makes on its own happens in the browser too. -/
-def referenceWorld : World where
-  σ := Unit
-  init := ()
-  step := fun fn _ _ st => (.unknown s!"{referencePrefix}host function {fn}", st)
-  globalTypeof := fun name st => some (.unknown s!"{referencePrefix}typeof {name}", st)
-  hostRef := fun
-    | .binding n, st => (referenceIntrinsics.lookup n).map fun identity => (.identity identity, st)
-    | .property receiver key, st =>
-      if receiver.startsWith "intrinsic." then some (.identity s!"{receiver}.{key}", st) else none
-    | .importMeta _, _ => none
-  talk := fun
-    | .host fn _ _ false, st => (.unknown s!"{referencePrefix}host function {fn}", st)
-    | .host fn _ _ true, st => (.unknown s!"{referencePrefix}host constructor {fn}", st)
-    | _, st => (.unknown s!"{referencePrefix}opaque code", st)
-
-/-- The evaluator's text for a host reference the world does not answer
-(`readHostRef`): the reference world declined it. -/
-def unansweredReference : String :=
-  "unsupported host reference "
+/-- The standard startup realm, optionally with Window interfaces. Selected
+promises supply stable ambient bindings independently of the executable model. -/
+def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : World :=
+  if withWindow then Startup.world {dom} else ECMAScriptStartup.world
 
 inductive Stop where
-  /-- The evaluator reached code CoreJS does not define. -/
-  | model (why : String)
-  /-- The reference world declined a request. -/
-  | declined (what : String)
+  /-- The evaluator reached unsupported code or the reference world declined a request. -/
+  | unknown (reason : UnknownReason)
   /-- The unit exceeded the evaluation bound. -/
   | fuel
   /-- The unit modified an object the world seals (`World.sealed`). -/
@@ -62,40 +35,63 @@ inductive Stop where
 
 inductive Ending where
   | normal
-  | threw
+  | threw (unit position : Nat)
   /-- `unit` stopped at schedule `position`. -/
   | stopped (stop : Stop) (unit position : Nat)
   /-- The run did not finish within the wall-clock budget. -/
   | budget
 
-structure ReferenceRun where
+private def Stop.report : Stop → String × String
+  | .unknown reason =>
+    let cause := match reason with
+      | .world _ | .unansweredHostRef _ => "reference-world"
+      | .model _ => "model"
+    (cause, reason.message)
+  | .fuel => ("fuel", "the evaluation bound ran out")
+  | .violated promise => ("promise-violated", promise)
+
+/-- The actual linked original completes startup in a modeled world that
+satisfies the promises used by the layout checker. -/
+@[expose]
+def StartupCompletes (promises : List HostPromise) (original : Program) : Prop :=
+  ∃ (world : World) (fuel : Nat) (final : State world),
+    HostPromise.Worlds promises world ∧ runProgram world [] fuel original = .ok () final
+
+structure ReferenceRun (promises : List HostPromise) (original : Program) where
   ending : Ending
   /-- The schedule position of each linked unit. -/
   positions : Std.HashMap Nat Nat
   units : Nat
+  certificate : Except String (PLift (StartupCompletes promises original))
 
+@[expose]
 def referenceFuel : Nat :=
   100000
 
-/-- Run the linked units of `link` in the reference world, unit by unit. -/
-def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) : ReferenceRun :=
-  let units := unitsOf link.linked
+/-- Run the linked units of `link` in the reference world, unit by unit. A
+completed diagnostic run supplies a certificate only if its world is admitted. -/
+def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
+    (base : World := referenceWorld) : ReferenceRun promises p :=
+  let premises := HostPromise.premisesFor promises
+  let world := premises.specialize base
+  let linked := link.forWorld world []
+  let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-  let rec go (s : State referenceWorld) : List (LinkedUnit × Nat) → Ending
-    | [] => .normal
-    | ((id, stmt, env), i) :: rest =>
-      match runUnit referenceFuel env id stmt s with
-      | .ok _ t => go t rest
-      | .throw _ _ => .threw
-      | .unknown why _ =>
-        let stop :=
-          if why.startsWith referencePrefix then .declined s!"{why.drop referencePrefix.length}"
-          else if why.startsWith unansweredReference then .declined why
-          else .model why
-        .stopped stop id i
-      | .fuel => .stopped .fuel id i
-      | .violated promise => .stopped (.violated promise) id i
-  { ending := go (linkState referenceWorld [] link.ready) units.zipIdx, positions, units := units.length }
+  let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p))) :
+      ReferenceRun promises p := { ending, positions, units := units.length, certificate }
+  match trace : traceUnits referenceFuel 0 units linked.ready with
+  | .normal _ final =>
+    result .normal do
+      let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
+      return ⟨⟨world, referenceFuel, final, admitted, traceProgram_normal linked trace⟩⟩
+  | .stopped position _ unit reason =>
+    let stopped (stop : Stop) := result (.stopped stop unit.id position)
+      (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
+    match reason with
+    | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
+    | .unknown why => stopped (.unknown why)
+    | .fuel => stopped .fuel
+    | .violated promise => stopped (.violated promise)
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
 milliseconds. Fuel bounds each loop's turns and the call depth, but not the
@@ -103,9 +99,9 @@ total work of nested finite loops (a 1000 × 1000 nest takes about 10 s), so
 the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
-def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat) :
-    IO ReferenceRun := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link)
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : Nat)
+    (promises : List HostPromise) (base : World := referenceWorld) : IO (ReferenceRun promises p) := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs.toUInt32)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished
@@ -113,7 +109,8 @@ def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (bu
     let units := unitsOf link.linked
     return { ending := .budget
              positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-             units := units.length }
+             units := units.length
+             certificate := .error "reference startup exceeded its wall-clock budget" }
 
 /-- How much of a move the reference run covers. -/
 inductive Coverage where
@@ -135,9 +132,9 @@ def Coverage.label : Coverage → String
   | .unknown => "unknown"
 
 /-- Classify the moved linked units `ids`. -/
-def ReferenceRun.coverage (run : ReferenceRun) (ids : List Nat) : Coverage :=
+def ReferenceRun.coverage (run : ReferenceRun promises original) (ids : List Nat) : Coverage :=
   match run.ending with
-  | .stopped _ _ stop =>
+  | .stopped _ _ stop | .threw _ stop =>
     let positions := ids.filterMap run.positions.get?
     if positions.all (· < stop) then .before
     else if positions.all (· ≥ stop) then .after
@@ -145,25 +142,34 @@ def ReferenceRun.coverage (run : ReferenceRun) (ids : List Nat) : Coverage :=
   | .budget => .unknown
   | _ => .covered
 
+private def unansweredRefJson : HostRef → Lean.Json
+  | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
+  | .property receiver key =>
+    .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
+  | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
+
 /-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
-def ReferenceRun.toJson (run : ReferenceRun) (locate : Nat → Option (String × Nat)) : Lean.Json :=
+def ReferenceRun.toJson (run : ReferenceRun promises original) (locate : Nat → Option (String × Nat))
+    (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
-    [("world", .str "reference"), ("units", Lean.toJson run.units)]
+    [("world", .str world), ("units", Lean.toJson run.units)]
+  let place (unit position : Nat) : List (String × Lean.Json) :=
+    [("position", Lean.toJson position)] ++
+      match locate unit with
+      | some (module, ordinal) => [("module", .str module), ("ordinal", Lean.toJson ordinal)]
+      | none => []
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
-    | .threw => [("end", .str "threw")]
+    | .threw unit position => [("end", .str "threw")] ++ place unit position
     | .budget => [("end", .str "budget")]
     | .stopped stop unit position =>
-      let (cause, reason) : String × String := match stop with
-        | .model why => ("model", why)
-        | .declined what => ("reference-world", what)
-        | .fuel => ("fuel", "the evaluation bound ran out")
-        | .violated promise => ("promise-violated", promise)
-      let place := match locate unit with
-        | some (module, ordinal) => [("module", .str module), ("ordinal", Lean.toJson ordinal)]
-        | none => []
-      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason), ("position", Lean.toJson position)] ++
-        place
+      let (cause, reason) := stop.report
+      let detail := match stop with
+        | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
+        | _ => []
+      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail ++ place unit position
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations
+
+end

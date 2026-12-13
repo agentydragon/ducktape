@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LaserTrails = AST_CONTAINS_STRING("collabTrails"),
+        DECLARATORS_AFTER = null;
+    bindings: [LaserTrails]

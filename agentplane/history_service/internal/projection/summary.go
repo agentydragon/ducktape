@@ -48,7 +48,7 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 // store writes the columns the projection derives from events. last_model_activity_at has its own writer.
 func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
 	_, err := tx.ExecContext(ctx, `UPDATE thread_history_summary
-		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5::jsonb, "end" = $6::jsonb,
+		SET first_event_at = $2, last_event_at = $3, last_turn_status = $4, attached = $5::json, "end" = $6::json,
 			idle_since = $7
 		WHERE thread_id = $1`, threadID, s.firstEventAt, s.lastEventAt, s.lastTurnStatus, nullable(s.attached),
 		nullable(s.end), s.idleSince)

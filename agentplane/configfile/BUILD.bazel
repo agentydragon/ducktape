@@ -1,8 +1,11 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "configfile",
-    srcs = ["config.go"],
+    srcs = [
+        "config.go",
+        "json_compatible.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/configfile",
     visibility = [
         "//agentplane:__subpackages__",
@@ -12,4 +15,10 @@ go_library(
         "@com_github_go_viper_mapstructure_v2//:mapstructure",
         "@in_gopkg_yaml_v3//:yaml_v3",
     ],
+)
+
+go_test(
+    name = "configfile_test",
+    srcs = ["config_test.go"],
+    embed = [":configfile"],
 )

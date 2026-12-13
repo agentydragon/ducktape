@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -21,7 +22,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "row-only", Namespace: ns}, Spec: sandboxapi.SandboxSpec{
-		Template: f.template.Name, Running: true, Identity: &sandboxapi.IdentityRef{Name: agent.Name},
+		Template: f.template.Name, Running: true, Identity: &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID},
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 		return err == nil && f.objects.Get(ctx, key, &pod) == nil && row.Status.RunnerCredential != nil &&
 			row.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
-	if pod.Labels[sandboxapi.SandboxUIDLabel] != string(sandbox.UID) || len(pod.OwnerReferences) != 0 {
+	if pod.Labels[reference.SandboxUIDLabel] != string(sandbox.UID) || len(pod.OwnerReferences) != 0 {
 		t.Fatalf("Pod labels %v and owners %v, want the row's UID label and no owner", pod.Labels, pod.OwnerReferences)
 	}
 	if err := f.policy.WorkloadRecords().Get(ctx, key, &workloadapi.WorkloadCredential{}); err != nil {

@@ -1,13 +1,10 @@
-# Original home: packages/excalidraw/element/textWysiwyg.tsx
+# Upstream owner: packages/excalidraw/element/textWysiwyg.tsx (Excalidraw v0.18.1)
 source_matches:
   - match: |
-      var selected = ({ id, onChange, onSubmit, getViewportCoords, element, canvas, excalidrawContainer, app, autoSelect: autoSelect = !0 }) => {
-        let textPropertiesUpdated = (updatedTextElement, editable) => {
-          if (!editable.style.fontFamily || !editable.style.fontSize) return !1;
-          STMT_LIST;
-        }, ANYTHING = ANYTHING;
-        STMT_LIST;
-      };
+      var DECLARATORS_BEFORE = null,
+        getTransform = EXPR,
+        textWysiwyg = AST_CONTAINS_STRING("^ {1,"),
+        DECLARATORS_AFTER = null;
     bindings:
-      - local: selected
-        name: textWysiwyg
+      - local: getTransform
+        name: getTransform

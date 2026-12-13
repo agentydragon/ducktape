@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var buttonIconReact = toESM(requireReact());
+      var buttonIconJsx = toESM(requireJsx()),
+        buttonIconSelectJsx = toESM(requireJsx());
+    bindings: [buttonIconReact, buttonIconJsx]

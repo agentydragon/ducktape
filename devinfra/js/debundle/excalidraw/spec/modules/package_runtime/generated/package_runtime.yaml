@@ -1,0 +1,13 @@
+# These helpers were present in the published Excalidraw package before the corpus build.
+source_matches:
+  - match: |
+      var defineProperty = Object.defineProperty,
+        defineNormalProperty = EXPR,
+        dynamicRequire = AST_CONTAINS_STRING('Dynamic require of "'),
+        globRequire = AST_CONTAINS_STRING("Module not found in bundle: "),
+        exportGetters = EXPR,
+        publicField = (obj, key, value) => (
+          defineNormalProperty(obj, typeof key != "symbol" ? key + "" : key, value),
+          value
+        );
+    bindings: [defineProperty, defineNormalProperty, dynamicRequire, globRequire, exportGetters, publicField]

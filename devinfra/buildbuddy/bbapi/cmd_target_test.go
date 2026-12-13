@@ -38,6 +38,7 @@ func (s *targetTestServer) GetTargetHistory(_ context.Context, req *targetpb.Get
 	pageToken := req.GetPageToken()
 	s.pageTokens = append(s.pageTokens, pageToken)
 	page, ok := s.pages[pageToken]
+	delete(s.pages, pageToken) // A pagination loop must fail the test instead of spinning.
 	if !ok {
 		s.t.Errorf("unexpected page token %q", pageToken)
 		return nil, grpcstatus.Error(codes.InvalidArgument, "unexpected page token")
@@ -53,6 +54,7 @@ func (s *targetTestServer) GetTargetStats(_ context.Context, req *targetpb.GetTa
 func (s *targetTestServer) GetTargetFlakeSamples(_ context.Context, req *targetpb.GetTargetFlakeSamplesRequest) (*targetpb.GetTargetFlakeSamplesResponse, error) {
 	s.flakeRequests = append(s.flakeRequests, proto.Clone(req).(*targetpb.GetTargetFlakeSamplesRequest))
 	page, ok := s.flakePages[req.GetPageToken()]
+	delete(s.flakePages, req.GetPageToken())
 	if !ok {
 		s.t.Errorf("unexpected flake page token %q", req.GetPageToken())
 		return nil, grpcstatus.Error(codes.InvalidArgument, "unexpected page token")
@@ -152,8 +154,8 @@ func TestTargetHistoryPaginatesMergesAndFiltersBothOutputModes(t *testing.T) {
 				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"PASSED","invocationId":"keep-pass","invocationCreatedAtUsec":"1772409600000000"}]}
 			],"nextPageToken":"page-2"}`)
 			secondPage := []byte(`{"invocationTargets":[
-				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"keep-cutoff","invocationCreatedAtUsec":"1767225600000000"},{"status":"FAILED","invocationId":"old-failure","invocationCreatedAtUsec":"1767139200000000"}]},
-				{"target":{"label":"//pkg:other"},"targetStatus":[{"status":"FAILED","invocationId":"other-failure","invocationCreatedAtUsec":"1767225600000000"}]}
+				{"target":{"label":"//pkg:other"},"targetStatus":[{"status":"FAILED","invocationId":"other-failure","invocationCreatedAtUsec":"1767225600000000"}]},
+				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"keep-cutoff","invocationCreatedAtUsec":"1767225600000000"},{"status":"FAILED","invocationId":"old-failure","invocationCreatedAtUsec":"1767139200000000"}]}
 			],"nextPageToken":"page-3"}`)
 			thirdPage := []byte(`{"invocationTargets":[
 				{"target":{"label":"//pkg:keep"},"targetStatus":[{"status":"FAILED","invocationId":"stale-page","invocationCreatedAtUsec":"1767052800000000"}]}
@@ -256,6 +258,7 @@ func TestTargetStatsPassesFiltersAndPreservesDefaultWindow(t *testing.T) {
 			setJSONOutput(t, true)
 
 			cmd := targetStatsSubCmd()
+			cmd.SetArgs([]string{})
 			if err := cmd.Flags().Set("repo", "https://repo.test/project"); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +267,7 @@ func TestTargetStatsPassesFiltersAndPreservesDefaultWindow(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := captureStdout(t, func() error { return cmd.RunE(cmd, nil) }); err != nil {
+			if _, err := captureStdout(t, cmd.Execute); err != nil {
 				t.Fatalf("run target stats: %v", err)
 			}
 			if len(service.statsRequests) != 1 {
@@ -316,6 +319,7 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 	setJSONOutput(t, true)
 
 	cmd := targetFlakesSubCmd()
+	cmd.SetArgs([]string{"//pkg:flaky"})
 	for name, value := range map[string]string{
 		"repo":   "https://repo.test/project",
 		"branch": "devel",
@@ -327,7 +331,7 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 		}
 	}
 	runStarted := time.Now()
-	output, err := captureStdout(t, func() error { return cmd.RunE(cmd, []string{"//pkg:flaky"}) })
+	output, err := captureStdout(t, cmd.Execute)
 	runFinished := time.Now()
 	if err != nil {
 		t.Fatalf("run target flakes: %v", err)
@@ -375,6 +379,25 @@ func TestTargetFlakesPaginatesAndReturnsCombinedJSON(t *testing.T) {
 	}
 }
 
+func TestTargetHistoryRejectsPageCycleBeforeOutput(t *testing.T) {
+	service := &targetTestServer{
+		t: t,
+		pages: map[string]*targetpb.GetTargetHistoryResponse{
+			"":  {NextPageToken: "a"},
+			"a": {NextPageToken: "b"},
+			"b": {NextPageToken: "a"},
+		},
+	}
+	startBuildBuddyTestServer(t, service)
+	setJSONOutput(t, true)
+	cmd := targetHistorySubCmd()
+	cmd.SetArgs([]string{"--repo", "https://repo.test/project"})
+	output, err := captureStdout(t, cmd.Execute)
+	if err == nil || len(service.pageTokens) != 3 || len(output) != 0 {
+		t.Fatalf("history cycle: error %v, tokens %q, output %q", err, service.pageTokens, output)
+	}
+}
+
 func TestTargetFlakesRejectsRepeatedPageTokenBeforeOutput(t *testing.T) {
 	service := &targetTestServer{
 		t: t,
@@ -388,10 +411,11 @@ func TestTargetFlakesRejectsRepeatedPageTokenBeforeOutput(t *testing.T) {
 	setJSONOutput(t, true)
 
 	cmd := targetFlakesSubCmd()
+	cmd.SetArgs([]string{"//pkg:flaky"})
 	if err := cmd.Flags().Set("repo", "https://repo.test/project"); err != nil {
 		t.Fatal(err)
 	}
-	output, err := captureStdout(t, func() error { return cmd.RunE(cmd, []string{"//pkg:flaky"}) })
+	output, err := captureStdout(t, cmd.Execute)
 	if err == nil {
 		t.Fatal("run target flakes with a repeated page token succeeded")
 	}

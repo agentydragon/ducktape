@@ -114,6 +114,16 @@ func (s *Session) Emit(ctx context.Context, e *eventpb.Event, sources []uint64) 
 	return err
 }
 
+func (s *Session) loseActiveTurn(ctx context.Context, reason string) error {
+	turn := s.nativeTurnID()
+	if turn == "" {
+		return nil
+	}
+	return s.completeTurn(ctx, &eventpb.TurnCompleted{
+		TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST, Error: reason,
+	}, nil)
+}
+
 func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted, sources []uint64) error {
 	if err := s.journal.CommitBatch(ctx); err != nil {
 		return err
@@ -139,7 +149,7 @@ func (s *Session) completeTurn(ctx context.Context, turn *eventpb.TurnCompleted,
 		s.reconciliations = append(s.reconciliations, inputRecovery)
 	}
 	s.mu.Unlock()
-	completed := proto.Clone(turn).(*eventpb.TurnCompleted)
+	completed := proto.CloneOf(turn)
 	ids := []string{}
 	if turn.Status == eventpb.TurnStatus_TURN_STATUS_INTERRUPTED {
 		completed.InterruptedByCommandId = interrupt

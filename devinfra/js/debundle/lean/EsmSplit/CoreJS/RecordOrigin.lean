@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.LiteralValue
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.LiteralValue
+
+@[expose] public section
 
 /-! # Own data descriptors established by a fresh record literal
 
@@ -39,13 +43,13 @@ def KeepsOtherObjects (a : Addr) (s t : State W) : Prop :=
 
 /-- An initializer ran while the parent existed. Its result and all objects it
 left other than the parent are available at the end of the literal. -/
-def FieldEvaluation (env : Env) (e : Expr) (a : Addr) (t : State W) (v : Val) : Prop :=
-  ∃ n s mid parent, s.objAt a = some parent ∧ evalExpr (n + 1) env e s = .ok v mid ∧
+def FieldEvaluation (env : Env) (e : Expr) (a : Addr) (base t : State W) (v : Val) : Prop :=
+  ∃ n s mid parent, Extends base s ∧ s.objAt a = some parent ∧ evalExpr (n + 1) env e s = .ok v mid ∧
     KeepsOtherObjects a mid t
 
-theorem FieldEvaluation.literal {t : State W} (field : FieldEvaluation env e a t v)
+theorem FieldEvaluation.literal {t : State W} (field : FieldEvaluation env e a base t v)
     (lit : e.literalValue? = some x) : v = x := by
-  obtain ⟨n, s, mid, _, _, run, _⟩ := field
+  obtain ⟨n, s, mid, _, _, _, run, _⟩ := field
   rw [evalExpr_literalValue lit] at run
   change Res.ok x s = .ok v mid at run
   cases run
@@ -55,7 +59,7 @@ private theorem add_fresh {s t : State W} (ho : s.objAt a = some (record xs))
     (fresh : k ∉ xs.map Prod.fst) (h : createData a k v s = .ok () t) :
     t.objAt a = some (record (xs ++ [(k, v)])) ∧ KeepsOtherObjects a s t := by
   obtain ⟨hl, ha⟩ := fresh_key fresh
-  have hg : getObj a s = .ok (record xs) s := by simp [getObj, ho]
+  have hg : getNonProxyObj a s = .ok (record xs) s := by simp [getNonProxyObj, ho, record]
   unfold createData defineOwn at h
   rw [bind_of_ok hg] at h
   simp [record, hl, ownIndexWrite, defineOwnProps, applyDesc] at h
@@ -73,13 +77,14 @@ private theorem add_fresh {s t : State W} (ho : s.objAt a = some (record xs))
     exact atObj
 
 private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Expr))
-    (xs : List (String × Val)) {s t : State W} (ho : s.objAt a = some (record xs))
+    (xs : List (String × Val)) {base s t : State W} (ext : Extends base s) (free : base.objAt a = none)
+    (ho : s.objAt a = some (record xs))
     (fresh : (fs.map Prod.fst).Nodup) (sep : ∀ f ∈ fs, f.1 ∉ xs.map Prod.fst)
     (localValues : ∀ f ∈ fs, f.2.allocOnly = true)
     (run : evalProps fuel env a (fs.map property) s = .ok () t) :
     ∃ ys, ys.map Prod.fst = fs.map Prod.fst ∧ t.objAt a = some (record (xs ++ ys)) ∧
       KeepsOtherObjects a s t ∧
-      ∀ k e, (k, e) ∈ fs → ∃ v, (k, v) ∈ ys ∧ FieldEvaluation env e a t v := by
+      ∀ k e, (k, e) ∈ fs → ∃ v, (k, v) ∈ ys ∧ FieldEvaluation env e a base t v := by
   induction fuel generalizing fs xs s t with
   | zero => cases run
   | succ n ih =>
@@ -93,7 +98,7 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
       cases n with
       | zero => cases run
       | succ m =>
-        simp only [evalExpr, M.pure_bind] at run
+        simp only [evalExpr, pure_bind] at run
         obtain ⟨_, _, hkey, run⟩ := bind_ok run
         cases hkey
         obtain ⟨v, s1, he, run⟩ := bind_ok run
@@ -106,7 +111,10 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
         rw [he] at keep
         obtain ⟨hoo, retained⟩ := add_fresh (keep.objs _ _ ho) (sep _ List.mem_cons_self) hdata
         obtain ⟨ys, hkeys, hobj, restKeeps, restFields⟩ :=
-          ih rest (xs ++ [(k, v)]) hoo fresh.2
+          ih rest (xs ++ [(k, v)]) (by
+            have retains : (createData a k v s1).Keeps base := defineOwn_keeps a k _ (ext.trans keep) free
+            rw [hdata] at retains
+            exact retains) hoo fresh.2
             (by
               intro g hg
               simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append,
@@ -121,7 +129,7 @@ private theorem fields_origin (fuel : Nat) (env : Env) (fs : List (String × Exp
         intro key e' mem
         rcases List.mem_cons.mp mem with head | tail
         · cases head
-          exact ⟨v, List.mem_cons_self, m, s, s1, record xs, ho, he, afterValue⟩
+          exact ⟨v, List.mem_cons_self, m, s, s1, record xs, ext, ho, he, afterValue⟩
         · obtain ⟨value, member, evaluated⟩ := restFields key e' tail
           exact ⟨value, List.mem_cons_of_mem _ member, evaluated⟩
 
@@ -169,7 +177,7 @@ theorem literalVar_origin {n id : Nat} {env : Env} {x : Name} {fs : List (String
       obtain ⟨_, t3, hp, hv⟩ := bind_ok h
       cases hv
       obtain ⟨ys, hkeys, hob, _, _⟩ :=
-        fields_origin n env fs [] (alloc_objAt ha) fresh (by simp) localValues hp
+        fields_origin n env fs [] (alloc_ok ha).2 (alloc_ok ha).1 (alloc_objAt ha) fresh (by simp) localValues hp
       obtain ⟨cell, hl, hb, hh⟩ := writeVar_origin hwrite
       refine ⟨cell, a, record ys, hl, hb, alloc_region ha, ?_, ?_⟩
       · simpa [State.objAt, hh] using hob
@@ -198,11 +206,12 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     (allocs : ∀ f ∈ fs, f.2.allocOnly = true) {s t : State W}
     (run : evalExpr n env (.obj (fs.map property)) s = .ok v t) :
     ∃ a o,
-      v = .obj a ∧
+      v = .obj a ∧ a.region = s.region ∧
       s.objAt a = none ∧
-      t.objAt a = some o ∧
+      t.objAt a = some o ∧ o.proto = some objectProto ∧ o.integerView = none ∧ o.proxy = none ∧
+      (∀ k, k ∉ fs.map Prod.fst → o.props.lookup (.str k) = none) ∧
         ∀ k e, (k, e) ∈ fs → ∃ value,
-          o.props.lookup (.str k) = some (.data value true true true) ∧ FieldEvaluation env e a t value := by
+          o.props.lookup (.str k) = some (.data value true true true) ∧ FieldEvaluation env e a s t value := by
   cases n with
   | zero => cases run
   | succ n =>
@@ -211,12 +220,79 @@ theorem literalRecord_origin (fs : List (String × Expr)) (fresh : (fs.map Prod.
     obtain ⟨_, s2, fields, result⟩ := bind_ok run
     cases result
     obtain ⟨ys, keys, complete, _, evaluated⟩ :=
-      fields_origin n env fs [] (alloc_objAt allocates) fresh (by simp) allocs fields
-    refine ⟨a, record ys, rfl, (alloc_ok allocates).1, by simpa using complete, ?_⟩
+      fields_origin n env fs [] (alloc_ok allocates).2 (alloc_ok allocates).1 (alloc_objAt allocates) fresh (by simp) allocs fields
+    refine ⟨a, record ys, rfl, alloc_region allocates, (alloc_ok allocates).1, by simpa using complete, rfl, rfl, rfl, ?_, ?_⟩
+    · intro k missing
+      exact (fresh_key (keys.symm ▸ missing)).1
     intro k e mem
     obtain ⟨value, member, origin⟩ := evaluated k e mem
     exact ⟨value, lookup_member (by rw [keys]; exact fresh) member, origin⟩
 
+theorem property_allocs {fs : List (String × Expr)}
+    (h : allocOnlyProps (fs.map RecordOrigin.property) = true) : ∀ f ∈ fs, f.2.allocOnly = true := by
+  induction fs with
+  | nil => simp
+  | cons f fs ih =>
+    simp only [List.map_cons, RecordOrigin.property, allocOnlyProps, Bool.and_eq_true] at h
+    intro g mem
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact h.1.2
+    · exact ih h.2 g later
+
+/-- An allocation-only evaluation witnesses this value. Every fresh object in
+that evaluation's result heap still has its original descriptors. -/
+def ValueOrigin (s : State W) (e : Expr) (v : Val) : Prop :=
+  e.allocOnly = true ∧ ∃ (n : Nat) (env : Env) (start mid : State W), evalExpr (n + 1) env e start = .ok v mid ∧
+    ∀ b o, start.objAt b = none → mid.objAt b = some o → s.objAt b = some o
+
+theorem ValueOrigin.transport {s t : State W} (h : ValueOrigin s e v)
+    (objects : ∀ a o, s.objAt a = some o → t.objAt a = some o) : ValueOrigin t e v := by
+  obtain ⟨allocs, n, env, start, mid, run, keeps⟩ := h
+  exact ⟨allocs, n, env, start, mid, run, fun b o fresh atObj => objects b o (keeps b o fresh atObj)⟩
+
+theorem ValueOrigin.literal {s : State W} (h : ValueOrigin s e v)
+    (lit : e.literalValue? = some x) : v = x := by
+  obtain ⟨_, n, env, start, mid, run, _⟩ := h
+  rw [evalExpr_literalValue lit] at run
+  cases run
+  rfl
+
+theorem ValueOrigin.ofLiteral (s : State W) (env : Env) (lit : e.literalValue? = some v) :
+    ValueOrigin s e v := by
+  refine ⟨?_, 0, env, s, s, ?_, fun _ _ _ atObj => atObj⟩
+  · cases e <;> simp_all [Expr.literalValue?, Expr.allocOnly]
+  · rw [evalExpr_literalValue lit]; rfl
+
+/-- Finishing the enclosing record only changes its own descriptor table. It
+already existed when the field began, so it cannot alias any descendant freshly
+allocated by the field. -/
+theorem FieldEvaluation.origin {base t s : State W} (h : FieldEvaluation env e a base t v)
+    (allocs : e.allocOnly = true)
+    (keeps : ∀ b o, base.objAt b = none → t.objAt b = some o → s.objAt b = some o) :
+    ValueOrigin s e v := by
+  obtain ⟨n, start, mid, parent, extendsBase, parentAt, run, others⟩ := h
+  refine ⟨allocs, n, env, start, mid, run, ?_⟩
+  intro b o fresh atObj
+  have different : b ≠ a := by rintro rfl; rw [parentAt] at fresh; contradiction
+  exact keeps b o (extendsBase.fresh fresh) (others b o different atObj)
+
+/-- Open one record value. Its children inherit the same initializer provenance,
+so the next own-data lookup can apply this theorem again. -/
+theorem ValueOrigin.recordFields {s : State W} (fs : List (String × Expr))
+    (distinct : (fs.map Prod.fst).Nodup) (origin : ValueOrigin s (.obj (fs.map property)) v) :
+    ∃ a o, v = .obj a ∧ s.objAt a = some o ∧ o.proxy = none ∧
+      ∀ k e, (k, e) ∈ fs → ∃ x, o.props.lookup (.str k) = some (.data x true true true) ∧
+        ValueOrigin s e x := by
+  obtain ⟨allocs, n, env, start, mid, run, keeps⟩ := origin
+  have localValues := property_allocs allocs
+  obtain ⟨a, o, rfl, _, fresh, atObj, _, _, ordinary, _, fields⟩ := literalRecord_origin fs distinct localValues run
+  refine ⟨a, o, rfl, keeps a o fresh atObj, ordinary, ?_⟩
+  intro k e member
+  obtain ⟨x, descriptor, history⟩ := fields k e member
+  exact ⟨x, descriptor, history.origin (localValues _ member) keeps⟩
+
 end RecordOrigin
 
 end CoreJS
+
+end

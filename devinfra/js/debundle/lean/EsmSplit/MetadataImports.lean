@@ -1,4 +1,8 @@
-import EsmSplit.Plan
+module
+
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-! Name resolution for source units that publish local names. A terminal
 export-list unit has no executable body, but its referenced locals must still
@@ -35,3 +39,5 @@ theorem external_use_imported {B : Bundle} {S : Spec} {P : Plan} (valid : Valid 
       exact ⟨e, inImports, contains, h⟩
 
 end EsmSplit.MetadataImports
+
+end

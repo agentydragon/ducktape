@@ -21,36 +21,22 @@ export type HistoryRow =
 export type RunContent =
   { kind: "item"; entity: ThreadEntity } | { kind: "reasoning_group"; entities: [ThreadEntity, ...ThreadEntity[]] };
 
-const SETUP_OBSERVATIONS = new Set(["setup_started", "setup_output", "setup_finished", "setup_interrupted"]);
-
-function lifecycleCase(entity: ThreadEntity): string | null {
-  if (entity.entity.case !== "lifecycle") return null;
+function setupObservation(entity: ThreadEntity) {
+  if (entity.entity.case !== "lifecycle") return undefined;
   const observation = entity.entity.value.event?.observation;
-  return observation?.case?.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`) ?? null;
+  switch (observation?.case) {
+    case "setupStarted":
+    case "setupOutput":
+    case "setupFinished":
+    case "setupInterrupted":
+      return observation;
+    default:
+      return undefined;
+  }
 }
 
-function setupStep(entity: ThreadEntity): boolean {
-  const observation = lifecycleCase(entity);
-  return observation !== null && SETUP_OBSERVATIONS.has(observation);
-}
-
-export function summarizeSetup(entities: readonly ThreadEntity[]): string {
-  const terminal = [...entities]
-    .reverse()
-    .find((entity) => ["setup_finished", "setup_interrupted"].includes(lifecycleCase(entity) ?? ""));
-  if (!terminal || terminal.entity.case !== "lifecycle") return "Thread setup running";
-  const parsed = terminal.entity.value.event?.observation;
-  if (!parsed) return "Thread setup running";
-  if (parsed.case === "setupInterrupted") return "Thread setup interrupted";
-  if (parsed.case === "setupFinished")
-    return parsed.value.exitCode === 0
-      ? "Thread setup complete"
-      : `Thread setup failed (exit ${parsed.value.exitCode})`;
-  return "Thread setup running";
-}
-
-/** Recent display lines only. The entities remain the unmodified, expandable raw evidence. */
-export function setupProgress(entities: readonly ThreadEntity[]): string[] {
+/** Summarize setup while decoding its recent lines. Expansion retains the original events. */
+export function setupPreview(entities: readonly ThreadEntity[]): { summary: string; lines: string[] } {
   const recent: { text: string; order: number }[] = [];
   const streams = {
     stdout: { decoder: new TextDecoder(), line: "", pendingReturn: false, order: 0 },
@@ -84,22 +70,24 @@ export function setupProgress(entities: readonly ThreadEntity[]): string[] {
       }
     }
   };
-  let terminal = false;
+  let outcome: string | undefined;
   for (const entity of entities) {
-    if (!setupStep(entity) || entity.entity.case !== "lifecycle") continue;
-    const observation = entity.entity.value.event?.observation;
+    const observation = setupObservation(entity);
     if (!observation) continue;
     if (observation.case === "setupOutput") {
       const { case: channel, value } = observation.value.stream;
       if (channel === "stdout" || channel === "stderr") {
         write(streams[channel], streams[channel].decoder.decode(value, { stream: true }));
       }
-    } else if (observation.case === "setupFinished" || observation.case === "setupInterrupted") {
-      terminal = true;
+    } else if (observation.case === "setupFinished") {
+      const { exitCode } = observation.value;
+      outcome = exitCode === 0 ? "Thread setup complete" : `Thread setup failed (exit ${exitCode})`;
+    } else if (observation.case === "setupInterrupted") {
+      outcome = "Thread setup interrupted";
     }
   }
-  if (terminal) for (const stream of Object.values(streams)) write(stream, stream.decoder.decode());
-  return [
+  if (outcome !== undefined) for (const stream of Object.values(streams)) write(stream, stream.decoder.decode());
+  const lines = [
     ...recent,
     ...Object.values(streams)
       .filter((stream) => stream.line.trim())
@@ -108,6 +96,7 @@ export function setupProgress(entities: readonly ThreadEntity[]): string[] {
     .sort((a, b) => a.order - b.order)
     .slice(-3)
     .map(({ text }) => text);
+  return { summary: outcome ?? "Thread setup running", lines };
 }
 
 function itemKind(entity: ThreadEntity): ItemKind | null {
@@ -222,7 +211,7 @@ export function historyRows(segments: readonly ThreadEntity[]): HistoryRow[] {
   const rows: HistoryRow[] = [];
   for (const entity of segments) {
     const last = rows.at(-1);
-    if (setupStep(entity)) {
+    if (setupObservation(entity)) {
       if (last?.kind === "setup") last.entities.push(entity);
       else rows.push({ kind: "setup", entities: [entity] });
     } else if (runStep(entity)) {

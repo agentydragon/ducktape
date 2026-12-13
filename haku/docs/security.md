@@ -84,16 +84,16 @@ Source of truth: <../../cluster/cdk8s/gateway.py>.
 
 ### Agentplane egress fence
 
-On `haku-sandbox` **and** `haku-ci` (agent-authored build compute). Each namespace's force-proxy
+On `haku-sandbox` **and** `haku-gitlab-ci` (agent-authored build compute). Each namespace's force-proxy
 CCNP admits kube-dns, in-cluster destinations and Agentplane egress, nothing on the public
 internet. Public egress goes only through Agentplane egress, which checks every request (host and
 method) against the PolicySets bound to the caller's account and records each decision under that
 subject. `haku-sandbox` workloads present standing SVIDs from egress sidecars and all act as the
-shared haku-ui account; `haku-ci`'s runners go through the `haku-ci-egress` relay, account
-`haku-ci-egress` (PolicySet `haku-ci-build-fetch`). Enforcement is L7 only: the egress proxy's own
+shared haku-ui account; `haku-gitlab-ci`'s job Pods go through the `haku-gitlab-ci-egress` relay,
+account `haku-gitlab-ci-egress` (PolicySet `haku-gitlab-ci-build-fetch`). Enforcement is L7 only: the egress proxy's own
 Pods have open 80/443. In-cluster and node-IP destinations (all of `*.allegedly.works`) are
 deliberately unfenced via `toEntities: cluster`; those services authenticate their own callers.
-Source of truth: <../../cluster/cdk8s/haku/namespace.py>, <../../cluster/cdk8s/haku_ci/>,
+Source of truth: <../../cluster/cdk8s/haku/namespace.py>, <../../cluster/cdk8s/haku_gitlab_ci/>,
 <../../cluster/cdk8s/agentplane/actions_staging_policies.py>.
 
 ### Operator-source credentials reflected into `haku-sandbox`

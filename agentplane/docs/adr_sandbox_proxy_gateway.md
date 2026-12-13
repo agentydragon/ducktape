@@ -1,6 +1,6 @@
 # ADR: credentialless Sandbox egress through a Pod-bound sidecar token and external gateway
 
-- **Status:** Accepted and implemented by Agentplane's secure egress integration
+- **Status:** Historical. The external proxy still holds upstream credentials. The Pod-token authentication decision below was superseded: the proxy now authenticates a workload SVID and resolves its Identity through PolicyService. See the [current egress identity contract](../egress/SPEC.md#identity) for configuration and troubleshooting.
 - **Date:** 2026-09-01
 - **Scope:** Agentplane's Kubernetes/Sandbox egress composition
 - **Scope boundary:** This design does not make the current staging path ready to carry production

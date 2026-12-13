@@ -49,6 +49,8 @@ class Settings(BaseModel):
     )
 
     actions_target: str = Field(min_length=1)
+    docs_url: str = Field(min_length=1)
+    docs_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     policy_service: PolicyServicePeer = Field(description="Where Identities come from: PolicyService.WatchIdentities.")
     actions_token_file: str | None = Field(
         default=None, description="The MCP edge's projected token when it uses bearer authentication to Action Service."

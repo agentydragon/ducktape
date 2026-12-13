@@ -1,0 +1,23 @@
+# Source: @radix-ui/react-primitive/dist/packages/react/primitive/src/Primitive.tsx (1.0.1).
+source_matches:
+  - match: |
+      var NODES = [
+          "a",
+          "button",
+          "div",
+          "h2",
+          "h3",
+          "img",
+          "label",
+          "li",
+          "nav",
+          "ol",
+          "p",
+          "span",
+          "svg",
+          "ul",
+        ],
+        Primitive = EXPR;
+    bindings:
+      - local: NODES
+        name: radixReactPrimitiveV1_0_1NODES

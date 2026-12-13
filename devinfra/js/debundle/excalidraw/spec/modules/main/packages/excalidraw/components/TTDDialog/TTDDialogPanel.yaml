@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        TTDDialogPanel = AST_CONTAINS_STRING("ttd-dialog-panel-button-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [TTDDialogPanel]

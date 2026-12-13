@@ -1,4 +1,8 @@
+module
+
 import SelectorRegex
+
+public section
 
 open Debundle.SelectorRegex
 
@@ -63,3 +67,5 @@ def main : IO Unit := do
   expectRejected "[a&&b]"
   expectRejected "a*?"
   expectRejected "a\\"
+
+end

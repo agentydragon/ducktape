@@ -5,17 +5,17 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 
-function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+function move(source, operations, out, expectedExit, flags = []) {
+  const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);
 }
 
 function namedImports(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((specifier) => specifier.local.name)]);
 }
@@ -36,11 +36,11 @@ function invokeExport(file) {
   return run.stdout;
 }
 
-function compareClosures(fixture, expectedOutput) {
+function compareClosures(fixture, expectedOutput, flags = []) {
   const root = path.join(import.meta.dirname, "fixtures", fixture);
   const source = path.join(root, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, fixture + "-")), "out");
-  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, flags);
   assert.equal(verdict.status, "accepted");
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(namedImports(entry), [["./worker.mjs", ["mul"]]]);
@@ -53,8 +53,120 @@ test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
 });
 
+test("a moved loader exposes partial exports during reentry and retries after a throw", async () => {
+  const root = path.join(import.meta.dirname, "fixtures", "reentrant_loader");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "loader");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, ["--placement-only"]);
+  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "loader.mjs"]);
+
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    const { loader, replace } = await import(pathToFileURL(file));
+    const failure = new Error("initialization failed");
+    const attempts = [];
+    const load = loader({
+      init(exports, module) {
+        assert.equal(this, undefined);
+        attempts.push(exports);
+        assert.equal(load(), exports);
+        if (attempts.length === 1) throw failure;
+        module.exports = { completed: exports };
+      },
+    });
+    assert.equal(attempts.length, 0);
+    assert.throws(load, (error) => error === failure);
+    const result = load();
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0], attempts[1]);
+    assert.equal(result.completed, attempts[1]);
+
+    // Only a cold loader should consult the replacement selector.
+    const cold = loader({});
+    replace(() => {
+      throw failure;
+    });
+    assert.equal(load(), result);
+    assert.throws(cold, (error) => error === failure);
+  }
+});
+
+test("move an initializer across a deferred closure only when it runs after initialization", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "deferred_capture");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-capture-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+
+  const consumer = path.join(root, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  assert.deepEqual(observeModule(consumer), {
+    output: "true reader 6 6 () => value\n",
+    exports: {},
+  });
+  assert.deepEqual(observeModule(emittedConsumer), observeModule(consumer));
+});
+
+const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_capture");
+
+test("advance a var initializer past a deferred reader and independent startup effects", () => {
+  const source = path.join(crossedCapture, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
+  const verdict = move(source, path.join(crossedCapture, "operations.json"), out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
+  assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
+
+  const consumer = path.join(crossedCapture, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "before\nbetween\n10 3 helper observer\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
+for (const interaction of ["observer(4);", "register(observer);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    const source = readFileSync(path.join(crossedCapture, "entry.mjs"), "utf8");
+    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/);
+  });
+}
+
+function crossedAliasProgram(interaction) {
+  return `console.log("before");
+var observer = n => helper(n);
+var alias = observer;
+${interaction}
+var helper = n => n * 2;
+console.log(alias === observer, alias(5));
+export { alias, helper };`;
+}
+
+test("advance a var initializer past a deferred reader and its immediate alias", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-alias-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, crossedAliasProgram('console.log("between");'));
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
+
+  const verdict = move(source, operations, out, 0, ["--placement-only"]);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const original = observeModule(source);
+  assert.equal(original.output, "before\nbetween\ntrue 10\n");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
+
+for (const interaction of ["alias(4);", "register(alias);"]) {
+  test(`refuse to advance the captured var across ${interaction}`, () => {
+    rejectMove(crossedAliasProgram(interaction), [4], /moved region/);
+  });
+}
+
 test("move a function declaration whose first call precedes it in the source", () => {
-  compareClosures("hoisted_function", '42\n["mul",30]\n');
+  compareClosures("hoisted_function", '42\n["mul",30]\n', ["--placement-only"]);
 });
 
 test("retain a function with a deferred body and link its moved capture", () => {
@@ -129,6 +241,22 @@ test("keep arrow initialization ordered for an earlier reader even when the sour
     "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
     /changes executable source order/
+  );
+});
+
+test("refuse to move an initializer ahead of a crossed callback invocation", () => {
+  rejectMove(
+    "const reader = () => value; const result = reader(); const value = 6; export { reader, result, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
+  );
+});
+
+test("refuse to move an initializer ahead of handing its deferred closure to a host", () => {
+  rejectMove(
+    "const reader = () => value; opaqueHost(reader); const value = 6; export { reader, value };",
+    [2],
+    /moved region|may not complete ahead|TDZ/
   );
 });
 

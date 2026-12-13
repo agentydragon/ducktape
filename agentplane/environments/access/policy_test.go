@@ -14,9 +14,9 @@ import (
 
 const (
 	testCaller = "test-caller"
-	testUID    = types.UID("00000000-0000-4000-8000-000000000001")
-	testTarget = types.UID("00000000-0000-4000-8000-000000000002")
-	otherUID   = types.UID("00000000-0000-4000-8000-000000000003")
+	testUID    = "00000000-0000-4000-8000-000000000001"
+	testTarget = "00000000-0000-4000-8000-000000000002"
+	otherUID   = "00000000-0000-4000-8000-000000000003"
 )
 
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
@@ -124,7 +124,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 			ruleWithOperations([]string{"delete"}, policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-target"}}),
 		}},
 	})
-	index.PutIdentity(auth.Identity{Name: testCaller, UID: string(testUID)})
+	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},
@@ -156,7 +156,7 @@ func indexFor(t *testing.T, selectors ...policyapi.EnvironmentSelector) *reader.
 		ObjectMeta: metav1.ObjectMeta{Name: "test-set"},
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(selectors...)}},
 	})
-	index.PutIdentity(auth.Identity{Name: testCaller, UID: string(testUID)})
+	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},

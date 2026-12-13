@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
-import { annotateProgram, parseModule, resolveIdentifiers, topLevelStatements } from "./scope_metadata.mjs";
+import { annotateProgram, parseModule, resolveIdentifiers, topLevelStatements } from "../frontend/scope_metadata.mjs";
 
 function parse(code, file) {
   try {

@@ -99,7 +99,7 @@ fn anything_pat() -> Pat {
     })
 }
 
-pub fn holed_block(block: &BlockStmt, kept: &BTreeSet<AnchorSpan>) -> BlockStmt {
+fn holed_block(block: &BlockStmt, kept: &BTreeSet<AnchorSpan>) -> BlockStmt {
     let mut holed = block.clone();
     holed.stmts = hole_stmts(&block.stmts, kept);
     holed
@@ -677,7 +677,7 @@ pub fn declarator_hole() -> VarDeclarator {
     }
 }
 
-pub fn anything_param() -> Param {
+fn anything_param() -> Param {
     Param {
         span: DUMMY_SP,
         decorators: vec![],

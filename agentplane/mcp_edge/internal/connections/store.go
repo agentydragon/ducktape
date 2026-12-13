@@ -190,16 +190,16 @@ func attachGrants(ctx context.Context, tx *sql.Tx, connections []connection) err
 	if len(connections) == 0 {
 		return nil
 	}
-	ids := make(pq.StringArray, len(connections))
+	ids := make([]uuid.UUID, len(connections))
 	index := make(map[uuid.UUID]int, len(connections))
 	for i, c := range connections {
-		ids[i] = c.id.String()
+		ids[i] = c.id
 		index[c.id] = i
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id, connection_id, revision, original_caller, original_identity, issuer, client_id, status, created_at,
 			activated_at, revoked_at
-		FROM external_connection_grant WHERE connection_id = ANY($1::uuid[]) ORDER BY revision`, ids)
+		FROM external_connection_grant WHERE connection_id = ANY($1::uuid[]) ORDER BY revision`, pq.Array(ids))
 	if err != nil {
 		return err
 	}
@@ -272,34 +272,16 @@ func (s *Store) get(ctx context.Context, id uuid.UUID) (connection, error) {
 
 // versions is the version of every Connection.
 func (s *Store) versions(ctx context.Context) (map[uuid.UUID]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, version FROM external_connection`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	versions := map[uuid.UUID]int64{}
-	for rows.Next() {
-		var id uuid.UUID
-		var version int64
-		if err := rows.Scan(&id, &version); err != nil {
-			return nil, err
-		}
-		versions[id] = version
-	}
-	return versions, rows.Err()
+	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM external_connection`)
 }
 
 // find returns the Connections among ids, in no particular order.
 func (s *Store) find(ctx context.Context, ids []uuid.UUID) ([]connection, error) {
-	values := make(pq.StringArray, len(ids))
-	for i, id := range ids {
-		values[i] = id.String()
-	}
 	var connections []connection
 	err := s.read(ctx, func(tx *sql.Tx) error {
 		var err error
 		connections, err = scanConnections(ctx, tx,
-			`SELECT `+connectionColumns+` FROM external_connection WHERE id = ANY($1::uuid[])`, values)
+			`SELECT `+connectionColumns+` FROM external_connection WHERE id = ANY($1::uuid[])`, pq.Array(ids))
 		return err
 	})
 	return connections, err

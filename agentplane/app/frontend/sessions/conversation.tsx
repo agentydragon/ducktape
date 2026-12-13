@@ -3,13 +3,25 @@ import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { ActionIcon, Anchor, Button, Group, Menu, Popover, Select, Stack, Text, UnstyledButton } from "@mantine/core";
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  Popover,
+  Select,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import type { LangfuseSearchSettings, ModelOption, TraceSearchSettings } from "../../app_service_pb";
 import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
-import { IconDotsVertical, IconHistory } from "../ui/icons";
+import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -20,11 +32,7 @@ import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
-import {
-  ThreadCommandOutcome,
-  ThreadFeedStatus,
-  type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
+import { ThreadCommandOutcome, ThreadFeedStatus } from "../../../history_service/api/history/history_service_pb";
 import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
@@ -61,7 +69,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
-import { ThreadComposer } from "./composer";
+import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "./composer";
 import { VirtualizedHistory } from "./virtualized_history";
 
 /** The app's event-derived hint, not a measured provider send or cache hit. */
@@ -174,14 +182,14 @@ function AutosuspendHint({
           </Popover.Target>
           <Popover.Dropdown style={{ overflowWrap: "anywhere" }}>
             <Stack gap="xs">
-              <Text size="xs">{title}</Text>
+              <Text size="sm">{title}</Text>
               {hint.blockers.map((blocker) => (
-                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="xs">
+                <Text key={`${blocker.reason}:${blocker.sessionId ?? ""}`} size="sm">
                   {AUTOSUSPEND_BLOCKER_LABELS[blocker.reason] ?? blocker.reason}
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="xs">
+                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="sm">
                         {sessionName(blocker.sessionId)}
                       </Anchor>
                     </>
@@ -208,11 +216,10 @@ function AutosuspendHint({
   );
 }
 
-interface ConversationBodyProps {
+interface ThreadConversationProps {
+  drafts: ThreadComposerProps["drafts"];
   threadId: string;
-  entities: ThreadEntity[];
   thread: ThreadView;
-  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlder" | "loadOlder" | "connection" | "caughtUp" | "error">;
   available: boolean;
   canQueueCommands: boolean;
   canResumeSandbox: boolean;
@@ -227,7 +234,7 @@ interface ConversationBodyProps {
 
 function ConversationBody({
   threadId,
-  entities,
+  drafts,
   thread,
   history,
   available,
@@ -240,7 +247,8 @@ function ConversationBody({
   langfuseSearch,
   sandbox,
   delivery,
-}: ConversationBodyProps): JSX.Element {
+}: ThreadConversationProps & { history: ThreadWindow }): JSX.Element {
+  const entities = history.rows;
   const now = useNow();
   const summary = thread.summary;
   const attachment = summary.attached;
@@ -253,7 +261,6 @@ function ConversationBody({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
-  const sync = useThreadSync().useThread();
   const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => commands.store.acknowledgeEcho(commandId),
@@ -263,7 +270,7 @@ function ConversationBody({
   const view = entities.find((row) => row.entity.case === "viewState");
   const controls = view?.entity.case === "viewState" ? view.entity.value.controls : null;
   const operational = view?.entity.case === "viewState" ? view.entity.value.operational : null;
-  const syncWritable = sync.window?.caughtUp === true && sync.window.error === null;
+  const syncWritable = history.caughtUp && history.error === null;
   const threadsLive = useRequiredThreadsLive();
   const activityFresh = sessionActivityFresh(threadsLive);
   const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
@@ -271,6 +278,7 @@ function ConversationBody({
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =
     syncWritable &&
+    !thread.historical &&
     !thread.metadata.archived &&
     setup !== SetupState.FAILED &&
     setup !== SetupState.INTERRUPTED &&
@@ -288,17 +296,71 @@ function ConversationBody({
   const sandboxesLive = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(sandboxesLive);
   const currentSandbox = sandboxesLive.snapshot?.find(
-    (candidate) => Boolean(sandboxUID) && candidate.target?.name === sandboxName && candidate.target.uid === sandboxUID
+    (candidate) =>
+      !thread.historical &&
+      Boolean(sandboxUID) &&
+      candidate.target?.name === sandboxName &&
+      candidate.target.uid === sandboxUID
   );
   const status = threadStatusFromSnapshot(snapshotThread, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
+  const sandboxTraceIdentity =
+    sandbox?.identityName && sandbox.identityUid ? { name: sandbox.identityName, uid: sandbox.identityUid } : null;
+  const langfuseTraceUrl = !langfuseSearch
+    ? null
+    : llmTraceScope === "session"
+      ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
+      : sandboxTraceIdentity
+        ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
+        : null;
   const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
   const effortOptions = modelOptions.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
+  const appliedModel = controls?.appliedModel ?? null;
+  const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
+  const modelPlaceholder =
+    history.error || operational?.status === ThreadFeedStatus.FAILED
+      ? "Model unavailable"
+      : !history.caughtUp
+        ? "Catching up…"
+        : "Model";
+  const modelData = modelOptions.map((option) => ({ value: option.model, label: option.displayName }));
+  const modelLabel =
+    modelData.find((option) => option.value === appliedModel)?.label ?? appliedModel ?? modelPlaceholder;
+  const modelSettings = (inDialog: boolean): JSX.Element => (
+    <>
+      <Select
+        aria-label="Model"
+        label={inDialog ? "Model" : undefined}
+        className={inDialog ? undefined : "agentplane-composer-model"}
+        comboboxProps={inDialog ? { zIndex: 210 } : undefined}
+        data={modelData}
+        value={appliedModel}
+        placeholder={modelPlaceholder}
+        disabled={!canSend}
+        onChange={(model) => model && commands.changeModel(model)}
+      />
+      {effortOptions.length > 0 && (
+        <Select
+          aria-label="Reasoning effort"
+          label={inDialog ? "Reasoning effort" : undefined}
+          className={inDialog ? undefined : "agentplane-composer-effort"}
+          comboboxProps={inDialog ? { zIndex: 210 } : undefined}
+          data={effortOptions}
+          value={appliedEffort}
+          placeholder="Effort"
+          disabled={!canSend}
+          onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
+        />
+      )}
+    </>
+  );
+
   useEffect(() => {
     // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
@@ -453,7 +515,7 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp && !history.error && (
+      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && (
         <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
           {entities.length > 0 ? "Showing saved messages. Checking for updates…" : "Catching up thread…"}
         </Text>
@@ -521,6 +583,7 @@ function ConversationBody({
           </Text>
         )}
         <ThreadComposer
+          drafts={drafts}
           canSend={canSend}
           running={running}
           activeTurn={activeTurn}
@@ -529,50 +592,72 @@ function ConversationBody({
           onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
           onInterrupt={commands.interruptTurn}
+          activity={
+            <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
+              <AutosuspendHint
+                threadId={threadId}
+                hint={sandboxAutosuspend}
+                className="agentplane-composer-autosuspend"
+              />
+              <ModelActivityHint
+                at={lastModelActivityAt}
+                age={activityAge}
+                idleSince={confirmedIdle ? idleSince : null}
+                className="agentplane-composer-model-activity"
+              />
+            </Stack>
+          }
         >
           <Group className="agentplane-composer-settings" gap="xs" wrap="nowrap">
-            <Select
-              aria-label="Model"
-              className="agentplane-composer-model"
-              data={modelOptions.map((option) => ({ value: option.model, label: option.displayName }))}
-              value={controls?.appliedModel ?? null}
-              placeholder={
-                sync.window?.error || operational?.status === ThreadFeedStatus.FAILED
-                  ? "Model unavailable"
-                  : !sync.window?.caughtUp
-                    ? "Catching up…"
-                    : "Model"
-              }
-              disabled={!canSend}
-              onChange={(model) => model && commands.changeModel(model)}
-            />
-            {effortOptions.length > 0 && (
-              <Select
-                aria-label="Reasoning effort"
-                className="agentplane-composer-effort"
-                data={effortOptions}
-                value={controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null}
-                placeholder="Effort"
-                disabled={!canSend}
-                onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
-              />
-            )}
+            {modelSettings(false)}
           </Group>
+          <Button
+            className="agentplane-composer-settings-mobile"
+            variant="default"
+            fw={400}
+            px="sm"
+            disabled={!canSend}
+            aria-haspopup="dialog"
+            aria-label={`Model and effort: ${modelLabel}${appliedEffort ? ` · ${appliedEffort}` : ""}`}
+            rightSection={
+              canSend && <IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />
+            }
+            onClick={() => setModelSettingsOpen(true)}
+          >
+            <span className="agentplane-composer-model-label">{modelLabel}</span>
+            {effortOptions.length > 0 && appliedEffort && (
+              <span className="agentplane-composer-effort-label"> · {appliedEffort}</span>
+            )}
+          </Button>
+          <Modal
+            opened={modelSettingsOpen}
+            onClose={() => setModelSettingsOpen(false)}
+            title="Model and effort"
+            closeButtonProps={{ "aria-label": "Close model settings" }}
+            centered
+            size="sm"
+          >
+            <Stack gap="sm">{modelSettings(true)}</Stack>
+          </Modal>
           <TopbarActions>
-            <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
-              Notifications
-            </Button>
-            <NotificationStatus
-              sandbox={sandboxName}
-              sessionIds={[thread.metadata.threadId]}
-              deletedEnvironmentSessionIds={
-                thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
-                  ? [thread.metadata.threadId]
-                  : []
-              }
-              opened={notificationsOpen}
-              onClose={() => setNotificationsOpen(false)}
-            />
+            {!thread.historical && (
+              <>
+                <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                  Notifications
+                </Button>
+                <NotificationStatus
+                  sandbox={sandboxName}
+                  sessionIds={[thread.metadata.threadId]}
+                  deletedEnvironmentSessionIds={
+                    thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
+                      ? [thread.metadata.threadId]
+                      : []
+                  }
+                  opened={notificationsOpen}
+                  onClose={() => setNotificationsOpen(false)}
+                />
+              </>
+            )}
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>
                 <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
@@ -581,26 +666,37 @@ function ConversationBody({
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Label style={{ overflowWrap: "anywhere" }}>Thread ID: {threadId}</Menu.Label>
-                {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
-                <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxName}</Menu.Label>
-                <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
+                {thread.historical ? (
+                  <Menu.Label>Historical record · no live Session</Menu.Label>
+                ) : (
+                  <>
+                    {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxName}</Menu.Label>
+                    <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
+                  </>
+                )}
                 <Menu.Divider />
-                <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
-                  Notifications
-                </Menu.Item>
-                <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
-                <Menu.Item
-                  color={sessionClosed ? undefined : "red"}
-                  closeMenuOnClick={false}
-                  onClick={() => {
-                    setAdmissionError(null);
-                    setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
-                      setAdmissionError(displayableError(cause))
-                    );
-                  }}
-                >
-                  {sessionClosed ? "Reopen Session" : "Close Session (stops the current turn)"}
-                </Menu.Item>
+                {!thread.historical && (
+                  <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
+                    Notifications
+                  </Menu.Item>
+                )}
+                {!thread.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
+                {!thread.historical && (
+                  <Menu.Item
+                    color={sessionClosed ? undefined : "red"}
+                    leftSection={<SessionBox open={sessionClosed} size={15} />}
+                    closeMenuOnClick={false}
+                    onClick={() => {
+                      setAdmissionError(null);
+                      setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
+                        setAdmissionError(displayableError(cause))
+                      );
+                    }}
+                  >
+                    {sessionClosed ? "Reopen Session" : "Close Session"}
+                  </Menu.Item>
+                )}
                 {admissionError && (
                   <Menu.Label c="red" style={{ overflowWrap: "anywhere" }}>
                     {admissionError}
@@ -619,75 +715,23 @@ function ConversationBody({
                     Find Thread traces in Grafana
                   </Menu.Item>
                 )}
-                {langfuseSearch && (sandbox || llmTraceScope === "session") && (
-                  <Menu.Item
-                    component="a"
-                    href={
-                      llmTraceScope === "session"
-                        ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
-                        : langfuseSandboxTraceUrl(langfuseSearch, {
-                            namespace: sandbox!.executionAccount?.account?.namespace ?? "",
-                            serviceAccount: sandbox!.executionAccount?.account?.name ?? "",
-                          })
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {llmTraceScope === "session" ? "Session" : "Sandbox"} LLM traces in Langfuse
+                {langfuseTraceUrl && (
+                  <Menu.Item component="a" href={langfuseTraceUrl} target="_blank" rel="noreferrer">
+                    {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces in Langfuse
                   </Menu.Item>
                 )}
                 <Menu.Divider />
               </Menu.Dropdown>
             </Menu>
           </TopbarActions>
-          <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
-            <AutosuspendHint
-              threadId={threadId}
-              hint={sandboxAutosuspend}
-              className="agentplane-composer-autosuspend"
-            />
-            <ModelActivityHint
-              at={lastModelActivityAt}
-              age={activityAge}
-              idleSince={confirmedIdle ? idleSince : null}
-              className="agentplane-composer-model-activity"
-            />
-          </Stack>
         </ThreadComposer>
       </Stack>
     </RetainedDisclosureProvider>
   );
 }
 
-export interface ThreadConversationProps {
-  threadId: string;
-  thread: ThreadView;
-  available: boolean;
-  canQueueCommands: boolean;
-  canResumeSandbox: boolean;
-  composerPlaceholder: string;
-  onResumeSandbox: () => void;
-  onOpenDeliveryHistory: () => void;
-  traceSearch: TraceSearchSettings | null;
-  langfuseSearch: LangfuseSearchSettings | null;
-  sandbox?: EnvironmentDescriptor;
-  delivery: ThreadDeliveryState;
-}
-
-export function ThreadConversation({
-  threadId,
-  thread,
-  available,
-  canQueueCommands,
-  canResumeSandbox,
-  composerPlaceholder,
-  onResumeSandbox,
-  onOpenDeliveryHistory,
-  traceSearch,
-  langfuseSearch,
-  sandbox,
-  delivery,
-}: ThreadConversationProps): JSX.Element {
+export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
+  const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
   // A stopped window is not following the thread at all, and its alert says so.
   useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
@@ -701,34 +745,25 @@ export function ThreadConversation({
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
+        <DraftOnlyComposer drafts={drafts} />
       </>
     );
   }
   return (
     <>
       {error && <p role="alert">Thread sync failed: {error}; showing the current window and retrying.</p>}
+      {shown.connection.phase === "reconnecting" && !shown.error && (
+        <Text role="status" size="sm" c="red">
+          History sync failed{shown.connection.lastError ? `: ${shown.connection.lastError}` : ""}; retrying…
+        </Text>
+      )}
       {shown.error && (
         <p role="alert">
           Thread synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}
           <button onClick={shown.retry}>Retry now</button>
         </p>
       )}
-      <ConversationBody
-        threadId={threadId}
-        entities={shown.rows}
-        thread={thread}
-        history={shown}
-        available={available}
-        canQueueCommands={canQueueCommands}
-        canResumeSandbox={canResumeSandbox}
-        composerPlaceholder={composerPlaceholder}
-        onOpenDeliveryHistory={onOpenDeliveryHistory}
-        onResumeSandbox={onResumeSandbox}
-        traceSearch={traceSearch}
-        langfuseSearch={langfuseSearch}
-        sandbox={sandbox}
-        delivery={delivery}
-      />
+      <ConversationBody {...props} history={shown} />
     </>
   );
 }

@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        ScrollableList = AST_CONTAINS_STRING("ScrollableList__wrapper"),
+        DECLARATORS_AFTER = null;
+    bindings: [ScrollableList]

@@ -10,14 +10,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 
-from agentplane.action_service.catalog import ActionGroup, Key
+from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
+from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -66,6 +68,20 @@ class CentralSamplerProps:
     executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
+    database_operation_timeout_seconds: int | None = None
+    executor_cleanup_timeout_seconds: int | None = None
+    interrupt_cleanup_timeout_seconds: int | None = None
+    history_export_timeout_seconds: int | None = None
+    effect_journal_timeout_seconds: int | None = None
+    provider_response_header_timeout_seconds: int | None = None
+    provider_idle_timeout_seconds: int | None = None
+    provider_batch_events: int | None = None
+    provider_read_buffer_bytes: int | None = None
+    provider_retry_initial_backoff_seconds: int | None = None
+    provider_retry_max_backoff_seconds: int | None = None
+    provider_capacity_retry_window_seconds: int | None = None
+    provider_retry_window_seconds: int | None = None
+    provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
@@ -78,6 +94,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
     # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
@@ -90,6 +107,10 @@ class EgressProps:
     external_workload_namespaces: tuple[str, ...] = ()
     # Those of them holding standing workload registrations, whose SVIDs the proxy resolves.
     standing_workload_namespaces: tuple[str, ...] = ()
+
+    feature_gates: FeatureGates | None = None
+    github_author_timeout_seconds: int | None = None
+    github_stack_pr_lookup_parallelism: int | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):
@@ -153,13 +174,20 @@ class OrchestrationProps:
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
+    hidden_actions: frozenset[Key] | None = None
+    # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
+    # execution_profile_id; direct MCP tools have no profile selector.
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
-class SessionDelegationProps:
-    """The reviewed existing-environment Session Actions exposed as direct MCP tools."""
+class ServiceActionGroupProps:
+    """One independently enabled service Action group and its optional profile allowlists."""
 
-    direct_tools_by_group: Mapping[Key, frozenset[Key]]
+    direct_tools: frozenset[Key] | None = None
+    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
+    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -171,6 +199,7 @@ class ActionsProps:
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, McpOAuthServer]
     action_groups: Mapping[Key, ActionGroup]
+    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
@@ -187,8 +216,10 @@ class ActionsProps:
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
     # None offers no orchestration_v1 group.
     orchestration_v1: OrchestrationProps | None = None
-    # None offers no existing-environment Session delegation groups.
-    session_delegation: SessionDelegationProps | None = None
+    # Each service-backed group is independently optional.
+    environments: ServiceActionGroupProps | None = None
+    sessions: ServiceActionGroupProps | None = None
+    history: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)
@@ -227,6 +258,8 @@ class Environment:
     history_event_block_writes: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
+    # Query the cluster Mimir gateway for Sandbox resource readings.
+    resource_metrics_enabled: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
     # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an

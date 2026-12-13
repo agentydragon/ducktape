@@ -82,8 +82,8 @@ This builds on an existing distinction, but is not the current download behavior
 [`TODO`](../../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) records that a fresh
 window reads bodies ahead even when a large output is never opened. Restored windows limit that
 read-ahead to mounted readers. The fold manifest already records `content_bytes`, but today's
-`ThreadPayloadReference` exposes chunk count rather than byte size. Adding a size to a future
-reference, or to the current one as a separate improvement, is a design option, not a shipped fix.
+`ThreadPayloadReference` exposes chunk count rather than byte size. Account for body size when designing
+the replacement API. Defer tuning browser prefetch and retention until after the migration.
 
 The protocol and client must preserve these properties:
 

@@ -7,14 +7,8 @@ import { TextBlock } from "../../ui/text_block";
 import { definePreview, type ArgumentsPreview } from "./entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
-import {
-  compactNativeRead,
-  DispatchDetails,
-  SessionLink,
-  TurnDetails,
-  sentence,
-  sessionTurn,
-} from "./session_delegation";
+import { compactNativeRead } from "./session_action_presentation";
+import { DispatchDetails, SessionLink, TurnDetails, sentence, sessionTurn } from "./session_widgets";
 
 const name = z.string().min(1);
 const sandbox = z.strictObject({ name, uid: name });

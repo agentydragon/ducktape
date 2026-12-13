@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "strict": true,
     "isolatedModules": true
-  }
+  },
+  "include": ["**/*", "../../../../util/frontend/tabler_icons.d.ts"]
 }

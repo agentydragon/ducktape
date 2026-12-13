@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DialogActionButton = AST_CONTAINS_STRING("Dialog__action-button"),
+        DialogActionButton_default = DialogActionButton,
+        DECLARATORS_AFTER = null;
+    bindings: [DialogActionButton, DialogActionButton_default]

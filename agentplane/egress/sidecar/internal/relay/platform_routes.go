@@ -98,11 +98,9 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 			}))
 		}
 
-		clientOptions := []grpc.DialOption{
-			observability.GRPCClientOption(),
-			grpc.WithTransportCredentials(transportCredentials),
+		clientOptions := observability.GRPCClientOptions(transportCredentials,
 			grpc.WithKeepaliveParams(keepaliveParameters),
-		}
+		)
 		clientOptions = append(clientOptions, dialOptions...)
 		conn, err := grpc.NewClient(clientTarget, clientOptions...)
 		if err != nil {

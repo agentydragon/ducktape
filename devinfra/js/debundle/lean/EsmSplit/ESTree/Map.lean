@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Rebuilding an ESTree node by node
@@ -25,7 +29,7 @@ structure Hooks (m : Type → Type) where
 
 variable {m : Type → Type} [Monad m] (h : Hooks m)
 
-private def moduleExportName : ModuleExportName → ModuleExportName
+def moduleExportName : ModuleExportName → ModuleExportName
   | .identifier id => .identifier (h.identifier id)
   | .string l => .string (h.literal l)
 
@@ -222,7 +226,7 @@ def defaultExport : DefaultExport → m DefaultExport
   | .class_ c => .class_ <$> class_ h c
   | .expression e => .expression <$> expr h e
 
-private def attributes (a : Array ImportAttribute) : Array ImportAttribute :=
+def attributes (a : Array ImportAttribute) : Array ImportAttribute :=
   a.map fun a => { key := moduleExportName h a.key, value := h.literal a.value }
 
 def moduleItem : ModuleItem → m ModuleItem
@@ -247,3 +251,5 @@ def moduleItem : ModuleItem → m ModuleItem
       source := h.literal d.source }
 
 end ESTree.Map
+
+end

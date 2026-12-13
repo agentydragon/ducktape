@@ -97,6 +97,9 @@ in
   };
 
   # NVIDIA GPU (2x RTX 5090 via VFIO passthrough)
+  # Expose the display GPU's I2C adapters for DDC/CI monitor control with ddcutil.
+  boot.kernelModules = [ "i2c-dev" ];
+
   # Open nvidia module allowlists GPUs by subsystem-ID; Gigabyte RTX 5090 (1458:416f) isn't listed.
   # nvidia-drm modeset HISTORY: modeset=0 was a workaround for the Blackwell
   # VFIO FLR bug (host soft lockups on VM shutdown, see
@@ -185,6 +188,7 @@ in
   # is actually needed; models were on the Proxmox CSI PVC (200Gi) / ~/downloads/ollama-models/.
   # pkgs.ollama-cuda
   environment.systemPackages = [
+    pkgs.ddcutil
     pkgs.freecad
     pkgs.zoom-us
   ];

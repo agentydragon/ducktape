@@ -132,13 +132,6 @@ spec:
   target:
     creationPolicy: Owner
     name: haku-forgejo-git
-    template:
-      metadata:
-        annotations:
-          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
-          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: flux-system
-          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
-          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: flux-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

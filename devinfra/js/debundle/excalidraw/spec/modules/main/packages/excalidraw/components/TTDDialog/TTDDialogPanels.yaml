@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        TTDDialogPanels = ({ children: props }) => (0, sI.jsx)("div", { className: "ttd-dialog-panels", children: props }),
+        DECLARATORS_AFTER = null;
+    bindings: [TTDDialogPanels]

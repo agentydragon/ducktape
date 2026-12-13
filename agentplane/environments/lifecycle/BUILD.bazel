@@ -1,6 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
-package(default_visibility = ["//agentplane:__subpackages__"])
+package(default_visibility = ["//agentplane/environments:__subpackages__"])
 
 go_library(
     name = "lifecycle",
@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/sandboxreader",
+        "//agentplane/environments/observedstate",
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",
         "//agentplane/proto:environment_lifecycle_go_proto",

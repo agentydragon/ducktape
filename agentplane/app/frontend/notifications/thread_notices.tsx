@@ -1,9 +1,10 @@
 /** Live per-Session inbox state; reading it never acknowledges an entry. */
-import { Badge, Tooltip } from "@mantine/core";
+import { Tooltip } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState, type JSX } from "react";
 
+import { IconBadge } from "../ui/icon_with_badges";
 import { clockTime } from "../ui/format_time";
 import { followMailboxStatus } from "./mailbox_watch";
 import {
@@ -21,7 +22,10 @@ export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
   const [state, setState] = useState<ThreadNotices>(() => ({ bySession: new Map(), live: new Set() }));
   useEffect(() => {
     const ids = key === "" ? [] : key.split("\n");
-    setState({ bySession: new Map(), live: new Set() });
+    setState((old) => ({
+      bySession: new Map(ids.flatMap((id) => (old.bySession.has(id) ? [[id, old.bySession.get(id)!] as const] : []))),
+      live: new Set(),
+    }));
     const stops = ids.map((id) =>
       followMailboxStatus(
         id,
@@ -30,13 +34,12 @@ export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
             const bySession = new Map(old.bySession);
             if (status) bySession.set(id, status);
             else bySession.delete(id);
-            return { ...old, bySession };
+            return { live: new Set(old.live).add(id), bySession };
           }),
         (connection) =>
           setState((old) => {
             const live = new Set(old.live);
-            if (connection.phase === "live") live.add(id);
-            else live.delete(id);
+            if (connection.phase !== "live") live.delete(id);
             return { ...old, live };
           })
       )
@@ -94,16 +97,17 @@ export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; li
   ].filter((line): line is string => line !== null);
   return (
     <Tooltip label={lines.join("\n")} multiline style={{ whiteSpace: "pre-line" }} withArrow>
-      <Badge
+      <IconBadge
         className="agentplane-thread-list-row-notices"
         data-state={error === undefined ? "pending" : "error"}
-        variant="filled"
-        color={error === undefined ? "gray.5" : "red.4"}
         aria-label={lines.join(". ")}
-        style={live ? undefined : { opacity: 0.5 }}
+        style={{
+          color: error === undefined ? "var(--mantine-color-dimmed)" : "var(--mantine-color-red-6)",
+          opacity: live ? undefined : 0.5,
+        }}
       >
-        {pending === 0 ? "!" : pending}
-      </Badge>
+        {pending === 0 ? "!" : pending > 999 ? "999+" : pending}
+      </IconBadge>
     </Tooltip>
   );
 }

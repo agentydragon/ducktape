@@ -136,8 +136,9 @@ than duplicating this convention.
 
 ## Deployment
 
-`//finance/augur/api:server` is API-only: reads a `Config` from `--config`,
-`$AUGUR_CONFIG_PATH` or `/etc/augur/config.yaml`; serves `/api/*` and `/healthz`.
+The [API-only server](api/server.py) (`//finance/augur/api:server_bin`) reads a `Config`
+from `--config`, `$AUGUR_CONFIG_PATH` or `/etc/augur/config.yaml` and serves `/api/*` and `/healthz`.
+The [Budget tab](../budget/README.md) needs a budget block and read-only access to the Plaid mirror.
 `/api/deployment` reports source commits from `AUGUR_{API,FRONTEND}_IMAGE_TAG` (or
 `AUGUR_{API,FRONTEND}_SOURCE_COMMIT`); pass them as env values (e.g. Flux ImagePolicy `:tag`
 markers), never stamped into the image, which would defeat digest dedup. Deployments serve

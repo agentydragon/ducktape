@@ -78,7 +78,6 @@ py_test(
         "//props/core:ids",
         "//props/core/models:examples",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/testing/fixtures:db",
         "//testing:postgres_fixtures",

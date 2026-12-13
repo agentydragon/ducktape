@@ -7,6 +7,13 @@ SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SER
 PolicyService Identity view has completed its first snapshot, so a caller authenticated earlier is not
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
+An Identity can read and control its own Sessions. A [session_access](../policy/sessionaccess/README.md)
+grant can extend that scope to another exact execution Identity. Control includes closing admission;
+only the app can reopen or archive. The Dispatcher filters by execution Identity before pagination,
+rechecks watch scope before each send, and checks cross-Identity control before wake and delivery.
+Revocation fails queued commands; a command already claimed may run. Receipts keep the original
+caller and service actor. Mailbox delivery uses its own policy.
+
 The listener verifies workload certificates locally and resolves registrations through PolicyService
 using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
 through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
@@ -70,7 +77,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
 - `migrations/`: Goose migrations for the Dispatcher database.
 - `client.py`: the Python Environments Runtime proxy client; `testing/` provides narrow consumer peers and
-  `gateway_process.py` runs the real binary for cross-language acceptance.
+  `dispatcher_process.py` runs the real binary for cross-language acceptance.
 
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../net/listener/README.md).

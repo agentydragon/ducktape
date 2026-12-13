@@ -22,3 +22,12 @@ py_library(
         "@pypi//pytest",
     ],
 )
+
+filegroup(
+    name = "pinned_clis",
+    testonly = True,
+    srcs = [
+        "//agentplane/native/claude:pinned_cli",
+        "//agentplane/native/codex:pinned_cli",
+    ],
+)

@@ -8,9 +8,9 @@ import pytest_bazel
 
 from props.agents.grader.main import GraderState, _create_grader_tools
 from props.agents.grader.tools import IssueDetails
-from props.db.models import AgentRunStatus, ReportedIssueOccurrence
+from props.db.models import ReportedIssueOccurrence
 from props.db.snapshots import LocationAnchor
-from props.testing.fixtures.runs import make_fake_critic_run, make_reported_issues
+from props.testing.fixtures.runs import make_critic_report
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep //props/testing/fixtures:db
@@ -25,15 +25,13 @@ pytest_plugins = (
 
 
 async def test_show_issue_returns_every_occurrence_of_the_issue(synced_db, synced_test_session, example_subtract_orm):
-    critic_run = make_fake_critic_run(
-        session=synced_test_session, example=example_subtract_orm.to_example_spec(), status=AgentRunStatus.EXITED
-    )
-    synced_test_session.add(critic_run)
-    synced_test_session.commit()
-    run_id = critic_run.agent_run_id
     issue_id = "two-occurrence-issue"
-    # make_reported_issues adds one occurrence, at subtract.py lines 1-1.
-    make_reported_issues(agent_run_id=run_id, issue_ids=[issue_id], session=synced_test_session)
+    run_id = make_critic_report(
+        session=synced_test_session,
+        example=example_subtract_orm.to_example_spec(),
+        issue_id=issue_id,
+        location_file="subtract.py",
+    )
     synced_test_session.add(
         ReportedIssueOccurrence(
             agent_run_id=run_id,

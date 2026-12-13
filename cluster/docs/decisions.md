@@ -374,10 +374,6 @@ applications").
   registration, artifact generation, and source checkout are removed; automatic image
   build/publish is removed and its NixOS system is omitted from Attic targets, while
   the flake output stays available for deliberate manual builds.
-  Its `haku-forgejo-tea.sops.yaml` secret served a
-  second consumer (`haku-ci`'s KEDA scaler via Reflector) unrelated to the worker
-  itself, so it was split into its own small active Kustomization at
-  `cluster/k8s/haku/forgejo-tea/` rather than parked with the rest.
 - **Agentplane repository index**: `cluster/cdk8s/agentplane_index/` — removed from the
   active bundle 2026-10-20 and its namespace and CNPG data deleted (disposable: it rebuilds
   from Git and Ollama). The cdk8s module and image build stay for revival; automatic image
@@ -421,8 +417,10 @@ applications").
   restores it from `f1f1ed6e1b`. Its Flux Kustomization
   is removed from the active bundle; manifests remain for manual revival. Its API-key
   Secret had been Reflector-mirrored into an `augur` namespace defined in the separate
-  `gaffer-private` repo. That namespace is now absent, so no current in-cluster consumer
-  remains; the secret manifest stays parked.
+  `gaffer-private` repo; that namespace is now absent, and Manifold deactivated the key,
+  so both encrypted copies are deleted (`cluster/parked/manifold-mcp/api-key.sops.yaml` and
+  `secrets/manifold-api-key.yaml`) with the Deployment envFrom entry and the SOPS creation
+  rule. A revival mints a fresh key and adds both back.
 - **osm-mcp**: `cluster/parked/osm-mcp/` — decommissioned; its Flux Kustomization
   is removed from the active bundle. The third-party Go MCP server
   (`github.com/NERVsystems/osmmcp`) build wrapper (`third_party/osmmcp/` and its Go module

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.IndexedAllocatedCells
-import EsmSplit.CoreJS.ProjectedOrder
-import EsmSplit.CoreJS.SingleModule
+module
+
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.IndexedAllocatedCells
+public import EsmSplit.CoreJS.ProjectedOrder
+public import EsmSplit.CoreJS.SingleModule
+
+@[expose] public section
 
 /-! Structural facts for the actual CoreJS scope and entry-linking operations.
 No source/candidate execution comparison is used. -/
@@ -351,7 +355,7 @@ theorem scopes_find (program : Program) (frames : List (Nat × List (Name × Add
           exact ⟨targetCells, targetImports, by simpa [List.find?_cons, hit] using targetFound⟩
 
 /-- A public/local pair resolved in a concrete CoreJS environment. -/
-private def entryCell (env : Env) : Name × Name → Except String (Name × Addr) :=
+def entryCell (env : Env) : Name × Name → Except String (Name × Addr) :=
   fun (publicName, localName) => do
   let some a := env.vars.lookup localName | throw s!"unbound entry export {publicName}"
   return (publicName, a)
@@ -673,3 +677,5 @@ theorem row_link_outcomes_from_plan {body : List (Nat × Stmt)} {B : EsmSplit.Bu
     rw [candidateRegions, sourceFail, targetFail]
 
 end CoreJS.IndexedEntryLink
+
+end

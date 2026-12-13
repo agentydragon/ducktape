@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -20,7 +22,7 @@ func TestConnectionStringBoundsConnectsUnlessTheURLSaysOtherwise(t *testing.T) {
 		{"postgresql://test-user:test-password@db.test/history", "2", "test-app"},
 		{"postgres://db.test/history?connect_timeout=9&application_name=other", "9", "other"},
 	} {
-		dsn, err := connectionString(test.url, "test-app")
+		dsn, err := database.URL(test.url, "test-app")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +42,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 		"postgres://test-user:test-secret@db.test:not-a-port/history",
 		"mysql://test-user:test-secret@db.test/history",
 	} {
-		_, err := connectionString(bad, "test-app")
+		_, err := database.URL(bad, "test-app")
 		if err == nil {
 			t.Fatalf("%q accepted", bad)
 		}
@@ -51,7 +53,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 }
 
 func TestFollowFailsWithoutSubscribingWhenTheDatabaseIsDown(t *testing.T) {
-	changes, err := NewChanges("postgresql://test-user:test-password@127.0.0.1:1/history?sslmode=disable", time.Hour)
+	changes, err := NewChanges("postgresql://test-user:test-password@"+listenertest.RefusingAddress(t)+"/history?sslmode=disable", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

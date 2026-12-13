@@ -19,17 +19,19 @@
   height: 0.6875rem;
 }
 
-/* The backlog badge sits at the status mark's lower-right corner in both thread rows and the
-   topbar. The ring keeps it legible over the mark. */
-.agentplane-thread-status-indicator .agentplane-thread-list-row-notices {
-  position: absolute;
-  right: -0.375rem;
-  bottom: -0.375rem;
-  height: 0.5875rem;
-  min-width: 0.5875rem;
-  padding: 0 0.1rem;
-  font-size: 0.425rem;
-  line-height: 0.5375rem;
-  letter-spacing: 0;
-  box-shadow: 0 0 0 1px var(--mantine-color-body);
+.agentplane-thread-closed-mark {
+  width: 0.65rem;
+  height: 0.65rem;
+  fill: var(--mantine-color-body);
+  stroke: var(--mantine-color-text);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-status-mark,
+.agentplane-thread-status-indicator[data-stale] .agentplane-thread-closed-mark {
+  opacity: 0.5;
+}
+.agentplane-thread-status-indicator[data-stale] .agentplane-mark-chevron-track {
+  animation: none;
 }

@@ -1,4 +1,4 @@
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for, node_declaring, node_execution};
 use debundle_e2e_support::*;
 
 const SOURCE: &str = r#"
@@ -43,11 +43,9 @@ fn fresh_literal_map_constructors_split_and_preserve_runtime() {
     assert_all_emitted_js_checks(&fixture);
     assert_odd_even_map_modules(&fixture);
     let graph = fixture.dependency_graph();
-    let first = node_declaring(&graph, "a");
-    let frontier = first
-        .synchronous_execution
+    let frontier = execution_for(&graph, "a")
+        .heap_frontier
         .as_ref()
-        .and_then(|execution| execution.heap_frontier.as_ref())
         .expect("Map heap frontier");
     assert!(!frontier.own_at_init.opaque);
     assert!(frontier.own_at_init.allocations.count >= 2);
@@ -76,10 +74,9 @@ export { a, b, c, d };
     assert_odd_even_map_modules(&fixture);
     let graph = fixture.dependency_graph();
     assert!(
-        !node_declaring(&graph, "c")
-            .synchronous_execution
+        !execution_for(&graph, "c")
+            .heap_frontier
             .as_ref()
-            .and_then(|execution| execution.heap_frontier.as_ref())
             .expect("Map heap frontier")
             .own_at_init
             .opaque
@@ -175,10 +172,9 @@ fn unsafe_map_constructors_keep_the_opaque_heap_path() {
         );
         let graph = fixture.dependency_graph();
         let node = node_declaring(&graph, "a");
-        let frontier = node
-            .synchronous_execution
+        let frontier = node_execution(node)
+            .heap_frontier
             .as_ref()
-            .and_then(|execution| execution.heap_frontier.as_ref())
             .expect("Map heap frontier");
         assert!(frontier.own_at_init.opaque, "{label}: {node:#?}");
     }
@@ -201,10 +197,9 @@ fn poisoned_native_steps_remain_observable_at_runtime() {
         assert_all_emitted_js_checks(&fixture);
         let graph = fixture.dependency_graph();
         let node = node_declaring(&graph, "a");
-        let frontier = node
-            .synchronous_execution
+        let frontier = node_execution(node)
+            .heap_frontier
             .as_ref()
-            .and_then(|execution| execution.heap_frontier.as_ref())
             .expect("Map heap frontier");
         assert!(frontier.own_at_init.opaque, "{node:#?}");
     }

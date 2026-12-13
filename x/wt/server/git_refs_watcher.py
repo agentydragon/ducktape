@@ -10,16 +10,13 @@ so a single watcher suffices.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import TYPE_CHECKING
 
 import pygit2
 from reaktiv import Signal
-from watchdog.events import FileSystemEventHandler
-from watchdog.observers import Observer
-from watchdog.observers.api import BaseObserver
 
+from x.wt.server.git_directory_watcher import GitDirectoryWatcher
 from x.wt.shared.protocol import BranchAheadBehind
 
 if TYPE_CHECKING:
@@ -45,70 +42,23 @@ class GitRefsWatcher:
         self._store = store
         self._git_manager = git_manager
         self._config = config
-        self._debounce_delay = debounce_delay
+        self._watcher = GitDirectoryWatcher(self._compute_ahead_behind, debounce_delay)
 
         # Output: cached ahead/behind per branch name
         # Branches that fail to compute are omitted from the dict (consumer handles missing keys)
         self.ahead_behind_cache: Signal[dict[str, BranchAheadBehind]] = Signal({})
 
-        self._observer: BaseObserver | None = None
-        self._pending: asyncio.Task[None] | None = None
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._running = False
-
     async def start(self) -> None:
-        """Start watching the main repo's .git directory."""
-        if self._running:
-            return
-
-        self._loop = asyncio.get_running_loop()
-        self._running = True
-
         git_dir = self._config.main_repo / ".git"
         if not git_dir.exists():
             logger.warning("Main repo .git not found: %s", git_dir)
             return
-
-        self._observer = Observer()
-        handler = _GitRefsHandler(self)
-        self._observer.schedule(handler, str(git_dir), recursive=True)
-        self._observer.start()
-        logger.info("Watching main repo .git for refs changes: %s", git_dir)
-
-        # Initial computation
-        await self._compute_ahead_behind()
+        if self._watcher.start(git_dir):
+            logger.info("Watching main repo .git for refs changes: %s", git_dir)
+            await self._compute_ahead_behind()
 
     async def stop(self) -> None:
-        """Stop watching and cleanup."""
-        self._running = False
-        if self._observer:
-            self._observer.stop()
-            await asyncio.to_thread(self._observer.join)
-            self._observer = None
-        if self._pending:
-            self._pending.cancel()
-            self._pending = None
-        self._loop = None
-
-    def trigger(self, reason: str) -> None:
-        """Schedule a debounced recomputation, thread-safe."""
-        if not self._loop:
-            return
-
-        def _schedule() -> None:
-            if self._pending:
-                self._pending.cancel()
-            self._pending = asyncio.create_task(self._debounced(reason))
-
-        self._loop.call_soon_threadsafe(_schedule)
-
-    async def _debounced(self, reason: str) -> None:
-        """Wait for debounce delay then recompute."""
-        try:
-            await asyncio.sleep(self._debounce_delay)
-            await self._compute_ahead_behind()
-        except asyncio.CancelledError:
-            pass
+        await self._watcher.stop()
 
     async def _compute_ahead_behind(self) -> None:
         """Compute ahead/behind for all active branches."""
@@ -128,9 +78,7 @@ class GitRefsWatcher:
     def _compute_for_branch(self, branch: str) -> tuple[int, int]:
         """Compute ahead/behind for a branch vs config.upstream_branch.
 
-        Returns (0, 0) if:
-        - Branch is the upstream branch itself
-        - Any ref lookup fails
+        The upstream branch itself has no divergence. The caller omits failed lookups.
         """
         if branch == self._config.upstream_branch:
             return (0, 0)
@@ -147,18 +95,3 @@ class GitRefsWatcher:
 
         ahead, behind = main_repo.ahead_behind(local_id, upstream_id)
         return (ahead, behind)
-
-
-class _GitRefsHandler(FileSystemEventHandler):
-    """Watchdog handler that triggers GitRefsWatcher on file changes."""
-
-    def __init__(self, parent: GitRefsWatcher) -> None:
-        self._parent = parent
-
-    def on_modified(self, event) -> None:
-        if not event.is_directory:
-            self._parent.trigger("modified")
-
-    def on_created(self, event) -> None:
-        if not event.is_directory:
-            self._parent.trigger("created")

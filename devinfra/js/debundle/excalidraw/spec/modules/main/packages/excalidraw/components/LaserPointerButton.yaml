@@ -1,0 +1,16 @@
+# Upstream owner: packages/excalidraw/components/LaserPointerButton.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        DEFAULT_SIZE = EXPR,
+        LaserPointerButton = AST_CONTAINS_STRING("toolbar-LaserPointer"),
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: DEFAULT_SIZE
+        name: laserPointerButtonDEFAULT_SIZE
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        LaserPointerButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__LaserPointer"),
+        DECLARATORS_AFTER = null;
+    bindings: [LaserPointerButton]

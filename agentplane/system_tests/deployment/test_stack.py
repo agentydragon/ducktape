@@ -16,6 +16,29 @@ from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESP
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
 
+def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -> None:
+    runner = {"image": {"reference": "runner-disk"}}
+    deployment_volumes: list[dict[str, Any]] = [{"emptyDir": {}}]
+    objects: list[dict[str, Any]] = [
+        {"kind": "PodTemplate", "template": {"spec": {"containers": [{"image": "tools"}], "volumes": [runner]}}},
+        {
+            "kind": "Deployment",
+            "spec": {
+                "template": {
+                    "spec": {
+                        "initContainers": [{"image": "tools"}],
+                        "containers": [{"image": "service"}],
+                        "volumes": deployment_volumes,
+                    }
+                }
+            },
+        },
+    ]
+    assert stack._pod_template_images(objects) - stack._deployment_images(objects) == {"runner-disk"}
+    deployment_volumes.append(runner)
+    assert not stack._pod_template_images(objects) - stack._deployment_images(objects)
+
+
 @pytest.fixture
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(
@@ -76,8 +99,9 @@ def test_leftover_sandbox_prevents_workload_cleanup(
 
     def kubectl(*args: str) -> str:
         # The Sandbox rows' query, run in the PostgreSQL Pod.
-        assert args[0] == "exec"
-        return json.dumps([{"metadata": {"name": "test-leftover-sandbox"}}])
+        assert "exec" in args
+        assert "psql" in args
+        return json.dumps([{"object": {"metadata": {"name": "test-leftover-sandbox"}}, "resourceVersion": "1"}])
 
     monkeypatch.setattr(node, "kubectl", kubectl)
     monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: cleaned.append(True))

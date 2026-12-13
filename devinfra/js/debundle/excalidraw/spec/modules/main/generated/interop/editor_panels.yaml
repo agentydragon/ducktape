@@ -1,0 +1,134 @@
+# Esbuild namespace initializers, in the order used by the bundled editor controls.
+source_matches:
+  - match: |
+      var actionsJsx = toESM(requireJsxRuntime()),
+        useStableCallbackReact = toESM(requireReact()),
+        activeConfirmDialogJsx = toESM(requireJsxRuntime()),
+        commandPaletteJsx = toESM(requireJsxRuntime()),
+        actionLinearEditorJsx = toESM(requireJsxRuntime()),
+        actionCropEditorJsx = toESM(requireJsxRuntime()),
+        useEmitterReact = toESM(requireReact()),
+        actionHistoryJsx = toESM(requireJsxRuntime()),
+        managerJsx = toESM(requireJsxRuntime());
+      var excalidrawPopoverReact = toESM(requireReact()),
+        popoverReactDom = toESM(requireReactDom()),
+        popoverJsx = toESM(requireJsxRuntime()),
+        contextMenuReact = toESM(requireReact()),
+        contextMenuJsx = toESM(requireJsxRuntime());
+      var layerUIReact = toESM(requireReact()),
+        errorDialogReact = toESM(requireReact()),
+        errorDialogJsx = toESM(requireJsxRuntime()),
+        imageExportDialogReact = toESM(requireReact());
+      var radioGroupJsx = toESM(requireJsxRuntime());
+    bindings:
+      - actionsJsx
+      - useStableCallbackReact
+      - activeConfirmDialogJsx
+      - commandPaletteJsx
+      - actionLinearEditorJsx
+      - actionCropEditorJsx
+      - useEmitterReact
+      - actionHistoryJsx
+      - managerJsx
+      - excalidrawPopoverReact
+      - popoverReactDom
+      - popoverJsx
+      - contextMenuReact
+      - contextMenuJsx
+      - layerUIReact
+      - errorDialogReact
+      - errorDialogJsx
+      - imageExportDialogReact
+
+  - match: |
+      var layerUIReact = toESM(requireReact()),
+        errorDialogReact = toESM(requireReact()),
+        errorDialogJsx = toESM(requireJsxRuntime()),
+        imageExportDialogReact = toESM(requireReact());
+      var radioGroupJsx = toESM(requireJsxRuntime());
+      var switchJsx = toESM(requireJsxRuntime()),
+        filledButtonReact = toESM(requireReact());
+      var filledButtonJsx = toESM(requireJsxRuntime()),
+        useCopiedIndicatorReact = toESM(requireReact()),
+        imageExportDialogJsx = toESM(requireJsxRuntime());
+      var fixedSideContainerJsx = toESM(requireJsxRuntime()),
+        hintViewerJsx = toESM(requireJsxRuntime());
+    bindings:
+      - radioGroupJsx
+      - switchJsx
+      - filledButtonReact
+      - filledButtonJsx
+      - useCopiedIndicatorReact
+      - imageExportDialogJsx
+
+  - match: |
+      var filledButtonJsx = toESM(requireJsxRuntime()),
+        useCopiedIndicatorReact = toESM(requireReact()),
+        imageExportDialogJsx = toESM(requireJsxRuntime());
+      var fixedSideContainerJsx = toESM(requireJsxRuntime()),
+        hintViewerJsx = toESM(requireJsxRuntime());
+      var lockButtonJsx = toESM(requireJsxRuntime()),
+        sectionJsx = toESM(requireJsxRuntime());
+      var penModeButtonJsx = toESM(requireJsxRuntime());
+      var handButtonJsx = toESM(requireJsxRuntime()),
+        mobileMenuJsx = toESM(requireJsxRuntime());
+    bindings:
+      - fixedSideContainerJsx
+      - hintViewerJsx
+      - lockButtonJsx
+      - sectionJsx
+      - penModeButtonJsx
+
+  - match: |
+      var penModeButtonJsx = toESM(requireJsxRuntime());
+      var handButtonJsx = toESM(requireJsxRuntime()),
+        mobileMenuJsx = toESM(requireJsxRuntime());
+      var pasteChartDialogReact = toESM(requireReact()),
+        pasteChartDialogJsx = toESM(requireJsxRuntime()),
+        helpDialogReact = toESM(requireReact()),
+        helpDialogJsx = toESM(requireJsxRuntime()),
+        userListReact = toESM(requireReact());
+      var userListJsx = toESM(requireJsxRuntime()),
+        jsonExportDialogReact = toESM(requireReact());
+      var cardJsx = toESM(requireJsxRuntime()),
+        jsonExportDialogJsx = toESM(requireJsxRuntime());
+    bindings:
+      - handButtonJsx
+      - mobileMenuJsx
+      - pasteChartDialogReact
+      - pasteChartDialogJsx
+      - helpDialogReact
+      - helpDialogJsx
+      - userListReact
+      - userListJsx
+      - jsonExportDialogReact
+
+  - match: |
+      var userListJsx = toESM(requireJsxRuntime()),
+        jsonExportDialogReact = toESM(requireReact());
+      var cardJsx = toESM(requireJsxRuntime()),
+        jsonExportDialogJsx = toESM(requireJsxRuntime());
+      var helpButtonJsx = toESM(requireJsxRuntime()),
+        footerJsx = toESM(requireJsxRuntime()),
+        sidebarReact = toESM(requireReact()),
+        sidebarCommonReact = toESM(requireReact());
+      var sidebarHeaderReact = toESM(requireReact()),
+        sidebarHeaderJsx = toESM(requireJsxRuntime());
+      var sidebarTriggerJsx = toESM(requireJsxRuntime());
+    bindings:
+      - cardJsx
+      - jsonExportDialogJsx
+      - helpButtonJsx
+      - footerJsx
+      - sidebarReact
+      - sidebarCommonReact
+      - sidebarHeaderReact
+      - sidebarHeaderJsx
+
+  - match: |
+      var sidebarHeaderReact = toESM(requireReact()),
+        sidebarHeaderJsx = toESM(requireJsxRuntime());
+      var sidebarTriggerJsx = toESM(requireJsxRuntime());
+      function extendProps() { STMT_LIST; }
+    bindings:
+      - sidebarTriggerJsx

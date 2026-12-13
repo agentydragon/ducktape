@@ -4,38 +4,28 @@ py_library(
     name = "quota_fixtures",
     testonly = True,
     srcs = ["quota_fixtures.py"],
+    data = glob(["fixtures/*.yaml"]),  # keep: fixture_paths discovers scenarios in runfiles.
     visibility = ["//aiquota:__subpackages__"],
     deps = [
         "//aiquota:models",
         "//aiquota/render:view_model_lib",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
-)
-
-filegroup(
-    name = "fixtures",
-    testonly = True,
-    srcs = glob(["fixtures/*.yaml"]),
-    visibility = ["//aiquota:__subpackages__"],
 )
 
 py_library(
     name = "export_web_fixtures",
     testonly = True,
     srcs = ["export_web_fixtures.py"],
-    deps = [
-        ":quota_fixtures",
-        "@rules_python//python/runfiles",
-    ],
+    deps = [":quota_fixtures"],
 )
 
-# Generates the browser dashboard's scenes and rendered-string goldens; run by
+# Generates the browser dashboard's scenes; run by
 # //aiquota/frontend's fixture genrule.
 py_binary(
     name = "export_web_fixtures_bin",
     testonly = True,
-    # keep: the scenario YAML the exporter reads from its own runfiles.
-    data = [":fixtures"],
     main_module = "aiquota.testing.export_web_fixtures",
     visibility = ["//aiquota/frontend:__pkg__"],
     deps = [":export_web_fixtures"],

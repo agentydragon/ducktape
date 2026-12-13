@@ -11,8 +11,7 @@ import pytest_bazel
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind
 from props.db.database import Database
-from props.db.examples import Example
-from props.db.models import FileSet, FileSetMember
+from props.db.models import Example, FileSet, FileSetMember
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep //props/testing/fixtures:db

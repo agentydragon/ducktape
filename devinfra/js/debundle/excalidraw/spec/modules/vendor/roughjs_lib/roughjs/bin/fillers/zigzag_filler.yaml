@@ -1,0 +1,12 @@
+# Upstream: roughjs@4.6.4/bin/fillers/zigzag-filler.js.
+source_matches:
+  - match: |
+      var ZigZagFiller = class extends HachureFiller {
+        ANYTHING;
+        fillPolygons(polygonList, o) {
+          let gap = o.hachureGap;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ZigZagFiller]

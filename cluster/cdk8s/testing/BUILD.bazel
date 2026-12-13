@@ -15,7 +15,10 @@ py_library(
 py_library(
     name = "manifests",
     srcs = ["manifests.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
     deps = [
         "@pypi//more_itertools",
         "@pypi//pyyaml",

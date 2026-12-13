@@ -49,7 +49,7 @@ fn colocated_late_binding_preserves_called_cycle_observation_under_pinned_bun() 
                 &binding_members(["readLater", "loadPeer", "observed", "later"]),
             )],
         )
-        .with_admission_overrides(&["a5_import_meta"])
+        .with_admission_overrides(&[AdmissionCheck::A5ImportMeta])
         .with_extra_chunks(&[("static/peer", PEER)])
         .with_host_behavior(partial_namespace_host()),
     );
@@ -82,7 +82,7 @@ fn splitting_the_late_binding_from_the_cycle_is_rejected() {
                 logical_module("late_state", &[Member::new("later")]),
             ],
         )
-        .with_admission_overrides(&["a5_import_meta"])
+        .with_admission_overrides(&[AdmissionCheck::A5ImportMeta])
         .with_extra_chunks(&[("static/peer", PEER)])
         .with_host_behavior(partial_namespace_host()),
     );

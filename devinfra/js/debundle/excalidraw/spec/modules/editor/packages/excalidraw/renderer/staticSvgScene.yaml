@@ -26,20 +26,27 @@ source_matches:
         name: maybeWrapNodesInFrameClipPath
 
   - match: |
-      var selected = (element, elementsMap, rsvg, svgRoot, files, offsetX, offsetY, renderConfig) => {
-        let offset = { x: offsetX, y: offsetY },
-          [x1, y1, x2, y2] = EXPR(element, elementsMap),
-          cx = EXPR, cy = EXPR;
-        STMT_LIST;
-      };
-    bindings:
-      - local: selected
-        name: renderElementToSvg
+      var DECLARATORS_BEFORE,
+        renderElementToSvg = AST_CONTAINS_STRING("Selection rendering is not supported for SVG"),
+        renderSceneToSvg = (elements, elementsMap, roughSvg, svgRoot, files, renderConfig) => { STMT_LIST; },
+        DECLARATORS_AFTER;
+    bindings: [renderElementToSvg, renderSceneToSvg]
 
-  - match: |
-      var selected = (elements, elementsMap, rsvg, svgRoot, files, renderConfig) => {
-        svgRoot && EXPR;
-      };
-    bindings:
-      - local: selected
-        name: renderSceneToSvg
+# Preserve the embeddable allowlist initialization before the SVG renderer.
+imports:
+  - module: packages/excalidraw/element/embeddable
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/excalidraw/element/cropelement
+  - module: packages/excalidraw/data/url
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/element/index
+  - module: packages/excalidraw/fonts/fonts
+  - chunk: editor

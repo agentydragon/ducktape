@@ -6,6 +6,7 @@ package(default_testonly = True)
 lean_library(
     name = "vacuity",
     srcs = ["GuaranteeAudit/Vacuity.lean"],
+    module_system = True,
     deps = ["//devinfra/js/debundle/lean:corejs_throw_equivalent"],
 )
 
@@ -23,6 +24,7 @@ lean_proof_test(
 lean_library(
     name = "probe_modules",
     srcs = ["GuaranteeAudit/Probe.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:module_files",

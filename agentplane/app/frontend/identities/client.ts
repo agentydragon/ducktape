@@ -104,14 +104,18 @@ export async function createIdentity(name: string, description: string): Promise
 }
 
 /** Binds PolicySets to exactly this Identity incarnation, in a binding the Identity owns. */
-export async function grantIdentityPolicyBinding(identity: Identity, policySets: string[]): Promise<void> {
+export async function grantIdentityPolicyBinding(
+  identity: Identity,
+  policySets: string[],
+  expiresAt?: string
+): Promise<void> {
   const { name, uid } = identity.identity ?? {};
   if (!name || !uid) throw new Error("Identity has no name and UID");
   fromJson(
     GrantIdentityPolicyBindingResponseSchema,
     await fetchJson(
       `/upstream/policy/v1/identities/${encodeURIComponent(name)}/policy-bindings`,
-      policyPost({ identityUid: uid, policySets })
+      policyPost({ identityUid: uid, policySets, ...(expiresAt ? { expiresAt } : {}) })
     )
   );
 }

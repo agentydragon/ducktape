@@ -11,11 +11,6 @@
 # Every Kubernetes Secret here lands in the `forgejo` namespace. Each consumer
 # namespace copies its Secret in through ESO (cluster/cdk8s/forgejo/secret_copy.py);
 # the comment on each resource names the copy.
-#
-# It also owns a haku-owned in-cluster mirror `haku/ducktape` (a Forgejo pull-mirror)
-# so haku-ci's Bazel build can fetch ducktape source as a bzlmod git_override without
-# depending on the agentydragon-owned mirror — see the `ducktape_mirror` resource below.
-# Both live here because they only need haku's account (already provisioned here).
 
 data "kubernetes_secret" "forgejo_admin" {
   metadata {
@@ -50,11 +45,14 @@ resource "forgejo_user" "haku" {
 resource "forgejo_repository" "state" {
   owner          = forgejo_user.haku.login
   name           = "haku-state"
-  description    = "Haku's state: item queue, intake, steering, and log. See haku/PLAN.md."
+  description    = "Archived: haku-state moved to GitLab (gitlab.allegedly.works/haku/haku-state)."
   private        = true
   default_branch = "main"
   # Initial commit so `main` exists for branch protection. No content seed.
   auto_init = true
+  # Read-only since the GitLab cutover (2026-12-12): GitLab is authoritative, and this copy stopped
+  # at 743a38d2. Archived rather than deleted to keep the history and PRs browsable.
+  archived = true
 }
 
 # Block force-pushes (and branch deletion) on main. Forgejo rejects force-push
@@ -126,33 +124,13 @@ resource "kubernetes_secret" "haku_forgejo_git_source" {
   }
 }
 
-# Source credential for forgejo-token-rotation, copied into agents-infra
-# (cluster/cdk8s/forgejo/token_rotation.py). The rotator uses Basic auth only to
-# mint full-account API tokens, then writes the distributed `tea` configs as SOPS
-# outputs in git.
-resource "kubernetes_secret" "haku_forgejo_token_mint_source" {
-  metadata {
-    name      = "forgejo-token-mint-haku"
-    namespace = "forgejo"
-  }
-
-  data = {
-    username     = forgejo_user.haku.login
-    password     = random_password.haku.result
-    url          = "https://git.allegedly.works"
-    internal_url = var.forgejo_url
-  }
-}
-
 # dockerconfigjson for the private git.allegedly.works/haku/ui package, copied into
 # haku-sandbox (cluster/cdk8s/haku/workspaces.py):
-#   - the imagePullSecret Haku's UI Deployment uses to pull the image its Forgejo CI builds
+#   - the imagePullSecret Haku's UI Deployment uses to pull the image haku-state's GitLab CI builds
 #     (kubelet pulls over HTTPS via the public host — node-level, not subject to the pod's
 #     mitmproxy egress), and
 #   - the auth Haku's own ImageRepository uses to scan the registry for new tags (the image
 #     automation is reconciled into haku-sandbox; see haku/state_template/k8s/haku-ui-image-automation).
-# The CI push credential is a repo Action secret (below), NOT this pull secret.
-# See cluster/cdk8s/haku_ci + haku/PLAN.md.
 resource "kubernetes_secret" "haku_forgejo_registry_pull_source" {
   metadata {
     name      = "haku-forgejo-registry-pull"
@@ -171,151 +149,6 @@ resource "kubernetes_secret" "haku_forgejo_registry_pull_source" {
         }
       }
     })
-  }
-}
-
-# Registry push credential for the build-ui Forgejo Actions workflow, delivered as
-# a repo Action secret (`${{ secrets.REGISTRY_PUSH_TOKEN }}`).
-#
-# Why this is needed: Forgejo's auto-generated Actions token (github.token) CANNOT
-# push container packages — the workflow `permissions: { packages: write }` block is
-# not honored yet (the granular-permissions feature is forgejo/forgejo#3571, still
-# open, targeted for the Forgejo 16 dev cycle). On Forgejo 15 a real credential is
-# the only way. We use the haku owner's own credential (haku owns the haku/ui
-# package; verified: haku basic auth -> HTTP 202 on a blob-upload handshake = push
-# allowed). The workflow logs in as `${{ github.repository_owner }}` (= haku).
-#
-# Least-privilege note: this is haku's full credential rather than a scoped
-# write:package token — the svalabs/forgejo provider has no token-minting resource,
-# and the CI already runs as haku (it clones haku-state and builds haku's image), so
-# this isn't a new trust boundary. If a tighter scope is wanted later, mint a
-# write:package token via a small Job (cf. authentik-jwt-rotation) and swap it in.
-resource "forgejo_repository_action_secret" "registry_push" {
-  repository_id = forgejo_repository.state.id
-  name          = "REGISTRY_PUSH_TOKEN"
-  data          = random_password.haku.result
-
-  lifecycle {
-    replace_triggered_by = [
-      random_password.haku,
-      terraform_data.registry_push_secret_refresh,
-    ]
-  }
-}
-
-# Existing legacy Actions entries use the same account as the runtime Secret.
-# The provider's create/update path upserts by name, so adopting them preserves
-# the entries while bringing all password copies under the same rotation owner.
-resource "forgejo_repository_action_secret" "ui_git_username" {
-  repository_id = forgejo_repository.state.id
-  name          = "HAKU_UI_GIT_USERNAME"
-  data          = forgejo_user.haku.login
-}
-
-resource "forgejo_repository_action_secret" "ui_git_password" {
-  repository_id = forgejo_repository.state.id
-  name          = "HAKU_UI_GIT_PASSWORD"
-  data          = random_password.haku.result
-
-  lifecycle {
-    replace_triggered_by = [random_password.haku]
-  }
-}
-
-# The Forgejo provider cannot read back Actions secret values, so opaque value
-# drift can look like "NoDrift" to Terraform while CI still receives stale auth.
-# This controller-owned refresh marker forces the provider to rewrite the secret
-# once now; bump the marker if the secret ever needs an explicit declarative
-# rewrite again.
-resource "terraform_data" "registry_push_secret_refresh" {
-  triggers_replace = ["2026-07-06-haku-registry-push-token-resync"]
-}
-
-# ── Ducktape source mirror for haku-ci's Bazel builds ────────────────────────────────
-# Haku's UI Bazel build consumes ducktape's shared @haku/console-bridge package as a bzlmod
-# `git_override` (haku-state MODULE.bazel). Give haku its own private mirror so haku-ci fetches a
-# haku-owned repo rather than the agentydragon-owned one. It pull-mirrors directly from the public
-# ducktape GitHub (the upstream source of truth): a public source needs no auth_token, and Forgejo
-# already has egress to github.com (the agentydragon mirror pulls from there too). Single-hop, and
-# decoupled from agentydragon's Forgejo mirror. `mirror`/`clone_addr` are ForceNew: changing the
-# source recreates the repo.
-#
-# Creating it is one synchronous migrate call that blocks until the clone finishes (3.5 s for a KB
-# repo, 78 s for hundreds of MB; measured 2026-07-11). If a timeout fires first (the one that did
-# was never pinned), Forgejo keeps cloning but svalabs/forgejo, unchanged through 1.7.0, has
-# returned before saving state and never adopts the repo, so every later apply fails with
-# `Repository with name ... already exists`. Recover with a one-shot
-# `import { to = forgejo_repository.ducktape_mirror, id = "haku/ducktape" }`; a permanent one cannot
-# guard a repo that does not exist yet. Creating the mirror outside Terraform and only reading it
-# here would avoid the failure.
-#
-# `mirror_interval` is omitted on purpose: for ten minutes the provider's validator requires
-# `0h10m0s`, but it stores back the server's `10m0s` (`Provider produced inconsistent result`), so
-# no literal survives apply. It is Optional+Computed and floats to the server default; set the
-# cadence in Forgejo if that is too slow for haku-ci freshness.
-#
-# TODO: report both provider bugs to svalabs/terraform-provider-forgejo (an issue search found
-# neither on 2026-11-18).
-resource "forgejo_repository" "ducktape_mirror" {
-  owner       = forgejo_user.haku.login
-  name        = "ducktape"
-  description = "Haku-owned mirror of ducktape (from public GitHub), for haku-ci Bazel builds (git_override)."
-  private     = true
-  mirror      = true
-  service     = "git"
-  clone_addr  = "https://github.com/agentydragon/ducktape.git"
-}
-
-# Read git credential for the haku-ci runner to fetch the ducktape mirror as a Bazel
-# git_override. Delivered as an Actions secret the bazel-ci workflow reads
-# (`${{ secrets.DUCKTAPE_MIRROR_READ_TOKEN }}`) and writes into git's credential store before the
-# bazel gate. It is haku's own credential (haku owns the mirror) — same rationale and read-back
-# caveat as REGISTRY_PUSH_TOKEN above, kept as a distinct secret so git-clone auth stays decoupled
-# from the registry push token.
-resource "forgejo_repository_action_secret" "ducktape_mirror_read" {
-  repository_id = forgejo_repository.state.id
-  name          = "DUCKTAPE_MIRROR_READ_TOKEN"
-  data          = random_password.haku.result
-
-  lifecycle {
-    replace_triggered_by = [
-      random_password.haku,
-      terraform_data.ducktape_mirror_secret_refresh,
-    ]
-  }
-}
-
-# Same read-back caveat as registry_push_secret_refresh: force one declarative rewrite so the
-# opaque Actions-secret value can't silently drift. Bump the marker to force a re-push later.
-resource "terraform_data" "ducktape_mirror_secret_refresh" {
-  triggers_replace = ["2026-07-11-haku-ducktape-mirror-token-init"]
-}
-
-# Registration token for the contained Forgejo Actions runner (cluster/cdk8s/haku_ci),
-# which builds Haku's UI image from haku-state. The svalabs/forgejo provider has no
-# runner-token resource, so fetch it from the repo's registration-token API as the
-# repo-owning haku user (owner ⇒ repo admin) and deliver it as the Secret the runner
-# registers with, copied into haku-ci (cluster/cdk8s/haku_ci/runner.py). GET returns
-# the repo's *current* token (it doesn't rotate on read), so repeated applies don't
-# churn the Secret. depends_on forces the read to apply-time, after the repo exists.
-data "http" "haku_ci_registration_token" {
-  url    = "${var.forgejo_url}/api/v1/repos/${forgejo_user.haku.login}/${forgejo_repository.state.name}/actions/runners/registration-token"
-  method = "GET"
-  request_headers = {
-    Authorization = "Basic ${base64encode("${forgejo_user.haku.login}:${random_password.haku.result}")}"
-    Accept        = "application/json"
-  }
-  depends_on = [forgejo_repository.state]
-}
-
-resource "kubernetes_secret" "haku_ci_runner_token_source" {
-  metadata {
-    name      = "haku-ci-runner-token"
-    namespace = "forgejo"
-  }
-
-  data = {
-    token = jsondecode(data.http.haku_ci_registration_token.response_body).token
   }
 }
 
@@ -370,8 +203,8 @@ resource "kubernetes_secret" "forgejo_webhook_token_source" {
 # durable across pushes). The OCI `org.opencontainers.image.source` label (haku-state ui/Dockerfile)
 # is the would-be auto-linker but Forgejo 15 didn't honor it. Not codified here: the svalabs/forgejo
 # provider has no package-link resource, and the package doesn't exist until the first CI push.
-# TODO(link-as-code): a `data "http"` POST to the link endpoint (auth pattern as
-#   `haku_ci_registration_token`) would self-heal it (404 pre-first-push → 201 after); idempotent.
+# TODO(link-as-code): a `data "http"` POST to the link endpoint, Basic auth as haku, would
+#   self-heal it (404 pre-first-push → 201 after); idempotent.
 resource "forgejo_repository_webhook" "haku_ui_image" {
   repository_id = forgejo_repository.state.id
   type          = "forgejo"

@@ -11,4 +11,5 @@ go_test(
     name = "listener_test",
     srcs = ["listen_test.go"],
     embed = [":listener"],
+    deps = ["//agentplane/testing/listenertest"],
 )

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.IndexedUnitsAgree
-import EsmSplit.CoreJS.OrderedRegion
+module
+
+public import EsmSplit.CoreJS.IndexedUnitsAgree
+public import EsmSplit.CoreJS.OrderedRegion
+
+@[expose] public section
 
 /-! Source and actual indexed plan scopes agree after sorting original unit
 identities for hoist initialization. This says nothing about eager order. -/
@@ -144,3 +148,5 @@ theorem indexed_hoist_link {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S 
       before
 
 end CoreJS.IndexedSortedScopes
+
+end

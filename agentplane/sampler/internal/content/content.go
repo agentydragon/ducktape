@@ -1,13 +1,14 @@
 package content
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
 type (
@@ -41,8 +42,38 @@ func PutJSON(writer ContentWriter, kind ContentKind, value any) (ContentID, erro
 	return writer.PutContent(kind, payload)
 }
 
+// ContentReader returns immutable rows whose kind and payload hash to the
+// requested ID. Readers can verify once when populating a trusted cache.
 type ContentReader interface {
 	GetContent(ContentID) (StoredContent, error)
+}
+
+// GetPayload resolves a reference whose kind is fixed by the referring field.
+func GetPayload(reader ContentReader, id ContentID, kind ContentKind) (json.RawMessage, error) {
+	if reader == nil {
+		return nil, errors.New("nil content reader")
+	}
+	row, err := reader.GetContent(id)
+	if err != nil {
+		return nil, fmt.Errorf("load %s content %s: %w", kind, id, err)
+	}
+	if row.ID != id || row.Kind != kind {
+		return nil, fmt.Errorf("expected %s content %s, got %s %s: %w", kind, id, row.Kind, row.ID, protocol.ErrInvalid)
+	}
+	return row.Payload, nil
+}
+
+// GetJSON decodes a value stored by PutJSON.
+func GetJSON[T any](reader ContentReader, id ContentID, kind ContentKind) (T, error) {
+	var value T
+	payload, err := GetPayload(reader, id, kind)
+	if err != nil {
+		return value, err
+	}
+	if err := json.Unmarshal(payload, &value); err != nil {
+		return value, fmt.Errorf("decode %s content %s: %w", kind, id, err)
+	}
+	return value, nil
 }
 
 // ReadWriter gives request preparation access to content in the current transaction.
@@ -56,17 +87,7 @@ func CanonicalContent(kind ContentKind, payload json.RawMessage) (StoredContent,
 	if !kind.Valid() {
 		return StoredContent{}, fmt.Errorf("unknown content kind %q", kind)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	var value any
-	err := decoder.Decode(&value)
-	if err != nil {
-		return StoredContent{}, err
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return StoredContent{}, fmt.Errorf("content contains trailing JSON")
-	}
-	canonical, err := json.Marshal(value)
+	canonical, err := jsonwire.Canonical(payload)
 	if err != nil {
 		return StoredContent{}, err
 	}

@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var TTDDialogTabTrigger = AST_CONTAINS_STRING("ttd-dialog-tab-trigger");
+    bindings: [TTDDialogTabTrigger]

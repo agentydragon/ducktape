@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -49,6 +53,14 @@ theorem normalEquivalent_of_bounded {worlds : World → Prop} {source candidate 
   · rintro ⟨n, after, existsOutcome⟩
     exact ⟨n, (run w hw display n final).mpr after, existsOutcome⟩
 
+theorem ScheduleEquivalent.of_allOutcomes {worlds : World → Prop} {source candidate : Program}
+    (requested : Guarantee) (runs : ScheduleEquivalent .allOutcomes worlds source candidate) :
+    ScheduleEquivalent requested worlds source candidate := by
+  cases requested with
+  | allOutcomes => exact runs
+  | normalCompletion =>
+    exact normalEquivalent_of_bounded fun w hw display n _ => by rw [runs w hw display n]
+
 /-- One shared normal final state in every allowed world gives the same successful final
 states in both directions: a run has at most one result. -/
 theorem normalEquivalent_of_shared {worlds : World → Prop} {source candidate : Program}
@@ -66,7 +78,7 @@ theorem normalEquivalent_of_shared {worlds : World → Prop} {source candidate :
     cases Ends.unique h hc
     exact hs
 
-private def readExports (p : Program) (r : Res W (List (Module × Env))) :
+def readExports (p : Program) (r : Res W (List (Module × Env))) :
     Option (List (Name × Addr)) :=
   match r with
   | .ok linked _ => (EntryExports.resolve p.entry linked).toOption
@@ -80,7 +92,7 @@ def exports (W : World) (p : Program) : Option (List (Name × Addr)) :=
 def SameExports (source candidate : Program) : Prop :=
   ∀ W, ∃ a b, exports W source = some a ∧ exports W candidate = some b ∧ a.Perm b
 
-private def compareExports : Option (List (Name × Addr)) → Option (List (Name × Addr)) → Bool
+def compareExports : Option (List (Name × Addr)) → Option (List (Name × Addr)) → Bool
   | some a, some b => decide (a.Perm b)
   | _, _ => false
 
@@ -147,3 +159,5 @@ theorem run_eq_of_ordered_links {source candidate : Program} {w : World} (fuel :
     runUnits_capture fuel (unitsOf sourceLink.linked), schedule, runUnits_capture]
 
 end CoreJS.LinkedBehavior
+
+end

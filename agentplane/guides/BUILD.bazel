@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+exports_files(
+    [
+        "index.md",
+        "platform.md",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+go_library(
+    name = "guides",
+    srcs = ["client.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/guides",
+    visibility = ["//agentplane:__subpackages__"],
+)
+
+go_test(
+    name = "guides_test",
+    srcs = ["client_test.go"],
+    embed = [":guides"],
+)

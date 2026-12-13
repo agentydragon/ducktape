@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 )
@@ -74,7 +76,7 @@ func TestAReplayedDecisionChangesNothing(t *testing.T) {
 	if err != nil || dispatch || !reflect.DeepEqual(replay, first) {
 		t.Errorf("replay = %+v, dispatch %v, %v; want %+v", replay, dispatch, err, first)
 	}
-	if f.count(t, `SELECT count(*) FROM action_execution`) != 1 || len(f.events(t, pending.ID)) != 2 {
+	if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution`) != 1 || len(f.events(t, pending.ID)) != 2 {
 		t.Error("the replay wrote")
 	}
 	cancelled, err := f.Cancel(t.Context(), pending.ID, caller)
@@ -128,7 +130,7 @@ func TestADecisionNeedsTheCurrentVersionOfAPendingRequest(t *testing.T) {
 	if _, _, err := f.Decide(t.Context(), pending.ID, stale, operator); conflictReason(err) != ConflictVersionChanged {
 		t.Errorf("a version the request has not reached: %v", err)
 	}
-	if !reflect.DeepEqual(f.get(t, pending.ID), pending) || f.count(t, `SELECT count(*) FROM action_decision`) != 0 {
+	if !reflect.DeepEqual(f.get(t, pending.ID), pending) || postgres.Count(t, f.db, `SELECT count(*) FROM action_decision`) != 0 {
 		t.Error("a refused decision wrote")
 	}
 
@@ -215,7 +217,7 @@ func TestConcurrentIdenticalDecisionsDispatchOnce(t *testing.T) {
 	if a.dispatch == b.dispatch {
 		t.Errorf("dispatch = %v and %v, want exactly one", a.dispatch, b.dispatch)
 	}
-	if !reflect.DeepEqual(a.request, b.request) || f.count(t, `SELECT count(*) FROM action_execution`) != 1 ||
+	if !reflect.DeepEqual(a.request, b.request) || postgres.Count(t, f.db, `SELECT count(*) FROM action_execution`) != 1 ||
 		len(f.events(t, pending.ID)) != 2 {
 		t.Error("the two decisions did not settle on one")
 	}
@@ -254,7 +256,7 @@ func TestDifferentDecisionsOnOneVersionHaveOneWinner(t *testing.T) {
 			if lost := await(t, loser); conflictReason(lost.err) != ConflictVersionChanged {
 				t.Errorf("loser = %v", lost.err)
 			}
-			if f.get(t, pending.ID).State != test.state || f.count(t, `SELECT count(*) FROM action_decision`) != 1 {
+			if f.get(t, pending.ID).State != test.state || postgres.Count(t, f.db, `SELECT count(*) FROM action_decision`) != 1 {
 				t.Error("the request holds more than the winner's decision")
 			}
 		})
@@ -317,8 +319,8 @@ func TestAnApprovalCannotReviveACancelledRequest(t *testing.T) {
 			if final.State != action_servicepb.ActionState_ACTION_STATE_CANCELLED || !slices.Equal(eventStates(f.events(t, pending.ID)), test.states) {
 				t.Errorf("state %s, events %v", final.State, eventStates(f.events(t, pending.ID)))
 			}
-			if f.count(t, `SELECT count(*) FROM action_execution`) != test.executions ||
-				f.count(t, `SELECT count(*) FROM action_execution WHERE state <> 'cancelled'`) != 0 {
+			if postgres.Count(t, f.db, `SELECT count(*) FROM action_execution`) != test.executions ||
+				postgres.Count(t, f.db, `SELECT count(*) FROM action_execution WHERE state <> 'cancelled'`) != 0 {
 				t.Error("an execution survived the cancellation")
 			}
 		})

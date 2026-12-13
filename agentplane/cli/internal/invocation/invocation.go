@@ -83,12 +83,6 @@ func (a *Invocation) report(f *Failure) {
 		return
 	}
 	line := fmt.Sprintf("error: %s (%s", f.Code, f.Source)
-	if f.HTTPStatus != nil {
-		line += fmt.Sprintf(", http %d", *f.HTTPStatus)
-	}
-	if f.Reason != nil {
-		line += ", reason " + *f.Reason
-	}
 	line += "): " + f.Message
 	if f.RetryAfterSeconds != nil {
 		line += fmt.Sprintf(" (retry after %ds)", *f.RetryAfterSeconds)

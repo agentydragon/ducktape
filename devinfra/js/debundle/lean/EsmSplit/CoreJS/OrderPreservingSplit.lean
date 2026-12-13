@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.CoreJS.SingleModule
-import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.PrimitiveRhs
+public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Construct a CoreJS split for an order-preserving placement of simple
 declarations. The caller supplies the original program and authored spec. -/
@@ -12,15 +16,15 @@ namespace CoreJS.OrderPreservingSplit
 
 open LinkedBehavior
 
-private def simpleValue : Expr → Bool
+def simpleValue : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
   | _ => false
 
-private def initializedValue : Expr → Bool
+def initializedValue : Expr → Bool
   | .undef => false
   | _ => true
 
-private def supportedUnit : Stmt → Bool
+def supportedUnit : Stmt → Bool
   | .funDecl (.mk _ .normal false [] [.ret value]) => simpleValue value
   | .decl .const _ (.call (.var _) []) => true
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -43,7 +47,7 @@ def summarize (source : Program) : EsmSplit.Bundle :=
   | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
-private def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
+def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=
   (spec.picked bundle).flatMap fun (owner, units) => units.map (·, owner)
 
 /-- Resolve selectors against source units to obtain the requested owners. -/
@@ -73,16 +77,6 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   footprints : FootprintsOfSyntax (sourceStatements source) bundle
   planned : plan = makePlan bundle
   constructed : program = splitProgram (sourceStatements source) bundle plan
-
-private theorem forRequest {source output : Program} (requested : Guarantee)
-    (runs : ∀ w display n, runProgram w display n source = runProgram w display n output) :
-    ScheduleEquivalent requested (fun _ => True) source output := by
-  cases requested with
-  | allOutcomes => exact fun w _ display n => runs w display n
-  | normalCompletion =>
-    apply normalEquivalent_of_bounded
-    intro w _ display n final
-    rw [runs w display n]
 
 /-- Check the source and plan, then construct the sole candidate. Successful
 results carry the requested guarantee for every CoreJS world. -/
@@ -139,8 +133,8 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
   let ⟨placed⟩ ← checkPlaces (placementOf bundle spec) source output
   let links ← checkProbePair source output
   if exportsMatch : exportsMatchFrom links.before links.after = true then
-    have runs : ∀ w display n, runProgram w display n source = runProgram w display n output := by
-      intro w display n
+    have runs : ScheduleEquivalent .allOutcomes (fun _ => True) source output := by
+      intro w _ display n
       have sourceRun : runProgram w display n source = runProgram w display n (Program.single stmts) := by
         rw [sourceShape]
         exact runProgram_singleModuleMetadata body (zip_range_sorted stmts) m.name m.exports w n
@@ -154,7 +148,7 @@ def checkedSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarante
       simp only [sourceStatements, body]
       exact List.map_snd_zip (by simp)
     return ⟨bundle, plan, output,
-        ⟨placed, links.sameExports exportsMatch, forRequest requested runs⟩,
+        ⟨placed, links.sameExports exportsMatch, ScheduleEquivalent.of_allOutcomes requested runs⟩,
         originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
   else
     throw "the split entry does not export the source's public live cells"
@@ -178,3 +172,5 @@ theorem checkOutput_sound {source spec requested decoded}
   same ▸ checked.sound
 
 end CoreJS.OrderPreservingSplit
+
+end

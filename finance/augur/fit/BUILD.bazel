@@ -20,6 +20,7 @@ py_library(
     testonly = True,
     srcs = ["synthetic_evidence.py"],
     deps = [
+        "//finance:calendar_months",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
         "@pypi//pytest",
@@ -104,6 +105,7 @@ py_test(
         ":metrics",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur:synthetic_months",
         "//finance/augur/model:series",
         "//finance/augur/model/path_models:scenarios",
         "@pypi//jax",

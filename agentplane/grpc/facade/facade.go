@@ -56,9 +56,7 @@ func NewHandlerWithOptions(ctx context.Context, target string, unaryTimeout time
 	}
 	mux := runtime.NewServeMux(muxOptions...)
 	for _, register := range registrations {
-		dialOptions := []grpc.DialOption{
-			observability.GRPCClientOption(), grpc.WithTransportCredentials(credentials), grpc.WithDisableRetry(),
-		}
+		dialOptions := observability.GRPCClientOptions(credentials, grpc.WithDisableRetry())
 		if unaryTimeout > 0 {
 			dialOptions = append(dialOptions, grpc.WithUnaryInterceptor(unaryTimeoutInterceptor(unaryTimeout)))
 		}

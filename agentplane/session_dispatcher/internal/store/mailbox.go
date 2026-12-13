@@ -80,6 +80,7 @@ type MailboxMessage struct {
 	SenderIdentityName string
 	SenderIdentityUID  string
 	SenderSandbox      string
+	SenderSandboxUID   string
 	IdempotencyKey     string
 	Body               string
 	// FromSession is the sender's own unverified label.
@@ -95,17 +96,17 @@ type MailboxEntry struct {
 }
 
 const mailboxEntryColumns = `cursor, created_at, kind, provider, source_event_key, subscription_ids, payload,
-	message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session`
+	message_id, sender_identity_name, sender_identity_uid, sender_sandbox, sender_sandbox_uid, idempotency_key, body, from_session`
 
 func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error) {
 	var entry MailboxEntry
 	var kind int
-	var provider, eventKey, senderName, senderUID, senderSandbox, idempotencyKey, body, fromSession sql.NullString
+	var provider, eventKey, senderName, senderUID, senderSandbox, senderSandboxUID, idempotencyKey, body, fromSession sql.NullString
 	var subscriptions pq.StringArray
 	var payload []byte
 	var messageID uuid.NullUUID
 	if err := row.Scan(&entry.Cursor, &entry.CreatedAt, &kind, &provider, &eventKey, &subscriptions, &payload,
-		&messageID, &senderName, &senderUID, &senderSandbox, &idempotencyKey, &body, &fromSession); err != nil {
+		&messageID, &senderName, &senderUID, &senderSandbox, &senderSandboxUID, &idempotencyKey, &body, &fromSession); err != nil {
 		return nil, err
 	}
 	entry.CreatedAt = entry.CreatedAt.UTC()
@@ -115,7 +116,7 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			ID: messageID.UUID, SenderIdentityName: senderName.String, SenderIdentityUID: senderUID.String,
-			SenderSandbox: senderSandbox.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
+			SenderSandbox: senderSandbox.String, SenderSandboxUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
 		}
 		if fromSession.Valid {
 			message.FromSession = &fromSession.String
@@ -127,9 +128,12 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	return &entry, nil
 }
 
-// lockMailbox locks the mailbox row of a Session caller may read. A Session predating mailboxes
-// has none: its ID stays uuid.Nil.
+// lockMailbox locks Session admission before the mailbox row, the same order as notice
+// preparation. A Session predating mailboxes has none: its ID stays uuid.Nil.
 func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Caller) (*Mailbox, error) {
+	if err := sessionLock(ctx, tx, sessionID); err != nil {
+		return nil, err
+	}
 	scope, args := OwnerScope(caller, "", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
 	err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1 AND "+scope,
@@ -151,19 +155,21 @@ func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Calle
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
 	scope, args := OwnerScope(caller, "s.", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
+	var id uuid.NullUUID
 	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0), s.closed_at IS NOT NULL
 		FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
 		WHERE s.session_id = $1 AND `+scope, append([]any{sessionID}, args...)...).
-		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
+		Scan(&id, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if mailbox.ID == uuid.Nil {
+	if id.UUID == uuid.Nil {
 		return nil, ErrNoMailbox
 	}
+	mailbox.ID = id.UUID
 	return mailbox, nil
 }
 
@@ -229,9 +235,7 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if event.Provider == "" || event.SourceEventKey == "" {
 		return nil, errors.New("mailbox event requires a provider and source event key")
 	}
-	subscriptions := slices.Clone(event.SubscriptionIDs)
-	slices.Sort(subscriptions)
-	subscriptions = slices.Compact(subscriptions)
+	subscriptions := sortedUnique(event.SubscriptionIDs)
 	if subscriptions == nil {
 		// The column is never NULL: an event no subscription named stores an empty list.
 		subscriptions = []string{}
@@ -250,8 +254,8 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 				return nil, ErrMailboxEntryConflict
 			}
 			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
-			merged := sortedCopy(append(slices.Clone(stored.SubscriptionIDs), subscriptions...))
-			if slices.Equal(merged, sortedCopy(stored.SubscriptionIDs)) {
+			merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
+			if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
 				return existing, nil
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
@@ -312,10 +316,10 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 			return nil, ErrMailboxQuota
 		}
 		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9)`,
+			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
+			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
 			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
-			message.IdempotencyKey, message.Body, message.FromSession)
+			message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
 	})
 }
 
@@ -363,20 +367,10 @@ func requireServiceCaller(caller Caller) error {
 	return nil
 }
 
-func sortedCopy(values []string) []string {
-	sorted := slices.Clone(values)
+func sortedUnique(groups ...[]string) []string {
+	sorted := slices.Concat(groups...)
 	slices.Sort(sorted)
 	return slices.Compact(sorted)
-}
-
-// nullUUID scans a possibly absent UUID, leaving the target at uuid.Nil.
-type nullUUID struct{ target *uuid.UUID }
-
-func (n nullUUID) Scan(value any) error {
-	if value == nil {
-		return nil
-	}
-	return n.target.Scan(value)
 }
 
 // SentMailboxMessage is a message as its sender sees it.

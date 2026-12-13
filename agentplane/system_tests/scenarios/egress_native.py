@@ -71,7 +71,7 @@ async def _egress_refusal(cluster: Cluster, pod: str, url: str, *headers: str) -
         "-c",
         """response=$("$0" "$@")
 status=$?
-if [ "$status" -eq 56 ] && printf '%s\\n' "$response" | grep -Eiq '^[[:space:]]*X-Agentplane-Egress:[[:space:]]*denied;[[:space:]]*reason='; then
+if [ "$status" -eq 56 ] && printf '%s\\n' "$response" | grep -Eiq '^[[:space:]]*X-Agentplane-Egress:'; then
   printf '%s\\n' "$response"
   exit 0
 fi
@@ -97,7 +97,10 @@ exit "$status"
     for line in response.splitlines():
         name, _, value = line.partition(":")
         if name.strip().lower() == "x-agentplane-egress":
-            return value.strip().removeprefix("denied; reason=")
+            reason = json.loads(value.strip())["reason"]
+            if not isinstance(reason, str):
+                raise ValueError("egress refusal reason must be a string")
+            return reason
     return None
 
 

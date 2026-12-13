@@ -6,6 +6,9 @@ pause/patch/resume route as viable for that Thread; it does not make it a
 reliable automatic migration or update step. The operator is comfortable
 using the guarded procedure manually for chosen Codex Sandboxes.
 
+This is historical evidence, not a current procedure: Sandbox records have since moved to the
+Environments database and the native Sandbox CR has been retired.
+
 ## Observed sequence
 
 1. The operator paused the Sandbox. Its `spec.operatingMode` was `Suspended`,

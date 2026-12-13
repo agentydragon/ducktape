@@ -1,11 +1,16 @@
 # Recovering the pinned Excalidraw editor's authored modules
 
-The canonical Rust editor graph places **272 of 1,787 units in 35 named modules**.
-The [historical browser deployment replay](README.md#browser-deployment-replay)
+The [earlier Rust graph][placement] placed **272 of 1,787 editor units in 35 named modules**.
+The [allocation audit](audits/allocation_v0181/README.md#reconcile-the-snapshots) compares that
+snapshot with the selected deployment and the later full owner counts.
+
+The [historical browser deployment replay][browser]
 resolved selected owners and authored import priority in Rust. Lean computed the
 schedule and checked structural `normal-completion` at the browser origin.
-Unselected units stayed in the original entry. The certified browser target is
-retired until a production-constructor split meets the strict re-enable criterion.
+Unselected units stayed in the original entry. That certified browser target was retired.
+Its [reinstatement criteria][browser] require strict observations on a production split,
+an independent disk recheck and a Chromium assertion on the emitted files.
+See [today's browser replay](README.md#browser-deployment-replay) for its separate scope.
 Earlier trials below used the Rust emitter's selected schedule; the proposal records
 its tested order explicitly.
 A refusal of one placement does not establish that moving a binding changes
@@ -139,13 +144,13 @@ unrelated declaration fails the local-allocation check. Concrete linked
 execution under the browser-page profile reaches “host value window.WeakMap
 is constructed”.
 
-Under `--host-promise standard-globals`, the implied fact `unreplaced-WeakMap`
+Under `--host-promise ecmascript`, the implied fact `unreplaced-WeakMap`
 makes the binding read return `%WeakMap%` without effects. The zero-argument
 construct with that same new target allocates an empty object with the
 intrinsic prototype, and the pivot check accepts the declaration
 ([IntrinsicInitializer.lean](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)).
-[WeakMapBoundary.lean](../../x/corejs_research/CoreJSResearch/WeakMapBoundary.lean)
-proves that the object record cannot carry the native brand; without the fact,
+The retired `WeakMapBoundary` proof showed that the object record cannot
+carry the native brand. Without the fact,
 `new` of any other identity is world talk (`Told.host` with `construct`). That is
 sound because collection methods and brand checks are host calls that end
 unknown. `new WeakMap([])` processes an iterable and stays unknown.
@@ -164,7 +169,7 @@ owner and records nine retries. The largest passing addition on that baseline wa
 
 The [pinned heading source](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts)
 defines the four direction vectors and the functions that use them. The
-[production selector](../../../excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
+[production selector](https://github.com/agentydragon/ducktape/blob/957926c0b9b54fa8a9868afc5f6ad31906cb8210/devinfra/js/debundle/excalidraw/spec/modules/editor/packages/excalidraw/element/heading.yaml)
 pins the direction order and the diamond angle boundaries. Nine heading
 bindings retain that owner; the smoke also selects `isLinearElementType` in
 the canonical type-check module. [All 316 bindings in one placement](https://app.buildbuddy.io/invocation/06adc7df-16c6-49b6-b80f-1082a9c6fefa)
@@ -179,11 +184,11 @@ module bindings it references (including in closures), and which bindings the
 original entry exports. Apply the following filters in order. These are candidate
 selection counts, not 158 independently rejected Lean runs.
 
-| Filter                                               | Units | Example and reason                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------------------------------------------- | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hoisted function declarations                        |    25 | Moving the full angle module reached `degreesToRadians`. The structural move rule expects a local allocating declaration; a hoisted function is already present before evaluation. [Lean refusal](https://app.buildbuddy.io/invocation/10de4651-3fb8-4976-9254-126dd29cafb6)                                                                                       |
-| An earlier source unit refers to the binding         |    42 | `isFreeDrawElement` captures `isFreeDrawElementType`. The [move checker](../../EsmSplit/CoreJS/LinkedPivotCheck.lean) requires earlier units to have no access to the moved region. A reference in a deferred body counts. [Lean refusal](https://app.buildbuddy.io/invocation/69a56768-5f93-452b-8a9d-8ea7727ea7fd)                                               |
-| Needs a private binding that would stay in the entry |    91 | Iterate to a fixed point: if a selected unit needs a private entry binding whose owner cannot move with it, drop that unit and revisit its consumers. For example, moving `calculateScrollCenter` adds three editor exports; moving only `centerScrollOn` preserves the namespace. [Scroll export comparison](README.md#strict-certification-of-the-scroll-module) |
+| Filter                                               | Units | Example and reason                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hoisted function declarations                        |    25 | Moving the full angle module reached `degreesToRadians`. The structural move rule expects a local allocating declaration; a hoisted function is already present before evaluation. [Lean refusal](https://app.buildbuddy.io/invocation/10de4651-3fb8-4976-9254-126dd29cafb6)                                                                                                            |
+| An earlier source unit refers to the binding         |    42 | `isFreeDrawElement` captures `isFreeDrawElementType`. The [move checker](../../EsmSplit/CoreJS/LinkedPivotCheck.lean) requires earlier units to have no access to the moved region. A reference in a deferred body counts. [Lean refusal](https://app.buildbuddy.io/invocation/69a56768-5f93-452b-8a9d-8ea7727ea7fd)                                                                    |
+| Needs a private binding that would stay in the entry |    91 | Iterate to a fixed point: if a selected unit needs a private entry binding whose owner cannot move with it, drop that unit and revisit its consumers. The [scroll comparison][exports] found three extra editor exports when moving `calculateScrollCenter` with `centerScrollOn`. Moving only `centerScrollOn` kept the export names. Neither preview certified the emitted artifacts. |
 
 This left 114 candidates. The Rust gate and Lean then checked concrete subsets.
 The following blockers came from those runs:
@@ -357,3 +362,7 @@ The triangle selector matches the three signed-area comparisons in editor unit
 540 to [`triangleIncludesPoint`](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/triangle.ts).
 Chromium calls the recovered predicate on interior and exterior points and
 checks crossing and parallel lines through the existing line module exports.
+
+[placement]: https://github.com/agentydragon/ducktape/blob/145eaf45ea97fdfd1c3d479b4a8485677bb2dad8/devinfra/js/debundle/x/split_proof/integration/excalidraw/README.md#building-and-replaying-the-authored-excalidraw-specs
+[browser]: https://github.com/agentydragon/ducktape/blob/145eaf45ea97fdfd1c3d479b4a8485677bb2dad8/devinfra/js/debundle/x/split_proof/integration/excalidraw/README.md#browser-deployment-replay
+[exports]: https://github.com/agentydragon/ducktape/blob/34449e8189a4a90a9b20561d598313b9bcc08fd1/devinfra/js/debundle/x/split_proof/integration/excalidraw/README.md#strict-certification-of-the-scroll-module

@@ -1,0 +1,8 @@
+{
+  "query": "\n\tquery PullRequestByNumber($owner: String!, $repo: String!, $pr_number: Int!) {\n\t\trepository(owner: $owner, name: $repo) {\n\t\t\tpullRequest(number: $pr_number) {id,number,state,isDraft}\n\t\t}\n\t}",
+  "variables": {
+    "owner": "OWNER",
+    "pr_number": 42,
+    "repo": "REPO"
+  }
+}

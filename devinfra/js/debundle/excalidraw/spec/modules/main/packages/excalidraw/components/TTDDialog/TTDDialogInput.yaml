@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        TTDDialogInput = AST_CONTAINS_STRING("ttd-dialog-input"),
+        DECLARATORS_AFTER = null;
+    bindings: [TTDDialogInput]

@@ -28,6 +28,7 @@ go_test(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",
+        "//agentplane/identity/operator/testissuer",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

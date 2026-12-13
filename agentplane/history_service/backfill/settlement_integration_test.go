@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing"
@@ -22,21 +20,6 @@ import (
 )
 
 var database *testpostgres.Database
-
-func backfillTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer {
-	t.Helper()
-	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 4 << 10, TargetEntries: 4, Level: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	packers := make(map[historypb.EventKind]*eventblock.Packer, len(historypb.EventKind_name)-1)
-	for number := range historypb.EventKind_name {
-		if number != 0 {
-			packers[historypb.EventKind(number)] = packer
-		}
-	}
-	return packers
-}
 
 func TestMain(m *testing.M) {
 	os.Exit(testpostgres.RunIntegrationTests(m.Run, historytesting.SetupIntegrationDatabase, &database))
@@ -160,7 +143,7 @@ func TestHistoricalSettlementPreservesFoldedContentAndCorrectsPastReaders(t *tes
 
 func TestHistoricalSettlementReadsAndPrunesPackedHistory(t *testing.T) {
 	db := testpostgres.Open(t, database.URL)
-	history := storage.NewStore(db, storage.Options{EventPackers: backfillTestPackers(t)})
+	history := storage.NewStore(db, storage.Options{EventPackers: historytesting.EventPackers(t, 4)})
 	id := uuid.New()
 	if _, err := history.BindWriter(t.Context(), id, storage.ServiceAccountWriter{Namespace: "test-namespace", Name: "test-runner", UID: "test-uid"}, ""); err != nil {
 		t.Fatal(err)

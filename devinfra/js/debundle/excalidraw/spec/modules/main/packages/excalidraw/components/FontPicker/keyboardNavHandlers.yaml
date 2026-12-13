@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/components/FontPicker/keyboardNavHandlers.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var fontPickerKeyHandler = ({event:event,inputRef:inputRef,hoveredFont:hoveredFont,filteredFonts:filteredFonts,onClose:onClose,onSelect:onSelect,onHover:onHover}) => { STMT_LIST; };
+    bindings:
+      - local: fontPickerKeyHandler
+        name: fontPickerKeyHandler

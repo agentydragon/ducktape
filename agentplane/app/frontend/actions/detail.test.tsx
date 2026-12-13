@@ -14,6 +14,8 @@ import {
   ActionGroupSchema,
   ActionRequestSchema,
   ActionState,
+  ExecutionProfileSchema,
+  ExecutionProfileMode,
   ExecutorKind,
   type ActionGroup,
   type ActionRequest,
@@ -44,6 +46,16 @@ function serve({ stored, decided }: { stored?: ActionRequest; decided?: ActionRe
       return decided;
   });
 }
+
+/** How often the page read the request itself, apart from the command layout it also reads. */
+const detailReads = (sent: Sent[]): number =>
+  sent.filter(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`)
+    .length;
+
+/** How often the page asked the service to lay the recorded command out as a script. */
+const commandLayoutReads = (sent: Sent[]): number =>
+  sent.filter(({ path }) => path === `/upstream/actions/v1/operator/action-requests/${ROW.id}/shell-command-preview`)
+    .length;
 
 const fetched = (sent: Sent[]): boolean =>
   sent.some(({ method, path }) => method === "GET" && path === `/upstream/actions/v1/action-requests/${ROW.id}`);
@@ -129,6 +141,29 @@ it("uses the operation heading once and keeps the caller's justification and sto
   expect(container.textContent).toContain('"namespace": "tofu-controller"');
 });
 
+it("shows the recorded pod argv through the existing Raw switch", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.action = create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_exec" });
+  row.presentationContract = "shell.pods_exec";
+  row.arguments = { name: "test-pod", namespace: "test", command: ["bash", "-c", "echo one; echo two"] };
+  answerApi(({ path }) => {
+    if (path === "/upstream/actions/v1/action-groups") return [];
+    if (path === "/upstream/actions/v1/action-requests/" + row.id) return row;
+    if (path === "/upstream/actions/v1/operator/action-requests/" + row.id + "/shell-command-preview") {
+      return { preview: { program: "bash -c", shellText: "echo one\necho two\n", changed: true } };
+    }
+  });
+  const container = await mount(<App initialPath={"/actions/" + row.id} />);
+  await vi.waitFor(() => expect(container.textContent).toContain("Formatted preview · bash -c"));
+
+  const raw = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!raw) throw new Error("missing the Raw switch");
+  await act(async () => raw.click());
+  expect(container.textContent).toContain("Exact arguments");
+  expect(container.textContent).toContain('"echo one; echo two"');
+  expect(container.textContent).not.toContain("Formatted preview");
+});
+
 it("keeps an Identity caller's pending detail reviewable with its UID", async () => {
   const row = clone(ActionRequestSchema, ROW);
   row.caller = undefined;
@@ -140,6 +175,61 @@ it("keeps an Identity caller's pending detail reviewable with its UID", async ()
   expect(container.textContent).toContain("Requested by Identity fake-detail-workload · UID fake-detail-workload-uid");
   expect(button(container, "Approve").disabled).toBe(false);
   expect(button(container, "Deny").disabled).toBe(false);
+});
+
+it("shows the selected Action Service principal on full review", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.executionProfile = create(ExecutionProfileSchema, {
+    id: "action_service",
+    description: "Use the Action Service workload authority.",
+    mode: ExecutionProfileMode.ACTION_SERVICE,
+  });
+  serve({ stored: row });
+  const container = await mount(<App initialPath={`/actions/${row.id}`} />);
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Selected principal · Agentplane Action Service workload")
+  );
+  expect(container.textContent).toContain("Execution profile · action_service");
+  expect(container.textContent).not.toContain("Operator decision required");
+  expect(button(container, "Approve").disabled).toBe(false);
+  expect(button(container, "Deny").disabled).toBe(false);
+});
+
+it("shows the recorded calling Identity and requires review when a profile principal is unknown", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.caller = undefined;
+  row.callerIdentity = create(IdentitySchema, { name: "profile-caller", uid: "profile-caller-uid" });
+  row.executionProfile = create(ExecutionProfileSchema, {
+    id: "caller_identity",
+    description: "Use the Identity that submitted this Action request.",
+    mode: ExecutionProfileMode.CALLER_IDENTITY,
+  });
+  serve({ stored: row });
+  const container = await mount(<App initialPath={`/actions/${row.id}`} />);
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain(
+      "Selected principal · Calling Identity profile-caller · UID profile-caller-uid"
+    )
+  );
+  expect(button(container, "Approve").disabled).toBe(false);
+  expect(button(container, "Deny").disabled).toBe(false);
+});
+
+it("does not allow approving a profiled request when its execution principal is unknown", async () => {
+  const row = clone(ActionRequestSchema, ROW);
+  row.executionProfile = create(ExecutionProfileSchema, {
+    id: "unknown_profile",
+    description: "Profile metadata from a newer server.",
+    mode: ExecutionProfileMode.UNSPECIFIED,
+  });
+  serve({ stored: row });
+  const unknown = await mount(<App initialPath={`/actions/${row.id}`} />);
+  await vi.waitFor(() => expect(unknown.textContent).toContain("Selected principal · Unknown execution principal"));
+  expect(button(unknown, "Approve").disabled).toBe(true);
+  expect(button(unknown, "Deny").disabled).toBe(false);
+  expect(unknown.textContent).toContain("This request cannot be approved until its execution context is clear.");
 });
 
 it.each([
@@ -251,7 +341,9 @@ it("shares a pending detail read between observers", async () => {
 
   await act(async () => response.resolve(ROW));
   await vi.waitFor(() => expect(container.querySelectorAll('button[aria-label="Approve"]')).toHaveLength(2));
-  expect(sent).toHaveLength(1);
+  expect(detailReads(sent)).toBe(1);
+  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
+  expect(detailReads(sent)).toBe(1);
 });
 
 function RefreshCatalog(): JSX.Element {
@@ -350,7 +442,8 @@ it("shows a failed detail read without retrying and accepts a later watch update
   await send([ROW]);
   await vi.waitFor(() => expect(container.querySelector('button[aria-label="Approve"]')).not.toBeNull());
   expect(container.textContent).not.toContain("detail unavailable");
-  expect(sent).toHaveLength(1);
+  expect(detailReads(sent)).toBe(1);
+  await vi.waitFor(() => expect(commandLayoutReads(sent)).toBe(1));
 });
 
 afterEach(async () => {

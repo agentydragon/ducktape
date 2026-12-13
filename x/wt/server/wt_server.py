@@ -19,11 +19,11 @@ import time
 import uuid
 from pathlib import Path
 
+from x.wt.server.git_directory_watcher import GitDirectoryWatcher, worktree_git_dir
 from x.wt.server.git_manager import GitManager
 from x.wt.server.git_refs_watcher import GitRefsWatcher
 from x.wt.server.github_client import GitHubInterface
 from x.wt.server.github_watcher import GitHubWatcher
-from x.wt.server.gitstatus_refresh import DebouncedGitstatusRefresh
 from x.wt.server.gitstatusd_listener import GitstatusdListener, find_gitstatusd
 
 # Force import of handlers to register RPC methods
@@ -122,7 +122,7 @@ class WtDaemon:
         # Managed state
         self.worktree_index = WorktreeIndex(by_path={}, by_name={}, main=None)
         self.gitstatusd_clients: dict[WorktreeID, GitstatusdListener] = {}
-        self.git_watchers: dict[WorktreeID, DebouncedGitstatusRefresh] = {}
+        self.git_watchers: dict[WorktreeID, GitDirectoryWatcher] = {}
 
         # Centralized GitHub watcher (replaces per-worktree PRService)
         self.github_watcher: GitHubWatcher | None = None
@@ -194,7 +194,7 @@ class WtDaemon:
             if worktree_info.wtid in self.gitstatusd_clients:
                 # Ensure watcher exists
                 if worktree_info.wtid not in self.git_watchers:
-                    await self._ensure_git_watcher(worktree_info)
+                    self._ensure_git_watcher(worktree_info)
                 return
 
             # Create listener - it owns its signal, no callbacks needed
@@ -207,7 +207,7 @@ class WtDaemon:
             self.gitstatusd_clients[worktree_info.wtid] = gs_client
 
             # Start .git watcher to drive status updates
-            await self._ensure_git_watcher(worktree_info)
+            self._ensure_git_watcher(worktree_info)
 
             # GitHubWatcher sees the new branch via store.active_branches
             if self.github_watcher:
@@ -313,22 +313,22 @@ class WtDaemon:
         writer.write(b"\n")
         await writer.drain()
 
-    async def _ensure_git_watcher(self, worktree_info: DiscoveredWorktree) -> None:
+    def _ensure_git_watcher(self, worktree_info: DiscoveredWorktree) -> None:
         if worktree_info.wtid in self.git_watchers:
             return
         gs_client = self.gitstatusd_clients.get(worktree_info.wtid)
         if not gs_client:
             return
 
-        async def _cb(reason: str):
-            await gs_client.update_working_status()
-
-        watcher = DebouncedGitstatusRefresh(
-            worktree_path=worktree_info.path,
-            refresh_callback=_cb,
-            debounce_delay=self.config.git_watcher_debounce_delay.total_seconds(),
+        git_dir = worktree_git_dir(worktree_info.path)
+        if git_dir is None or not git_dir.is_dir():
+            logger.debug("No git dir found for %s", worktree_info.path)
+            return
+        watcher = GitDirectoryWatcher(
+            gs_client.update_working_status, self.config.git_watcher_debounce_delay.total_seconds()
         )
-        await watcher.start()
+        watcher.start(git_dir)
+        logger.debug("Watching git dir for status refresh: %s", git_dir)
         self.git_watchers[worktree_info.wtid] = watcher
 
     async def start(self) -> None:
@@ -427,7 +427,7 @@ class WtDaemon:
             self.discovery_task = asyncio.create_task(self._periodic_discovery())
         for path in list(self.known_worktrees):
             if (worktree := self.known_worktrees.get(path)) and self.gitstatusd_clients.get(worktree.wtid):
-                await self._ensure_git_watcher(worktree)
+                self._ensure_git_watcher(worktree)
 
         if not self.config.worktrees_dir.exists():
             raise RuntimeError(f"Worktrees directory does not exist: {self.config.worktrees_dir}")

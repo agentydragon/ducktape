@@ -18,24 +18,21 @@ source_matches:
         name: canChangeBackgroundColor
 
   - match: |
-      var selected = ({ appState, elementsMap, renderAction, app }) => {
-        let targetElements = EXPR(elementsMap, appState), isSingleElementBoundContainer = !1;
-        STMT_LIST;
-        return EXPR;
-      };
-    bindings:
-      - local: selected
-        name: SelectedShapeActions
+      var DECLARATORS_BEFORE = null,
+        UndoRedoActions = AST_CONTAINS_STRING("undo-button-container"),
+        DECLARATORS_AFTER = null;
+    bindings: [UndoRedoActions]
 
   - match: |
-      var selected = ({ activeTool, appState, app, UIOptions }) => {
-        let [isExtraToolsMenuOpen, setIsExtraToolsMenuOpen] = EXPR(!1),
-          frameToolSelected = activeTool.type === "frame",
-          laserToolSelected = activeTool.type === "laser",
-          embeddableToolSelected = activeTool.type === "embeddable",
-          ANYTHING = ANYTHING;
-        return EXPR;
-      };
-    bindings:
-      - local: selected
-        name: ShapesSwitcher
+      var DECLARATORS_BEFORE = null,
+        FinalizeAction = AST_CONTAINS_STRING("finalize"),
+        useStableCallback = (userFn) => {
+          let ref = (0, react.useRef)({ userFn: userFn });
+          return (
+            (ref.current.userFn = userFn),
+            ref.current.stableFn || (ref.current.stableFn = (...args) => ref.current.userFn(...args)),
+            ref.current.stableFn
+          );
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [FinalizeAction]

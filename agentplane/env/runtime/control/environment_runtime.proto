@@ -40,6 +40,7 @@ message WatchStateRequest {
   // Requires the Controller peer identity, which binds this Runtime process's incarnation.
   // Grants no control or Executor authorization; reconnect cannot replace the binding.
   bool observe_only = 4;
+  bool include_resources = 5;
 }
 
 message WatchStateResponse {
@@ -49,6 +50,22 @@ message WatchStateResponse {
   reserved 4;
   reserved "connection_epoch";
   agentplane.proto.EnvironmentRuntimeFacts facts = 5;
+  RuntimeResources resources = 6;
+}
+
+message RuntimeResources {
+  google.protobuf.Timestamp sampled_at = 1;
+  optional int64 memory_total_bytes = 2;
+  optional int64 memory_available_bytes = 3;
+  repeated RuntimeFilesystem filesystems = 4;
+}
+
+message RuntimeFilesystem {
+  string mount = 1;
+  int64 capacity_bytes = 2;
+  int64 available_bytes = 3;
+  optional int64 inodes_total = 4;
+  optional int64 inodes_free = 5;
 }
 
 message PrepareSuspendRequest {

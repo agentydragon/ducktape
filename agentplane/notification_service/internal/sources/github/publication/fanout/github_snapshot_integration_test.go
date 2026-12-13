@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -45,7 +46,7 @@ func snapshotSubscription(t *testing.T, event githubmodel.EventName, count int) 
 	if event == githubmodel.EventPullRequestReview {
 		table = "github_pr_state_subscription_snapshot"
 	}
-	if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != count {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != count {
 		t.Fatalf("creation snapshots = %d, want %d", got, count)
 	}
 	return g, sub, table
@@ -73,7 +74,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 						t.Fatalf("page after %d entries = %d, want %d", delivered, len(page), want)
 					}
 					for _, entry := range page {
-						identity, ok := entry.Event.(sourceadapter.GitHubObservationEvent)
+						identity, ok := entry.Event.(githubmodel.ObservationEvent)
 						if !ok || identity.AppID != g.app || identity.RepositoryID != g.repository || identity.Event != event || identity.Sequence <= sequence {
 							t.Fatalf("observation identity = %+v after sequence %d", entry.Event, sequence)
 						}
@@ -82,7 +83,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 					delivered += len(page)
 					after += len(page)
 					remaining := max(0, snapshots-delivered)
-					if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != remaining {
+					if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != remaining {
 						t.Fatalf("remaining snapshots = %d, want %d", got, remaining)
 					}
 					if delivered < total && !g.subscriptionState(t, sub.ID).nextAttempt.Valid {
@@ -110,10 +111,10 @@ func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 			if err := g.reconcile(t, claim, sub); err == nil {
 				t.Fatal("recording succeeded though the mailbox refused the page")
 			}
-			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 2 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 2 {
 				t.Fatalf("snapshots after refusal = %d, want both", got)
 			}
-			if got := g.count(t, `SELECT count(*) FROM github_subscription_observation WHERE subscription_id = $1`, sub.ID); got != 0 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_observation WHERE subscription_id = $1`, sub.ID); got != 0 {
 				t.Fatalf("observations recorded as given after refusal = %d, want none", got)
 			}
 			g.mailbox.Fail(nil)
@@ -121,7 +122,7 @@ func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 			if got := len(g.entries(t, sub.SessionID)); got != 2 {
 				t.Fatalf("entries after restart = %d, want both snapshots", got)
 			}
-			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 0 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 0 {
 				t.Fatalf("snapshots after successful retry = %d, want none", got)
 			}
 		})
@@ -139,10 +140,10 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 			for i, column := range []string{"app_id", "installation_id", "repository_id"} {
 				// Retain a snapshot with one component outside the current fence. A valid neighboring
 				// snapshot ensures access filtering cannot pass by excluding the entire subscription.
-				g.exec(t, `INSERT INTO `+table+` (subscription_id, app_id, installation_id, repository_id, event, sequence, payload`+extra+`)
+				postgres.Exec(t, g.db, `INSERT INTO `+table+` (subscription_id, app_id, installation_id, repository_id, event, sequence, payload`+extra+`)
 					SELECT subscription_id, app_id, installation_id, repository_id, event, sequence + $2, payload`+extra+`
 					FROM `+table+` WHERE subscription_id = $1 ORDER BY sequence LIMIT 1`, sub.ID, (i+1)*1000000)
-				g.exec(t, `UPDATE `+table+` SET `+column+` = `+column+` + 1000000 WHERE subscription_id = $1 AND
+				postgres.Exec(t, g.db, `UPDATE `+table+` SET `+column+` = `+column+` + 1000000 WHERE subscription_id = $1 AND
 					sequence = (SELECT max(sequence) FROM `+table+` WHERE subscription_id = $1)`, sub.ID)
 			}
 			g.reconcileSubscription(t, sub)
@@ -150,11 +151,11 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 			if len(entries) != 1 {
 				t.Fatalf("fenced snapshot entries = %d, want only the accessible snapshot", len(entries))
 			}
-			identity, ok := entries[0].Event.(sourceadapter.GitHubObservationEvent)
+			identity, ok := entries[0].Event.(githubmodel.ObservationEvent)
 			if !ok || identity.AppID != g.app || identity.RepositoryID != g.repository || identity.Event != event {
 				t.Fatalf("accessible snapshot identity = %+v", entries[0].Event)
 			}
-			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 3 {
+			if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 3 {
 				t.Fatalf("inaccessible snapshots remaining = %d, want three", got)
 			}
 		})

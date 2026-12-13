@@ -1,47 +1,43 @@
-# npm package jotai 2.11.0, file esm/react.mjs.
+# Published module: jotai/esm/react.mjs.
 source_matches:
   - match: |
-      var ReactExports = ANYTHING(ANYTHING(), 1);
-      var StoreContext = (0, ReactExports.createContext)(void 0),
-        useStore = (options) => {
-          let store = (0, ReactExports.useContext)(StoreContext);
-          return options?.store || store || getDefaultStore();
-        };
-    bindings:
-      - ReactExports
-      - StoreContext
-      - useStore
-
-  - match: |
       var isPromiseLike = (x) => typeof x?.then == "function",
-        attachPromiseMeta = (promise) => {
-          (promise.status = "pending"), promise.then(EXPR, EXPR);
-        },
-        use = ReactExports.default.use || EXPR,
+        attachPromiseMeta = AST_CONTAINS_STRING("pending"),
+        use = EXPR,
         continuablePromiseMap = new WeakMap(),
-        createContinuablePromise = AST_CONTAINS_STRING("[Bug] p is not updated even after cancelation");
+        createContinuablePromise = AST_CONTAINS_STRING("onCancel");
     bindings:
-      - isPromiseLike
+      - local: isPromiseLike
+        name: jotaiIsPromiseLike
       - attachPromiseMeta
-      - use
       - continuablePromiseMap
       - createContinuablePromise
 
   - match: |
+      var jotaiReact = toESM(requireReact(), 1);
+      var StoreContext = (0, jotaiReact.createContext)(void 0),
+        useStore = (options) => {
+          let store = (0, jotaiReact.useContext)(StoreContext);
+          return options?.store || store || getDefaultStore();
+        };
+    bindings: [jotaiReact, StoreContext, useStore]
+
+  - match: |
+      var isPromiseLike = EXPR,
+        attachPromiseMeta = AST_CONTAINS_STRING("pending"),
+        jotaiUse = AST_CONTAINS_STRING("fulfilled"),
+        continuablePromiseMap = new WeakMap(),
+        createContinuablePromise = AST_CONTAINS_STRING("onCancel");
+    bindings: [jotaiUse]
+
+  - match: |
       function useAtomValue(atom, options) {
-        let store = useStore(options),
-          [[valueFromReducer, storeFromReducer, atomFromReducer], rerender] = (0, ReactExports.useReducer)(EXPR, void 0, EXPR),
-          DECLARATORS_AFTER = null;
         STMT_LIST;
       }
       function useSetAtom(atom, options) {
-        let store = useStore(options);
-        return (0, ReactExports.useCallback)(EXPR, [store, atom]);
+        STMT_LIST;
       }
       function useAtom(atom, options) {
         return [useAtomValue(atom, options), useSetAtom(atom, options)];
       }
-    bindings:
-      - useAtomValue
-      - useSetAtom
-      - useAtom
+    bindings: [useAtomValue, useSetAtom, useAtom]

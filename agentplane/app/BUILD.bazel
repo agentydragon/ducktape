@@ -5,7 +5,7 @@ load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//agentplane/env/e2e/testing:exec_properties.bzl", "NATIVE_RUNNER_DOCKER_ENV", "NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES")
+load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
@@ -97,6 +97,9 @@ py_test(
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:settings",
         "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
+        "//agentplane/app/testing:browser_certificate",
+        "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_process",
         "//agentplane/identity/auth:listener",
         "//agentplane/identity/operator:settings",
@@ -111,17 +114,20 @@ py_test(
         "//agentplane/testing:go_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//testing:asgi",
         "//testing:postgres",
         "//testing:postgres_fixtures",
-        "//util:db_url",
+        "//testing/browser:launcher",
         "//util:net",
+        "//util:playwright",
         "@pypi//fastmcp_slim",
         "@pypi//grpcio",
         "@pypi//httpx",
         "@pypi//more_itertools",
+        "@pypi//playwright",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -171,7 +177,6 @@ py_test(
         "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:tls",
-        "//testing:postgres",
         "//util:net",
         "@pypi//httpx",
         "@pypi//protobuf",
@@ -192,10 +197,8 @@ py_test(
         "//:conftest",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
-        "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
-        "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
@@ -209,7 +212,7 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_bridge",
     size = "large",
     srcs = ["test_bridge.py"],
@@ -221,24 +224,12 @@ py_test(
         "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
         "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
     ],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV |
-          {
-              "OTEL_SDK_DISABLED": "true",
-          },
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
-    requires_docker = True,
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    env = {"OTEL_SDK_DISABLED": "true"},
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
     # slowest action about a third against two, for about a quarter more test CPU.
     shard_count = 4,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -247,16 +238,17 @@ py_test(
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:pytest_logfile",
         "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:runtime_fixtures",
         "//agentplane/env/e2e/testing:claude_transcript",
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:process",
+        "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/fold:models",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/history_service/testing:protojson",
+        "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
@@ -264,7 +256,9 @@ py_test(
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:runtime_fixtures",
         "//agentplane/testing:scripted_model",
+        "@pypi//grpcio",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -346,7 +340,7 @@ py_test(
         "//agentplane/sandboxes/testing:sandbox_namespace",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/testing:kubernetes_apiserver",
         "@pypi//grpcio",
         "@pypi//httpx",
@@ -535,39 +529,28 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_history_gateway",
     size = "medium",
     srcs = ["test_history_gateway.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: native harness acceptance
-        "@claude_code_cli_linux_x64//:claude",  # keep: native harness acceptance
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV,
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",  # keep: native harness platform
-        "@platforms//os:linux",  # keep: native harness platform
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
     deps = [
         "//:conftest",
+        "//agentplane/app/testing:client",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:runtime_fixtures",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:command_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/session_dispatcher/testing:gateway_process",
+        "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/testing:runtime_fixtures",
         "//agentplane/testing:scripted_model",
         "@pypi//asyncpg",
         "@pypi//grpcio",
@@ -626,33 +609,23 @@ py_test(
     ],
 )
 
-py_test(
+runtime_integration_test(
     name = "test_thread_routes",
     size = "medium",
     srcs = ["test_thread_routes.py"],
-    data = [
-        "@agentplane_codex_cli_linux_x64//:files",  # keep: the pinned native harnesses the runner drives
-        "@claude_code_cli_linux_x64//:claude",  # keep: the pinned native harnesses the runner drives
-    ],
-    env = NATIVE_RUNNER_DOCKER_ENV | {"OTEL_SDK_DISABLED": "true"},
-    exec_properties = NATIVE_RUNNER_DOCKER_EXEC_PROPERTIES | POSTGRES_IMAGE_EXEC_PROPERTIES,
-    requires_docker = True,
-    target_compatible_with = [
-        # keep: the pinned native harnesses are Linux/x86_64 only.
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    env = {"OTEL_SDK_DISABLED": "true"},
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:runtime_fixtures",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/testing:runtime_fixtures",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",

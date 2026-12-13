@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -40,7 +41,7 @@ func (r *Reconciler) beginFirecrackerSuspend(ctx context.Context, sandbox *sandb
 	sandbox.Status.FirecrackerSuspension = &sandboxapi.FirecrackerSuspension{
 		Generation: generation, IdleSince: metav1.NewMicroTime(idleSince), Phase: sandboxapi.FirecrackerSuspendPreparing,
 	}
-	idle, wake := sandboxapi.SuspendedByIdle, sandbox.Spec.WakeGeneration
+	idle, wake := observedstate.SuspendedByIdle, sandbox.Spec.WakeGeneration
 	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = &idle, &wake
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	// Fence Gateway dispatch and persist the retry identity before the RPC. A lost
@@ -78,7 +79,7 @@ func (r *Reconciler) convergeFirecrackerSuspension(ctx context.Context, sandbox 
 		return r.writeFirecrackerSuspendPhase(ctx, sandbox, sandboxapi.FirecrackerSuspendCheckpointing)
 	case sandboxapi.FirecrackerSuspendCheckpointing:
 		blocked, err := r.convergeFirecrackerIntent(ctx, sandbox, pod, false)
-		if err != nil || blocked == nil || blocked.stage != sandboxapi.StopStageStopped || !sandboxRunning(sandbox) {
+		if err != nil || blocked == nil || blocked.stage != observedstate.StopStageStopped || !sandboxRunning(sandbox) {
 			return blocked, err
 		}
 		// Even a wake received before intent projection waits for the actual

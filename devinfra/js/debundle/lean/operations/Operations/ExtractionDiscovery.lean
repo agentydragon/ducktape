@@ -1,6 +1,12 @@
-import Operations.Resolved
-import EsmSplit.ESTreeSource
-import EsmSplit.ESTreeUnits
+module
+
+public import Operations.Resolved
+public import EsmSplit.ESTreeSource
+public import EsmSplit.ESTreeUnits
+public import Hash.Sha256.Fast
+public import Hash.Sha256.Hex
+
+public section
 
 open Lean (Json)
 
@@ -71,9 +77,9 @@ private def candidate (state : GraphState) (existing : List String)
 
 /-- Try each range against the same checked placement. Smaller ranges come
 first, ties in source order. A refusal never prunes any larger range. -/
-def run (state : GraphState) (chunks : List (String × String × Resolved.Placement))
-    (existing : List String) (excluded : List (String × String)) (request : Request) : Except String Json := do
-  let some (_, file, placement) := chunks.find? (·.1 == request.chunk)
+def run (state : GraphState) (chunks : List Resolved.ChunkPlacement)
+    (existing : List String) (excluded : List ChunkOwner) (request : Request) : Except String Json := do
+  let some ⟨_, file, placement⟩ := chunks.find? (·.chunk == request.chunk)
     | throw s!"discovery chunk `{request.chunk}` has no placement"
   let some part := state.parts.find? (·.file.name == file)
     | throw s!"discovery module `{file}` is missing from the graph"
@@ -81,7 +87,8 @@ def run (state : GraphState) (chunks : List (String × String × Resolved.Placem
   unless request.stop ≤ nodes.size do throw s!"discovery range exceeds the {nodes.size} source units"
   let some residual := part.modules.find? (·.name == file)
     | throw s!"discovery module `{file}` has no residual"
-  let residualUnits := Std.HashSet.ofList (residual.body.map fun (id, _) => id - part.base)
+  let rows ← graphUnitsToFileOrdinals part.base nodes.size residual.body
+  let residualUnits := Std.HashSet.ofList (rows.map (·.1.toNat))
   let eligible (unit : Nat) := residualUnits.contains unit && (placement.ownership.units[unit]?.any (·.owner.isNone))
   unless eligible request.seed do throw "discovery seed must be an unclaimed executable unit"
   let mut first := request.seed
@@ -90,8 +97,9 @@ def run (state : GraphState) (chunks : List (String × String × Resolved.Placem
   while past < request.stop && eligible past do past := past + 1
   let text := ESTreeSource.Text.ofText part.file.source
   let explain := ({ excluded } : Resolved.Progress).explainRefusal chunks []
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 part.file.source.toUTF8)
   let report (results : Array Json) (exhausted : Bool) := Json.mkObj [
-    ("chunk", .str request.chunk), ("source", .str file), ("sourceSha256", .str placement.sourceSha256),
+    ("chunk", .str request.chunk), ("source", .str file), ("sourceSha256", .str digest),
     ("range", Lean.toJson [first, past]), ("seed", Lean.toJson request.seed),
     ("exhausted", .bool exhausted), ("candidates", .arr results)]
   let mut results := #[]
@@ -107,3 +115,5 @@ def run (state : GraphState) (chunks : List (String × String × Resolved.Placem
   return report results true
 
 end EsmSplit.Approaches.Operations.ExtractionDiscovery
+
+end

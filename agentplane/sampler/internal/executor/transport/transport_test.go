@@ -54,6 +54,40 @@ func TestInitializationHandshakeUsesInitializeTimeout(t *testing.T) {
 	<-stream.Finished
 }
 
+func TestEffectJournalUsesConfiguredDeadlineAfterCallerCancellation(t *testing.T) {
+	journal := &memoryJournal{}
+	journal.onFinish = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	journal.onFrame = func(ctx context.Context, _ NativeFrame) error { <-ctx.Done(); return ctx.Err() }
+	transport, _ := newTestTransport(&executorfake.Client{}, journal, "", transportOptions{effectJournalTimeout: 40 * time.Millisecond})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, call := range map[string]func() error{
+		"outcome": func() error {
+			return transport.finishNested(ctx, "fake-intent", map[string]any{"outcome": "completed"})
+		},
+		"native frame": func() error {
+			return transport.recordNativeFrames(ctx, "fake-intent", "fake-session", MethodProcessRead,
+				[]*executorpb.ExecutionNativeFrame{{Direction: "response", Payload: []byte("frame")}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := call(); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("journal error = %v, want configured deadline exceeded", err)
+			}
+		})
+	}
+}
+
+func TestCloseUsesConfiguredCleanupTimeout(t *testing.T) {
+	transport, _ := newTestTransport(&executorfake.Client{}, nil, "", transportOptions{})
+	transport.cleanupTimeout = 20 * time.Millisecond
+	transport.sessionCancel = func() {}
+	transport.sessionDone = make(chan struct{})
+	if err := transport.Close(); err == nil || err.Error() != "timed out waiting for execution session stream to close" {
+		t.Fatalf("Close error = %v, want stream close timeout", err)
+	}
+}
+
 func TestInitializationTimeoutKeepsUnknownReceiveOutcome(t *testing.T) {
 	client := &executorfake.Client{}
 	stream := &executorfake.GatedStream{Started: make(chan struct{}), Release: make(chan struct{}), Finished: make(chan struct{})}
@@ -176,40 +210,30 @@ func TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession(t *test
 	}
 }
 
-func TestTypedResponseSerializationPreservesEmptyCollectionsAndBytes(t *testing.T) {
-	read, err := responseObject(MethodProcessRead, &executorpb.ReadProcessResponse{
-		Status: executorfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{},
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestEmptyOutputCollectionsAndBytes(t *testing.T) {
+	client := &executorfake.Client{}
+	transport, journal := newTestTransport(client, nil, "", transportOptions{})
+	t.Cleanup(func() { _ = transport.Close() })
+	read, err := transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
+	if err != nil || read.Value.Chunks == nil || len(read.Value.Chunks) != 0 {
+		t.Fatalf("empty read=%+v, error=%v", read, err)
 	}
-	encoded, err := json.Marshal(read)
-	if err != nil {
-		t.Fatal(err)
+	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		return &executorpb.ReadProcessResponse{Status: executorfake.CompletedStatus(), Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 1, Stream: "stdout"}}}, nil
 	}
-	var result ReadResult
-	if err := json.Unmarshal(encoded, &result); err != nil {
-		t.Fatal(err)
+	read, err = transport.Read(t.Context(), ReadRequest{ProcessID: "p"})
+	if err != nil || len(read.Value.Chunks) != 1 || read.Value.Chunks[0].Chunk == nil {
+		t.Fatalf("empty output chunk=%+v, error=%v", read, err)
 	}
-	if result.Chunks == nil {
-		t.Fatalf("empty chunks decoded as nil: %s", encoded)
+	if chunks, ok := journal.result(read.IntentID)["chunks"].([]any); !ok || len(chunks) != 1 || chunks[0].(map[string]any)["chunk"] != "" {
+		t.Fatalf("journaled empty process chunk=%+v, want base64 empty string", chunks)
 	}
-	read, err = responseObject(MethodProcessRead, &executorpb.ReadProcessResponse{
-		Status: executorfake.CompletedStatus(),
-		Chunks: []*executorpb.ExecutionOutputChunk{{Seq: 1, Stream: "stdout"}},
-	})
-	if err != nil {
-		t.Fatal(err)
+	file, err := transport.ReadBlock(t.Context(), ReadBlockRequest{HandleID: "h", Len: 1024})
+	if err != nil || !file.Value.EOF || file.Value.Chunk == nil || len(file.Value.Chunk) != 0 {
+		t.Fatalf("empty block=%+v, error=%v", file, err)
 	}
-	if chunks, ok := read["chunks"].([]any); !ok || len(chunks) != 1 || chunks[0].(map[string]any)["chunk"] != "" {
-		t.Fatalf("empty process output chunk=%+v, want base64 empty string", read["chunks"])
-	}
-	file, err := responseObject(MethodFSReadBlock, &executorpb.ReadFileResponse{Status: executorfake.CompletedStatus(), Eof: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if file["chunk"] != "" {
-		t.Fatalf("empty file block=%+v, want base64 empty string", file)
+	if chunk, ok := journal.result(file.IntentID)["chunk"].(map[string]any); !ok || chunk["base64_bytes"] != float64(0) {
+		t.Fatalf("journaled empty block=%+v", chunk)
 	}
 }
 
@@ -243,7 +267,7 @@ func recordOpens(client *executorfake.Client) func() []*executorpb.OpenSessionRe
 	var opens []*executorpb.OpenSessionRequest
 	defaultOpen := &executorfake.Client{}
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
-		opens = append(opens, proto.Clone(request).(*executorpb.OpenSessionRequest))
+		opens = append(opens, proto.CloneOf(request))
 		return defaultOpen.OpenSession(ctx, request)
 	}
 	return func() []*executorpb.OpenSessionRequest { return opens }
@@ -251,9 +275,13 @@ func recordOpens(client *executorfake.Client) func() []*executorpb.OpenSessionRe
 
 func TestReadRetryReusesRequestIdentity(t *testing.T) {
 	client := &executorfake.Client{}
+	const attempt = time.Second
 	var reads []*executorpb.ReadProcessRequest
-	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(request).(*executorpb.ReadProcessRequest))
+	client.OnReadProcess = func(ctx context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > attempt {
+			t.Fatalf("read attempt %d lost its page deadline: %v", len(reads)+1, deadline)
+		}
+		reads = append(reads, proto.CloneOf(request))
 		if len(reads) == 1 {
 			return nil, status.Error(codes.Unavailable, "fake reply lost after dispatch")
 		}
@@ -263,13 +291,19 @@ func TestReadRetryReusesRequestIdentity(t *testing.T) {
 		}, nil
 	}
 	opens := recordOpens(client)
-	transport, _ := newTestTransport(client, nil, "", transportOptions{})
+	transport, journal := newTestTransport(client, nil, "", transportOptions{rpcTimeout: time.Minute})
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(7)
-	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536})
+	operation, err := transport.Read(t.Context(), ReadRequest{ProcessID: "fake-existing-process", AfterSeq: &cursor, MaxBytes: 65536, AttemptTimeout: attempt})
 	if err != nil || operation.Outcome != Completed {
 		t.Fatalf("read operation=%+v error=%v", operation, err)
+	}
+	journal.mu.Lock()
+	params, err := json.Marshal(journal.requests[operation.IntentID]["params"])
+	journal.mu.Unlock()
+	if err != nil || string(params) != `{"afterSeq":7,"maxBytes":65536,"processId":"fake-existing-process","waitMs":0}` {
+		t.Fatalf("journaled read params = %s, %v", params, err)
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) {
 		t.Fatalf("cursor read changed on retry: %+v", reads)
@@ -283,13 +317,13 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	client := &executorfake.Client{}
 	var reads []*executorpb.ReadProcessRequest
 	client.OnReadProcess = func(_ context.Context, request *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
-		reads = append(reads, proto.Clone(request).(*executorpb.ReadProcessRequest))
-		return &executorpb.ReadProcessResponse{Status: &executorpb.ExecutionStatus{
+		reads = append(reads, proto.CloneOf(request))
+		return &executorpb.ReadProcessResponse{NativeFrames: []*executorpb.ExecutionNativeFrame{{Direction: "response", Payload: []byte(strconv.Itoa(len(reads)))}}, Status: &executorpb.ExecutionStatus{
 			Outcome: executorpb.ExecutionStatus_OUTCOME_UNKNOWN, Message: "fake adapter cannot recover read outcome",
 		}}, nil
 	}
 	opens := recordOpens(client)
-	transport, _ := newTestTransport(client, nil, "", transportOptions{})
+	transport, journal := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
 
 	cursor := uint64(5)
@@ -299,6 +333,10 @@ func TestUnknownCursorReadRetriesAtMostOnce(t *testing.T) {
 	}
 	if len(reads) != 2 || !proto.Equal(reads[0], reads[1]) || len(opens()) != 2 || opens()[1].GetResumeSessionId() != "fake-execution-session" {
 		t.Fatalf("read retry count=%d open count=%d requests=%+v opens=%+v", len(reads), len(opens()), reads, opens())
+	}
+	frames := journal.framesSnapshot()
+	if len(frames) != 2 || string(frames[0].Payload) != "1" || string(frames[1].Payload) != "2" || frames[0].OperationID != operation.IntentID || frames[1].OperationID != operation.IntentID {
+		t.Fatalf("expected both responses under one intent %q, got %+v", operation.IntentID, frames)
 	}
 }
 
@@ -576,10 +614,11 @@ func TestFailureEvidencePreservesFullWidthCursorAtJSONBoundary(t *testing.T) {
 }
 
 type transportOptions struct {
-	rpcTimeout        time.Duration
-	initializeTimeout time.Duration
-	reconnectTimeout  time.Duration
-	processChanges    ProcessChangeBroadcaster
+	rpcTimeout           time.Duration
+	effectJournalTimeout time.Duration
+	initializeTimeout    time.Duration
+	reconnectTimeout     time.Duration
+	processChanges       ProcessChangeBroadcaster
 }
 
 func newTestTransport(client *executorfake.Client, journal *memoryJournal, initialSessionID string, options transportOptions) (*Transport, *memoryJournal) {
@@ -601,7 +640,8 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 		Client: client, Journal: journal, Bindings: bindings, ProcessChanges: options.processChanges,
 		Scope: &executorpb.ExecutionScope{SessionId: "fake-sampler-session"}, Lifetime: context.Background(),
 		InitialSessionID: initialSessionID, RPCTimeout: options.rpcTimeout,
-		InitializeTimeout: options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
+		EffectJournalTimeout: options.effectJournalTimeout,
+		InitializeTimeout:    options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
 	}), journal
 }
 
@@ -615,6 +655,7 @@ type memoryJournal struct {
 	frameErr  error
 	finishErr error
 	onFrame   func(context.Context, NativeFrame) error
+	onFinish  func(context.Context) error
 }
 
 func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request map[string]any) (string, error) {
@@ -629,7 +670,12 @@ func (j *memoryJournal) BeginExecutorIntent(_ context.Context, request map[strin
 	return id, nil
 }
 
-func (j *memoryJournal) FinishExecutorIntent(_ context.Context, id string, evidence any) error {
+func (j *memoryJournal) FinishExecutorIntent(ctx context.Context, id string, evidence any) error {
+	if j.onFinish != nil {
+		if err := j.onFinish(ctx); err != nil {
+			return err
+		}
+	}
 	if j.finishErr != nil {
 		return j.finishErr
 	}

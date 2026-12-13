@@ -1,0 +1,49 @@
+# Upstream: hachure-fill@0.5.2/bin/hachure.js.
+source_matches:
+  - match: |
+      function rotatePoints(points, center, degrees) {
+        if (points && points.length) {
+          let [cx, cy] = center,
+            angle = (Math.PI / 180) * degrees,
+            cos = Math.cos(angle),
+            sin = Math.sin(angle);
+          STMT_LIST;
+        }
+      }
+    bindings: [rotatePoints]
+
+  - match: |
+      function rotateLines(lines, center, degrees) {
+        let points = [];
+        (lines.forEach((line) => points.push(...line)), rotatePoints(points, center, degrees));
+      }
+    bindings: [rotateLines]
+
+  - match: |
+      function areSamePoints(p1, p2) {
+        return p1[0] === p2[0] && p1[1] === p2[1];
+      }
+    bindings: [areSamePoints]
+
+  - match: |
+      function hachureLines(polygons, hachureGap, hachureAngle, hachureStepOffset = 1) {
+        STMT_LIST;
+        let angle = hachureAngle,
+          gap = EXPR,
+          DECLARATORS_REST = null;
+        STMT_LIST;
+      }
+    bindings: [hachureLines]
+
+  - match: |
+      function straightHachureLines(polygons, gap, hachureStepOffset) {
+        let vertexArray = [];
+        for (let polygon of polygons) {
+          let vertices = [...polygon];
+          (areSamePoints(vertices[0], vertices[vertices.length - 1]) || vertices.push([vertices[0][0], vertices[0][1]]),
+            vertices.length > 2 && vertexArray.push(vertices));
+        }
+        let lines = [];
+        STMT_LIST;
+      }
+    bindings: [straightHachureLines]

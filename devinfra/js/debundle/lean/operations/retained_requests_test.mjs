@@ -14,7 +14,7 @@ test("an importer keeps an earlier request whose last named use moved into a lat
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const split = spawnSync(
     process.env.OPERATIONS,
-    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
+    ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   assert.equal(split.status, 0, split.stdout + split.stderr);

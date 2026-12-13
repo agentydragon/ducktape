@@ -1,6 +1,0 @@
-{
-  "entry": "entry.mjs",
-  "modules": { "entry.mjs": ["#2", "#3"], "worker.mjs": ["#0", "#1"] },
-  "order": ["worker.mjs"],
-  "sequential": true
-}

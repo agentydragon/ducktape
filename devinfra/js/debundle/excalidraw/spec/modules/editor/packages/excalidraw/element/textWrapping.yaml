@@ -1,51 +1,77 @@
+# Upstream owner: packages/excalidraw/element/textWrapping.ts (Excalidraw v0.18.1)
 source_matches:
   - match: |
-      var ANYTHING = ANYTHING,
+      var COMMON = {WHITESPACE:/\s/u,HYPHEN:/-/u,OPENING:/<\(\[\{/u,CLOSING:/>\)\]\}.,:;!\?…\//u};
+    bindings: [COMMON]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        EMOJI = EXPR,
+        getLineBreakRegexSimple = ()=>Regex.or(getEmojiRegex(),Break.On(COMMON.HYPHEN,COMMON.WHITESPACE,CJK.CHAR)),
+        DECLARATORS_AFTER = null;
+    bindings: [EMOJI]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        charWidth = EXPR,
+        getMaxCharWidth = (font) => {
+          STMT_LIST;
+        },
         cachedCjkRegex,
         cachedLineBreakRegex,
         cachedEmojiRegex,
-        containsCJK = ANYTHING,
-        getLineBreakRegex = ANYTHING,
-        getEmojiRegex = ANYTHING,
-        COMMON = { WHITESPACE: /\s/u, HYPHEN: /-/u, ANYTHING },
-        CJK = { CHAR: ANYTHING, OPENING: ANYTHING, CLOSING: ANYTHING, CURRENCY: ANYTHING },
-        EMOJI = { FLAG: ANYTHING, JOINER: ANYTHING, ZWJ: ANYTHING, ANY: ANYTHING, MOST: ANYTHING },
-        getLineBreakRegexSimple = ANYTHING,
-        getLineBreakRegexAdvanced = ANYTHING,
-        getEmojiRegexUnicode = ANYTHING,
-        Regex = { build: ANYTHING, join: ANYTHING, and: ANYTHING, or: ANYTHING, group: ANYTHING, class: ANYTHING },
-        Break = { On: ANYTHING, Before: ANYTHING, After: ANYTHING, BeforeMany: ANYTHING, AfterMany: ANYTHING, NotBefore: ANYTHING, NotAfter: ANYTHING, Chain: ANYTHING },
-        parseTokens = AST_CONTAINS_STRING("NFC"),
-        wrapText = (text, font, maxWidth) => {
-          if (!Number.isFinite(maxWidth) || maxWidth < 0) return text;
+        containsCJK = (text) => EXPR,
+        getLineBreakRegex = () => {
           STMT_LIST;
         },
-        wrapLine = ANYTHING,
-        wrapWord = ANYTHING,
-        trimLine = ANYTHING,
-        isSingleCharacter = (char) =>
-          char.codePointAt(0) !== void 0 && char.codePointAt(1) === void 0,
-        satisfiesWordInvariant = AST_CONTAINS_STRING("Word should not contain any whitespaces!"),
-        ANYTHING = ANYTHING;
+        getEmojiRegex = () => EXPR,
+        COMMON = EXPR,
+        CJK = EXPR,
+        EMOJI = EXPR,
+        getLineBreakRegexSimple = () =>
+          Regex.or(getEmojiRegex(), Break.On(COMMON.HYPHEN, COMMON.WHITESPACE, CJK.CHAR)),
+        getLineBreakRegexAdvanced = () => EXPR,
+        getEmojiRegexUnicode = () => EXPR,
+        Regex = EXPR,
+        Break = EXPR,
+        DECLARATORS_AFTER = null;
     bindings:
-      - cachedCjkRegex
-      - cachedLineBreakRegex
-      - cachedEmojiRegex
-      - containsCJK
-      - getLineBreakRegex
-      - getEmojiRegex
-      - COMMON
-      - CJK
-      - EMOJI
-      - getLineBreakRegexSimple
-      - getLineBreakRegexAdvanced
-      - getEmojiRegexUnicode
-      - Regex
-      - Break
-      - parseTokens
-      - wrapText
-      - wrapLine
-      - wrapWord
-      - trimLine
-      - isSingleCharacter
-      - satisfiesWordInvariant
+      [
+        cachedCjkRegex,
+        cachedLineBreakRegex,
+        cachedEmojiRegex,
+        containsCJK,
+        getLineBreakRegex,
+        getEmojiRegex,
+        CJK,
+        getLineBreakRegexSimple,
+        getLineBreakRegexAdvanced,
+        getEmojiRegexUnicode,
+        Regex,
+        Break,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        parseTokens = (line) => {
+          STMT_LIST;
+        },
+        wrapText = (text, font, maxWidth) => {
+          STMT_LIST;
+        },
+        wrapLine = (line, font, maxWidth) => {
+          STMT_LIST;
+        },
+        wrapWord = (word, font, maxWidth) => {
+          STMT_LIST;
+        },
+        trimLine = (line, font, maxWidth) => {
+          STMT_LIST;
+        },
+        isSingleCharacter = (maybeSingleCharacter) =>
+          maybeSingleCharacter.codePointAt(0) !== void 0 && maybeSingleCharacter.codePointAt(1) === void 0,
+        satisfiesWordInvariant = (word) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [parseTokens, wrapText, wrapLine, wrapWord, trimLine, isSingleCharacter, satisfiesWordInvariant]

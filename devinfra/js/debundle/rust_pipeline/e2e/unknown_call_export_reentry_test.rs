@@ -56,7 +56,7 @@ fn expect_provider_conflict_with_overrides(
     provider: &str,
     extra_chunks: &[(&'static str, &'static str)],
     extra_files: &[(&'static str, &'static str)],
-    admission_overrides: &'static [&'static str],
+    admission_overrides: &[AdmissionCheck],
     priority: &[&str],
 ) {
     let provider_modules = vec![
@@ -225,7 +225,7 @@ fn import_meta_require_member_alias_keeps_export_fallback() {
         &provider,
         &[("static/consumer", CONSUMER)],
         &[],
-        &["a5_import_meta"],
+        &[AdmissionCheck::A5ImportMeta],
         &["values/dynamic", "values/later", "residual"],
     );
 }

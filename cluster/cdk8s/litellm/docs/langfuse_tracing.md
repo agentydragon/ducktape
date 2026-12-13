@@ -1,7 +1,9 @@
 # Langfuse tracing
 
 LiteLLM exports OpenTelemetry spans to the in-cluster Langfuse (`langfuse-litellm-project`).
-Pinned versions: LiteLLM `1.103.0`, Langfuse `4.67.0`.
+The [span scope experiment](../../../debug/litellm_langfuse_span_scope/README.md) used
+LiteLLM `1.103.0` and Langfuse `4.67.0`. Check the [proxy requirements](../../../../tana/litellm_proxy/requirements.in)
+and [Langfuse chart selection](../../langfuse.py) for the versions configured in this checkout.
 
 ## Wiring
 
@@ -25,6 +27,16 @@ Pinned versions: LiteLLM `1.103.0`, Langfuse `4.67.0`.
   in `cluster/debug/litellm_langfuse_span_scope/`.
 - Requests rejected before reaching a model have no model-call span, so they don't appear in
   Langfuse. LiteLLM's logs and Prometheus metrics still record them.
+
+## Agentplane metadata
+
+The ingress stamps verified `agentplane.identity` and `agentplane.identity_uid` claims into the
+`x-litellm-spend-logs-metadata` header and W3C baggage. LiteLLM promotes them to span attributes
+`litellm.metadata.spend_logs_metadata.agentplane.identity` and
+`litellm.metadata.spend_logs_metadata.agentplane.identity_uid`. Sandbox trace links filter both
+attributes; Thread Session links filter the similarly promoted `agentplane.session_id` attribute.
+`test_config.py` checks baggage promotion, and `test_attribution_export.py` exercises the pinned
+LiteLLM span path.
 
 ## Gotcha: the `langfuse_otel` callback writes prompts to pod logs
 
@@ -96,8 +108,8 @@ GenAI mapper still emits tool schemas (`gen_ai.tool.*`), so those keep arriving.
 
 ## Open: props correlation keys
 
-`props/llm_proxy/routes.py` sends correlation keys as LiteLLM `trace_metadata`, which reaches
-Langfuse under no config: neither the generic `otel` callback nor `langfuse_otel`, both
-measured in `cluster/debug/litellm_langfuse_span_scope/` against LiteLLM `1.103.0`.
+[Props](../../../../props/llm_proxy/routes.py) sends correlation keys as LiteLLM `trace_metadata`.
+In the span scope experiment both the generic `otel` callback and `langfuse_otel` dropped
+these keys before they reached Langfuse.
 W3C `baggage` members named in `baggage_metadata_keys` do reach every exported span, which is
 how Agentplane attribution arrives. Tracked in `props/TODO.md`.

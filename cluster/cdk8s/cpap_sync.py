@@ -1,7 +1,4 @@
-"""cpap-sync: the daily CronJob that copies the CPAP card's EDF files into the cpap-data
-Forgejo repo, the repo's git credentials copied from the forgejo namespace, the KubeVirt
-gateway VM that exposes the card, the Service fronting the card's HTTP API, and the Job's
-egress policy.
+"""Daily CPAP card sync to GitLab, KubeVirt gateway, HTTP Service and egress policy.
 
 Hand-written beside the generated output: the card's SOPS Secret, and `image-pins/`, whose
 image-automation markers override this chart's placeholder image tags
@@ -39,7 +36,6 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -66,8 +62,7 @@ _GUEST = Pods(namespace=NAMESPACE, labels=tuple(domain_labels(_GATEWAY).items())
 _GUEST_METRICS_SERVICE_LABELS = {"app.kubernetes.io/name": _GUEST_METRICS_SERVICE}
 # The gateway VM's forwarder listens on 18080; the Service presents it on 80.
 _CARD = ServiceRef(name="cpap-card", port=Port(name="http", number=80), pods=_GUEST, target_port=18080)
-_GIT_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="cpap-data-git-write")
-_GIT_READ_CREDENTIALS = "cpap-data-git-read"
+_GIT_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="cpap-data-gitlab-writer")
 _WORKDIR = "/workdir"
 _CARD_SECRET = "cpap-ezshare"
 CARD_SECRET_FILE = f"{_CARD_SECRET}.sops.yaml"
@@ -136,11 +131,7 @@ def namespace_chart(app: App) -> Chart:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
-    # tf/gitops/cpap-data's service-user credentials: the writer's for the CronJob, and the
-    # reader's for analysis, mirrored into claude-sandbox for Claude Code sessions.
-    reader = secret_copy.reader(chart, NAMESPACE)
-    secret_copy.secret_copy(chart, _GIT_CREDENTIALS.name, reader=reader)
-    secret_copy.secret_copy(chart, _GIT_READ_CREDENTIALS, reader=reader, mirror_namespaces=["claude-sandbox"])
+    # The GitLab Workspace reflects the project writer into this namespace.
     k8s.KubeServiceAccount(
         chart,
         "default-service-account",
@@ -156,8 +147,8 @@ def chart(app: App) -> Chart:
             annotations={
                 "description": (
                     "Connects to the ez Share WiFi SD card through the cpap-card gateway Service and syncs all EDF "
-                    "data files into the cpap-data Forgejo repo (partial clone + commit + push; credentials from "
-                    "the cpap-data-git-write secret)."
+                    "data files into the cpap-data GitLab repo (partial clone + commit + push; credentials from "
+                    "the cpap-data-gitlab-writer secret)."
                 )
             },
         ),
@@ -366,9 +357,8 @@ def chart(app: App) -> Chart:
             # for the translated backend connection.  Keep the Service rule above for
             # the facade contract and explicitly authorize the stable VMI identity.
             _CARD.egress(),
-            # git.allegedly.works resolves to the cluster's Gateway node addresses;
-            # cluster covers those node entities as well as in-cluster Forgejo traffic.
-            EgressRule.to_entities(Entity.CLUSTER, ports=[443, 3000]),
+            # gitlab.allegedly.works resolves to cluster Gateway nodes.
+            EgressRule.to_entities(Entity.CLUSTER, ports=[443]),
         ],
     )
     return chart

@@ -74,6 +74,12 @@ Firecracker boot image pins together. Verify fresh Sandboxes after Flux applies 
 
 ## Sessions and Environments rollout checks
 
+The Environments service reads its settings at startup. After enabling or changing Sandbox
+resource metrics, roll the `environments` Deployment after the ConfigMap and network policy
+have reconciled. Confirm the Resources panel shows fresh readings and check Environments logs
+for `Sandbox resource query failed` if readings are unavailable. To disable the integration,
+remove the staging opt-in and roll the Deployment again.
+
 Check that the staging root and delivery Kustomizations have applied the intended source
 revision, both Services have ready EndpointSlices, and `agentplane-sandbox-controller`
 renews its Lease from a live `environments` Pod. Mimir should have one healthy

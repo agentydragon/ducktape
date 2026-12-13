@@ -1,6 +1,10 @@
-import EsmSplit.ESTree.Syntax
-import Selector.Match
-import SelectorRegex
+module
+
+public import EsmSplit.ESTree.Syntax
+public import Selector.Match
+public import SelectorRegex
+
+@[expose] public section
 
 /-!
 # ESTree projection for selector matching
@@ -39,35 +43,35 @@ inductive Mode where
   | pattern
   deriving BEq
 
-private def node (category : Category) (kind : String) (children : Array TreePart)
+def node (category : Category) (kind : String) (children : Array TreePart)
     (labels : List String := []) (frame : Option Alpha.FrameKind := none)
     (varDeclaration : Option Bool := none) (resetVar := false) : Tree :=
   .node category kind labels frame varDeclaration resetVar children
 
-private def item (tree : Tree) : TreePart := .item tree
+def item (tree : Tree) : TreePart := .item tree
 
-private def listNode (field : String) (children : Array TreePart) : Tree :=
+def listNode (field : String) (children : Array TreePart) : Tree :=
   node .other "List" children [field]
 
-private def optionNode (field : String) (value : Option Tree) : Tree :=
+def optionNode (field : String) (value : Option Tree) : Tree :=
   match value with
   | some tree => node .other "Some" #[item tree] [field]
   | none => node .other "None" #[] [field]
 
-private def boolLabel (value : Bool) : String := if value then "true" else "false"
+def boolLabel (value : Bool) : String := if value then "true" else "false"
 
-private def methodKindLabel : MethodKind → String
+def methodKindLabel : MethodKind → String
   | .constructor => "constructor"
   | .method => "method"
   | .get => "get"
   | .set => "set"
 
-private def propertyKindLabel : PropertyKind → String
+def propertyKindLabel : PropertyKind → String
   | .init => "init"
   | .get => "get"
   | .set => "set"
 
-private def updateOperatorLabel : UpdateOperator → String
+def updateOperatorLabel : UpdateOperator → String
   | .increment => "++"
   | .decrement => "--"
 
@@ -78,16 +82,16 @@ def isKeyword (name keyword : String) : Bool :=
 def allowsUninitializedDeclarator (name : String) : Bool :=
   isKeyword name "DECLARATORS" || isKeyword name "ANYTHING"
 
-private def holeKeyword? (name : String) : Option String :=
+def holeKeyword? (name : String) : Option String :=
   ["STMT_LIST", "ARRAY_ELEMENTS", "CASE_REST", "DECLARATORS", "SEQ_EXPRS", "ARGS",
     "ANYTHING", "EXPR", "STMT"].find? (isKeyword name)
 
-private def isReservedHole (name : String) : Bool := (holeKeyword? name).isSome
+def isReservedHole (name : String) : Bool := (holeKeyword? name).isSome
 
-private def invalidHole {α : Type} (name position : String) : Except String α :=
+def invalidHole {α : Type} (name position : String) : Except String α :=
   .error s!"selector hole {name} is not supported in {position}"
 
-private def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
+def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern then
     match holeKeyword? id.name with
     | some "ANYTHING" | some "EXPR" => return .any .expression
@@ -95,15 +99,15 @@ private def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree 
     | none => pure ()
   return .identifier .reference id.name
 
-private def bindingIdentifier (mode : Mode) (id : Identifier) (position : String) : Except String Tree := do
+def bindingIdentifier (mode : Mode) (id : Identifier) (position : String) : Except String Tree := do
   if mode == .pattern && isKeyword id.name "ANYTHING" then invalidHole id.name position
   return .identifier .binding id.name
 
-private def literalIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
+def literalIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern && isKeyword id.name "ANYTHING" then invalidHole id.name "literal identifier position"
   return .identifier .literal id.name
 
-private def bindingPredicateAnchor (mode : Mode) (callee : Identifier) (arguments : Array Element)
+def bindingPredicateAnchor (mode : Mode) (callee : Identifier) (arguments : Array Element)
     (optional : Bool) : Except String (Option String) := do
   if mode != .pattern || callee.name != "AST_CONTAINS_BINDING" then return none
   if optional then throw "AST_CONTAINS_BINDING does not support optional calls"
@@ -111,7 +115,7 @@ private def bindingPredicateAnchor (mode : Mode) (callee : Identifier) (argument
   | #[.expr (.identifier anchor)] => return some anchor.name
   | _ => throw "AST_CONTAINS_BINDING requires exactly one identifier naming a spec entity"
 
-private def listHole (mode : Mode) (runHole : String) (id : Identifier) :
+def listHole (mode : Mode) (runHole : String) (id : Identifier) :
     Except String (Option TreePart) := do
   if mode != .pattern then return none
   if isKeyword id.name runHole then return some TreePart.gap
@@ -120,7 +124,7 @@ private def listHole (mode : Mode) (runHole : String) (id : Identifier) :
   | some "ANYTHING" | some "EXPR" => return some (item (.any .expression))
   | some keyword => throw s!"selector hole {keyword} is invalid in this list"
 
-private def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
+def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
   if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
   if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
   match literal.value with
@@ -139,10 +143,10 @@ private def literalValue (literal : ESTree.Literal) : Except String Selector.Mat
   if key == "null" then return .null
   throw s!"unsupported ESTree literal with key {key}"
 
-private def literalTree (literal : ESTree.Literal) : Except String Tree := do
+def literalTree (literal : ESTree.Literal) : Except String Tree := do
   return .literal (← literalValue literal)
 
-private def propertyLiteralTree (literal : ESTree.Literal) : Except String Tree := do
+def propertyLiteralTree (literal : ESTree.Literal) : Except String Tree := do
   match ← literalValue literal with
   | .string value => return .identifier .literal value
   | .templateQuasi _ => throw "unsupported template quasi property name"
@@ -156,7 +160,7 @@ private def propertyLiteralTree (literal : ESTree.Literal) : Except String Tree 
   | .regex .. => throw "unsupported regular-expression property name"
 
 mutual
-private partial def exprList (mode : Mode) (field runHole : String) (expressions : Array Expr) :
+partial def exprList (mode : Mode) (field runHole : String) (expressions : Array Expr) :
     Except String Tree := do
   let mut children := #[]
   for expression in expressions do
@@ -168,7 +172,7 @@ private partial def exprList (mode : Mode) (field runHole : String) (expressions
     | _ => children := children.push (item (← exprTree mode expression))
   return listNode field children
 
-private partial def elementList (mode : Mode) (field runHole : String) (elements : Array Element) :
+partial def elementList (mode : Mode) (field runHole : String) (elements : Array Element) :
     Except String Tree := do
   let mut children := #[]
   for element in elements do
@@ -180,7 +184,7 @@ private partial def elementList (mode : Mode) (field runHole : String) (elements
     | _ => children := children.push (item (← elementTree mode element))
   return listNode field children
 
-private partial def declarationList (mode : Mode) (declarations : Array VariableDeclarator) :
+partial def declarationList (mode : Mode) (declarations : Array VariableDeclarator) :
     Except String Tree := do
   let mut children := #[]
   for declaration in declarations do
@@ -202,7 +206,7 @@ private partial def declarationList (mode : Mode) (declarations : Array Variable
     children := children.push (item (← declaratorTree mode declaration))
   return listNode "declarations" children
 
-private partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.Pattern) :
+partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.Pattern) :
     Except String Tree := do
   match pattern with
   | .identifier id =>
@@ -239,7 +243,7 @@ private partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern :
   | .member member =>
     return node .pattern "MemberTarget" #[item (← memberTree mode member)]
 
-private partial def patternPropertyTree (mode : Mode) (property : PatternProperty) : Except String Tree := do
+partial def patternPropertyTree (mode : Mode) (property : PatternProperty) : Except String Tree := do
   match property with
   | .property key value shorthand =>
     match key, value with
@@ -253,14 +257,14 @@ private partial def patternPropertyTree (mode : Mode) (property : PatternPropert
   | .rest argument =>
     return node .property "RestProperty" #[item (← patternTree mode .binding argument)]
 
-private partial def propertyKeyTree (mode : Mode) (key : PropertyKey) : Except String Tree := do
+partial def propertyKeyTree (mode : Mode) (key : PropertyKey) : Except String Tree := do
   match key with
   | .identifier id => return ← literalIdentifier mode id
   | .literal literal => return ← propertyLiteralTree literal
   | .privateName name => return node .other "PrivateIdentifier" #[] [name]
   | .computed expression => return node .other "ComputedKey" #[item (← exprTree mode expression)]
 
-private partial def memberTree (mode : Mode) (member : MemberExpression) : Except String Tree := do
+partial def memberTree (mode : Mode) (member : MemberExpression) : Except String Tree := do
   let property ← match member.property with
     | .identifier id => literalIdentifier mode id
     | .privateName name => pure (node .other "PrivateIdentifier" #[] [name])
@@ -268,12 +272,12 @@ private partial def memberTree (mode : Mode) (member : MemberExpression) : Excep
   return node .expression "MemberExpression" #[
     item (← exprTree mode member.object), item property] [boolLabel member.optional]
 
-private partial def elementTree (mode : Mode) (element : Element) : Except String Tree := do
+partial def elementTree (mode : Mode) (element : Element) : Except String Tree := do
   match element with
   | .expr expression => return ← exprTree mode expression
   | .spread argument => return node .expression "SpreadElement" #[item (← exprTree mode argument)]
 
-private partial def objectMemberTree (mode : Mode) (member : ObjectMember) : Except String Tree := do
+partial def objectMemberTree (mode : Mode) (member : ObjectMember) : Except String Tree := do
   match member with
   | .property property =>
     match property.key, property.value with
@@ -287,12 +291,12 @@ private partial def objectMemberTree (mode : Mode) (member : ObjectMember) : Exc
         [propertyKindLabel property.kind, boolLabel property.method]
   | .spread argument => return node .property "SpreadProperty" #[item (← exprTree mode argument)]
 
-private partial def functionKindLabel (function : ESTree.Function) : String :=
+partial def functionKindLabel (function : ESTree.Function) : String :=
   if function.async then
     if function.generator then "AsyncGeneratorFunction" else "AsyncFunction"
   else if function.generator then "GeneratorFunction" else "Function"
 
-private partial def functionBodyTree (mode : Mode) (function : ESTree.Function) :
+partial def functionBodyTree (mode : Mode) (function : ESTree.Function) :
     Except String Tree := do
   let mut params := #[]
   for parameter in function.params do
@@ -303,7 +307,7 @@ private partial def functionBodyTree (mode : Mode) (function : ESTree.Function) 
   return node .other (functionKindLabel function) #[item (listNode "params" params), item body]
     [] (some .function_) none true
 
-private partial def functionTree (mode : Mode) (category : Category) (kind : String)
+partial def functionTree (mode : Mode) (category : Category) (kind : String)
     (function : ESTree.Function) : Except String Tree := do
   let id ← match function.id with
     | some identifier => some <$> bindingIdentifier mode identifier "function name"
@@ -323,7 +327,7 @@ private partial def functionTree (mode : Mode) (category : Category) (kind : Str
   return node category kind #[item (optionNode "id" id), item contents]
     [] outerFrame none (outerFrame.isSome)
 
-private partial def classTree (mode : Mode) (category : Category) (kind : String)
+partial def classTree (mode : Mode) (category : Category) (kind : String)
     (class_ : ESTree.Class) : Except String Tree := do
   let id ← match class_.id with
     | some identifier => some <$> bindingIdentifier mode identifier "class name"
@@ -332,7 +336,7 @@ private partial def classTree (mode : Mode) (category : Category) (kind : String
   let frame := if kind == "ClassExpr" then some .lexical else none
   return node category kind #[item (optionNode "id" id), item classValue] [] frame none frame.isSome
 
-private partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except String Tree := do
+partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except String Tree := do
   let superClass ← match class_.superClass with
     | some expression => some <$> exprTree mode expression
     | none => pure none
@@ -345,7 +349,7 @@ private partial def classBodyTree (mode : Mode) (class_ : ESTree.Class) : Except
     | _ => members := members.push (item (← classMemberTree mode member))
   return node .other "Class" #[item (optionNode "superClass" superClass), item (listNode "body" members)]
 
-private partial def classMemberTree (mode : Mode) (member : ClassMember) : Except String Tree := do
+partial def classMemberTree (mode : Mode) (member : ClassMember) : Except String Tree := do
   match member with
   | .method methodDef => do
     let key ← propertyKeyTree mode methodDef.key
@@ -370,14 +374,14 @@ private partial def classMemberTree (mode : Mode) (member : ClassMember) : Excep
   | .staticBlock body => do
     return node .classMember "StaticBlock" #[item (← stmtList mode "body" body)]
 
-private partial def declaratorTree (mode : Mode) (declarator : VariableDeclarator) : Except String Tree := do
+partial def declaratorTree (mode : Mode) (declarator : VariableDeclarator) : Except String Tree := do
   let init ← match declarator.init with
     | some expression => some <$> exprTree mode expression
     | none => pure none
   return node .declarator "VariableDeclarator" #[
     item (← patternTree mode .binding declarator.id), item (optionNode "init" init)]
 
-private partial def declarationTree (mode : Mode) (declaration : Declaration) : Except String Tree := do
+partial def declarationTree (mode : Mode) (declaration : Declaration) : Except String Tree := do
   match declaration with
   | .variable varDecl =>
     return node .statement "VariableDeclaration" #[
@@ -386,25 +390,25 @@ private partial def declarationTree (mode : Mode) (declaration : Declaration) : 
   | .function_ function => return ← functionTree mode .statement "FnDecl" function
   | .class_ class_ => return ← classTree mode .statement "ClassDecl" class_
 
-private partial def optionalExpr (mode : Mode) (field : String) (expression : Option Expr) :
+partial def optionalExpr (mode : Mode) (field : String) (expression : Option Expr) :
     Except String Tree := do
   match expression with
   | some value => return optionNode field (some (← exprTree mode value))
   | none => return optionNode field none
 
-private partial def stmtListHole (mode : Mode) : Stmt → Option String
+partial def stmtListHole (mode : Mode) : Stmt → Option String
   | .expression (.identifier id) _ =>
     if mode == .pattern && isKeyword id.name "STMT_LIST" then
       some id.name
     else none
   | _ => none
 
-private partial def stmtBindingAnchor (mode : Mode) : Stmt → Except String (Option String)
+partial def stmtBindingAnchor (mode : Mode) : Stmt → Except String (Option String)
   | .expression (.call (.identifier callee) arguments optional) _ =>
     bindingPredicateAnchor mode callee arguments optional
   | _ => pure none
 
-private partial def caseList (mode : Mode) (cases : Array SwitchCase) : Except String Tree := do
+partial def caseList (mode : Mode) (cases : Array SwitchCase) : Except String Tree := do
   let mut children := #[]
   for switchCase in cases do
     match switchCase.test, switchCase.consequent with
@@ -418,7 +422,7 @@ private partial def caseList (mode : Mode) (cases : Array SwitchCase) : Except S
         item (← stmtList mode "consequent" switchCase.consequent)]))
   return listNode "cases" children
 
-private partial def stmtList (mode : Mode) (field : String) (statements : Array Stmt) :
+partial def stmtList (mode : Mode) (field : String) (statements : Array Stmt) :
     Except String Tree := do
   let mut children := #[]
   for statement in statements do
@@ -428,11 +432,11 @@ private partial def stmtList (mode : Mode) (field : String) (statements : Array 
     else children := children.push (item (← stmtTree mode statement))
   return listNode field children
 
-private partial def stmtBlockTree (mode : Mode) (statements : Array Stmt) : Except String Tree := do
+partial def stmtBlockTree (mode : Mode) (statements : Array Stmt) : Except String Tree := do
   let body ← stmtList mode "body" statements
   return node .statement "Block" #[item body] [] (some .lexical)
 
-private partial def stmtTree (mode : Mode) (statement : Stmt) : Except String Tree := do
+partial def stmtTree (mode : Mode) (statement : Stmt) : Except String Tree := do
   match statement with
   | .expression (.identifier id) directive =>
     if mode == .pattern && (isKeyword id.name "ANYTHING" || isKeyword id.name "STMT") then
@@ -500,18 +504,18 @@ private partial def stmtTree (mode : Mode) (statement : Stmt) : Except String Tr
       item (← forLeftTree mode left), item (← exprTree mode right), item (← stmtTree mode body)] [boolLabel await] (some .lexical)
   | .unknown type .. => throw s!"unsupported ESTree statement type: {type}"
 
-private partial def catchTree (mode : Mode) (clause : CatchClause) : Except String Tree := do
+partial def catchTree (mode : Mode) (clause : CatchClause) : Except String Tree := do
   let parameter ← match clause.param with
     | some pattern => some <$> patternTree mode .binding pattern
     | none => pure none
   return node .other "CatchClause" #[item (optionNode "param" parameter),
     item (← stmtList mode "body" clause.body)] [] (some .catch_)
 
-private partial def forLeftTree (mode : Mode) : ForLeft → Except String Tree
+partial def forLeftTree (mode : Mode) : ForLeft → Except String Tree
   | .variable declaration => declarationTree mode (.variable declaration)
   | .pattern pattern => patternTree mode .reference pattern
 
-private partial def topLevelTree (mode : Mode) (topLevel : TopLevel) : Except String Tree := do
+partial def topLevelTree (mode : Mode) (topLevel : TopLevel) : Except String Tree := do
   match topLevel.item with
   | .statement statement => stmtTree mode statement
   | .import_ declaration => do
@@ -538,10 +542,10 @@ private partial def topLevelTree (mode : Mode) (topLevel : TopLevel) : Except St
   | .exportAll declaration =>
     return node .other "ExportAll" #[item (← literalTree declaration.source)]
 
-private partial def optionalExprNode (mode : Mode) (field : String) (expression : Option Expr) :
+partial def optionalExprNode (mode : Mode) (field : String) (expression : Option Expr) :
     Except String Tree := optionalExpr mode field expression
 
-private partial def exprTree (mode : Mode) (expression : Expr) : Except String Tree := do
+partial def exprTree (mode : Mode) (expression : Expr) : Except String Tree := do
   match expression with
   | .identifier id => return ← exprIdentifier mode id
   | .literal literal => return ← literalTree literal
@@ -632,7 +636,7 @@ private partial def exprTree (mode : Mode) (expression : Expr) : Except String T
       item (← literalIdentifier mode meta_), item (← literalIdentifier mode property)]
   | .unknown type _ _ => throw s!"unsupported ESTree expression type: {type}"
 
-private partial def templateTree (mode : Mode) (kind : String) (tag : Option Expr)
+partial def templateTree (mode : Mode) (kind : String) (tag : Option Expr)
     (template : TemplateLiteral) : Except String Tree := do
   let mut children := #[]
   if let some tag := tag then children := children.push (item (← exprTree mode tag))
@@ -646,7 +650,7 @@ private partial def templateTree (mode : Mode) (kind : String) (tag : Option Exp
   return node .expression kind children
 end
 
-private partial def treeToSubject : Tree → Except String Subject
+partial def treeToSubject : Tree → Except String Subject
   | .any _ => throw "cannot project a selector hole into a subject tree"
   | .literal value => pure (.literal value)
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
@@ -663,10 +667,10 @@ private partial def treeToSubject : Tree → Except String Subject
       | .item tree => result := result.push (← treeToSubject tree)
     return .node category kind labels result
 
-private def pushUniqueAnchor (anchors : Array String) (anchor : String) : Array String :=
+def pushUniqueAnchor (anchors : Array String) (anchor : String) : Array String :=
   if anchors.contains anchor then anchors else anchors.push anchor
 
-private partial def treeToPattern : Tree → Except String Selector.Match.Pattern
+partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .any category => pure (.any category)
   | .literal value => pure (.literal value)
   | .containsString value => pure (.containsString value)
@@ -755,3 +759,5 @@ def bindAnchors (pattern : Selector.Match.Pattern) (bindings : List (String × S
   Selector.Match.bindAnchors pattern bindings
 
 end Selector.Project
+
+end

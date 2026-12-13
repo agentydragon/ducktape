@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.AuthenticatedSource
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PlanPlacement
-import EsmSplit.CoreJS.SparseProjectedOrder
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.PlanPlacement
+public import EsmSplit.CoreJS.SparseProjectedOrder
+public import EsmSplit.Split
+
+public section
 
 /-! A checked schedule for source units whose original ordinals include
 non-executable local-export rows. The decoder owns source recognition; this
@@ -29,9 +33,6 @@ def SourceUnit.executableRow? (unit : SourceUnit) : Option (Nat × Stmt) :=
 
 def SourceUnit.localExport? (unit : SourceUnit) : Option (Nat × List (Name × Name)) :=
   (LinkedInput.SourceItem.localExport? unit).map fun row => (row.ordinal, row.names)
-
-def SourceUnit.localExportRow? : SourceUnit → Option LocalExportUnit :=
-  LinkedInput.SourceItem.localExport?
 
 def SourceUnit.omitted? : SourceUnit → Option Nat :=
   LinkedInput.SourceItem.omitted?

@@ -255,7 +255,7 @@ func (r *Session) Request(ctx context.Context, request Operation, execute bool) 
 	cancelSend()
 	if err != nil {
 		r.cancelRequest(id, err)
-		return nil, err
+		return nil, fmt.Errorf("send code-mode %s: %w", request.method(), err)
 	}
 	if request.method() == "session/wait" {
 		defer r.setForeground(id)()
@@ -269,7 +269,7 @@ func (r *Session) Request(ctx context.Context, request Operation, execute bool) 
 	cancelResponse()
 	if err != nil {
 		r.cancelRequest(id, err)
-		return nil, err
+		return nil, fmt.Errorf("wait for response from code-mode %s: %w", request.method(), err)
 	}
 	value, err := validateCodeModeResult(resultFrame, request.method(), OperationResponsePhase)
 	if err != nil {
@@ -291,7 +291,7 @@ func (r *Session) Request(ctx context.Context, request Operation, execute bool) 
 	cancelJournal()
 	if err != nil {
 		r.cancelRequest(id, err)
-		return nil, err
+		return nil, fmt.Errorf("record start of code-mode %s: %w", request.method(), err)
 	}
 	defer r.setForeground(id)()
 	observationCtx, cancelObservation := context.WithTimeout(ctx, observationWait+r.manager.rpcTimeout)
@@ -299,7 +299,7 @@ func (r *Session) Request(ctx context.Context, request Operation, execute bool) 
 	cancelObservation()
 	if err != nil {
 		r.cancelRequest(id, err)
-		return nil, err
+		return nil, fmt.Errorf("wait for initial observation from code-mode %s: %w", request.method(), err)
 	}
 	return validateCodeModeResult(initialFrame, request.method(), InitialResponsePhase)
 }

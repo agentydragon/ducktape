@@ -1,12 +1,12 @@
 # Translation validation: is this tree the bundle, renamed and reshuffled?
 
-The verification frontend parses each module with Acorn and passes its annotated ESTree Program to Lean. The footprint dump, translation checker and CoreJS lowerer use the same Lean definition of a top-level unit. Each declarator in a `var`, `let` or `const` list gets its own unit, including inside a named export. A destructuring pattern stays in one unit. Imports and export lists occupy source ordinals in a bundle. The translation checker derives its links from these declarations and numbers the executable body units for pairing. Linked CoreJS modules handle imports separately and assign body IDs from the caller’s table. In the authored Excalidraw replay the module assignments and evaluation order come from the Rust debundler’s reports. Lean reconstructs that plan, checks it and renders the candidate modules. The synthetic split tests supply their own specs. [Excalidraw replay](../integration/excalidraw/authored.mjs)
+The verification frontend parses each module with Acorn and passes its annotated ESTree Program to Lean. The footprint dump, translation checker and CoreJS lowerer use the same Lean definition of a top-level unit. Each declarator in a `var`, `let` or `const` list gets its own unit, including inside a named export. A destructuring pattern stays in one unit. Imports and export lists occupy source ordinals in a bundle. The translation checker derives its links from these declarations and numbers the executable body units for pairing. Linked CoreJS modules handle imports separately and assign body IDs from the caller’s table.
 
 [`Translate.lean`](../EsmSplit/Translate.lean) takes a bundle and a tree of ES modules and decides whether the tree is the bundle with its top-level statements moved between modules and its names changed. It does not need to know how the tree was made, so it can referee a splitter, a debundler or an agent that edits names and comments.
 
 ## Run it
 
-Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands in this directory:
+Use `:fixtures_test` for the checker fixtures and `:translation_fuzz` for the [fuzzer](#fuzzer). For standalone research commands, first set up the [Node frontend](../frontend/README.md), then run these from this directory.
 
 ```bash
 cp package.json.in package.json && npm ci --no-audit --no-fund
@@ -16,7 +16,7 @@ node pair.mjs bundle.json output.json --out cert.json
 ../.lake/build/bin/translate bundle.json output.json cert.json [--premises premises.json] [--table table.json] [--obligations obligations.jsonl]
 ```
 
-For source text, use `dump(source, options)` from `parser.mjs`. If a caller already has an Acorn parse and scope manager, pass that parsed value to `dumpParsed` from `annotated_estree.mjs` instead.
+For source text, use `dump(source, options)` from [the parser](../frontend/parser.mjs). If a caller already has an Acorn parse and scope manager, pass that parsed value to [`dumpParsed`](../frontend/annotated_estree.mjs).
 
 Exit code `0` means accepted. Code `1` means rejection during translation or
 structural checking. Code `4` means structural checks passed and the output
@@ -167,7 +167,7 @@ From `translation/` with its standalone dependencies installed:
 node coverage_audit.mjs --samples 150 --seed 1 --out COVERAGE.md && prettier --write COVERAGE.md
 ```
 
-[`syntax_inventory.mjs`](syntax_inventory.mjs) defines the forms and witness snippets. [`AnalysisInventory.lean`](../AnalysisInventory.lean) runs each witness separately and exports the actual intrinsic keys and member paths. Pass `--analyzer FILE` to select a built executable. [`intrinsics_probe.mjs`](intrinsics_probe.mjs) counts the standard functions a sampled program calls from its own code. `node fuzz.mjs --emit DIR` writes the bundles of a corpus mode without running them.
+[`syntax_inventory.mjs`](syntax_inventory.mjs) defines the forms and witness snippets. [`AnalysisInventory.lean`](../x/translation_validation/AnalysisInventory.lean) runs each witness separately and exports the actual intrinsic keys and member paths. Pass `--analyzer FILE` to select a built executable. [`intrinsics_probe.mjs`](intrinsics_probe.mjs) counts the standard functions a sampled program calls from its own code. `node fuzz.mjs --emit DIR` writes the bundles of a corpus mode without running them.
 
 ### Protocol combinations outside the general fuzz corpus
 

@@ -1,5 +1,6 @@
 load("//devinfra/js:openapi_zod_ts_library.bzl", "openapi_zod_ts_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -57,12 +58,7 @@ ts_library(
     ],
 )
 
-# This package's half of //finance/augur/frontend:typed_lint_srcs — a glob cannot cross a package
-# boundary. Include the generated source alongside this package's hand-written TS modules.
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob([
-        "*.ts",
-        "*.tsx",
-    ]) + [":schema_zod.ts"],
+    extra_srcs = [":schema_zod.ts"],
 )

@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -255,6 +256,55 @@ func TestShutdownDrainTimeoutIsBoundedAndConfigurable(t *testing.T) {
 	}
 }
 
+func TestEffectJournalTimeoutDefaultAndValidation(t *testing.T) {
+	settings := fixtureSettings()
+	if got := settings.EffectJournalTimeout(); got != 5*time.Second {
+		t.Fatalf("default effect journal timeout = %s, want 5s", got)
+	}
+	configured := 30
+	settings.EffectJournalTimeoutSeconds = &configured
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.EffectJournalTimeout(); got != 30*time.Second {
+		t.Fatalf("configured effect journal timeout = %s, want 30s", got)
+	}
+	for _, invalid := range []int{0, -1} {
+		settings.EffectJournalTimeoutSeconds = &invalid
+		if err := settings.Validate(); err == nil {
+			t.Fatalf("accepted effect_journal_timeout_seconds = %d", invalid)
+		}
+	}
+}
+
+func TestOperationTimeoutsDefaultAndValidation(t *testing.T) {
+	s := fixtureSettings()
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{10 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}) {
+		t.Fatalf("default timeouts = %v", got)
+	}
+	if err := json.Unmarshal([]byte(`{"database_operation_timeout_seconds":40,"executor_cleanup_timeout_seconds":6,"interrupt_cleanup_timeout_seconds":20,"history_export_timeout_seconds":25}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{40 * time.Second, 6 * time.Second, 20 * time.Second, 25 * time.Second}) {
+		t.Fatalf("configured timeouts = %v", got)
+	}
+	if got, want := s.ProviderAttemptLease(ModelConfig{}), 840*time.Second; got != want {
+		t.Fatalf("provider attempt lease = %s, want database headroom %s", got, want)
+	}
+	for _, field := range []string{"database_operation_timeout_seconds", "executor_cleanup_timeout_seconds", "interrupt_cleanup_timeout_seconds", "history_export_timeout_seconds"} {
+		invalid := fixtureSettings()
+		if err := json.Unmarshal([]byte(`{"`+field+`":0}`), &invalid); err != nil {
+			t.Fatal(err)
+		}
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("accepted zero %s", field)
+		}
+	}
+}
+
 func TestProviderLeasesCoverConfiguredPhasesAndDatabaseSlack(t *testing.T) {
 	settings := fixtureSettings()
 	if got, want := settings.ProviderAttemptLease(ModelConfig{}), 750*time.Second; got != want {
@@ -270,7 +320,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 	halfMax := int(maxExecutorInitializeTimeoutSeconds / 2)
 	settings.ProviderResponseHeaderTimeoutSeconds = &halfMax
 	settings.ProviderIdleTimeoutSeconds = &halfMax
-	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC journal slack intervals") {
+	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC or database slack intervals") {
 		t.Fatalf("provider lease overflow validation error=%v", err)
 	}
 }
@@ -278,7 +328,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings := fixtureSettings()
 	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderCapacityRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
+		settings.ProviderRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
 		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
 		t.Fatal("provider timing defaults changed")
 	}
@@ -296,9 +346,16 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderCapacityRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
+		configured.ProviderRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
+	}
+	if configured.ProviderRetryWindow() != 90*time.Second {
+		t.Fatal("legacy retry window was not used as a rollout fallback")
+	}
+	configured.ProviderRetryWindowSeconds = new(75)
+	if configured.ProviderRetryWindow() != 75*time.Second {
+		t.Fatal("unified retry window did not override legacy setting")
 	}
 	for _, tc := range []struct {
 		attempt int
@@ -329,6 +386,7 @@ func TestProviderTimingValidationAndOverflow(t *testing.T) {
 		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
 		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
+		{"provider_retry_window_seconds", func(s *Settings) { s.ProviderRetryWindowSeconds = new(-1) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
 	} {
@@ -938,11 +996,21 @@ func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.TrimSuffix(string(encoded), "}") + `,"unknown":true}`
-	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
-		t.Fatal("accepted unknown setting")
+	// A YAML mapping can carry the same settings as the JSON fixture, plus an
+	// additive field unknown to this reader.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
 	}
-	invalid = strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
+	var yamlDoc strings.Builder
+	for key, value := range fields {
+		fmt.Fprintf(&yamlDoc, "%s: %s\n", key, value)
+	}
+	yamlDoc.WriteString("future_setting: {mode: newer}\n")
+	if _, err := DecodeSettings(strings.NewReader(yamlDoc.String())); err != nil {
+		t.Fatalf("could not decode additive YAML settings: %v", err)
+	}
+	invalid := strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
 	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
 		t.Fatal("accepted invalid credential type")
 	}
@@ -1225,5 +1293,27 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 	if _, err := clients.Client("unconfigured"); err == nil {
 		t.Fatal("returned a client for an unconfigured connection")
+	}
+}
+
+func TestProviderBatchSettings(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		valid  bool
+	}{
+		{`{"provider_batch_events":1,"provider_read_buffer_bytes":16}`, true},
+		{`{"provider_batch_events":4096,"provider_read_buffer_bytes":1048576}`, true},
+		{`{"provider_batch_events":0}`, false},
+		{`{"provider_batch_events":4097}`, false},
+		{`{"provider_read_buffer_bytes":15}`, false},
+		{`{"provider_read_buffer_bytes":1048577}`, false},
+	} {
+		s := fixtureSettings()
+		if err := json.Unmarshal([]byte(tc.config), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Validate(); (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.config, err)
+		}
 	}
 }

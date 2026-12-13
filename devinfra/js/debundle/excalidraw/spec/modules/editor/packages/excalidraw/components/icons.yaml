@@ -1,0 +1,705 @@
+# Upstream owner: packages/excalidraw/components/icons.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var iconFillColor = theme=>"var(--icon-fill-color)";
+    bindings: [iconFillColor]
+
+  - match: |
+      var handlerColor = theme=>theme===THEME.LIGHT?oc.white:"#1e1e1e";
+    bindings: [handlerColor]
+
+  - match: |
+      var tablerIconProps = {width:24,height:24,fill:"none",strokeWidth:2,stroke:"currentColor",strokeLinecap:"round",strokeLinejoin:"round"};
+    bindings: [tablerIconProps]
+
+  - match: |
+      var modifiedTablerIconProps = {width:20,height:20,fill:"none",stroke:"currentColor",strokeLinecap:"round",strokeLinejoin:"round"};
+    bindings: [modifiedTablerIconProps]
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        createIcon = (path, opts = 512) => {
+          STMT_LIST;
+        },
+        DECLARATORS_AFTER = null;
+    bindings: [createIcon]
+
+  - match: |
+      var PlusPromoIcon = AST_CONTAINS_STRING("M19 12v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-7");
+    bindings: [PlusPromoIcon]
+
+  - match: |
+      var LibraryIcon = AST_CONTAINS_STRING("M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0");
+    bindings: [LibraryIcon]
+
+  - match: |
+      var PinIcon = AST_CONTAINS_STRING("M9 4v6l-2 4v2h10v-2l-2 -4v-6");
+    bindings: [PinIcon]
+
+  - match: |
+      var UnlockedIcon = AST_CONTAINS_STRING("UnlockedIcon");
+    bindings: [UnlockedIcon]
+
+  - match: |
+      var LockedIcon = AST_CONTAINS_STRING("M6.667 8.333V5.417C6.667 3.806 8.159 2.5 10 2.5c1.841 0 3.333 1.306 3.333 2.917v2.916");
+    bindings: [LockedIcon]
+
+  - match: |
+      var WelcomeScreenMenuArrow = AST_CONTAINS_STRING("m12.005 10.478 7.905 14.423L6 25.75l6.005-15.273Z");
+    bindings: [WelcomeScreenMenuArrow]
+
+  - match: |
+      var WelcomeScreenHelpArrow = AST_CONTAINS_STRING("m72.181 59.247-13.058-10-2.948 13.62 16.006-3.62Z");
+    bindings: [WelcomeScreenHelpArrow]
+
+  - match: |
+      var WelcomeScreenTopToolbarArrow = AST_CONTAINS_STRING("m24.165 1.093-2.132 16.309 13.27-4.258-11.138-12.05Z");
+    bindings: [WelcomeScreenTopToolbarArrow]
+
+  - match: |
+      var SelectionIcon = AST_CONTAINS_STRING("M13.5 13.5l4.5 4.5");
+    bindings: [SelectionIcon]
+
+  - match: |
+      var DiamondIcon = AST_CONTAINS_STRING("M10.5 20.4l-6.9 -6.9c-.781 -.781 -.781 -2.219 0 -3l6.9 -6.9c.781 -.781 2.219 -.781 3 0l6.9 6.9c.781 .781 .781 2.219 0 3l-6.9 6.9c-.781 .781 -2.219 .781 -3 0z");
+    bindings: [DiamondIcon]
+
+  - match: |
+      var PenModeIcon = AST_CONTAINS_STRING("M16 7h4");
+    bindings: [PenModeIcon]
+
+  - match: |
+      var FreedrawIcon = AST_CONTAINS_STRING("m11.25 5.417 3.333 3.333");
+    bindings: [FreedrawIcon]
+
+  - match: |
+      var TextIcon = AST_CONTAINS_STRING("5 20 11 4 13 4 20 20");
+    bindings: [TextIcon]
+
+  - match: |
+      var ImageIcon = AST_CONTAINS_STRING("M12.5 6.667h.01");
+    bindings: [ImageIcon]
+
+  - match: |
+      var EraserIcon = AST_CONTAINS_STRING("M18 13.3l-6.3 -6.3");
+    bindings: [EraserIcon]
+
+  - match: |
+      var ZoomInIcon = AST_CONTAINS_STRING("M10 4.167v11.666M4.167 10h11.666");
+    bindings: [ZoomInIcon]
+
+  - match: |
+      var ZoomResetIcon = AST_CONTAINS_STRING("M3 4v4h4");
+    bindings: [ZoomResetIcon]
+
+  - match: |
+      var EmbedIcon = AST_CONTAINS_STRING("8 4 2 10 8 16");
+    bindings: [EmbedIcon]
+
+  - match: |
+      var DuplicateIcon = AST_CONTAINS_STRING("M14.375 6.458H8.958a2.5 2.5 0 0 0-2.5 2.5v5.417a2.5 2.5 0 0 0 2.5 2.5h5.417a2.5 2.5 0 0 0 2.5-2.5V8.958a2.5 2.5 0 0 0-2.5-2.5Z");
+    bindings: [DuplicateIcon]
+
+  - match: |
+      var MoonIcon = AST_CONTAINS_STRING("M10 2.5h.328a6.25 6.25 0 0 0 6.6 10.372A7.5 7.5 0 1 1 10 2.493V2.5Z");
+    bindings: [MoonIcon]
+
+  - match: |
+      var ExportIcon = AST_CONTAINS_STRING("M3.333 14.167v1.666c0 .92.747 1.667 1.667 1.667h10c.92 0 1.667-.746 1.667-1.667v-1.666M5.833 9.167 10 13.333l4.167-4.166M10 3.333v10");
+    bindings: [ExportIcon]
+
+  - match: |
+      var ExternalLinkIcon = AST_CONTAINS_STRING("M9.167 5.833H5.833c-1.254 0-2.5 1.282-2.5 2.5v5.834c0 1.283 1.252 2.5 2.5 2.5h5.834c1.251 0 2.5-1.25 2.5-2.5v-3.334M8.333 11.667l8.334-8.334M12.5 3.333h4.167V7.5");
+    bindings: [ExternalLinkIcon]
+
+  - match: |
+      var XBrandIcon = AST_CONTAINS_STRING("M4 4l11.733 16h4.267l-11.733 -16z");
+    bindings: [XBrandIcon]
+
+  - match: |
+      var checkIcon = AST_CONTAINS_STRING("20 6 9 17 4 12");
+    bindings: [checkIcon]
+
+  - match: |
+      var LinkIcon = AST_CONTAINS_STRING("M8.333 11.667a2.917 2.917 0 0 0 4.167 0l3.333-3.334a2.946 2.946 0 1 0-4.166-4.166l-.417.416");
+    bindings: [LinkIcon]
+
+  - match: |
+      var bucketFillIcon = AST_CONTAINS_STRING("M5 16l1.465 1.638a2 2 0 1 1 -3.015 .099l1.55 -1.737z");
+    bindings: [bucketFillIcon]
+
+  - match: |
+      var ExportImageIcon = AST_CONTAINS_STRING("M19 16v6");
+    bindings: [ExportImageIcon]
+
+  - match: |
+      var zoomOut = AST_CONTAINS_STRING("M416 208H32c-17.67 0-32 14.33-32 32v32c0 17.67 14.33 32 32 32h384c17.67 0 32-14.33 32-32v-32c0-17.67-14.33-32-32-32z");
+    bindings: [zoomOut]
+
+  - match: |
+      var UndoIcon = AST_CONTAINS_STRING("M7.5 10.833 4.167 7.5 7.5 4.167M4.167 7.5h9.166a3.333 3.333 0 0 1 0 6.667H12.5");
+    bindings: [UndoIcon]
+
+  - match: |
+      var RedoIcon = AST_CONTAINS_STRING("M12.5 10.833 15.833 7.5 12.5 4.167M15.833 7.5H6.667a3.333 3.333 0 1 0 0 6.667H7.5");
+    bindings: [RedoIcon]
+
+  - match: |
+      var shareIOS = AST_CONTAINS_STRING("M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6c-1.11 0-2-.9-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3c1.1 0 2 .89 2 2z");
+    bindings: [shareIOS]
+
+  - match: |
+      var exportToPlus = AST_CONTAINS_STRING("M12 14v-11");
+    bindings: [exportToPlus]
+
+  - match: |
+      var shareWindows = AST_CONTAINS_STRING("M0 36v20h48v-6.2c0-6 0-6.1-2-4.3-1.1 1-2 2.9-2 4.2V52H4V34c0-17.3-.1-18-2-18s-2 .7-2 20z");
+    bindings: [shareWindows]
+
+  - match: |
+      var arrowBarToTopJSX = AST_CONTAINS_STRING("M4 4l16 0");
+    bindings: [arrowBarToTopJSX]
+
+  - match: |
+      var arrownNarrowUpJSX = AST_CONTAINS_STRING("M8 9l4 -4");
+    bindings: [arrownNarrowUpJSX]
+
+  - match: |
+      var AlignTopIcon = AST_CONTAINS_STRING("M3.333 3.333h13.334");
+    bindings: [AlignTopIcon]
+
+  - match: |
+      var AlignBottomIcon = AST_CONTAINS_STRING("M3.333 16.667h13.334");
+    bindings: [AlignBottomIcon]
+
+  - match: |
+      var AlignLeftIcon = AST_CONTAINS_STRING("M3.333 3.333v13.334");
+    bindings: [AlignLeftIcon]
+
+  - match: |
+      var AlignRightIcon = AST_CONTAINS_STRING("M16.667 3.333v13.334");
+    bindings: [AlignRightIcon]
+
+  - match: |
+      var DistributeHorizontallyIcon = AST_CONTAINS_STRING("M16.667 3.333v13.334M3.333 3.333v13.334");
+    bindings: [DistributeHorizontallyIcon]
+
+  - match: |
+      var DistributeVerticallyIcon = AST_CONTAINS_STRING("M3.333 3.333h13.334M3.333 16.667h13.334");
+    bindings: [DistributeVerticallyIcon]
+
+  - match: |
+      var CenterVerticallyIcon = AST_CONTAINS_STRING("M1.667 10h2.916");
+    bindings: [CenterVerticallyIcon]
+
+  - match: |
+      var CenterHorizontallyIcon = AST_CONTAINS_STRING("M10 4.583V1.667");
+    bindings: [CenterHorizontallyIcon]
+
+  - match: |
+      var usersIcon = AST_CONTAINS_STRING("M16 3.13a4 4 0 0 1 0 7.75");
+    bindings: [usersIcon]
+
+  - match: |
+      var CloseIcon = AST_CONTAINS_STRING("M15 5 5 15M5 5l10 10");
+    bindings: [CloseIcon]
+
+  - match: |
+      var UngroupIcon = AST_CONTAINS_STRING("102.5");
+    bindings: [UngroupIcon]
+
+  - match: |
+      var FillHachureIcon = AST_CONTAINS_STRING("FillHachureIcon");
+    bindings: [FillHachureIcon]
+
+  - match: |
+      var FillCrossHatchIcon = AST_CONTAINS_STRING("FillCrossHatchIcon");
+    bindings: [FillCrossHatchIcon]
+
+  - match: |
+      var StrokeStyleSolidIcon = AST_CONTAINS_STRING("M6 10H34");
+    bindings: [StrokeStyleSolidIcon]
+
+  - match: |
+      var StrokeStyleDashedIcon = AST_CONTAINS_STRING("M5 12h2");
+    bindings: [StrokeStyleDashedIcon]
+
+  - match: |
+      var StrokeStyleDottedIcon = AST_CONTAINS_STRING("M8 12v.01");
+    bindings: [StrokeStyleDottedIcon]
+
+  - match: |
+      var SloppinessArchitectIcon = AST_CONTAINS_STRING("M2.5 12.038c1.655-.885 5.9-3.292 8.568-4.354 2.668-1.063.101 2.821 1.32 3.104 1.218.283 5.112-1.814 5.112-1.814");
+    bindings: [SloppinessArchitectIcon]
+
+  - match: |
+      var EdgeSharpIcon = AST_CONTAINS_STRING("M16.6667 10V10.01");
+    bindings: [EdgeSharpIcon]
+
+  - match: |
+      var EdgeRoundIcon = AST_CONTAINS_STRING("12.01");
+    bindings: [EdgeRoundIcon]
+
+  - match: |
+      var ArrowheadNoneIcon = AST_CONTAINS_STRING("M3 9l6 6");
+    bindings: [ArrowheadNoneIcon]
+
+  - match: |
+      var ArrowheadArrowIcon = AST_CONTAINS_STRING("M27.5 5L34.5 10L27.5 15");
+    bindings: [ArrowheadArrowIcon]
+
+  - match: |
+      var ArrowheadCircleOutlineIcon = AST_CONTAINS_STRING("M26 10L6 10");
+    bindings: [ArrowheadCircleOutlineIcon]
+
+  - match: |
+      var ArrowheadBarIcon = AST_CONTAINS_STRING("M34 10H5.99996M34 10L34 5M34 10L34 15");
+    bindings: [ArrowheadBarIcon]
+
+  - match: |
+      var ArrowheadTriangleIcon = AST_CONTAINS_STRING("M27.5 5.5L34.5 10L27.5 14.5L27.5 5.5");
+    bindings: [ArrowheadTriangleIcon]
+
+  - match: |
+      var ArrowheadTriangleOutlineIcon = AST_CONTAINS_STRING("M6,9.5H27");
+    bindings: [ArrowheadTriangleOutlineIcon]
+
+  - match: |
+      var ArrowheadCrowfootIcon = AST_CONTAINS_STRING("M34,10 H6 M15,10 L7,5 M15,10 L7,15");
+    bindings: [ArrowheadCrowfootIcon]
+
+  - match: |
+      var ArrowheadCrowfootOneIcon = AST_CONTAINS_STRING("M34,10 H6 M15,10 L15,15 L15,5");
+    bindings: [ArrowheadCrowfootOneIcon]
+
+  - match: |
+      var ArrowheadCrowfootOneOrManyIcon = AST_CONTAINS_STRING("M34,10 H6 M15,10 L15,16 L15,4 M15,10 L7,5 M15,10 L7,15");
+    bindings: [ArrowheadCrowfootOneOrManyIcon]
+
+  - match: |
+      var FontSizeSmallIcon = AST_CONTAINS_STRING("M14.167 6.667a3.333 3.333 0 0 0-3.334-3.334H9.167a3.333 3.333 0 0 0 0 6.667h1.666a3.333 3.333 0 0 1 0 6.667H9.167a3.333 3.333 0 0 1-3.334-3.334");
+    bindings: [FontSizeSmallIcon]
+
+  - match: |
+      var FontSizeMediumIcon = AST_CONTAINS_STRING("M5 16.667V3.333L10 15l5-11.667v13.334");
+    bindings: [FontSizeMediumIcon]
+
+  - match: |
+      var FontSizeLargeIcon = AST_CONTAINS_STRING("M5.833 3.333v13.334h8.334");
+    bindings: [FontSizeLargeIcon]
+
+  - match: |
+      var FontSizeExtraLargeIcon = AST_CONTAINS_STRING("m1.667 3.333 6.666 13.334M8.333 3.333 1.667 16.667M11.667 3.333v13.334h6.666");
+    bindings: [FontSizeExtraLargeIcon]
+
+  - match: |
+      var fontSizeIcon = AST_CONTAINS_STRING("M10 5v14");
+    bindings: [fontSizeIcon]
+
+  - match: |
+      var FontFamilyHeadingIcon = AST_CONTAINS_STRING("M5 5h4");
+    bindings: [FontFamilyHeadingIcon]
+
+  - match: |
+      var FontFamilyNormalIcon = AST_CONTAINS_STRING("M5.833 16.667v-10a3.333 3.333 0 0 1 3.334-3.334h1.666a3.333 3.333 0 0 1 3.334 3.334v10M5.833 10.833h8.334");
+    bindings: [FontFamilyNormalIcon]
+
+  - match: |
+      var FontFamilyCodeIcon = AST_CONTAINS_STRING("M5.833 6.667 2.5 10l3.333 3.333M14.167 6.667 17.5 10l-3.333 3.333M11.667 3.333 8.333 16.667");
+    bindings: [FontFamilyCodeIcon]
+
+  - match: |
+      var angleIcon = AST_CONTAINS_STRING("M21 19h-18l9 -15");
+    bindings: [angleIcon]
+
+  - match: |
+      var handIcon = AST_CONTAINS_STRING("M14 5.5a1.5 1.5 0 0 1 3 0v6.5");
+    bindings: [handIcon]
+
+  - match: |
+      var downloadIcon = AST_CONTAINS_STRING("M12 4l0 12");
+    bindings: [downloadIcon]
+
+  - match: |
+      var copyIcon = AST_CONTAINS_STRING("M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2");
+    bindings: [copyIcon]
+
+  - match: |
+      var cutIcon = AST_CONTAINS_STRING("M6 4l8.85 10.85");
+    bindings: [cutIcon]
+
+  - match: |
+      var helpIcon = AST_CONTAINS_STRING("M12 17l0 .01");
+    bindings: [helpIcon]
+
+  - match: |
+      var playerPlayIcon = AST_CONTAINS_STRING("M7 4v16l13 -8z");
+    bindings: [playerPlayIcon]
+
+  - match: |
+      var playerStopFilledIcon = AST_CONTAINS_STRING("M17 4h-10a3 3 0 0 0 -3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3 -3v-10a3 3 0 0 0 -3 -3z");
+    bindings: [playerStopFilledIcon]
+
+  - match: |
+      var tablerCheckIcon = AST_CONTAINS_STRING("M5 12l5 5l10 -10");
+    bindings: [tablerCheckIcon]
+
+  - match: |
+      var alertTriangleIcon = AST_CONTAINS_STRING("M12 9v4");
+    bindings: [alertTriangleIcon]
+
+  - match: |
+      var eyeDropperIcon = AST_CONTAINS_STRING("M11 7l6 6");
+    bindings: [eyeDropperIcon]
+
+  - match: |
+      var extraToolsIcon = AST_CONTAINS_STRING("M12 3l-4 7h8z");
+    bindings: [extraToolsIcon]
+
+  - match: |
+      var frameToolIcon = AST_CONTAINS_STRING("M4 7l16 0");
+    bindings: [frameToolIcon]
+
+  - match: |
+      var ArrowRightIcon = AST_CONTAINS_STRING("M4.16602 10H15.8327");
+    bindings: [ArrowRightIcon]
+
+  - match: |
+      var laserPointerToolIcon = AST_CONTAINS_STRING("rotate(90 10 10)");
+    bindings: [laserPointerToolIcon]
+
+  - match: |
+      var OpenAIIcon = AST_CONTAINS_STRING("M12.783 4.616a3.501 3.501 0 0 0 -6.783 1.217v5.067l6 3.45");
+    bindings: [OpenAIIcon]
+
+  - match: |
+      var fullscreenIcon = AST_CONTAINS_STRING("M16 4h2a2 2 0 0 1 2 2v2");
+    bindings: [fullscreenIcon]
+
+  - match: |
+      var eyeIcon = AST_CONTAINS_STRING("M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0");
+    bindings: [eyeIcon]
+
+  - match: |
+      var eyeClosedIcon = AST_CONTAINS_STRING("M10.585 10.587a2 2 0 0 0 2.829 2.828");
+    bindings: [eyeClosedIcon]
+
+  - match: |
+      var searchIcon = AST_CONTAINS_STRING("M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0");
+    bindings: [searchIcon]
+
+  - match: |
+      var clockIcon = AST_CONTAINS_STRING("M12 7v5l3 3");
+    bindings: [clockIcon]
+
+  - match: |
+      var microphoneIcon = AST_CONTAINS_STRING("M5 10a7 7 0 0 0 14 0");
+    bindings: [microphoneIcon]
+
+  - match: |
+      var microphoneMutedIcon = AST_CONTAINS_STRING("M5 10a7 7 0 0 0 10.846 5.85m2 -2a6.967 6.967 0 0 0 1.152 -3.85");
+    bindings: [microphoneMutedIcon]
+
+  - match: |
+      var boltIcon = AST_CONTAINS_STRING("M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11");
+    bindings: [boltIcon]
+
+  - match: |
+      var selectAllIcon = AST_CONTAINS_STRING("M4 4v.01");
+    bindings: [selectAllIcon]
+
+  - match: |
+      var abacusIcon = AST_CONTAINS_STRING("M8 5v4");
+    bindings: [abacusIcon]
+
+  - match: |
+      var flipVertical = AST_CONTAINS_STRING("M3 12l18 0");
+    bindings: [flipVertical]
+
+  - match: |
+      var flipHorizontal = AST_CONTAINS_STRING("M12 3l0 18");
+    bindings: [flipHorizontal]
+
+  - match: |
+      var paintIcon = AST_CONTAINS_STRING("M19 6h1a2 2 0 0 1 2 2a5 5 0 0 1 -5 5l-5 0v2");
+    bindings: [paintIcon]
+
+  - match: |
+      var zoomAreaIcon = AST_CONTAINS_STRING("M10 3h1");
+    bindings: [zoomAreaIcon]
+
+  - match: |
+      var svgIcon = AST_CONTAINS_STRING("M10 15l2 6l2 -6");
+    bindings: [svgIcon]
+
+  - match: |
+      var pngIcon = AST_CONTAINS_STRING("M11 21v-6l3 6v-6");
+    bindings: [pngIcon]
+
+  - match: |
+      var magnetIcon = AST_CONTAINS_STRING("M4 8l5 0");
+    bindings: [magnetIcon]
+
+  - match: |
+      var coffeeIcon = AST_CONTAINS_STRING("M16.746 16.726a3 3 0 1 0 .252 -5.555");
+    bindings: [coffeeIcon]
+
+  - match: |
+      var DeviceDesktopIcon = AST_CONTAINS_STRING("M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-16a1 1 0 0 1-1-1v-10zM7 20h10M9 16v4M15 16v4");
+    bindings: [DeviceDesktopIcon]
+
+  - match: |
+      var loginIcon = AST_CONTAINS_STRING("M11 15l-3 -3");
+    bindings: [loginIcon]
+
+  - match: |
+      var youtubeIcon = AST_CONTAINS_STRING("M10 9l5 3l-5 3z");
+    bindings: [youtubeIcon]
+
+  - match: |
+      var gridIcon = AST_CONTAINS_STRING("M3 6h18");
+    bindings: [gridIcon]
+
+  - match: |
+      var lineEditorIcon = AST_CONTAINS_STRING("M17 5c-6.627 0 -12 5.373 -12 12");
+    bindings: [lineEditorIcon]
+
+  - match: |
+      var sharpArrowIcon = AST_CONTAINS_STRING("M18 10v-4h-4");
+    bindings: [sharpArrowIcon]
+
+  - match: |
+      var elbowArrowIcon = AST_CONTAINS_STRING("M18 4l3 3l-3 3");
+    bindings: [elbowArrowIcon]
+
+  - match: |
+      var roundArrowIcon = AST_CONTAINS_STRING("M16,12L20,9L16,6");
+    bindings: [roundArrowIcon]
+
+  - match: |
+      var collapseDownIcon = AST_CONTAINS_STRING("M6 9l6 6l6 -6");
+    bindings: [collapseDownIcon]
+
+  - match: |
+      var cropIcon = AST_CONTAINS_STRING("M5 8h10a1 1 0 0 1 1 1v10");
+    bindings: [cropIcon]
+
+  - match: |
+      var elementLinkIcon = AST_CONTAINS_STRING("M5 7l0 10");
+    bindings: [elementLinkIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        PlusIcon = AST_CONTAINS_STRING("svg"),
+        DotsIcon = AST_CONTAINS_STRING("circle"),
+        DECLARATORS_AFTER;
+    bindings: [PlusIcon, DotsIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ExcalLogo = AST_CONTAINS_STRING("currentColor"),
+        SelectionIcon = AST_CONTAINS_STRING("M13.5 13.5l4.5 4.5"),
+        DECLARATORS_AFTER;
+    bindings: [ExcalLogo]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        SelectionIcon = AST_CONTAINS_STRING("M13.5 13.5l4.5 4.5"),
+        RectangleIcon = AST_CONTAINS_STRING("rect"),
+        DECLARATORS_AFTER;
+    bindings: [RectangleIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        EllipseIcon = AST_CONTAINS_STRING("circle"),
+        ArrowIcon = AST_CONTAINS_STRING("1.5"),
+        LineIcon = _((0,c.jsx)("path",{d:"M4.167 10h11.666",strokeWidth:"1.5"}),N),
+        DECLARATORS_AFTER;
+    bindings: [EllipseIcon, ArrowIcon, LineIcon]
+
+  - match: |
+      var ZoomOutIcon = _((0,c.jsx)("path",{d:"M5 10h10",strokeWidth:"1.25"}),N);
+    bindings: [ZoomOutIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ZoomResetIcon = AST_CONTAINS_STRING("M3 4v4h4"),
+        TrashIcon = AST_CONTAINS_STRING("1.25"),
+        DECLARATORS_AFTER;
+    bindings: [TrashIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        SunIcon = AST_CONTAINS_STRING("M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM10 4.167V2.5M14.167 5.833l1.166-1.166M15.833 10H17.5M14.167 14.167l1.166 1.166M10 15.833V17.5M5.833 14.167l-1.166 1.166M5 10H3.333M5.833 5.833 4.667 4.667"),
+        HamburgerMenuIcon = AST_CONTAINS_STRING("1.5"),
+        DECLARATORS_AFTER;
+    bindings: [SunIcon, HamburgerMenuIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        HelpIcon = AST_CONTAINS_STRING("17.01"),
+        HelpIconThin = AST_CONTAINS_STRING("17.01"),
+        DECLARATORS_AFTER;
+    bindings: [HelpIcon, HelpIconThin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        GithubIcon = AST_CONTAINS_STRING("1.25"),
+        DiscordIcon = AST_CONTAINS_STRING("M7.5 10.833a.833.833 0 1 0 0-1.666.833.833 0 0 0 0 1.666ZM12.5 10.833a.833.833 0 1 0 0-1.666.833.833 0 0 0 0 1.666ZM6.25 6.25c2.917-.833 4.583-.833 7.5 0M5.833 13.75c2.917.833 5.417.833 8.334 0"),
+        DECLARATORS_AFTER;
+    bindings: [GithubIcon, DiscordIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        save = EXPR,
+        saveAs = EXPR,
+        LoadIcon = AST_CONTAINS_STRING("1.25"),
+        clipboard = EXPR,
+        palette = EXPR,
+        bucketFillIcon = AST_CONTAINS_STRING("M5 16l1.465 1.638a2 2 0 1 1 -3.015 .099l1.55 -1.737z"),
+        DECLARATORS_AFTER;
+    bindings: [save, saveAs, LoadIcon, clipboard, palette]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ExportImageIcon = AST_CONTAINS_STRING("M19 16v6"),
+        exportToFileIcon = EXPR,
+        zoomIn = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [exportToFileIcon, zoomIn]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        done = EXPR,
+        menu = EXPR,
+        UndoIcon = AST_CONTAINS_STRING("M7.5 10.833 4.167 7.5 7.5 4.167M4.167 7.5h9.166a3.333 3.333 0 0 1 0 6.667H12.5"),
+        DECLARATORS_AFTER;
+    bindings: [done, menu]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        questionCircle = EXPR,
+        share = AST_CONTAINS_STRING("M5 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM15 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM15 17.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM7.25 8.917l5.5-2.834M7.25 11.083l5.5 2.834"),
+        warning = EXPR,
+        DECLARATORS_AFTER;
+    bindings: [questionCircle, share, warning]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        resetZoom = AST_CONTAINS_STRING("currentColor"),
+        arrowBarToTopJSX = AST_CONTAINS_STRING("M4 4l16 0"),
+        DECLARATORS_AFTER;
+    bindings: [resetZoom]
+
+  - match: |
+      var DECLARATORS_BEFORE, BringForwardIcon = createIcon(arrow, style), SendBackwardIcon = createIcon(arrow, { ...style, style: {transform: "rotate(180deg)"} }), BringToFrontIcon = createIcon(arrows, style), SendToBackIcon = createIcon(arrows, { ...style, style: {transform: "rotate(180deg)"} }), DECLARATORS_AFTER;
+    bindings: [BringForwardIcon, SendBackwardIcon, BringToFrontIcon, SendToBackIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        start = AST_CONTAINS_STRING("M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm115.7 272l-176 101c-15.8 8.8-35.7-2.5-35.7-21V152c0-18.4 19.8-29.8 35.7-21l176 107c16.4 9.2 16.4 32.9 0 42z"),
+        stop = AST_CONTAINS_STRING("M256 8C119 8 8 119 8 256s111 248 248 248 248-111 248-248S393 8 256 8zm96 328c0 8.8-7.2 16-16 16H176c-8.8 0-16-7.2-16-16V176c0-8.8 7.2-16 16-16h160c8.8 0 16 7.2 16 16v160z"),
+        DECLARATORS_AFTER;
+    bindings: [start, stop]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        clone = EXPR,
+        shield = EXPR,
+        file = EXPR,
+        GroupIcon = AST_CONTAINS_STRING("149.5"),
+        DECLARATORS_AFTER;
+    bindings: [clone, shield, file, GroupIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        UngroupIcon = AST_CONTAINS_STRING("78.5"),
+        FillZigZagIcon = AST_CONTAINS_STRING("path"),
+        DECLARATORS_AFTER;
+    bindings: [FillZigZagIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        FillSolidIcon = AST_CONTAINS_STRING("M4.91 2.625h10.18a2.284 2.284 0 0 1 2.285 2.284v10.182a2.284 2.284 0 0 1-2.284 2.284H4.909a2.284 2.284 0 0 1-2.284-2.284V4.909a2.284 2.284 0 0 1 2.284-2.284Z"),
+        StrokeWidthBaseIcon = AST_CONTAINS_STRING("M4.167 10h11.666"),
+        StrokeWidthBoldIcon = AST_CONTAINS_STRING("2.5"),
+        StrokeWidthExtraBoldIcon = AST_CONTAINS_STRING("3.75"),
+        DECLARATORS_AFTER;
+    bindings: [FillSolidIcon, StrokeWidthBaseIcon, StrokeWidthBoldIcon, StrokeWidthExtraBoldIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        SloppinessArtistIcon = AST_CONTAINS_STRING("1.25"),
+        SloppinessCartoonistIcon = AST_CONTAINS_STRING("1.25"),
+        EdgeSharpIcon = AST_CONTAINS_STRING("M16.6667 10V10.01"),
+        DECLARATORS_AFTER;
+    bindings: [SloppinessArtistIcon, SloppinessCartoonistIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ArrowheadCircleIcon = AST_CONTAINS_STRING("M32 10L6 10"),
+        ArrowheadCircleOutlineIcon = AST_CONTAINS_STRING("M26 10L6 10"),
+        DECLARATORS_AFTER;
+    bindings: [ArrowheadCircleIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        ArrowheadDiamondIcon = AST_CONTAINS_STRING("M6,9.5H20"),
+        ArrowheadDiamondOutlineIcon = AST_CONTAINS_STRING("M6,9.5H20"),
+        DECLARATORS_AFTER;
+    bindings: [ArrowheadDiamondIcon, ArrowheadDiamondOutlineIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        TextAlignLeftIcon = AST_CONTAINS_STRING("line"),
+        TextAlignCenterIcon = AST_CONTAINS_STRING("line"),
+        TextAlignRightIcon = AST_CONTAINS_STRING("line"),
+        TextAlignTopIcon = AST_CONTAINS_STRING("rect"),
+        TextAlignBottomIcon = AST_CONTAINS_STRING("rect"),
+        TextAlignMiddleIcon = AST_CONTAINS_STRING("rect"),
+        DECLARATORS_AFTER;
+    bindings:
+      [
+        TextAlignLeftIcon,
+        TextAlignCenterIcon,
+        TextAlignRightIcon,
+        TextAlignTopIcon,
+        TextAlignBottomIcon,
+        TextAlignMiddleIcon,
+      ]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        angleIcon = AST_CONTAINS_STRING("M21 19h-18l9 -15"),
+        publishIcon = AST_CONTAINS_STRING("currentColor"),
+        eraser = AST_CONTAINS_STRING("path"),
+        DECLARATORS_AFTER;
+    bindings: [publishIcon, eraser]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        frameToolIcon = AST_CONTAINS_STRING("M4 7l16 0"),
+        mermaidLogoIcon = AST_CONTAINS_STRING("currentColor"),
+        DECLARATORS_AFTER;
+    bindings: [mermaidLogoIcon]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        MagicIcon = AST_CONTAINS_STRING("M15 6l3 3"),
+        MagicIconThin = AST_CONTAINS_STRING("M15 6l3 3"),
+        DECLARATORS_AFTER;
+    bindings: [MagicIcon, MagicIconThin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        brainIcon = AST_CONTAINS_STRING("M6.5 16a3.5 3.5 0 0 1 0 -7h.5"),
+        brainIconThin = AST_CONTAINS_STRING("M6.5 16a3.5 3.5 0 0 1 0 -7h.5"),
+        DECLARATORS_AFTER;
+    bindings: [brainIcon, brainIconThin]
+
+  - match: |
+      var DECLARATORS_BEFORE,
+        collapseUpIcon = AST_CONTAINS_STRING("M6 15l6 -6l6 6"),
+        upIcon = AST_CONTAINS_STRING("M6 15l6 -6l6 6"),
+        DECLARATORS_AFTER;
+    bindings: [collapseUpIcon, upIcon]

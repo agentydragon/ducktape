@@ -10,11 +10,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	GzipThreshold = 4096
+	GzipHeader    = "\x1f\x8b"
+)
+
 // Historical journal bytes also exist in History, whose duplicate checks compare
 // exact records. Compress individual physical rows without rewriting events.
 // A gzip header cannot begin a valid protobuf message (wire type 7 is invalid).
 func Encode(wire []byte) ([]byte, error) {
-	if len(wire) < 4096 {
+	if len(wire) < GzipThreshold {
 		return wire, nil
 	}
 	var compressed bytes.Buffer
@@ -53,7 +58,7 @@ func UnpackPackableEntry(wire []byte) ([]byte, error) {
 }
 
 func IsGzip(wire []byte) bool {
-	return len(wire) >= 2 && wire[0] == 0x1f && wire[1] == 0x8b
+	return bytes.HasPrefix(wire, []byte(GzipHeader))
 }
 
 func unpack(wire []byte, limit int) ([]byte, error) {

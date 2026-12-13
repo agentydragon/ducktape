@@ -8,7 +8,6 @@ import (
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 var goldenRlocation string
@@ -35,12 +34,4 @@ func goldenIngest(t *testing.T, d githubfixture.GoldenDelivery) githubstate.Inge
 		})
 	}
 	return ingest
-}
-
-// sameJSON compares JSONB values without considering object key order or whitespace.
-func sameJSON(t *testing.T, got, want []byte) {
-	t.Helper()
-	if !jsonassert.Equal(t, got, want) {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
 }

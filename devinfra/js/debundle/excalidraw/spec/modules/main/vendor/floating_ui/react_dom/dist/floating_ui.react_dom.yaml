@@ -1,0 +1,84 @@
+# Published module: @floating-ui/react-dom/dist/floating-ui.react-dom.mjs.
+source_matches:
+  - match: |
+      var React = toESM(requireReact(), 1),
+        import_react = toESM(requireReact(), 1),
+        ReactDOM = toESM(requireReactDom(), 1),
+        isClient = typeof document < "u",
+        noop = function () {},
+        index = isClient ? import_react.useLayoutEffect : noop;
+      function deepEqual(a, b) {
+        if (a === b) return !0;
+        STMT_LIST;
+      }
+      function getDPR(element) {
+        return typeof window > "u" ? 1 : (element.ownerDocument.defaultView || window).devicePixelRatio || 1;
+      }
+      function roundByDPR(element, value) {
+        let dpr = getDPR(element);
+        return Math.round(value * dpr) / dpr;
+      }
+    bindings:
+      - local: React
+        name: floatingReactDomReact
+      - local: import_react
+        name: floatingReactDomImport_react
+      - local: ReactDOM
+        name: floatingReactDomReactDOM
+      - isClient
+      - noop
+      - index
+      - deepEqual
+      - getDPR
+      - roundByDPR
+
+  - match: |
+      function useLatestRef(value){let ref=Et.useRef(value);return index(()=>{ref.current=value}),ref}
+      function useFloating(options){ options===void 0&&(options={}); STMT_LIST; }
+    bindings:
+      - useLatestRef
+      - useFloating
+
+  - match: |
+      var arrow$1 = AST_CONTAINS_STRING("arrow"),
+        offset = (options, deps) => {
+          let result = domOffset(options);
+          return { name: result.name, fn: result.fn, options: [options, deps] };
+        },
+        shift = (options, deps) => {
+          let result = domShift(options);
+          return { name: result.name, fn: result.fn, options: [options, deps] };
+        },
+        limitShift = (options, deps) => ({ fn: domLimitShift(options).fn, options: [options, deps] }),
+        flip = (options, deps) => {
+          let result = domFlip(options);
+          return { name: result.name, fn: result.fn, options: [options, deps] };
+        },
+        size = (options, deps) => {
+          let result = domSize(options);
+          return { name: result.name, fn: result.fn, options: [options, deps] };
+        };
+      var hide = (options, deps) => {
+        let result = domHide(options);
+        return { name: result.name, fn: result.fn, options: [options, deps] };
+      };
+      var arrow = (options, deps) => {
+        let result = arrow$1(options);
+        return { name: result.name, fn: result.fn, options: [options, deps] };
+      };
+    bindings:
+      - arrow$1
+      - local: offset
+        name: floatingReactDomOffset
+      - local: shift
+        name: floatingReactDomShift
+      - local: limitShift
+        name: floatingReactDomLimitShift
+      - local: flip
+        name: floatingReactDomFlip
+      - local: size
+        name: floatingReactDomSize
+      - local: hide
+        name: floatingReactDomHide
+      - local: arrow
+        name: floatingReactDomArrow

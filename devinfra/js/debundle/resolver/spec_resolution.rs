@@ -239,7 +239,7 @@ pub fn member_from_spec(
 }
 
 /// Convert one compiled selector into the selector engine's module member.
-pub fn member_from_selector(export_name: String, selector: MemberSelector) -> Member {
+fn member_from_selector(export_name: String, selector: MemberSelector) -> Member {
     Member {
         export_name,
         selector,

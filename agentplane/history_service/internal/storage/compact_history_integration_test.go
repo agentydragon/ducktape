@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
+
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	dbpostgres "github.com/agentydragon/ducktape/agentplane/postgres"
@@ -25,30 +27,7 @@ import (
 
 func repackTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer {
 	t.Helper()
-	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 4 << 10, TargetEntries: 32, Level: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	packers := make(map[historypb.EventKind]*eventblock.Packer, len(historypb.EventKind_name)-1)
-	for number := range historypb.EventKind_name {
-		if number != 0 {
-			packers[historypb.EventKind(number)] = packer
-		}
-	}
-	return packers
-}
-
-func assertBlocksDoNotOverlap(t *testing.T, store *Store, id uuid.UUID) {
-	t.Helper()
-	var overlaps int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM session_event_block a JOIN session_event_block b
-		ON a.session_id=b.session_id AND a.kind=b.kind AND a.first_cursor<b.first_cursor AND a.last_cursor>=b.first_cursor
-		WHERE a.session_id=$1`, id).Scan(&overlaps); err != nil {
-		t.Fatal(err)
-	}
-	if overlaps != 0 {
-		t.Fatalf("%d overlapping block spans", overlaps)
-	}
+	return historytesting.EventPackers(t, 32)
 }
 
 func repackTestEntries(count int) []*eventlogpb.EventEntry {

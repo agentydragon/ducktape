@@ -1,0 +1,19 @@
+# Upstream owner: packages/excalidraw/components/Stats/index.tsx (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        STATS_TIMEOUT = 50,
+        Stats = (props) => { STMT_LIST; },
+        DECLARATORS_AFTER = null;
+    bindings:
+      - local: STATS_TIMEOUT
+        name: STATS_TIMEOUT
+
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        StatsRow = AST_CONTAINS_STRING("exc-stats__row");
+    bindings: [StatsRow]
+
+  - match: |
+      var StatsRows = AST_CONTAINS_STRING("exc-stats__rows");
+    bindings: [StatsRows]

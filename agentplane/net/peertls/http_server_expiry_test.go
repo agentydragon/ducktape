@@ -58,8 +58,7 @@ func TestHTTPServerTLSExpiryConnStateUsesHandshakeSelectedLeafAfterRotation(t *t
 	if got := client.ConnectionState().PeerCertificates[0].NotAfter; !got.Equal(selectedExpiry) {
 		t.Fatalf("handshake selected server leaf expires at %s, want %s", got, selectedExpiry)
 	}
-	copyFile(t, renewed.CertFile, local.CertFile)
-	copyFile(t, renewed.KeyFile, local.KeyFile)
+	rotateLeaf(t, local, renewed)
 	connState(server, http.StateActive)
 	assertClosesAtExpiry(t, client, selectedExpiry)
 	connState(server, http.StateClosed)

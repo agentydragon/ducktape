@@ -73,43 +73,42 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
 async def test_archived_thread_delivery_diagnostic(
     view: VisualPage, app: AgentplaneFixture, deleted: bool, state: str, reason: str | None, show_explanation: bool
 ) -> None:
-    await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
-    await app.set_required_environment(DELETED_SANDBOX_THREAD, deleted)
-    notice: dict[str, object] = {"throughCursor": "740", "state": state}
-    if reason is not None:
-        notice["reason"] = reason
-    await app.set_mailbox_status(
-        DELETED_SANDBOX_THREAD,
-        {
-            "mailbox": {
-                "sessionId": DELETED_SANDBOX_THREAD,
-                "mailboxId": "retained-inbox",
-                "lastCursor": "741",
-                "acknowledged": "739",
-                "covered": "740",
-            },
-            "unacknowledgedCount": "2",
-            "latestNotice": notice,
-        },
-    )
-    await app.mount_thread(DELETED_SANDBOX_THREAD)
+    await app.set_retained_mailbox(DELETED_SANDBOX_THREAD, state, reason)
     page = view.page
-    await expect(page.get_by_text("Thread archived. Showing retained thread history", exact=False)).to_be_visible()
-    notifications = page.get_by_role("button", name="Notifications", exact=True)
-    if await notifications.is_visible():
-        await notifications.click()
-    else:
-        await page.get_by_role("button", name="More", exact=True).click()
-        await page.get_by_role("menuitem", name="Notifications").click()
-    await expect(page.get_by_text("Latest notice through 740", exact=False)).to_be_visible()
-    if reason is not None:
-        await expect(page.get_by_text(f"Delivery: {reason}", exact=True)).to_be_visible()
-    explanation = page.get_by_text("This Session's required Environment was deleted.", exact=False)
+    drawer = page.get_by_role("dialog", name="Notifications · deleted-sandbox")
+    explanation = drawer.get_by_text("This Session's required Environment was deleted.", exact=False)
+    delivery = state.removeprefix("DELIVERY_STATE_").lower().replace("_", " ")
+    notice = drawer.get_by_text(f"Latest notice through 740: {delivery}", exact=True)
     if show_explanation:
+        # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
+        await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
+        await app.mount_thread(DELETED_SANDBOX_THREAD)
+        await expect(page.get_by_text("Thread archived. Showing retained thread history", exact=False)).to_be_visible()
+        notifications = page.get_by_role("button", name="Notifications", exact=True)
+        if await notifications.is_visible():
+            await notifications.click()
+        else:
+            await page.get_by_role("button", name="More", exact=True).click()
+            await page.get_by_role("menuitem", name="Notifications").click()
+        await expect(notice).to_be_visible()
+        await expect(explanation).to_have_count(0)
+        await app.set_required_environment(DELETED_SANDBOX_THREAD, deleted=deleted)
         await expect(explanation).to_be_visible()
     else:
+        await app.mount_notification_status(DELETED_SANDBOX_THREAD, deleted=deleted)
+        await expect(notice).to_be_visible()
         await expect(explanation).to_have_count(0)
-    await view.capture()
+
+    card = drawer.locator(".mantine-Paper-root").filter(has_text=f"Session {DELETED_SANDBOX_THREAD}")
+    await expect(card.get_by_text("Entries after acknowledgement · 2 not acknowledged")).to_be_visible()
+    await expect(card.get_by_text("#740", exact=True)).to_be_visible()
+    await expect(card.get_by_text("Notice covered through #740 · 1 awaiting notice below")).to_be_visible()
+    await expect(card.get_by_text("#741", exact=True)).to_be_visible()
+    await expect(card.get_by_text("No unacknowledged entries")).to_have_count(0)
+    if reason is not None:
+        await expect(card.get_by_text(f"Delivery: {reason}", exact=True)).to_be_visible()
+    await expect(card).to_be_in_viewport(ratio=1)
+    await view.capture(target=None if show_explanation else card)
 
 
 async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -200,7 +199,7 @@ async def test_thread_notifications_mobile_menu(view: VisualPage, app: Agentplan
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="thread_notifications_mobile_menu")
+    await view.check(context="Thread notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await _hover_notification_drawer(page)
@@ -214,7 +213,7 @@ async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: Agentpla
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More Sandbox actions").click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.capture(name="sandbox_notifications_mobile_menu")
+    await view.check(context="Sandbox notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
 

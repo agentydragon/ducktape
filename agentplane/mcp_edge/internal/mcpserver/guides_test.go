@@ -3,56 +3,61 @@ package mcpserver
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
+	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/docs"
+	"github.com/agentydragon/ducktape/agentplane/guides"
 )
 
-func TestGuideToolReadsSharedAssetsWithoutTheActionBackend(t *testing.T) {
+func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.md" {
+			_, _ = w.Write([]byte("# Guides"))
+			return
+		}
+		if r.URL.Path != "/egress/credentials.md" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("# Credentials"))
+	}))
+	defer server.Close()
 	recorder := &recordingCore{}
-	session := newHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30}).connect(t, callerToken)
-	for _, name := range []docs.Name{docs.Index, docs.SessionDelegation, docs.ActionLifecycle, docs.Recovery, docs.Kubernetes} {
-		t.Run(string(name), func(t *testing.T) {
-			arguments, err := json.Marshal(getGuideInput{Name: name})
-			if err != nil {
-				t.Fatal(err)
-			}
-			result := callTool(t, session, "get_guide", string(arguments))
-			if result.IsError {
-				t.Fatal(text(t, result))
-			}
-			want, err := docs.Read(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got docs.Guide
-			if err := json.Unmarshal([]byte(text(t, result)), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got != want || !strings.HasPrefix(got.Markdown, "# ") {
-				t.Errorf("guide %q does not match the published Markdown asset", name)
-			}
-			if !reflect.DeepEqual(decoded(t, result.StructuredContent), decoded(t, got)) {
-				t.Error("structured guide differs from its text fallback")
-			}
-		})
+	session := newHarness(t, recorder.core(nil, noWatch), Options{MaxWaitSeconds: 30, DocsURL: server.URL, DocsTimeout: time.Second}).connect(t, callerToken)
+	index := callTool(t, session, "get_guide", `{}`)
+	var root guides.Guide
+	if err := json.Unmarshal([]byte(text(t, index)), &root); err != nil || root.Path != "/index.md" || root.Markdown != "# Guides" {
+		t.Fatalf("default guide = %#v, %v", root, err)
+	}
+	result := callTool(t, session, "get_guide", `{"path":"/egress/credentials.md"}`)
+	if result.IsError {
+		t.Fatal(text(t, result))
+	}
+	var got guides.Guide
+	if err := json.Unmarshal([]byte(text(t, result)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != "/egress/credentials.md" || got.Markdown != "# Credentials" {
+		t.Fatalf("guide = %#v", got)
+	}
+	if !reflect.DeepEqual(decoded(t, result.StructuredContent), decoded(t, got)) {
+		t.Error("structured result differs from text")
 	}
 	rpcs, callers := recorder.recorded()
 	if operations, _ := withoutCatalogRPC(rpcs, callers); len(operations) != 0 {
-		t.Errorf("guide reads called Action APIs: %v", operations)
+		t.Errorf("guide called Action APIs: %v", operations)
 	}
 }
 
-func TestGuideNamesCannotSelectFilesOrURLs(t *testing.T) {
-	for _, name := range []docs.Name{"", "missing", "../llms.txt", "session_delegation.md", "https://example.com/guide.md"} {
-		t.Run(string(name), func(t *testing.T) {
-			result, err := (&tools{}).getGuide(t.Context(), getGuideInput{Name: name})
-			var refusal toolError
-			if result != nil || !errors.As(err, &refusal) || !strings.Contains(refusal.Error(), `get_guide(name="index")`) {
-				t.Errorf("get_guide(%q) = %v, %v; want an actionable refusal", name, result, err)
-			}
-		})
+func TestGuideRejectsInvalidPaths(t *testing.T) {
+	for _, name := range []string{"/../index.md", "//example.com/p.md", "session_delegation.md", "https://example.com/guide.md"} {
+		result, err := (&tools{}).getGuide(t.Context(), getGuideInput{Path: name})
+		var refusal toolError
+		if result != nil || !errors.As(err, &refusal) {
+			t.Errorf("get_guide(%q) = %v, %v", name, result, err)
+		}
 	}
 }

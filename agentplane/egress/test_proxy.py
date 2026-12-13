@@ -10,7 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import http.client
+import io
+import json
 import ssl
+import tarfile
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
@@ -40,11 +45,10 @@ from agentplane.egress.platform_routes import (
     TLSConnectRouteTransport,
 )
 from agentplane.egress.resources import placeholder_of
-from agentplane.egress.settings import Settings
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
+from agentplane.egress.settings import PostgresSettings, Settings
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
 from agentplane.policy.v1 import policy_service_pb2
@@ -68,6 +72,7 @@ from agentplane.testing.tls import (
     write_ca,
 )
 from testing.postgres import DatabaseNames
+from testing.postgres_fixtures import start_postgres_container
 from util.net import Listener
 
 # Three namespaces, all different, so that a proxy reading one from the wrong one fails.
@@ -204,6 +209,13 @@ def replica_settings(
     return Settings(
         idle_timeout_seconds=120,
         read_header_timeout_seconds=30,
+        postgres=PostgresSettings(
+            cancel_capacity=2000,
+            cancel_workers=8,
+            cancel_timeout_seconds=10,
+            setup_timeout_seconds=30,
+            drain_grace_seconds=3,
+        ),
         rules_namespace=NAMESPACE,
         allowed_service_account_namespaces=frozenset({SANDBOX_NAMESPACE}),
         credentials_namespace=CREDENTIALS_NAMESPACE,
@@ -220,6 +232,171 @@ def replica_settings(
         ),
         exempt_networks=[ip_network("127.0.0.0/8"), ip_network("::1/128")],
     )
+
+
+def _container_archive(files: dict[str, tuple[Path, int]]) -> bytes:
+    """Build an in-memory tar containing files under one top-level directory."""
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as tar:
+        directory = tarfile.TarInfo("agentplane-test-files")
+        directory.type = tarfile.DIRTYPE
+        directory.mode = 0o755
+        tar.addfile(directory)
+        for name, (path, mode) in files.items():
+            content = path.read_bytes()
+            entry = tarfile.TarInfo(f"agentplane-test-files/{name}")
+            entry.size = len(content)
+            entry.mode = mode
+            tar.addfile(entry, io.BytesIO(content))
+    return archive.getvalue()
+
+
+def _container_exec(
+    container: Any, command: list[str], *, user: str | None = None, environment: dict[str, str] | None = None
+) -> tuple[int, str]:
+    result = container.get_wrapped_container().exec_run(command, user=user, environment=environment)
+    output = result.output
+    if isinstance(output, tuple):
+        output = b"".join(part for part in output if isinstance(part, bytes))
+    if result.exit_code is None:
+        raise RuntimeError("container command did not return an exit status")
+    if isinstance(output, bytes):
+        decoded = output.decode(errors="replace")
+    elif isinstance(output, str):
+        decoded = output
+    else:
+        decoded = repr(output)
+    return int(result.exit_code), decoded
+
+
+def _require_container_success(container: Any, command: list[str], *, user: str | None = None) -> str:
+    code, output = _container_exec(container, command, user=user)
+    if code != 0:
+        raise RuntimeError(f"container command exited {code}: {output}")
+    return output
+
+
+def _upstream_sql(container: Any, *statements: str) -> str:
+    # Separate -c arguments keep ALTER SYSTEM and CREATE DATABASE out of a transaction block.
+    command = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"]
+    for statement in statements:
+        command.extend(["-c", statement])
+    return _require_container_success(container, command, user="postgres")
+
+
+def _configure_postgres_tls(container: Any, ca: CertificateAuthority, directory: Path) -> None:
+    directory.mkdir()
+    certificate, key = issue_leaf(ca, "localhost", directory)
+    wrapped = container.get_wrapped_container()
+    assert wrapped.put_archive(
+        "/tmp", _container_archive({"server.crt": (certificate, 0o644), "server.key": (key, 0o600)})
+    )
+    _require_container_success(
+        container, ["chown", "-R", "postgres:postgres", "/tmp/agentplane-test-files"], user="root"
+    )
+    _upstream_sql(
+        container,
+        "ALTER SYSTEM SET ssl = 'on'",
+        "ALTER SYSTEM SET ssl_cert_file = '/tmp/agentplane-test-files/server.crt'",
+        "ALTER SYSTEM SET ssl_key_file = '/tmp/agentplane-test-files/server.key'",
+    )
+    wrapped.restart(timeout=30)
+    deadline = time.monotonic() + 30
+    while True:
+        ready, _ = _container_exec(container, ["pg_isready", "-U", "postgres", "-d", "postgres"], user="postgres")
+        if ready == 0:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("PostgreSQL did not become ready after the TLS restart")
+        time.sleep(0.2)
+    output = _upstream_sql(container, "SHOW ssl")
+    if output.strip() != "on":
+        raise RuntimeError("PostgreSQL did not enable TLS after restart")
+
+
+@asynccontextmanager
+async def postgres_tls_upstream(ca: CertificateAuthority, image: str, directory: Path) -> AsyncIterator[Any]:
+    """A dedicated TLS server so enabling TLS cannot restart the history/policy fixture database."""
+    container = await asyncio.to_thread(start_postgres_container, image)
+    try:
+        await asyncio.to_thread(_configure_postgres_tls, container, ca, directory)
+        yield container
+    finally:
+        await asyncio.to_thread(container.stop)
+
+
+def _container_network_gateway(container: Any) -> str:
+    wrapped = container.get_wrapped_container()
+    wrapped.reload()
+    networks = wrapped.attrs.get("NetworkSettings", {}).get("Networks", {})
+    gateways = [network.get("Gateway") for network in networks.values() if network.get("Gateway")]
+    if not gateways:
+        raise RuntimeError(f"PostgreSQL psql container has no Docker network gateway; networks={list(networks)}")
+    gateway = gateways[0]
+    if not isinstance(gateway, str):
+        raise RuntimeError("PostgreSQL psql container has a non-string Docker network gateway")
+    return gateway
+
+
+def _query_identity(container: Any, conninfo: str, password: str) -> tuple[int, str]:
+    query = "SELECT current_user || '|' || current_database()"
+    return _container_exec(
+        container,
+        ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", conninfo, "-c", query],
+        user="postgres",
+        environment={"PGPASSWORD": password},
+    )
+
+
+async def _cancel_psql_with_sigint(
+    client_container: Any, upstream_container: Any, conninfo: str, password: str, role: str, database: str
+) -> tuple[int, str]:
+    """Wait for a real psql pg_sleep query, send it SIGINT, and collect PostgreSQL's response."""
+    token = uuid4().hex[:8]
+    pid_file = f"/tmp/agentplane-psql-{token}.pid"
+    command = [
+        "sh",
+        "-c",
+        'echo "$$" > "$1"; shift; exec "$@"',
+        "agentplane-psql",
+        pid_file,
+        "psql",
+        "-XAt",
+        "-v",
+        "ON_ERROR_STOP=1",
+        conninfo,
+        "-c",
+        "SELECT pg_sleep(30)",
+    ]
+    running = asyncio.create_task(
+        asyncio.to_thread(
+            _container_exec, client_container, command, user="postgres", environment={"PGPASSWORD": password}
+        )
+    )
+    active_query = (
+        "SELECT 1 FROM pg_stat_activity "
+        f"WHERE datname = '{database}' AND usename = '{role}' "
+        "AND query = 'SELECT pg_sleep(30)' AND state = 'active'"
+    )
+    try:
+        async with asyncio.timeout(15):
+            while not running.done():
+                output = await asyncio.to_thread(_upstream_sql, upstream_container, active_query)
+                if output.strip() == "1":
+                    break
+                await asyncio.sleep(0.1)
+            else:
+                raise RuntimeError(f"psql exited before pg_sleep became active: {await running}")
+
+        await asyncio.to_thread(
+            _require_container_success,
+            client_container,
+            ["sh", "-c", 'kill -INT "$(cat "$1")"', "agentplane-psql", pid_file],
+            user="postgres",
+        )
+        return await asyncio.wait_for(asyncio.shield(running), 15)
+    finally:
+        await asyncio.to_thread(_container_exec, client_container, ["rm", "-f", pid_file], user="postgres")
 
 
 _CONTRACT_CREDENTIAL = "transport-contract"
@@ -294,13 +471,16 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
             BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
         )
     assert policy.sandbox_records is not None
+    identity_uid = identities[SUBJECT_A].identity.uid
     sandbox = await policy.sandbox_records.create(
-        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        SANDBOX_A,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=identity_uid,
     )
     await policy.sandbox_records.patch_status(
         SANDBOX_NAMESPACE, SANDBOX_A, {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}
     )
-    identity_uid = identities[SUBJECT_A].identity.uid
     runner = await register_runner(
         server, policy, sandbox_a_owner(sandbox["metadata"]["uid"], identity_uid), pod.metadata.uid
     )
@@ -355,6 +535,7 @@ class Egress:
     interception_ca: CertificateAuthority
     upstream_ca: CertificateAuthority
     runtime_ca: CertificateAuthority
+    runtime_ca_file: Path
     upstream: RecordingUpstream
     opaque_upstream: AdmissionUpstream
     sandbox_uid: str
@@ -409,13 +590,14 @@ async def egress(
         client_certificate = issue_workload_leaf(runtime_ca, seeded.runner.uri, client_directory)
         client_tls = ssl.create_default_context(cadata=(runtime_ca.cert_pem + interception_ca.cert_pem).decode())
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
+        runtime_ca_file = write_ca(runtime_ca, tmp_path, "runtime")[0]
         settings = replica_settings(
             api_config=api.kubeconfig,
             policy=policy.peer(EGRESS_PROXY_URI),
             ca=write_ca(interception_ca, tmp_path, "interception"),
             upstream_ca_file=write_ca(upstream_ca, tmp_path, "upstream")[0],
             svid_cert=svid_server,
-            svid_ca_file=write_ca(runtime_ca, tmp_path, "runtime")[0],
+            svid_ca_file=runtime_ca_file,
         )
         settings = settings.model_copy(update={"tls_passthrough_targets": [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]})
         async with go_replica(settings, database_url=history_db_url, directory=tmp_path, tunnel_rules=True) as running:
@@ -428,6 +610,7 @@ async def egress(
                 interception_ca=interception_ca,
                 upstream_ca=upstream_ca,
                 runtime_ca=runtime_ca,
+                runtime_ca_file=runtime_ca_file,
                 upstream=upstream,
                 opaque_upstream=opaque_upstream,
                 sandbox_uid=seeded.sandbox_uid,
@@ -439,9 +622,7 @@ async def egress(
             )
 
 
-def issue_runner_svid(
-    egress: Egress, directory: Path, *, valid_for: datetime.timedelta | None = None
-) -> tuple[Path, Path]:
+def issue_runner_svid(egress: Egress, directory: Path, *, valid_for: datetime.timedelta) -> tuple[Path, Path]:
     directory.mkdir()
     return issue_workload_leaf(
         egress.runtime_ca, egress.runner.uri, directory, dns_name="localhost", valid_for=valid_for
@@ -483,6 +664,122 @@ def rules_credentials(egress: Egress, certificate: tuple[Path, Path]) -> grpc.Ch
     )
 
 
+async def test_postgres_uses_secret_for_the_matching_role_and_database_through_sidecar(
+    egress: Egress, postgres_container: Any, postgres_image: str
+) -> None:
+    credential_name = f"pg-password-{uuid4().hex[:8]}"
+    role = f"pgrole_{uuid4().hex[:8]}"
+    database = f"pgdb_{uuid4().hex[:8]}"
+    actual_password = f"pg-secret-{uuid4().hex}"
+    policy_set = f"pg-policy-{uuid4().hex[:8]}"
+    binding = f"pg-binding-{uuid4().hex[:8]}"
+    placeholder = placeholder_of(credential_name)
+    assert placeholder != actual_password
+
+    async with postgres_tls_upstream(
+        egress.upstream_ca, postgres_image, egress.tmp_path / "postgres-upstream-tls"
+    ) as upstream:
+        await asyncio.to_thread(
+            _upstream_sql,
+            upstream,
+            f"CREATE ROLE {role} LOGIN PASSWORD '{actual_password}'",
+            f"CREATE DATABASE {database} OWNER {role}",
+        )
+
+        core = k8s_client.CoreV1Api(egress.api.api)
+        await core.create_namespaced_secret(
+            CREDENTIALS_NAMESPACE,
+            k8s_client.V1Secret(
+                metadata=k8s_client.V1ObjectMeta(name=credential_name), string_data={"password": actual_password}
+            ),
+        )
+        async with egress.policy.client(POLICY_MANAGER_URI) as manager:
+            await manager.create_egress_credential(
+                credential_name,
+                {
+                    "source": {"secretRef": {"name": credential_name, "key": "password"}},
+                    "description": "test PostgreSQL password",
+                    "targets": [{"method": "postgresPassword"}],
+                },
+            )
+
+        upstream_host = upstream.get_container_host_ip()
+        upstream_port = int(upstream.get_exposed_port(5432))
+        async with tcp_forwarder(upstream_host, upstream_port, half_close=True) as forwarder:
+            local_upstream_port = urlsplit(forwarder.url).port
+            assert local_upstream_port is not None
+            async with egress.policy.client(POLICY_MANAGER_URI) as manager:
+                await manager.create_policy_set(
+                    policy_set,
+                    {
+                        "rules": [
+                            {
+                                "type": "postgres",
+                                "credentialRef": {"name": credential_name},
+                                "postgres": {
+                                    "host": UPSTREAM_HOST,
+                                    "port": local_upstream_port,
+                                    "databases": [database],
+                                    "username": role,
+                                },
+                            }
+                        ]
+                    },
+                )
+                await manager.create_policy_binding(
+                    binding, {"subject": {"identity": {"name": SUBJECT_A}}, "policySets": [policy_set]}
+                )
+
+            client_ca = write_ca(egress.interception_ca, egress.tmp_path, "postgres-client")[0]
+            assert postgres_container.get_wrapped_container().put_archive(
+                "/tmp", _container_archive({"interception-ca.crt": (client_ca, 0o644)})
+            )
+            runner_ip = _container_network_gateway(postgres_container)
+            async with sidecar_process(
+                proxy=sidecar_proxy(
+                    f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+                    ca_file=egress.runtime_ca_file,
+                    certificate=egress.client_certificate,
+                ),
+                postgres_listener_host="0.0.0.0",
+            ) as sidecar:
+
+                def conninfo(*, username: str = role, dbname: str = database) -> str:
+                    return (
+                        f"host={UPSTREAM_HOST} hostaddr={runner_ip} port={sidecar.postgres_listener.port} "
+                        f"dbname={dbname} user={username} sslmode=verify-full "
+                        "sslrootcert=/tmp/agentplane-test-files/interception-ca.crt connect_timeout=5"
+                    )
+
+                async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.25), reraise=True):
+                    with attempt:
+                        code, output = await asyncio.to_thread(
+                            _query_identity, postgres_container, conninfo(), placeholder
+                        )
+                        assert code == 0, output
+                        assert output.strip() == f"{role}|{database}"
+
+                for requested_user, requested_db, password, expected_error in (
+                    ("wrong_role", database, placeholder, "Agentplane egress denied: no-rule"),
+                    (role, "wrong_database", placeholder, "Agentplane egress denied: no-rule"),
+                    (role, database, actual_password, "password authentication failed"),
+                ):
+                    code, output = await asyncio.to_thread(
+                        _query_identity,
+                        postgres_container,
+                        conninfo(username=requested_user, dbname=requested_db),
+                        password,
+                    )
+                    assert code != 0, output
+                    assert expected_error in output
+
+                code, output = await _cancel_psql_with_sigint(
+                    postgres_container, upstream, conninfo(), placeholder, role, database
+                )
+                assert code != 0, output
+                assert "canceling statement due to user request" in output
+
+
 async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_description(egress: Egress) -> None:
     async with grpc.aio.secure_channel(
         f"localhost:{egress.replica.admin_listener.port}", rules_credentials(egress, egress.client_certificate)
@@ -511,17 +808,14 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
 
 
 async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credentials(egress: Egress) -> None:
-    certificate, key = issue_runner_svid(egress, egress.tmp_path / "rules-sidecar-client")
-    root = write_ca(egress.runtime_ca, egress.tmp_path, "rules-sidecar-root")[0]
     caller_token = await egress.api.workload_token(
         ServiceAccountRef(namespace=SANDBOX_NAMESPACE, name=SANDBOX_B), ["ignored-caller-token"]
     )
     async with sidecar_process(
-        proxy=Proxy(
-            connect_handshake_timeout_seconds=10,
-            max_connect_refusal_body_bytes=64 * 1024,
-            address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
-            transport=TLSProxyTransport(ca_file=root, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)),
+        proxy=sidecar_proxy(
+            f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
+            ca_file=egress.runtime_ca_file,
+            certificate=egress.client_certificate,
         ),
         platform_routes=PlatformRoutes(
             listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
@@ -575,20 +869,18 @@ async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> 
 
 
 async def test_svid_listener_maps_live_sandbox_and_ignores_forged_subject_header(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     async with aiohttp.ClientSession() as client:
-        status, _ = await svid_request(client, egress, proxy_tls, "/public/svid")
+        status, _ = await svid_request(client, egress, egress.client_tls, "/public/svid")
         assert status == 200
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/private-b-only",
             headers={"X-Agentplane-Subject": f"{SANDBOX_NAMESPACE}/{SANDBOX_B}"},
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=no-rule"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "no-rule"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/svid"]
 
 
@@ -601,11 +893,10 @@ async def test_svid_listener_rejects_a_revoked_runner_credential(egress: Egress,
         await request_registration(
             egress.policy, egress.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=egress.runner_owner)
         )
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "svid-client"))
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/revoked")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/revoked")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
@@ -615,42 +906,42 @@ async def test_svid_listener_keeps_a_deleting_sandboxs_credential_until_its_reco
     reuses the name gets a new registration and a fresh credential ID, which the old certificate does not carry."""
     records = egress.policy.sandbox_records
     assert records is not None
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client")
-    proxy_tls = proxy_svid_client_context(egress, certificate)
     deleting = await records.request_deletion(SANDBOX_NAMESPACE, SANDBOX_A)
     assert deleting["metadata"]["deletionTimestamp"]
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/deleting")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/deleting")
     assert status == 200, headers
 
     await records.remove(SANDBOX_NAMESPACE, SANDBOX_A, egress.sandbox_uid)
     await revoke_registration(egress.policy, egress.runner_owner)
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/removed")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/removed")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
 
     replacement = await records.create(
-        SANDBOX_NAMESPACE, SANDBOX_A, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        SANDBOX_A,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=egress.identity_uid,
     )
     assert replacement["metadata"]["uid"] != egress.sandbox_uid
     await register_runner(
         egress.api, egress.policy, sandbox_a_owner(replacement["metadata"]["uid"], egress.identity_uid), egress.pod_uid
     )
     async with aiohttp.ClientSession() as client:
-        status, headers = await svid_request(client, egress, proxy_tls, "/public/replaced")
+        status, headers = await svid_request(client, egress, egress.client_tls, "/public/replaced")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/deleting"]
 
 
 async def test_untrusted_workload_token_header_is_not_forwarded(egress: Egress) -> None:
-    proxy_tls = proxy_svid_client_context(egress, issue_runner_svid(egress, egress.tmp_path / "header-client"))
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(
             client,
             egress,
-            proxy_tls,
+            egress.client_tls,
             "/public/untrusted-header",
             headers={"X-Agentplane-Workload-Token": "attacker-controlled token"},
         )
@@ -693,7 +984,7 @@ async def test_a_standing_registration_authenticates_its_subject_without_a_pod(e
             await provider.revoke_standing_registration(owner, record_uid=standing.record_uid)
         status, headers = await svid_request(client, egress, proxy_tls, "/public/pruned")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == [
         "/public/standing",
         "/public/standing-with-untrusted-token",
@@ -710,7 +1001,10 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     name = "sb-vm"
     assert egress.policy.sandbox_records is not None
     sandbox = await egress.policy.sandbox_records.create(
-        SANDBOX_NAMESPACE, name, {"template": "test", "running": True, "identity": {"name": SUBJECT_A}}
+        SANDBOX_NAMESPACE,
+        name,
+        {"template": "test", "running": True, "identity": {"name": SUBJECT_A}},
+        identity_uid=egress.identity_uid,
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
@@ -736,7 +1030,7 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     async with aiohttp.ClientSession() as client:
         status, headers = await svid_request(client, egress, proxy_tls, "/public/no-pod")
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert not egress.upstream.requests
 
 
@@ -756,7 +1050,7 @@ async def test_svid_certificate_expiry_denies_requests_inside_an_open_connect_tu
             client, egress, proxy_tls, "/public/after-expiry", target_url=egress.url("/public/after-expiry")
         )
     assert status == 403, headers
-    assert headers["x-agentplane-egress"] == "denied; reason=token-rejected"
+    assert json.loads(headers["x-agentplane-egress"])["reason"] == "token-rejected"
     assert [path for _, path, _ in egress.upstream.requests] == ["/public/before-expiry"]
 
 
@@ -830,7 +1124,10 @@ async def send_http(
     async with asyncio.timeout(8):
         writer.write(f"{method} {target} HTTP/1.1\r\nHost: {authority}\r\n\r\n".encode())
         await writer.drain()
-        return await reader.readuntil(b"\r\n\r\n")
+        response = await reader.readuntil(b"\r\n\r\n")
+        headers = http.client.parse_headers(io.BytesIO(response.split(b"\r\n", 1)[1]))
+        length = int(headers.get("Content-Length", "0"))
+        return response + await reader.readexactly(length)
 
 
 async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: Egress) -> None:
@@ -869,7 +1166,7 @@ async def test_admission_waits_for_history_commit_and_recovers_in_place(egress: 
                 send_http(inner, "GET", path, authority),
             ):
                 assert response.startswith(b"HTTP/1.1 502 ")
-                assert b"x-agentplane-egress: denied; reason=unavailable" in response.lower()
+                assert b'"reason":"unavailable"' in response.lower()
             await egress.replica.process.health(serving=False)
             assert (http.accepts, opaque.accepts) == (1, 1)
             # A true policy refusal still gets its original status while history is unavailable.
@@ -955,32 +1252,39 @@ class SeverableProxy:
         self.open.clear()
 
 
-async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, half_close: bool) -> None:
     try:
         while data := await reader.read(65536):
             writer.write(data)
             await writer.drain()
-    except ConnectionError:
-        pass  # The other half was severed or closed; aborting this one below is all that is left to do.
-    finally:
-        writer.transport.abort()
+        if half_close:
+            writer.write_eof()
+            return
+    except OSError:
+        pass
+    writer.transport.abort()
 
 
 @asynccontextmanager
-async def severable_proxy(kubeconfig: Path) -> AsyncIterator[SeverableProxy]:
-    """A `SeverableProxy` in front of the API server `kubeconfig` reaches; TLS passes through untouched."""
-    target = urlsplit(
-        one(yaml.safe_load(await asyncio.to_thread(kubeconfig.read_text))["clusters"])["cluster"]["server"]
-    )
-
+async def tcp_forwarder(host: str, port: int, *, half_close: bool = False) -> AsyncIterator[SeverableProxy]:
     async def forward(client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
-        upstream_reader, upstream_writer = await asyncio.open_connection(target.hostname, target.port)
+        try:
+            upstream_reader, upstream_writer = await asyncio.open_connection(host, port)
+        except OSError:
+            client_writer.transport.abort()
+            return
         proxy.open |= {client_writer, upstream_writer}
-        await asyncio.gather(_pipe(client_reader, upstream_writer), _pipe(upstream_reader, client_writer))
-        proxy.open -= {client_writer, upstream_writer}
+        try:
+            await asyncio.gather(
+                _pipe(client_reader, upstream_writer, half_close=half_close),
+                _pipe(upstream_reader, client_writer, half_close=half_close),
+            )
+        finally:
+            for writer in (client_writer, upstream_writer):
+                writer.close()
+            proxy.open -= {client_writer, upstream_writer}
 
     server = await asyncio.start_server(forward, "127.0.0.1", 0)
-    # The API server's certificate names its IP, not its port, so it verifies through this one too.
     proxy = SeverableProxy(url=f"https://127.0.0.1:{server.sockets[0].getsockname()[1]}")
     try:
         yield proxy
@@ -988,6 +1292,18 @@ async def severable_proxy(kubeconfig: Path) -> AsyncIterator[SeverableProxy]:
         proxy.sever()
         server.close()
         await server.wait_closed()
+
+
+@asynccontextmanager
+async def severable_proxy(kubeconfig: Path) -> AsyncIterator[SeverableProxy]:
+    """A proxy in front of the API server in kubeconfig; TLS passes through untouched."""
+    target = urlsplit(
+        one(yaml.safe_load(await asyncio.to_thread(kubeconfig.read_text))["clusters"])["cluster"]["server"]
+    )
+    assert target.hostname is not None
+    assert target.port is not None
+    async with tcp_forwarder(target.hostname, target.port) as proxy:
+        yield proxy
 
 
 # The second replica reads as this user. Taking its grant in the Secrets namespace makes that replica's
@@ -1114,7 +1430,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     await response.read()
                     assert response.status == expected, dict(response.headers)
                     if denied_reason is not None:
-                        assert response.headers["x-agentplane-egress"] == f"denied; reason={denied_reason}"
+                        assert json.loads(response.headers["x-agentplane-egress"])["reason"] == denied_reason
 
             await get(first, first_tls, "first", 200)
             await get(second, second_tls, "second", 200)
@@ -1335,14 +1651,10 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
     async with (
         recording_grpc_upstream(keypair, finished=finished) as (port, requests),
         sidecar_process(
-            proxy=Proxy(
-                connect_handshake_timeout_seconds=10,
-                max_connect_refusal_body_bytes=64 * 1024,
-                address=f"localhost:{egress.proxy_listener.port}",
-                transport=TLSProxyTransport(
-                    ca_file=egress.tmp_path / "runtime-cert.pem",
-                    auth=SpiffeProxyAuth(cert_file=egress.client_certificate[0], key_file=egress.client_certificate[1]),
-                ),
+            proxy=sidecar_proxy(
+                f"localhost:{egress.proxy_listener.port}",
+                ca_file=egress.runtime_ca_file,
+                certificate=egress.client_certificate,
             )
         ) as sidecar,
     ):

@@ -1,4 +1,4 @@
-import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
+import { create, fromJson, fromJsonString, toJson, toJsonString } from "@bufbuild/protobuf";
 
 import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
 import { required } from "../transport/response_fields";
@@ -35,6 +35,8 @@ import {
   type GetGoogleCalendarEventPreviewResponse,
   GetGrocyReferenceSummariesResponseSchema,
   type GrocyReferenceSummary,
+  GetShellCommandPreviewResponseSchema,
+  type GetShellCommandPreviewResponse,
   GetTanaNodeSummariesResponseSchema,
 } from "../../../action_service/api/contracts/operator_action_service_pb";
 
@@ -122,10 +124,14 @@ export async function listActionGroups(): Promise<ActionGroup[]> {
   return response.actionGroups;
 }
 
-export async function getAction(requestId: string): Promise<ActionRequest> {
+export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
   const response = fromJsonString(
     GetActionRequestResponseSchema,
-    await fetchText(`${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`)
+    await fetchText(
+      `${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`,
+      { cache: "no-store" },
+      fetcher
+    )
   );
   return validateActionRequest(required(response.actionRequest, "request"));
 }
@@ -192,6 +198,19 @@ export async function getGitHubPushFilesPreview(
   );
 }
 
+/** The backend's redrawn shell for a command Action: the same bytes a reviewer can trust, laid
+ * out so a nested `sh -c` payload reads as a script. Absent for a call the backend will not redraw. */
+export async function getShellCommandPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetShellCommandPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/shell-command-preview`;
+  return fromJsonString(
+    GetShellCommandPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
 export async function getGmailResourceSummaries(
   requestId: string,
   signal: AbortSignal
@@ -250,7 +269,7 @@ export async function decideActionById(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toJson(DecideActionRequestRequestSchema, decision)),
+        body: toJsonString(DecideActionRequestRequestSchema, decision),
       },
       fetcher
     )
@@ -283,17 +302,17 @@ export function followActionRequests(handlers: {
   });
 }
 
-export function followActionGroups(handlers: {
+export function followMcpActionGroups(handlers: {
   onOpen: () => void;
-  onFrame: (frame: WatchActionGroupsResponse) => void;
+  onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch`, {
+  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`, {
     ...handlers,
     onFrame: (result) => {
       const message = fromJson(WatchActionGroupsResponseSchema, result);
       if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
-      handlers.onFrame(message);
+      handlers.onFrame(message.frame);
     },
   });
 }

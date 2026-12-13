@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -26,38 +26,26 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 
-// awaitBound only fails a test whose condition never comes.
-const awaitBound = 30 * time.Second
-
-var (
-	caller         = store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"}
-	operator       = store.OperatorPrincipal{Issuer: "https://issuer.test.example", Subject: "test-operator"}
-	actionIdentity = store.ActionIdentity{Group: "test-group", Name: "test-action"}
-)
+var actionIdentity = store.ActionIdentity{Group: "test-group", Name: "test-action"}
 
 // fixture is a database of the test's own and the store over it.
 type fixture struct {
-	store *store.Store
-	db    *sql.DB
-	url   string
-	// updates is signalled on every Event committed to the database.
-	updates <-chan struct{}
+	dispatchtest.Requests
+	db  *sql.DB
+	url string
 }
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	url := integrationDatabase.Clone(t)
-	db := open(t, url)
-	return fixture{
-		store: store.New(db), db: db, url: url,
-		updates: testwakeups.ListenWakeups(t, url, store.UpdatesChannel)[store.UpdatesChannel],
-	}
-}
-
-func open(t *testing.T, url string) *sql.DB {
-	t.Helper()
 	db := postgres.Open(t, url)
-	return db
+	return fixture{
+		db: db, url: url,
+		Requests: dispatchtest.Requests{
+			Store:   store.New(db),
+			Updates: testwakeups.ListenWakeups(t, url, store.UpdatesChannel)[store.UpdatesChannel],
+		},
+	}
 }
 
 // dispatches is how a deployment wakes the worker: the store's dispatch notifications.
@@ -69,58 +57,18 @@ func (f fixture) dispatches(t *testing.T) <-chan struct{} {
 // allowed is a request an operator allowed, so its Execution awaits dispatch.
 func (f fixture) allowed(t *testing.T, key string) uuid.UUID {
 	t.Helper()
-	pending, err := f.store.Submit(t.Context(), caller, store.ActionRequestInput{
+	return f.SubmitAndAllow(t, dispatchtest.Caller, store.ActionRequestInput{
 		IdempotencyKey: key, Action: actionIdentity, Arguments: json.RawMessage(`{"key": "` + key + `"}`), Title: "test title for " + key,
-	}, store.Admission{RequestID: uuid.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.store.Decide(t.Context(), pending.ID, store.DecisionInput{
-		Verdict: store.VerdictAllow, ExpectedVersion: pending.Version, IdempotencyKey: "allow-" + key,
-	}, operator); err != nil {
-		t.Fatal(err)
-	}
-	return pending.ID
-}
-
-func (f fixture) get(t *testing.T, id uuid.UUID) store.ActionRequest {
-	t.Helper()
-	request, err := f.store.Get(t.Context(), id, operator)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return request
-}
-
-// await waits until the request is in the state, and returns it.
-func (f fixture) await(t *testing.T, id uuid.UUID, state action_servicepb.ActionState) store.ActionRequest {
-	t.Helper()
-	deadline := time.After(awaitBound)
-	for {
-		request := f.get(t, id)
-		if request.State == state {
-			return request
-		}
-		select {
-		case <-f.updates:
-		case <-deadline:
-			t.Fatalf("request %s is %s, never %s", id, request.State, state)
-		}
-	}
+	})
 }
 
 func (f fixture) pending(t *testing.T) []uuid.UUID {
 	t.Helper()
-	pending, err := f.store.PendingDispatches(t.Context())
+	pending, err := f.Store.PendingDispatches(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return pending
-}
-
-func (f fixture) count(t *testing.T, query string, args ...any) int {
-	t.Helper()
-	return postgres.Count(t, f.db, query, args...)
 }
 
 // lock takes the row lock the query names in a transaction of its own, so what wants it next queues behind it, and
@@ -157,8 +105,8 @@ const lockWaiters = `SELECT count(*) FROM pg_stat_activity WHERE datname = curre
 // awaitCount waits until the query counts n.
 func (f fixture) awaitCount(t *testing.T, n int, query string, args ...any) {
 	t.Helper()
-	eventually.Within(t, awaitBound, func() (bool, string) {
-		count := f.count(t, query, args...)
+	eventually.Within(t, dispatchtest.AwaitBound, func() (bool, string) {
+		count := postgres.Count(t, f.db, query, args...)
 		return count == n, fmt.Sprintf("%q counts %d, want %d", query, count, n)
 	})
 }
@@ -166,11 +114,11 @@ func (f fixture) awaitCount(t *testing.T, n int, query string, args ...any) {
 // claimElsewhere claims the request's Execution for another executor, and starts it.
 func (f fixture) claimElsewhere(t *testing.T, id uuid.UUID, executorID string, lease time.Duration) store.ExecutionClaim {
 	t.Helper()
-	claim, err := f.store.ClaimExecution(t.Context(), id, executorID, lease, func(store.ActionIdentity) bool { return true })
+	claim, err := f.Store.ClaimExecution(t.Context(), id, executorID, lease, func(store.ActionIdentity) bool { return true })
 	if err != nil || claim == nil {
 		t.Fatalf("claim %v, %v", claim, err)
 	}
-	if _, err := f.store.MarkRunning(t.Context(), id); err != nil {
+	if _, err := f.Store.MarkRunning(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
 	return *claim
@@ -187,10 +135,7 @@ func testTiming() Timing {
 // running is a worker a test started. The test's cleanup drains it and waits for it.
 type running struct {
 	worker *Worker
-	// drain starts the drain, as the end of Run's context does.
-	drain context.CancelFunc
-	// done is closed when Run returns.
-	done chan struct{}
+	dispatchtest.Running
 }
 
 func run(t *testing.T, s *store.Store, executors Executors, timing Timing, wakeups <-chan struct{}) running {
@@ -199,29 +144,15 @@ func run(t *testing.T, s *store.Store, executors Executors, timing Timing, wakeu
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, drain := context.WithCancel(context.Background())
-	r := running{worker: w, drain: drain, done: make(chan struct{})}
-	go func() {
-		defer close(r.done)
-		w.Run(ctx, wakeups)
-	}()
-	t.Cleanup(func() {
-		drain()
-		select {
-		case <-r.done:
-		case <-time.After(awaitBound):
-			t.Error("the worker did not stop")
-		}
-	})
-	return r
+	return running{worker: w, Running: dispatchtest.Start(t, "worker", func(ctx context.Context) { w.Run(ctx, wakeups) })}
 }
 
 // wait waits until Run returns.
 func (r running) wait(t *testing.T) {
 	t.Helper()
 	select {
-	case <-r.done:
-	case <-time.After(awaitBound):
+	case <-r.Done:
+	case <-time.After(dispatchtest.AwaitBound):
 		t.Fatal("the worker did not stop")
 	}
 }
@@ -229,7 +160,7 @@ func (r running) wait(t *testing.T) {
 // awaitIdle waits until the worker has no dispatch under way.
 func (r running) awaitIdle(t *testing.T) {
 	t.Helper()
-	eventually.Within(t, awaitBound, func() (bool, string) {
+	eventually.Within(t, dispatchtest.AwaitBound, func() (bool, string) {
 		r.worker.mu.Lock()
 		defer r.worker.mu.Unlock()
 		return len(r.worker.scheduled) == 0, fmt.Sprintf("%d dispatches still under way", len(r.worker.scheduled))
@@ -301,17 +232,8 @@ func (g *gate) awaitStarted(t *testing.T) uuid.UUID {
 	select {
 	case id := <-g.started:
 		return id
-	case <-time.After(awaitBound):
+	case <-time.After(dispatchtest.AwaitBound):
 	}
 	t.Fatal("no Execution started")
 	return uuid.Nil
-}
-
-// errorKind is the kind of an Execution's error.
-func errorKind(t *testing.T, request store.ActionRequest) action_servicepb.ExecutionErrorKind {
-	t.Helper()
-	if request.Execution == nil || request.Execution.Error == nil {
-		t.Fatalf("execution %+v has no error", request.Execution)
-	}
-	return request.Execution.Error.GetKind()
 }

@@ -1,16 +1,18 @@
-import EsmSplit.ESTree.ClassSelf
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTree.Node
-import EsmSplit.ESTreeSource
-import EsmSplit.ESTreeUnits
-import NativeJs.Input
+module
+
+public import EsmSplit.ESTree.ClassSelf
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTree.Node
+public import EsmSplit.ESTreeSource
+public import EsmSplit.ESTreeUnits
+public import NativeJs.Input
+
+public section
 
 /-! Compare the planned and reread JavaScript without encoding either tree as JSON.
-Binding resolution is checked separately when the reread tree is lowered. -/
+Check nested binding identities here and resolve module bindings when the reread tree is lowered. -/
 
 namespace ESTree.OutputCheck
-
-open ESTreeSource (Text)
 
 private def comparableLiteral (literal : Literal) : Literal :=
   let key := match literal.key, literal.value with
@@ -30,13 +32,56 @@ private def comparableItem (item : ModuleItem) : ModuleItem :=
     taggedQuasi := fun t => pure { t with templateBinding := none }
   } item
 
+private structure CanonicalBinderIndex where
+  index : Nat
+  deriving BEq
+
+private structure NestedBindingSite where
+  identifierPosition : Nat
+  binder : CanonicalBinderIndex
+  deriving BEq
+
+private structure BinderSites where
+  nextSite : Nat := 0
+  numbers : Std.HashMap Nat CanonicalBinderIndex := {}
+  sites : Array NestedBindingSite := #[]
+
+private partial def binderSites (found : BinderSites) (node : Node) : Except String BinderSites := do
+  match node with
+  | .identifier id =>
+    let next := { found with nextSite := found.nextSite + 1 }
+    if id.binding != some .nested then return next
+    let some binder := id.binder | throw s!"nested identifier `{id.name}` has no binder"
+    let (index, numbers) := match found.numbers[binder]? with
+      | some index => (index, found.numbers)
+      | none =>
+        let index : CanonicalBinderIndex := ⟨found.numbers.size⟩
+        (index, found.numbers.insert binder index)
+    return { next with numbers := numbers, sites := found.sites.push ⟨found.nextSite, index⟩ }
+  | _ => node.children.foldlM binderSites found
+
+/-- With matching syntax, nested identifiers must occur at the same sites and
+induce the same partition into bindings. Number by first occurrence across
+the whole output module because a split can change the parser's binder IDs.
+Module bindings can become imports during a move and are checked separately.
+Return the reread program with the same declaration units used for the check. -/
+def compareNestedBindings (planned observed : Program) : Except String Program := do
+  let sites (nodes : Array TopLevel) := do
+    let found ← nodes.foldlM (init := {}) fun found unit => binderSites found (Node.ofModuleItem unit.item)
+    pure found.sites
+  let expected ← sites (← ESTreeUnits.nodes planned)
+  let units ← ESTreeUnits.nodes observed
+  unless expected == (← sites units) do
+    throw "nested binding resolution differs"
+  return { observed with body := units }
+
 private structure Edit where
   span : Span
   text : String
 
 /-- Original text and the binding-resolved edits shared by all modules emitted from it. -/
 structure Original where
-  private source : Text
+  private source : ESTreeSource.Text
   private renames : Array Edit
 
 /-- `classSelf` is the inner class binding of the unit holding `node`, if any. -/
@@ -56,7 +101,7 @@ def parseOriginal (source : String) : Except String NativeJs.ResolvedProgram :=
 /-- `original`, with `parsed` giving `parseOriginal source` when renames need it. -/
 def originalOf (source : String) (renames : List (String × String))
     (parsed : Unit → Except String NativeJs.ResolvedProgram) : Except String Original := do
-  let index := Text.ofText source
+  let index := ESTreeSource.Text.ofText source
   if renames.isEmpty then return ⟨index, #[]⟩
   let resolved ← parsed ()
   let edits ← resolved.program.body.foldlM (init := {}) fun edits unit =>
@@ -73,14 +118,14 @@ private def callableRange : Node → Option (Option Span)
   | .classMember (.method m) => some m.span
   | _ => none
 
-private partial def specifierEdits (source : Text) (node : Node) (edits : Array Edit) :
+private partial def specifierEdits (source : ESTreeSource.Text) (node : Node) (edits : Array Edit) :
     Except String (Array Edit) := do
   if let .literal { span := some span, raw := some raw, .. } := node then
     if (← source.slice span.start span.stop) != raw then
       return edits.push ⟨span, raw⟩
   node.children.foldlM (init := edits) fun edits child => specifierEdits source child edits
 
-private def editedText (source : Text) (span : Span) (edits : Array Edit) : Except String String := do
+private def editedText (source : ESTreeSource.Text) (span : Span) (edits : Array Edit) : Except String String := do
   let mut text := ""
   let mut cursor := span.start
   for edit in edits.qsort (fun a b => a.span.start < b.span.start) do
@@ -107,7 +152,8 @@ private partial def callableTexts (source : Original) (planned : Bool) (node : N
     return texts.push text
   node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts
 
-def compare (source : Original) (planned observed : Program) : Except String Unit := do
+/-- Check the physical reread before returning its declaration units for linking. -/
+def compare (source : Original) (planned observed : Program) : Except String Program := do
   unless planned.sourceType == observed.sourceType && planned.hashbang == observed.hashbang do
     throw "module header differs"
   let items := fun (units : Array TopLevel) => units.map (fun unit => comparableItem unit.item)
@@ -119,11 +165,14 @@ def compare (source : Original) (planned observed : Program) : Except String Uni
       let first := (List.range (min expected.size actual.size)).find? fun i => expected[i]? != actual[i]?
       throw s!"module syntax differs at statement {first.getD (min expected.size actual.size)}"
   let some text := observed.sourceText | throw "missing reread source text"
-  let observedSource : Original := ⟨Text.ofText text, #[]⟩
+  let observedSource : Original := ⟨ESTreeSource.Text.ofText text, #[]⟩
   let texts (source : Original) (planned : Bool) (program : Program) :=
     program.body.foldlM (init := #[]) fun texts unit =>
       callableTexts source planned (Node.ofModuleItem unit.item) texts
   unless (← texts source true planned) == (← texts observedSource false observed) do
     throw "callable source text differs"
+  compareNestedBindings planned observed
 
 end ESTree.OutputCheck
+
+end

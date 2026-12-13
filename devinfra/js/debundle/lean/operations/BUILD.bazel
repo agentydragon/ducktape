@@ -1,7 +1,8 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(
     default_testonly = True,
@@ -11,35 +12,169 @@ package(
     ],
 )
 
+py_library(
+    name = "materialize",
+    testonly = False,
+    srcs = ["materialize.py"],
+)
+
+py_binary(
+    name = "materialize_bin",
+    testonly = False,
+    main_module = "devinfra.js.debundle.lean.operations.materialize",
+    deps = [":materialize"],
+)
+
+py_test(
+    name = "materialize_publication_test",
+    srcs = ["materialize_publication_test.py"],
+    data = ["//devinfra/js/debundle/lean:operations_core"],
+    env = {"OPERATIONS_CORE": "$(rlocationpath //devinfra/js/debundle/lean:operations_core)"},
+    deps = [
+        ":materialize",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+js_test(
+    name = "adjacent_exchange_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "adjacent_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "initializer_effects_test",
+    data = [
+        "fixtures/array_spread/advance.json",
+        "fixtures/array_spread/advance.mjs",
+        "fixtures/array_spread/entry.mjs",
+        "fixtures/array_spread/operations.json",
+        "fixtures/array_spread/reacquired.json",
+        "fixtures/array_spread/reacquired.mjs",
+        "fixtures/numeric_enum/entry.mjs",
+        "fixtures/numeric_enum/operations.json",
+        "fixtures/ordinary_enum/entry.mjs",
+        "fixtures/ordinary_enum/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "initializer_effects_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+_PARSE_DATA = [
+    "//devinfra/js/debundle/lean/native_js:native_js",
+    "//devinfra/js/debundle/lean/native_js:parse_module",
+]
+
+_PARSE_ENV = {
+    "NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)",
+    "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+}
+
+js_test(
+    name = "callback_registration_test",
+    data = [
+        "fixtures/callback_registration/counter.mjs",
+        "fixtures/callback_registration/entry.mjs",
+        "fixtures/callback_registration/host.mjs",
+        "fixtures/callback_registration/interleaved.mjs",
+        "fixtures/callback_registration/pair.mjs",
+        "fixtures/callback_registration/tdz.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "callback_registration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
 js_test(
     name = "closure_test",
     data = [
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
+        "fixtures/crossed_capture/consumer.mjs",
+        "fixtures/crossed_capture/entry.mjs",
+        "fixtures/crossed_capture/operations.json",
+        "fixtures/deferred_capture/consumer.mjs",
+        "fixtures/deferred_capture/entry.mjs",
+        "fixtures/deferred_capture/operations.json",
         "fixtures/hoisted_function/entry.mjs",
         "fixtures/hoisted_function/operations.json",
+        "fixtures/reentrant_loader/entry.mjs",
+        "fixtures/reentrant_loader/operations.json",
         "fixtures/retained_function/consumer.mjs",
         "fixtures/retained_function/entry.mjs",
         "fixtures/retained_function/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "closure_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
     name = "move_bundle_test",
     data = [
+        "fixtures/ordered_calls/entry.mjs",
+        "fixtures/ordered_calls/operations.json",
         "fixtures/simple_move/entry.mjs",
         "fixtures/simple_move/operation.json",
         "fixtures/two_moves/entry.mjs",
         "fixtures/two_moves/operations.json",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "move_bundle_test.mjs",
+    env = _PARSE_ENV,
+)
+
+js_test(
+    name = "writable_intrinsic_direct_test",
+    data = [
+        "fixtures/writable_intrinsic/direct/entry.mjs",
+        "fixtures/writable_intrinsic/direct/operations.json",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "writable_intrinsic_test.mjs",
+    env = {
+        "FIXTURES": "direct",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "writable_intrinsic_snapshot_test",
+    data = [
+        "fixtures/writable_intrinsic/alias/entry.mjs",
+        "fixtures/writable_intrinsic/alias/operations.json",
+        "fixtures/writable_intrinsic/snapshot/entry.mjs",
+        "fixtures/writable_intrinsic/snapshot/operations.json",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "writable_intrinsic_test.mjs",
+    env = {
+        "FIXTURES": "snapshot,alias",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "certified_startup_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "certified_startup_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "deployment_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "deployment_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -62,13 +197,25 @@ js_test(
 )
 
 js_test(
-    name = "base_independent_url_test",
+    name = "module_url_test",
     data = [
-        "fixtures/base_independent_url/entry.mjs",
-        "fixtures/base_independent_url/operations.json",
+        "fixtures/module_url/entry.mjs",
+        "fixtures/module_url/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
-    entry_point = "base_independent_url_test.mjs",
+    entry_point = "module_url_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "initializer_phases_test",
+    data = [
+        "fixtures/initializer_phases/continuation.mjs",
+        "fixtures/initializer_phases/entry.mjs",
+        "fixtures/initializer_phases/runtime.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "initializer_phases_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -86,6 +233,13 @@ js_test(
 )
 
 js_test(
+    name = "unresolved_dynamic_import_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "unresolved_dynamic_import_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "dynamic_import_request_test",
     data = [
         "fixtures/dynamic_import_request/entry.mjs",
@@ -93,10 +247,10 @@ js_test(
         "fixtures/dynamic_import_request/sibling.mjs",
         "fixtures/dynamic_import_request/vendor.mjs",
         "fixtures/dynamic_import_request/vendor_operations.json",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "dynamic_import_request_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
@@ -116,6 +270,11 @@ js_test(
 js_test(
     name = "import_cycles_test",
     data = [
+        "fixtures/import_cycles/constructor/entry.mjs",
+        "fixtures/import_cycles/constructor/operations.json",
+        "fixtures/import_cycles/cycle_root/entry.mjs",
+        "fixtures/import_cycles/cycle_root/operations.json",
+        "fixtures/import_cycles/cycle_root/state.mjs",
         "fixtures/import_cycles/early_read/entry.mjs",
         "fixtures/import_cycles/early_read/operations.json",
         "fixtures/import_cycles/facade/entry.mjs",
@@ -125,6 +284,9 @@ js_test(
         "fixtures/import_cycles/hoisted/operations.json",
         "fixtures/import_cycles/lazy_const/entry.mjs",
         "fixtures/import_cycles/lazy_const/operations.json",
+        "fixtures/import_cycles/partial_facade/consumer.mjs",
+        "fixtures/import_cycles/partial_facade/entry.mjs",
+        "fixtures/import_cycles/partial_facade/operations.json",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "import_cycles_test.mjs",
@@ -159,18 +321,22 @@ js_test(
         "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "static_graph_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(
     name = "native_pipeline_test",
     data = [
+        "fixtures/full_dependency/dependency.mjs",
+        "fixtures/full_dependency/entry.mjs",
+        "fixtures/full_dependency/operations.json",
         "fixtures/stand_in/dependency.mjs",
         "fixtures/stand_in/entry.mjs",
         "fixtures/stand_in/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "native_pipeline_test.mjs",
@@ -202,46 +368,53 @@ js_test(
         "fixtures/retained_log/throwing_console.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "retained_entry_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
     name = "computed_initializer_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/entry.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_initializer/operation.json",
         "fixtures/initializer_exchange/calls.json",
         "fixtures/initializer_exchange/calls.mjs",
+        "fixtures/initializer_exchange/capture.json",
+        "fixtures/initializer_exchange/capture.mjs",
+        "fixtures/initializer_exchange/closure.json",
+        "fixtures/initializer_exchange/closure.mjs",
         "fixtures/initializer_exchange/coercion.json",
         "fixtures/initializer_exchange/coercion.mjs",
         "fixtures/initializer_exchange/consumer.mjs",
+        "fixtures/initializer_exchange/eager.json",
+        "fixtures/initializer_exchange/eager.mjs",
         "fixtures/initializer_exchange/entry.mjs",
+        "fixtures/initializer_exchange/functions.json",
+        "fixtures/initializer_exchange/functions.mjs",
         "fixtures/initializer_exchange/operations.json",
         "fixtures/initializer_exchange/successive.json",
         "fixtures/initializer_exchange/tdz.json",
         "fixtures/initializer_exchange/tdz.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "computed_initializer_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
     name = "computed_keys_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_keys/consumer.mjs",
         "fixtures/computed_keys/entry.mjs",
         "fixtures/computed_keys/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
     ],
     entry_point = "computed_keys_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
@@ -250,13 +423,13 @@ js_test(
 js_test(
     name = "stable_member_read_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/stable_member_read/consumer.mjs",
         "fixtures/stable_member_read/entry.mjs",
         "fixtures/stable_member_read/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
     ],
     entry_point = "stable_member_read_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
@@ -265,7 +438,10 @@ js_test(
 js_test(
     name = "nested_member_read_test",
     data = [
+        "check_move.mjs",
         "fixtures/computed_initializer/host.mjs",
+        "fixtures/deep_member_read/entry.mjs",
+        "fixtures/deep_member_read/operations.json",
         "fixtures/nested_member_read/consumer.mjs",
         "fixtures/nested_member_read/entry.mjs",
         "fixtures/nested_member_read/operations.json",
@@ -286,14 +462,23 @@ js_test(
 js_test(
     name = "opaque_initializer_test",
     data = [
+        "check_move.mjs",
         "fixtures/opaque_initializer/entry.mjs",
         "fixtures/opaque_initializer/host.mjs",
         "fixtures/opaque_initializer/operation.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "opaque_initializer_test.mjs",
+    env = _PARSE_ENV,
+)
+
+js_test(
+    name = "exported_values_test",
+    data = [
+        "//devinfra/js/debundle/lean:operations",
+    ] + glob(["fixtures/exported_values/*/*"]),
+    entry_point = "exported_values_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -307,10 +492,9 @@ js_test(
         "fixtures/named_exports/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "named_exports_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -321,10 +505,9 @@ js_test(
         "fixtures/mutable_state/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "mutable_state_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -339,10 +522,9 @@ js_test(
         "fixtures/factory_registration/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "expression_statement_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -351,10 +533,9 @@ js_test(
         "fixtures/lazy_factory/entry.mjs",
         "fixtures/lazy_factory/operations.json",
         "//devinfra/js/debundle/lean:operations",
-        "//devinfra/js/debundle/lean/translation:parser",
-    ],
+    ] + _PARSE_DATA,
     entry_point = "lazy_factory_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -373,6 +554,9 @@ js_test(
 js_test(
     name = "capture_group_test",
     data = [
+        "fixtures/prefix_and_crossed_capture/consumer.mjs",
+        "fixtures/prefix_and_crossed_capture/entry.mjs",
+        "fixtures/prefix_and_crossed_capture/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -398,6 +582,17 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "effect_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "constructor_identity_test",
+    data = [
+        "check_move.mjs",
+        "fixtures/constructor_identity/entry.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "constructor_identity_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -443,6 +638,7 @@ js_test(
 js_test(
     name = "symbol_keys_test",
     data = [
+        "fixtures/symbol_keys/advance.mjs",
         "fixtures/symbol_keys/consumer.mjs",
         "fixtures/symbol_keys/entry.mjs",
         "fixtures/symbol_keys/operations.json",
@@ -559,10 +755,21 @@ js_test(
         "fixtures/rename_named/entry.mjs",
         "fixtures/rename_named/operations.json",
         "//devinfra/js/debundle/lean:observe_module",
-        "//devinfra/js/debundle/lean:operations_with_node",
+        "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "rename_binding_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)"},
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "binding_rename_witnesses_test",
+    data = [
+        "fixtures/binding_rename_witnesses/eval_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/eval_before.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_after.mjs.txt",
+        "fixtures/binding_rename_witnesses/reflection_before.mjs.txt",
+    ],
+    entry_point = "binding_rename_witnesses_test.mjs",
 )
 
 js_test(
@@ -622,10 +829,21 @@ js_test(
     data = [
         "fixtures/host_profile/consumer.mjs",
         "fixtures/host_profile/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "host_profile_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "object_freeze_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "object_freeze_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -658,6 +876,7 @@ js_test(
     data = [
         "fixtures/import_meta_env/consumer.mjs",
         "fixtures/import_meta_env/entry.mjs",
+        "host_promise_expectations.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -675,6 +894,23 @@ js_test(
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "var_binding_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "var_exchange_test",
+    data = [
+        "fixtures/var_exchange/consumer.mjs",
+        "fixtures/var_exchange/dependent.mjs",
+        "fixtures/var_exchange/dependent_operations.json",
+        "fixtures/var_exchange/dependent_swapped.mjs",
+        "fixtures/var_exchange/operations.json",
+        "fixtures/var_exchange/startup.mjs",
+        "fixtures/var_exchange/values.mjs",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "var_exchange_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
@@ -747,6 +983,19 @@ js_test(
 )
 
 js_test(
+    name = "module_control_flow_lowering_test",
+    data = [
+        "fixtures/module_control_flow/consumer.mjs",
+        "fixtures/module_control_flow/entry.mjs",
+        "fixtures/module_control_flow/operations.json",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "module_control_flow_lowering_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "retained_statement_test",
     data = [
         "//devinfra/js/debundle/lean:observe_module",
@@ -776,27 +1025,44 @@ filegroup(
 )
 
 js_test(
-    name = "placement_input_test",
-    data = [
-        "fixtures/resolved/placement.json",
-        "fixtures/resolved/source/main.js",
-        ":operations_resolved_test",
-        ":resolved_spec",
-        "//devinfra/js/debundle/lean:operations_with_node",
-    ],
-    entry_point = "placement_input_test.mjs",
+    name = "extraction_discovery_test",
+    data = ["//devinfra/js/debundle/lean:operations"],
+    entry_point = "extraction_discovery_test.mjs",
     env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
-        "PLACEMENT": "$(rootpath fixtures/resolved/placement.json)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )
 
 js_test(
-    name = "extraction_discovery_test",
-    data = ["//devinfra/js/debundle/lean:operations_with_node"],
-    entry_point = "extraction_discovery_test.mjs",
+    name = "authored_spec_test",
+    data = [
+        "fixtures/resolved/source/main.js",
+        ":operations_resolved_test",
+        ":resolved_spec",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "authored_spec_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "selector_refusal_test",
+    data = [
+        "fixtures/selector_refusal/ambiguous/config.yaml",
+        "fixtures/selector_refusal/ambiguous/main.js",
+        "fixtures/selector_refusal/ambiguous/modules/logic/logic.yaml",
+        "fixtures/selector_refusal/no_match/config.yaml",
+        "fixtures/selector_refusal/no_match/main.js",
+        "fixtures/selector_refusal/no_match/modules/logic/logic.yaml",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "selector_refusal_test.mjs",
     env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations_with_node)",
+        "AMBIGUOUS_CONFIG": "$(rootpath fixtures/selector_refusal/ambiguous/config.yaml)",
+        "AMBIGUOUS_SOURCE": "$(rootpath fixtures/selector_refusal/ambiguous/main.js)",
+        "NO_MATCH_CONFIG": "$(rootpath fixtures/selector_refusal/no_match/config.yaml)",
+        "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )
 
@@ -822,15 +1088,65 @@ filegroup(
 )
 
 lean_library(
-    name = "operations_hoisted",
+    name = "operations_schedule_evidence",
     testonly = False,
-    srcs = ["Operations/Hoisted.lean"],
+    srcs = ["Operations/ScheduleEvidence.lean"],
+    module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_structural_refusal",
+    ],
+)
+
+lean_library(
+    name = "operations_missed_reply",
+    srcs = ["Operations/MissedReply.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+    ],
+)
+
+lean_proof_test(
+    name = "missed_reply_axioms_test",
+    modules = ["Operations.MissedReply"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MissedReply.Reached.observed_eq",
+        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
+        "EsmSplit.Approaches.Operations.MissedReply.refuses",
+    ],
+    deps = [":operations_missed_reply"],
+)
+
+executable_test(
+    name = "operations_reply_branch_test",
+    src = "Operations/ReplyBranchTest.lean",
+    module_system = True,
+    deps = [":operations_missed_reply"],
+)
+
+lean_library(
+    name = "operations_schedule_report",
+    testonly = False,
+    srcs = ["Operations/ScheduleReport.lean"],
+    module_system = True,
+    deps = [":operations_schedule_evidence"],
+)
+
+lean_library(
+    name = "operations_schedule",
+    testonly = False,
+    srcs = ["Operations/Schedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule_evidence",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_ordinary_enum_move",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:hoisted_function_link",
@@ -841,12 +1157,14 @@ lean_library(
     name = "operations_move",
     testonly = False,
     srcs = ["Operations/Move.lean"],
+    module_system = True,
     deps = [
-        ":operations_hoisted",
+        ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_authenticated_source",
         "//devinfra/js/debundle/lean:corejs_commuting_move_split",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_order_preserving_split",
         "//devinfra/js/debundle/lean:corejs_placement_constructor",
         "//devinfra/js/debundle/lean:corejs_primitive_rhs",
@@ -859,6 +1177,7 @@ lean_library(
     name = "operations_rename",
     testonly = False,
     srcs = ["Operations/Rename.lean"],
+    module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:estree_class_self",
@@ -872,16 +1191,172 @@ lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
+    module_system = True,
     deps = [
         ":operations_move",
         ":operations_rename",
+        ":operations_schedule_report",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
+    ],
+)
+
+lean_proof_test(
+    name = "full_layout_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.DeploymentStartup",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.noStandIns_iff",
+        "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup_fullLayout",
+        "EsmSplit.Approaches.Operations.GraphState.apply_move_sources",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_sources",
+    ],
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+    ],
+)
+
+executable_test(
+    name = "operations_full_layout_test",
+    src = "Operations/FullLayoutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_ordered_publication",
+    testonly = False,
+    srcs = ["Operations/OrderedPublication.lean"],
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+    ],
+)
+
+lean_proof_test(
+    name = "ordered_publication_axioms_test",
+    modules = [
+        "Operations.Graph",
+        "Operations.OrderedPublication",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.orderedLinks",
+        "EsmSplit.Approaches.Operations.GraphState.orderedPublication",
+    ],
+    deps = [
+        ":operations_graph",
+        ":operations_ordered_publication",
+    ],
+)
+
+executable_test(
+    name = "operations_ordered_publication_test",
+    src = "Operations/OrderedPublicationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_publication",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_initializer_output",
+    testonly = False,
+    srcs = ["Operations/InitializerOutput.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_linked_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:resolve",
+    ],
+)
+
+executable_test(
+    name = "operations_rename_readback_test",
+    src = "Operations/RenameReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_rename",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:estree_output_check",
+        "//devinfra/js/debundle/lean:estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_initializer_output_test",
+    src = "Operations/InitializerOutputTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_initializer_output",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_unit_trace",
+    testonly = False,
+    srcs = ["Operations/UnitTrace.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+)
+
+lean_library(
+    name = "operations_graph_trace",
+    testonly = False,
+    srcs = ["Operations/GraphTrace.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_unit_trace",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:lower_module",
+    ],
+)
+
+lean_library(
+    name = "operations_deployment_startup",
+    testonly = False,
+    srcs = ["Operations/DeploymentStartup.lean"],
+    module_system = True,
+    deps = [
+        ":operations_deployment",
+        ":operations_graph_trace",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
     ],
 )
 
@@ -889,29 +1364,58 @@ lean_library(
     name = "operations_selector_spec",
     testonly = False,
     srcs = ["Operations/SelectorSpec.lean"],
+    module_system = True,
+    deps = [":operations_spec_yaml"],
 )
 
 executable_test(
     name = "operations_selector_spec_test",
     src = "Operations/SelectorSpecTest.lean",
+    module_system = True,
     deps = [":operations_selector_spec"],
+)
+
+lean_library(
+    name = "operations_placement",
+    testonly = False,
+    srcs = ["Operations/Placement.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:resolver_export"],
 )
 
 lean_library(
     name = "operations_resolved",
     testonly = False,
     srcs = ["Operations/Resolved.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
     ],
 )
 
 lean_library(
+    name = "operations_spec_yaml",
+    testonly = False,
+    srcs = ["Operations/SpecYaml.lean"],
+    module_system = True,
+)
+
+executable_test(
+    name = "operations_spec_yaml_test",
+    src = "Operations/SpecYamlTest.lean",
+    module_system = True,
+    deps = [":operations_spec_yaml"],
+)
+
+lean_library(
     name = "operations_resolved_test",
     testonly = True,
     srcs = ["Operations/ResolvedTest.lean"],
+    meta_deps = [":operations_resolved"],
+    module_system = True,
     deps = [":operations_resolved"],
 )
 
@@ -919,9 +1423,47 @@ lean_library(
     name = "operations_discover",
     testonly = False,
     srcs = ["Operations/Discover.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
         "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+executable_test(
+    name = "frame_map_import_test",
+    src = "Operations/FrameMapImportTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
+)
+
+lean_library(
+    name = "operations_frame_map",
+    testonly = False,
+    srcs = ["Operations/FrameMap.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:constructor_sites",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+lean_library(
+    name = "operations_deployment",
+    testonly = False,
+    srcs = ["Operations/Deployment.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_environment",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_window_premises",
     ],
 )
 
@@ -929,11 +1471,14 @@ lean_library(
     name = "operations_extraction_discovery",
     testonly = False,
     srcs = ["Operations/ExtractionDiscovery.lean"],
+    module_system = True,
     deps = [
         ":operations_graph",
         ":operations_resolved",
         "//devinfra/js/debundle/lean:estree_source",
         "//devinfra/js/debundle/lean:estree_units",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
     ],
 )
 
@@ -941,18 +1486,26 @@ lean_library(
     name = "operations_main",
     testonly = False,
     srcs = ["Operations/Main.lean"],
+    module_system = True,
     deps = [
+        ":operations_deployment",
+        ":operations_deployment_startup",
         ":operations_discover",
         ":operations_extraction_discovery",
+        ":operations_frame_map",
         ":operations_graph",
+        ":operations_graph_trace",
         ":operations_move",
         ":operations_reference",
         ":operations_resolved",
+        ":operations_schedule_report",
         ":operations_selector_candidates",
         ":operations_selector_output",
         ":operations_selector_spec_tree",
+        ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:module_files",
@@ -965,19 +1518,134 @@ lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
-    deps = ["//devinfra/js/debundle/lean:corejs_link_world"],
+    module_system = True,
+    deps = [
+        ":operations_unit_trace",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_trace_test",
+    src = "Operations/GraphTraceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_deployment",
+        ":operations_deployment_startup",
+        ":operations_graph",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean:estree_node",
+        "//devinfra/js/debundle/lean:lower_module",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_graph_host_reply_test",
+    src = "Operations/GraphHostReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_retained_witness",
+    srcs = ["Operations/RetainedWitness.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+    ],
+)
+
+lean_proof_test(
+    name = "retained_witness_axioms_test",
+    modules = ["Operations.RetainedWitness"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedWitness.reached",
+        "EsmSplit.Approaches.Operations.RetainedWitness.runs",
+    ],
+    deps = [":operations_retained_witness"],
+)
+
+executable_test(
+    name = "operations_retained_witness_test",
+    src = "Operations/RetainedWitnessTest.lean",
+    module_system = True,
+    deps = [":operations_retained_witness"],
+)
+
+lean_library(
+    name = "operations_host_branch",
+    srcs = ["Operations/HostBranch.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_window_guard",
+    ],
+)
+
+lean_proof_test(
+    name = "host_branch_axioms_test",
+    modules = ["Operations.HostBranch"],
+    required_theorems = ["CoreJS.HostBranch.progress"],
+    deps = [":operations_host_branch"],
 )
 
 executable_test(
     name = "operations_move_test",
     src = "Operations/MoveTest.lean",
-    deps = [":operations_move"],
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_graph",
+        ":operations_graph_trace",
+        ":operations_host_branch",
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_private_call",
+        "//devinfra/js/debundle/lean:corejs_private_chain",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "operations_move_host_reply_test",
+    src = "Operations/MoveHostReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_move",
+        "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
     name = "operations_selector_spec_tree",
     testonly = False,
     srcs = ["Operations/SelectorSpecTree.lean"],
+    module_system = True,
     deps = [":operations_selector_spec"],
 )
 
@@ -985,9 +1653,9 @@ lean_library(
     name = "operations_selector_candidates",
     testonly = False,
     srcs = ["Operations/SelectorCandidates.lean"],
+    module_system = True,
     deps = [
         ":operations_selector_spec",
-        "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean:lower_module",
         "//devinfra/js/debundle/lean/native_js:parser",
         "//devinfra/js/debundle/lean/selectors:align",
@@ -1004,12 +1672,18 @@ lean_library(
 executable_test(
     name = "operations_selector_candidates_test",
     src = "Operations/SelectorCandidatesTest.lean",
-    deps = [":operations_selector_candidates"],
+    module_system = True,
+    deps = [
+        ":operations_selector_candidates",
+        ":operations_selector_spec",
+        "//devinfra/js/debundle/lean/native_js:parser",
+    ],
 )
 
 executable_test(
     name = "operations_selector_resolution_e2e_test",
     src = "Operations/SelectorResolutionE2ETest.lean",
+    module_system = True,
     deps = [
         ":operations_selector_output",
         ":operations_selector_spec_tree",
@@ -1019,6 +1693,7 @@ executable_test(
 executable_test(
     name = "operations_selector_spec_tree_test",
     src = "Operations/SelectorSpecTreeTest.lean",
+    module_system = True,
     deps = [":operations_selector_spec_tree"],
 )
 
@@ -1026,6 +1701,7 @@ lean_library(
     name = "operations_selector_corpus_oracle_test_lib",
     testonly = True,
     srcs = ["Operations/SelectorCorpusOracleTest.lean"],
+    module_system = True,
     deps = [
         ":operations_selector_candidates",
         ":operations_selector_output",
@@ -1048,8 +1724,9 @@ lean_library(
     name = "operations_selector_placement",
     testonly = False,
     srcs = ["Operations/SelectorPlacement.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
+        ":operations_placement",
         "//devinfra/js/debundle/lean/selectors:export",
     ],
 )
@@ -1058,8 +1735,8 @@ lean_library(
     name = "operations_selector_output",
     testonly = False,
     srcs = ["Operations/SelectorOutput.lean"],
+    module_system = True,
     deps = [
-        ":operations_resolved",
         ":operations_selector_candidates",
         ":operations_selector_placement",
         "//devinfra/js/debundle/lean/selectors:export",
@@ -1070,8 +1747,36 @@ lean_library(
 executable_test(
     name = "operations_selector_output_test",
     src = "Operations/SelectorOutputTest.lean",
+    module_system = True,
     deps = [
         ":operations_selector_output",
         "//devinfra/js/debundle/lean/native_js:parser",
     ],
+)
+
+js_test(
+    name = "stack_presentation_test",
+    data = [
+        "fixtures/stack_presentation/entry.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "stack_presentation_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_library(
+    name = "reporter_parser",
+    testonly = False,
+    srcs = ["reporter_parser.mjs"],
+    visibility = ["//visibility:public"],
+)
+
+js_test(
+    name = "reporter_parser_test",
+    data = [
+        ":reporter_parser",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "reporter_parser_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )

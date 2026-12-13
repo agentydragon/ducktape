@@ -98,7 +98,6 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         dispatcher,
         thread_id=first.id,
         cursor=first.last_cursor,
-        sandbox=session.placement.environment_hosted.environment.name,
         sandbox_uid=session.placement.environment_hosted.environment.uid,
     )
     with tracer.start_as_current_span(

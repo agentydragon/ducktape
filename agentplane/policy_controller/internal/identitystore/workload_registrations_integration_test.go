@@ -42,7 +42,7 @@ func fixtureRegistration(t *testing.T, name, uid, subjectUID string, bound bool)
 }
 
 func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -108,7 +108,7 @@ func TestWorkloadRegistrationRebindingAndRevocationAreFenced(t *testing.T) {
 }
 
 func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	subject, err := store.Create(ctx, "agent", "test", nil)
 	if err != nil {
@@ -156,7 +156,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 }
 
 func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	ctx := t.Context()
 	if err := store.Listen(ctx); err != nil {
 		t.Fatal(err)
@@ -192,5 +192,41 @@ func TestFreshPostgresRegistrationsStartEmptyAndWakeTheProvisioner(t *testing.T)
 	case <-changes:
 	case <-time.After(30 * time.Second):
 		t.Fatal("a new registration did not wake the provisioner")
+	}
+}
+
+func TestWorkloadRegistrationAcceptsOpaqueStatus(t *testing.T) {
+	ctx := t.Context()
+	store := openMigrated(t)
+	subject, err := store.Create(ctx, "agent", "live Identity", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartPostgresWorkloadRegistrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := fixtureRegistration(t, "pinned", firstUID, subject.UID.String(), true)
+	issued := record.Status
+	record.Generation, record.Status = 1, workloadapi.WorkloadCredentialStatus{}
+	registered, err := store.CreateWorkloadRegistration(ctx, 2, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued.ObservedGeneration = 1
+	issued.Conditions[0].Message = "before\x00after"
+	if err := store.ReportWorkloadRegistration(ctx, 2, record.Namespace, record.Name, registered, issued); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Record.Status, issued) {
+		t.Fatalf("readback lost the issuer status: %+v", got.Record.Status)
+	}
+	_, err = store.Delete(ctx, subject.Name, subject.UID, true)
+	var refs *WorkloadRegistrationReferencesError
+	if !errors.As(err, &refs) || !reflect.DeepEqual(refs.Names, []string{"workloads/pinned"}) {
+		t.Fatalf("Identity deletion guard missed the live registration: %v", err)
 	}
 }

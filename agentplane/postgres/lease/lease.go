@@ -21,6 +21,9 @@ import (
 // ErrLost means the lease expired, was taken over, or its row is gone.
 var ErrLost = errors.New("lease lost")
 
+// ErrNoRow is an ErrLost caused by a missing row.
+var ErrNoRow = fmt.Errorf("%w: no row", ErrLost)
+
 // HeldError is an acquisition refused because another holder's lease is live.
 type HeldError struct {
 	// Until is when the live lease expires unless renewed.
@@ -157,32 +160,63 @@ func (t Table) Acquire(ctx context.Context, tx transaction, key []any, duration 
 // Fence fails with ErrLost unless lease is the row's live lease, and otherwise holds the row locked to the end
 // of tx, so a renewal, release or takeover waits until the writes fenced by it commit or roll back.
 func (t Table) Fence(ctx context.Context, tx transaction, lease Lease) error {
-	if err := t.check(lease.Key); err != nil {
-		return err
+	return t.FenceRow(ctx, tx, lease).Scan()
+}
+
+// FencedRow reports lease and query errors at Scan, like sql.Row.
+type FencedRow struct {
+	row   *sql.Row
+	err   error
+	table string
+	lease Lease
+}
+
+// FenceRow locks and fences the row as in Fence and reads additional columns
+// in the same statement. Each column is a bare identifier.
+// Always call Scan and discard its destinations on error.
+func (t Table) FenceRow(ctx context.Context, tx transaction, lease Lease, columns ...string) *FencedRow {
+	result := &FencedRow{table: t.Name, lease: lease, err: t.check(lease.Key)}
+	if result.err != nil {
+		return result
 	}
 	generation := "0"
 	if t.Generation != "" {
 		generation = column(t.Generation)
 	}
+	var projection strings.Builder
+	for _, name := range columns {
+		projection.WriteString(", ")
+		projection.WriteString(column(name))
+	}
+	// LockRows can wait after evaluating its target list. Only the outer
+	// query may read the clock, after the locked version has been returned.
+	query := fmt.Sprintf(`WITH locked AS MATERIALIZED (
+			SELECT %s AS _holder, %s AS _generation, %s AS _deadline%s
+			FROM %s WHERE %s FOR UPDATE
+		)
+		SELECT _holder, _generation, COALESCE(_deadline > clock_timestamp(), FALSE)%s FROM locked`,
+		column(t.Holder), generation, column(t.Until), projection.String(), t.name(), t.where(), projection.String())
+	result.row = tx.QueryRowContext(ctx, query, lease.Key...)
+	return result
+}
+
+// Scan verifies the lease and scans the projection supplied to FenceRow.
+func (r *FencedRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
 	var holder uuid.NullUUID
 	var current int64
-	err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s FOR UPDATE",
-		column(t.Holder), generation, t.name(), t.where()), lease.Key...).Scan(&holder, &current)
+	var live bool
+	err := r.row.Scan(append([]any{&holder, &current, &live}, dest...)...)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: no row %s %v", ErrLost, t.Name, lease.Key)
+		return fmt.Errorf("%w %s %v", ErrNoRow, r.table, r.lease.Key)
 	}
 	if err != nil {
 		return err
 	}
-	// Read the clock only once the row is locked: a statement that waited on the lock evaluated its clock
-	// before the wait.
-	var live bool
-	if err := tx.QueryRowContext(ctx, fmt.Sprintf("SELECT COALESCE(%s > clock_timestamp(), FALSE) FROM %s WHERE %s",
-		column(t.Until), t.name(), t.where()), lease.Key...).Scan(&live); err != nil {
-		return err
-	}
-	if !holder.Valid || holder.UUID != lease.Holder || current != lease.Generation || !live {
-		return fmt.Errorf("%w: %s %v", ErrLost, t.Name, lease.Key)
+	if !holder.Valid || holder.UUID != r.lease.Holder || current != r.lease.Generation || !live {
+		return fmt.Errorf("%w: %s %v", ErrLost, r.table, r.lease.Key)
 	}
 	return nil
 }

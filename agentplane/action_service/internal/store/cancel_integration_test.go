@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -169,10 +171,10 @@ func TestADeniedRequestIsAlreadyFinished(t *testing.T) {
 func TestAnAllowedRequestWithoutAPendingDispatchCannotBeCancelled(t *testing.T) {
 	for name, strand := range map[string]func(t *testing.T, f fixture, id uuid.UUID){
 		"claimed execution": func(t *testing.T, f fixture, id uuid.UUID) {
-			f.exec(t, `UPDATE action_execution SET state = 'dispatching' WHERE request_id = $1`, id)
+			postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'dispatching' WHERE request_id = $1`, id)
 		},
 		"no execution": func(t *testing.T, f fixture, id uuid.UUID) {
-			f.exec(t, `DELETE FROM action_execution WHERE request_id = $1`, id)
+			postgres.Exec(t, f.db, `DELETE FROM action_execution WHERE request_id = $1`, id)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

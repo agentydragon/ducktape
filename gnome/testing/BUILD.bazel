@@ -19,7 +19,11 @@ py_library(
 py_library(
     name = "session",
     srcs = ["session.py"],
-    data = [":fake_daemon_js"],
+    data = [
+        "hide_clock/extension.js",
+        "hide_clock/metadata.json",
+        ":fake_daemon_js",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//devinfra/testing:output_writer",

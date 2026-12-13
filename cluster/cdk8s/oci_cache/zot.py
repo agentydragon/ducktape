@@ -27,7 +27,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/oci-cache"
 _NAMESPACE = "oci-cache"
 _NAME = "zot"
-_PODS = Pods(namespace=_NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),))
+_PODS = Pods.for_app(namespace=_NAMESPACE, name=_NAME)
 # Zot's plain-HTTP registry on the `oci-cache` Service, where in-cluster Docker mirrors point.
 HTTP = ServiceRef(name=_NAMESPACE, port=Port(name="http", number=80), pods=_PODS, target_port=5000)
 # The nginx sidecar's authenticated port on the same Service.
@@ -177,8 +177,8 @@ def chart(app: App) -> Chart:
                 # Exposed on 80 (→ container 5000) for conventional registry addressing by
                 # unrestricted consumers. NOTE: this does NOT let a port-restricted egress
                 # policy reach the mirror on :80 — Cilium's socket-LB enforces egress on the
-                # backend targetPort (5000), not this Service port. So haku-ci's force-proxy
-                # egress allows 5000 explicitly (see haku_ci/runner.py).
+                # backend targetPort (5000), not this Service port. So haku-gitlab-ci's
+                # force-proxy egress allows 5000 explicitly (see haku_gitlab_ci/runner.py).
                 # Plain HTTP.
                 HTTP.k8s_service_port(),
                 # Authenticated public entrypoint. The HTTPRoute for oci-cache.allegedly.works

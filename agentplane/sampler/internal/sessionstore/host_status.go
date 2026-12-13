@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -21,7 +20,7 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.conversation_id,s.active_turn,s.setup_state,s.blocked,s.blocked_reason,c.pending,
+	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.conversation_id,s.active_turn,s.setup_state,s.blocked,s.blocked_reason,c.pending_intent_id::text,c.pending_intent_kind,
   (SELECT count(*) FROM sampler_command q WHERE q.session_id=s.id AND q.outcome=$2 AND q.id IS DISTINCT FROM s.active_command)
   FROM sampler_session s JOIN sampler_conversation c ON c.id=s.conversation_id
   WHERE COALESCE(s.service_spiffe_id,s.account_uid)=$1 ORDER BY s.id`, ownerKey, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
@@ -33,7 +32,7 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		conversation Conversation
 		blocked      bool
 		detail       sql.NullString
-		pending      []byte
+		pending      pendingIntentColumns
 	}
 	var records []record
 	for rows.Next() {
@@ -41,7 +40,7 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		r := record{session: &harnesshostpb.Session{Host: &harnesshostpb.Session_CentralSamplerV1{CentralSamplerV1: host}}}
 		var active sql.NullString
 		var setup int32
-		if err := rows.Scan(&r.session.SessionId, &r.conversation.ID, &active, &setup, &r.blocked, &r.detail, &r.pending, &r.session.PendingCommands); err != nil {
+		if err := rows.Scan(&r.session.SessionId, &r.conversation.ID, &active, &setup, &r.blocked, &r.detail, &r.pending.id, &r.pending.kind, &r.session.PendingCommands); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -60,10 +59,9 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		// Failed/interrupted setup already explains this permanent refusal. It is not
 		// an unconfirmed execution effect and has no Blocked cause in the contract.
 		if r.blocked && host.Setup != sessionpb.SetupState_SETUP_STATE_FAILED && host.Setup != sessionpb.SetupState_SETUP_STATE_INTERRUPTED {
-			if len(r.pending) != 0 && string(r.pending) != "null" {
-				if err := json.Unmarshal(r.pending, &r.conversation.Pending); err != nil {
-					return nil, err
-				}
+			r.conversation.Pending, err = r.pending.value()
+			if err != nil {
+				return nil, err
 			}
 			cause, err := findBlockingCause(ctx, tx, &r.conversation)
 			if err != nil {

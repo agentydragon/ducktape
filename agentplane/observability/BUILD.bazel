@@ -10,6 +10,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/observability",
     deps = [
+        "//agentplane/grpc/rpcerrors",
         "@com_github_google_uuid//:uuid",
         "@com_github_prometheus_procfs//:procfs",
         "@io_opentelemetry_go_contrib_instrumentation_google_golang_org_grpc_otelgrpc//:otelgrpc",
@@ -27,6 +28,7 @@ go_library(
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_trace//:trace",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials",
     ],
 )
 

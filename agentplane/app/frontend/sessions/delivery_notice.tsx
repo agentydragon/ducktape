@@ -7,13 +7,7 @@ import {
   type Dispatch,
   type DispatchWorksetItem,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import {
-  CommandProgress,
-  unknownDeliveryStage,
-  waitingReasonLabel,
-  type CommandStage,
-  type CommandSubject,
-} from "./command_progress";
+import { CommandProgress, receiptProgressStage, waitingReasonLabel, type CommandSubject } from "./command_progress";
 import { noticeKey, type NoticeAttention } from "./command_notice_attention";
 import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } from "./dispatch_workset";
 
@@ -108,14 +102,6 @@ function useReceiptReason(readReceipts: ReadDispatchReceipts, item: DispatchWork
   };
 }
 
-const receiptStage: Partial<Record<DeliveryState, CommandStage>> = {
-  [DeliveryState.QUEUED_IN_DISPATCHER]: "queued",
-  [DeliveryState.DELIVERING_TO_RUNNER]: "delivering",
-  [DeliveryState.RUNNER_ADMITTED]: "admitted",
-  [DeliveryState.FAILED]: "dispatch_failed",
-  [DeliveryState.CANCELLED_IN_DISPATCHER]: "cancelled",
-};
-
 export function DispatchReceiptProgress({
   delivery,
   item,
@@ -131,10 +117,7 @@ export function DispatchReceiptProgress({
       Runner accepted the command
     </Text>
   );
-  const stage =
-    item.state === DeliveryState.UNKNOWN
-      ? unknownDeliveryStage(item.reason, item.journalAdmitted)
-      : (receiptStage[item.state] ?? "unknown");
+  const stage = receiptProgressStage(item.state, item.reason, item.journalAdmitted);
   return (
     <Stack gap={4} align="flex-end" className="agentplane-command-delivery">
       <CommandProgress

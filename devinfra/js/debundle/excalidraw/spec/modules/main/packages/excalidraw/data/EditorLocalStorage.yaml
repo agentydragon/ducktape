@@ -1,0 +1,7 @@
+# Upstream owner: packages/excalidraw/data/EditorLocalStorage.ts (Excalidraw v0.18.1)
+source_matches:
+  - match: |
+      var EditorLocalStorage = AST_CONTAINS_STRING("localStorage.getItem error: ");
+    bindings:
+      - local: EditorLocalStorage
+        name: EditorLocalStorage

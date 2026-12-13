@@ -4,6 +4,7 @@
 //
 // Prints one line of JSON: {"ok":true,"value":…} or {"ok":false,"error":"<ErrorName>: <first line>"}.
 // A split is behaving like the bundle when both print the same line.
+import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
 const tests = {
@@ -31,7 +32,7 @@ const tests = {
     };
   },
 
-  acorn: ({ parse, parseExpressionAt, tokenizer, version }) => {
+  acorn: ({ getLineInfo, parse, parseExpressionAt, tokenizer, version }) => {
     const parsed = (code, options = {}) => parse(code, { ecmaVersion: 2022, ...options });
     const failure = (code) => {
       try {
@@ -43,6 +44,7 @@ const tests = {
     };
     return {
       version,
+      location: getLineInfo("a\r\nb\u2028c\u2029d", 8),
       program: parsed(
         "const [a, ...b] = f(`x${y}`, /re/g) ?? class A { #p = 1; static s = 2 }; label: for (;;) break label;"
       ),
@@ -76,6 +78,7 @@ const tests = {
   }),
 
   zod: ({ user, z }) => {
+    assert.equal(z.string({ error: "copied" }).safeParse(8).error.issues[0].message, "copied");
     const outcome = (schema, input) => {
       const result = schema.safeParse(input);
       return result.success

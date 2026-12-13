@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/sethvargo/go-retry"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -29,7 +29,7 @@ const quiesceTimeout = 30 * time.Second
 type GatewayQuiescer struct {
 	TLS *peertls.ClientTLS
 	// Target is a template of `{sandbox}` and `{namespace}`, typically
-	// sandboxapi.RuntimeProxyTargetTemplate.
+	// environmentruntimeclient.TargetTemplate.
 	Target string
 	// TokenFile is the projected ServiceAccount token the gateway accepts from this controller.
 	TokenFile string

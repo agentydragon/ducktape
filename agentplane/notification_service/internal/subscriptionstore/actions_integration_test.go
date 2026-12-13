@@ -6,26 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
-
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
 
 // eventsThrough is the events of an Action request with sequences first through last.
-func eventsThrough(first, last int64) []storagecodec.ActionEvent {
-	var events []storagecodec.ActionEvent
-	for sequence := first; sequence <= last; sequence++ {
-		events = append(events, storagecodec.ActionEvent{
-			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, At: time.Date(2026, 10, 20, 3, 56, 3, 0, time.UTC),
-		})
-	}
-	return events
-}
-
 // dueOf is the subscription as a read of its source finds it, before anything is recorded.
 func dueOf(subscription Subscription) DueSubscription {
 	return DueSubscription{Subscription: subscription, SourceState: sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))}}
@@ -84,7 +73,7 @@ func TestRecordActionProgressMovesTheSubscriptionOnAndSchedulesTheNextRead(t *te
 		t.Errorf("subscription %s is due again at once", due.ID)
 	}
 	f.makeDue(t, subscription.ID)
-	f.exec(t, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
+	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
 	due = f.source(t, f.sourceClaim(t))
 	if due == nil {
 		t.Fatal("the subscription is not due once its wait is over")
@@ -109,7 +98,7 @@ func TestRecordActionProgressLeavesASubscriptionThatChangedSinceItWasRead(t *tes
 	for name, change := range map[string]func(f fixture, t *testing.T, subscription Subscription){
 		"cancelled": func(f fixture, t *testing.T, subscription Subscription) { f.cancel(t, subscription.ID) },
 		"expired": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, subscription.ID)
+			postgres.Exec(t, f.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, subscription.ID)
 		},
 		"renewed": func(f fixture, t *testing.T, subscription Subscription) {
 			f.renew(t, subscription.ID, subscription.Version, 14)
@@ -120,7 +109,7 @@ func TestRecordActionProgressLeavesASubscriptionThatChangedSinceItWasRead(t *tes
 			subscription := f.subscribe(t, f.body("first"))
 			claim := f.sourceClaim(t)
 			change(f, t, subscription)
-			f.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, subscription.ID)
+			postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, subscription.ID)
 			stored := f.nextAttempt(t, subscription.ID)
 
 			f.mustProgress(t, claim, subscription, 3)
@@ -135,10 +124,10 @@ func TestRecordActionProgressLeavesASubscriptionThatChangedSinceItWasRead(t *tes
 func TestRecordActionProgressIsFencedOnTheClaim(t *testing.T) {
 	for name, lose := range map[string]func(f fixture, t *testing.T, subscription Subscription){
 		"taken over": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE subscription SET claim = $2 WHERE id = $1`, subscription.ID, uuid.New())
+			postgres.Exec(t, f.db, `UPDATE subscription SET claim = $2 WHERE id = $1`, subscription.ID, uuid.New())
 		},
 		"lease ended": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, subscription.ID)
+			postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, subscription.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

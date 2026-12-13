@@ -39,12 +39,9 @@ def _make_response(*items: ResponseOutItem) -> ResponsesResult:
     )
 
 
-def extract_call_output[T](req: ResponsesRequest, call: FunctionCallItem, output_type: type[T]) -> T:
-    """Extract typed output for a specific function call from the request.
-
-    Finds the FunctionCallOutputItem matching call.call_id in the request's input,
-    parses its output as output_type.
-    """
+def raw_tool_roundtrip(call: FunctionCallItem) -> Generator[FunctionCallItem, ResponsesRequest, str]:
+    """Yield a tool call and return its one matching output, before JSON decoding."""
+    req = yield call
     matches = [item for item in req.input if isinstance(item, FunctionCallOutputItem) and item.call_id == call.call_id]
 
     if len(matches) == 0:
@@ -52,13 +49,13 @@ def extract_call_output[T](req: ResponsesRequest, call: FunctionCallItem, output
     if len(matches) > 1:
         raise ValueError(f"Multiple outputs found for call_id={call.call_id}: expected exactly 1, got {len(matches)}")
 
-    return TypeAdapter(output_type).validate_json(matches[0].output)
+    return matches[0].output
 
 
 def tool_roundtrip[T](call: FunctionCallItem, output_type: type[T]) -> Generator[FunctionCallItem, ResponsesRequest, T]:
     """Yield tool call, receive response, return typed output."""
-    req = yield call
-    return extract_call_output(req, call, output_type)
+    output = yield from raw_tool_roundtrip(call)
+    return TypeAdapter(output_type).validate_json(output)
 
 
 PlayGen = Generator[ResponseOutItem | list[ResponseOutItem] | None, ResponsesRequest]

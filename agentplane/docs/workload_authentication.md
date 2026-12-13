@@ -110,6 +110,13 @@ The issuer reads the Sandbox labels as data and never reads the Sandbox. Its con
 
 ### Standing workloads
 
+PolicyService pins the live Identity UID when creating a standing registration, including
+requests from older providers that only supply a name. Roll out PolicyService before the
+provider. The provider can then pin an existing name-only registration by supplying its
+observed registration UID and the resolved Identity UID. The store checks both under lock
+and preserves the credential ID. A different Identity requires revoking the registration
+and issuing a new credential, even if the name is unchanged.
+
 A registration with no owner and no binding is standing: a workload with replicas, not a
 controller-owned incarnation. Git declares each as a Crossplane `StandingWorkloadRegistration`
 (`agentplane.m.allegedly.works`) in the workload's namespace, and `crossplane-provider-agentplane`
@@ -120,10 +127,10 @@ ensures it through PolicyService, which takes standing writes from the provider 
 namespace; Haku cannot author one, since the `haku-state` Kustomization impersonates
 `haku-state-reconciler`, which holds no right on them. The issuer keeps its one credential ID and
 names its Secret `svid-<name>`, which `haku-state`'s `k8s/` mounts into that workload's egress
-sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-ci's egress relay
-(`haku-ci-egress`, a Deployment in `haku-ci`; `cluster/cdk8s/haku_ci/egress_gateway.py`) is one
-too, acting as the `haku-ci-egress` `Identity`; only the relay mounts `svid-haku-ci-egress`, so
-builds in the privileged runner Pods never hold it. The Pods keep running as their ServiceAccounts,
+sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-gitlab-ci's egress relay
+(`haku-gitlab-ci-egress`, a Deployment in `haku-gitlab-ci`;
+`cluster/cdk8s/haku_gitlab_ci/egress_gateway.py`) is one too, acting as the `haku-gitlab-ci-egress`
+`Identity`; only the relay mounts `svid-haku-gitlab-ci-egress`, so the CI job Pods never hold it. The Pods keep running as their ServiceAccounts,
 which the proxy's network policies select; those accounts are no policy subject. A standing
 registration names its Identity by name alone, since git cannot know its UID; it acts as whatever
 Identity of that name is live, so a same-name replacement of the Identity keeps the credential valid
@@ -157,11 +164,9 @@ including one inherited through a tunnel:
 5. `spec.subject.identity` names an Identity. The verifier looks up the live Identity of that name in
    its PolicyService Identity view (`policy/identitycache`, fed by `WatchIdentities`), never in the
    Kubernetes API. When the record names a UID, the live UID must match, so deleting an Identity
-   revokes every pinned credential and a same-named successor inherits none. Naming the UID is the
-   requester's choice (the Sandbox Controller and the Action Service name it); a record naming none
-   follows the live Identity of its name, as a standing record from git does, since git cannot know a
-   UID. A legacy record without an Identity is retained but refused; it is not resolved through a
-   ServiceAccount of the same name.
+   revokes every pinned credential and a same-named successor inherits none. Legacy name-only
+   registrations follow the live Identity until pinned. The verifier refuses a record without an
+   Identity, even if a ServiceAccount has the same name.
 
 Identity revocation follows watch propagation, not a read per request: a deleted or replaced Identity
 stops resolving once its removal reaches the verifier's view. A view with no complete snapshot, or

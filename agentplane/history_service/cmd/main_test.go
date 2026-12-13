@@ -3,15 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -29,7 +25,10 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -318,7 +317,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 	closed.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View()); !errors.Is(err, net.ErrClosed) {
+	if err := serve(ctx, c, closed, policypb.NewPolicyServiceClient(connection), policy.View(), nil); !errors.Is(err, net.ErrClosed) {
 		t.Errorf("serve returned %v, want the listener's error", err)
 	}
 }
@@ -332,53 +331,18 @@ func TestACallThatOutlastsTheConfiguredRequestTimeoutIsAbandoned(t *testing.T) {
 	}
 }
 
-func duplicateListenerFD(t *testing.T, listener net.Listener) int {
-	t.Helper()
-	tcpListener, ok := listener.(*net.TCPListener)
-	if !ok {
-		t.Fatalf("listener %T is not a TCP listener", listener)
-	}
-	file, err := tcpListener.File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fd, dupErr := syscall.Dup(int(file.Fd()))
-	closeErr := file.Close()
-	if dupErr != nil {
-		t.Fatal(dupErr)
-	}
-	if closeErr != nil {
-		syscall.Close(fd)
-		t.Fatal(closeErr)
-	}
-	return fd
-}
-
 func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
-	readerListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { readerListener.Close() })
-	readerAddress := readerListener.Addr().(*net.TCPAddr)
-	readerFD := duplicateListenerFD(t, readerListener)
+	readerListener, readerAddressFD := listenertest.InheritedTCP(t)
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
-	c.RPC.ListenAddress = fmt.Sprintf("fd:%d", readerFD)
+	c.RPC.ListenAddress = readerAddressFD
 	// The PolicyService is never dialed successfully; the view only starts.
-	policyClient := ca.Issue(t, peertls.HistoryIngressURI)
-	c.PolicyService = identitycache.Peer{Target: "127.0.0.1:1", TLS: peertls.ClientTLS{
-		CAFile: policyClient.CAFile, ServerURI: peertls.PolicyControllerURI,
-		CertFile: policyClient.CertFile, KeyFile: policyClient.KeyFile, ClientURI: peertls.HistoryIngressURI,
-	}}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- run(ctx, c) }()
-	t.Cleanup(func() {
-		cancel()
-		<-served
-	})
-	readTarget := net.JoinHostPort("127.0.0.1", strconv.Itoa(readerAddress.Port))
+	c.PolicyService = identitycache.Peer{
+		Target: listenertest.RefusingAddress(t),
+		TLS:    *ca.IssueClientTLS(t, peertls.HistoryIngressURI, peertls.PolicyControllerURI),
+	}
+	grpcserver.StartService(t, callDeadline, func(ctx context.Context) error { return run(ctx, c) })
+	readTarget := readerListener.Addr().String()
 	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI}
 	security, err := clientTLS.Credentials()
 	if err != nil {
@@ -412,32 +376,21 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	}
 }
 
+func TestDatabaseOnlyMaintenanceWithoutServiceSettings(t *testing.T) {
+	t.Setenv(settingPrefix+"CONFIG_FILE", "")
+	t.Setenv(databaseURLKey, integrationDatabase.Clone(t))
+	if err := runSettleHistory(t.Context(), []string{"--all", "--dry-run"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runInventoryHistory(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCompactHistoryAllContinuesPastLockedSession(t *testing.T) {
 	dsn := integrationDatabase.Clone(t)
 	t.Setenv(settingPrefix+"DATABASE_URL", dsn)
-	settings := filepath.Join(t.TempDir(), "history.yaml")
-	configText := strings.Join([]string{
-		"rpc:",
-		"  listen_address: 0.0.0.0:8080",
-		"  tls: {cert_file: /test/history.crt, key_file: /test/history.key}",
-		"  auth:",
-		"    - mode: spiffe",
-		"      ca_file: /test/workload-ca.crt",
-		"policy_service:",
-		"  target: test-policy-controller:8443",
-		"  tls:",
-		"    ca_file: /test/workload-ca.crt",
-		"    server_uri: spiffe://agentplane/policy-controller",
-		"    cert_file: /test/history.crt",
-		"    key_file: /test/history.key",
-		"    client_uri: spiffe://agentplane/history-ingress",
-		"ingress:",
-		"  writer_namespaces: [test-agentplane]",
-	}, "\n")
-	if err := os.WriteFile(settings, []byte(configText), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(settingPrefix+"CONFIG_FILE", settings)
+	t.Setenv(settingPrefix+"CONFIG_FILE", configtest.WriteSettings(t, requiredFile))
 	db := postgres.Open(t, dsn)
 	store := storage.NewStore(db, storage.Options{})
 	busy, available := uuid.New(), uuid.New()

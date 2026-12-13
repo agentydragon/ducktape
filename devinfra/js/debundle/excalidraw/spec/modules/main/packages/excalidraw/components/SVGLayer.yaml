@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      var DECLARATORS_BEFORE = null,
+        SVGLayer = AST_CONTAINS_STRING("SVGLayer"),
+        DECLARATORS_AFTER = null;
+    bindings: [SVGLayer]

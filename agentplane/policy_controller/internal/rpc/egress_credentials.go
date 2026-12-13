@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -32,14 +33,14 @@ func (s *Service) egressCredential(name string, wire *policypb.EgressCredentialS
 }
 
 func credentialMessage(object *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
-	out := &policypb.EgressCredential{
-		Identity: identity(object.ObjectMeta), Generation: object.Generation,
-		ResourceVersion: object.ResourceVersion, Spec: &policypb.EgressCredentialSpec{},
-	}
-	if err := convert(object.Spec, out.Spec); err != nil {
+	spec, err := resourceproto.Encode(object.Spec, &policypb.EgressCredentialSpec{})
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &policypb.EgressCredential{
+		Identity: identity(object.ObjectMeta), Generation: object.Generation,
+		ResourceVersion: object.ResourceVersion, Spec: spec,
+	}, nil
 }
 
 func credentialRecordMessage(record identitystore.PolicyRecord) (*policypb.EgressCredential, error) {
@@ -162,7 +163,11 @@ func (s *Service) WatchEgressCredentials(_ *policypb.WatchEgressCredentialsReque
 	if !ok || caller.Caller.SPIFFEID != peertls.EgressProxyURI || !s.readerServices.Has(peertls.EgressProxyURI) {
 		return status.Error(codes.PermissionDenied, "only the configured egress proxy can watch credential definitions")
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Credential, nil, every, credentialMessage, "invalid stored credential definition",
+	return servePolicyWatch(stream, s.policies, identitystore.Credential, nil,
+		func(_ identitystore.PolicyRecord, _ *egressapi.EgressCredential) bool { return true },
+		func(_ identitystore.PolicyRecord, credential *egressapi.EgressCredential) (*policypb.EgressCredential, error) {
+			return credentialMessage(credential)
+		}, "invalid stored credential definition",
 		watchFrames[*policypb.EgressCredential, policypb.WatchEgressCredentialsResponse]{
 			snapshot: func(items []*policypb.EgressCredential) *policypb.WatchEgressCredentialsResponse {
 				return &policypb.WatchEgressCredentialsResponse{Frame: &policypb.WatchEgressCredentialsResponse_Snapshot{Snapshot: &policypb.EgressCredentialChunk{Credentials: items}}}

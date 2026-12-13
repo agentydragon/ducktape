@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
@@ -16,19 +15,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
-func requestPreparationFor(preparation *providerrequest.Preparation) requestPreparation {
-	if preparation == nil {
-		return nil
-	}
-	return func(ctx context.Context, tx *sql.Tx, store *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
-		return prepareProviderRequest(ctx, tx, store, conversation, metadata, *preparation)
-	}
-}
-
-func prepareProviderRequest(ctx context.Context, tx *sql.Tx, store *contentdb.Store, conversation *Conversation, metadata ProviderRequest, preparation providerrequest.Preparation) (ProviderRequest, error) {
+func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conversation, metadata ProviderRequest, preparation providerrequest.Preparation) (ProviderRequest, error) {
 	if metadata.API != preparation.ModelConfig.API || metadata.API != conversation.API {
 		return ProviderRequest{}, protocol.ErrInvalid
 	}
+	store := newContentDB(ctx, tx)
 	var previousKind PendingIntentKind
 	if metadata.API == protocol.APIStyleChatCompletions {
 		previousKind = PendingIntentSampling
@@ -72,7 +63,7 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, store *contentdb.St
 	}
 	switch history := recipe.History.(type) {
 	case providerrequest.Complete:
-		return finishStoredRequest(store, metadata, recipe.ProfileID, history.IDs)
+		metadata.ContextID, err = store.StoreContext(metadata.API, history.IDs)
 	case providerrequest.Projection:
 		metadata.ProjectionKey = history.Key
 		var project func(int) ([]json.RawMessage, error)
@@ -90,13 +81,10 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, store *contentdb.St
 			return ProviderRequest{}, protocol.ErrInvalid
 		}
 		metadata.SourceContextID, metadata.ContextID, err = conversation.projectHistory(ctx, tx, store, history.Key, project)
-		if err != nil {
-			return ProviderRequest{}, err
-		}
 	default:
 		return ProviderRequest{}, protocol.ErrInvalid
 	}
-	if err := store.Save(); err != nil {
+	if err != nil {
 		return ProviderRequest{}, err
 	}
 	return metadata, nil

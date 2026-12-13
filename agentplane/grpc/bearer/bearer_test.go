@@ -174,11 +174,7 @@ func TestServiceSVIDCallsHaveNoBearerForUnaryAndStream(t *testing.T) {
 		}))
 	healthpb.RegisterHealthServer(server, health.NewServer())
 	serverAddr := grpcserver.Serve(t, server)
-	leaf := ca.Issue(t, peertls.AppURI)
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI,
-		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: peertls.AppURI,
-	}
+	transport := ca.IssueClientTLS(t, peertls.AppURI, peertls.HistoryIngressURI)
 	conn, err := Dial(serverAddr, "", time.Second, transport)
 	if err != nil {
 		t.Fatal(err)

@@ -4,13 +4,13 @@ Controller owns environment management, and Notifications never calls the app.""
 from typing import Any
 from urllib.parse import urlsplit
 
-import pytest
 import pytest_bazel
 from more_itertools import one
 
 from agentplane.crd_group import GROUP
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import app, history_service, notifications, runner_gateway
+from cluster.cdk8s.agentplane import app, history_service, notifications, sandbox_controller
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.testing.manifests import find_resource
 
 
@@ -34,43 +34,55 @@ def test_history_service_uses_sandbox_database(staging_manifests: list[dict[str,
     assert uri.username == database["spec"]["owner"]
 
 
-@pytest.fixture(scope="module")
-def rbac(staging_manifests: list[dict[str, Any]]) -> Rbac:
-    return Rbac(staging_manifests)
+def test_deployments_have_no_sandbox_cr_grants(catalog_manifests: list[dict[str, Any]]) -> None:
+    rbac = Rbac(catalog_manifests)
+    for deployment in catalog_manifests:
+        if deployment["kind"] != "Deployment":
+            continue
+        namespace = deployment["metadata"]["namespace"]
+        account = deployment["spec"]["template"]["spec"].get("serviceAccountName", "default")
+        grants = rbac.identity("ServiceAccount", account, namespace)
+        # Include wildcard and name-scoped grants, even across namespace boundaries.
+        forbidden = {
+            grant
+            for grant in grants
+            for resource in ("sandboxes", "sandboxes/status", "sandboxes/finalizers")
+            if grant.covers(Permission(grant.namespace, GROUP, resource, grant.verb, grant.name))
+        }
+        assert not forbidden, (deployment["metadata"]["name"], account, forbidden)
 
 
-@pytest.mark.parametrize(
-    ("service", "group", "resource", "verbs", "exclusive"),
-    [
-        (app.NAME, GROUP, "sandboxes", set(), True),
-        (app.NAME, "", "pods", set(), True),
-        (app.NAME, "subresources.kubevirt.io", "virtualmachineinstances/console", {"get"}, False),
-        (runner_gateway.NAME, GROUP, "sandboxes", set(), True),
-    ],
-)
-def test_environment_management_authority(
-    staging_manifests: list[dict[str, Any]],
-    rbac: Rbac,
-    service: str,
-    group: str,
-    resource: str,
-    verbs: set[str],
-    exclusive: bool,
-) -> None:
-    deployment = find_resource(staging_manifests, "Deployment", service)
+def test_only_environments_receives_record_database_credentials(staging_manifests: list[dict[str, Any]]) -> None:
+    consumers = set()
+    for deployment in staging_manifests:
+        if deployment["kind"] != "Deployment":
+            continue
+        pod = deployment["spec"]["template"]["spec"]
+        secrets = {volume.get("secret", {}).get("secretName") for volume in pod.get("volumes", [])}
+        for volume in pod.get("volumes", []):
+            secrets.update(
+                source.get("secret", {}).get("name") for source in volume.get("projected", {}).get("sources", [])
+            )
+        for container in [*pod.get("initContainers", []), *pod["containers"]]:
+            secrets.update(
+                entry.get("valueFrom", {}).get("secretKeyRef", {}).get("name") for entry in container.get("env", [])
+            )
+            secrets.update(source.get("secretRef", {}).get("name") for source in container.get("envFrom", []))
+        if Database.ENVIRONMENTS.secret_name in secrets:
+            consumers.add(deployment["metadata"]["name"])
+    assert consumers == {sandbox_controller.NAME}
+
+
+def test_app_environment_management_authority(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", app.NAME)
     namespace = deployment["metadata"]["namespace"]
     account = deployment["spec"]["template"]["spec"]["serviceAccountName"]
-    grants = rbac.identity("ServiceAccount", account, namespace)
-    required = {Permission(namespace, group, resource, verb) for verb in verbs}
-    assert not uncovered(required, grants)
-    if exclusive:
-        # Restrict each grant to the resource under test, retaining its scope and verb.
-        matching = {
-            permission
-            for grant in grants
-            if grant.covers(permission := Permission(grant.namespace, group, resource, grant.verb, grant.name))
-        }
-        assert not uncovered(matching, required)
+    grants = Rbac(staging_manifests).identity("ServiceAccount", account, namespace)
+    console = Permission(namespace, "subresources.kubevirt.io", "virtualmachineinstances/console", "get")
+    assert not uncovered({console}, grants)
+    assert not {
+        grant for grant in grants if grant.covers(Permission(grant.namespace, "", "pods", grant.verb, grant.name))
+    }
 
 
 def test_notifications_have_their_own_account_without_app_egress(staging_manifests: list[dict[str, Any]]) -> None:

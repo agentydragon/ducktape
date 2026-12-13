@@ -9,10 +9,11 @@ import { visualNativeSpec } from "./sandbox_inventory";
 
 export function threadView(
   metadata: MessageInitShape<typeof ThreadMetadataSchema>,
-  summary: MessageInitShape<typeof SessionSummarySchema>
+  summary: MessageInitShape<typeof SessionSummarySchema>,
+  archived = false
 ): ThreadView {
   return {
-    metadata: create(ThreadMetadataSchema, metadata),
+    metadata: { ...create(ThreadMetadataSchema, metadata), archived },
     summary: create(SessionSummarySchema, {
       sessionId: metadata.threadId,
       foldedThrough: 0n,
@@ -48,7 +49,6 @@ export function threadFixture(fixture: ThreadFixture): ThreadView {
       threadId: id,
       createdAt: at(createdAgo),
       ...(name === undefined ? {} : { name }),
-      archived: archived ?? false,
     },
     {
       projectionEpoch: CONVERSATION_EPOCH,
@@ -67,6 +67,7 @@ export function threadFixture(fixture: ThreadFixture): ThreadView {
         ...(fixture.setupState ? { setupState: fixture.setupState } : {}),
         ...(fixture.launchOutcome ? { launchOutcome: fixture.launchOutcome } : {}),
       },
-    }
+    },
+    archived ?? false
   );
 }

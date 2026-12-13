@@ -4,7 +4,6 @@ import pytest
 import pytest_bazel
 from cdk8s import ApiObject, ApiObjectMetadata, Chart
 from cdk8s_plus_34 import ContainerSecurityContextProps, Deployment, k8s
-from keda_scaledjob_crds.sh import keda
 
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.node_scheduling import Placement
@@ -22,8 +21,17 @@ def _deployment(chart: Chart) -> Deployment:
 
 def _cron_job(chart: Chart, *, tolerations: list[k8s.Toleration] | None = None) -> k8s.KubeCronJob:
     pod = k8s.PodSpec(
+        security_context=k8s.PodSecurityContext(run_as_user=1000),
         init_containers=[k8s.Container(name="init", image="init.example.test/init")],
-        containers=[k8s.Container(name="main", image="main.example.test/main")],
+        containers=[
+            k8s.Container(
+                name="main",
+                image="main.example.test/main",
+                security_context=k8s.SecurityContext(
+                    allow_privilege_escalation=True, capabilities=k8s.Capabilities(add=["NET_BIND_SERVICE"])
+                ),
+            )
+        ],
         tolerations=tolerations,
     )
     return k8s.KubeCronJob(
@@ -37,42 +45,14 @@ def _cron_job(chart: Chart, *, tolerations: list[k8s.Toleration] | None = None) 
     )
 
 
-def _scaled_job(chart: Chart) -> keda.ScaledJob:
-    template = keda.ScaledJobSpecJobTargetRefTemplateSpec(
-        security_context=keda.ScaledJobSpecJobTargetRefTemplateSpecSecurityContext(run_as_user=1000),
-        containers=[
-            keda.ScaledJobSpecJobTargetRefTemplateSpecContainers(
-                name="runner",
-                security_context=keda.ScaledJobSpecJobTargetRefTemplateSpecContainersSecurityContext(
-                    allow_privilege_escalation=True,
-                    capabilities=keda.ScaledJobSpecJobTargetRefTemplateSpecContainersSecurityContextCapabilities(
-                        add=["NET_BIND_SERVICE"]
-                    ),
-                ),
-            )
-        ],
-    )
-    return keda.ScaledJob(
-        chart,
-        "scaled-job",
-        metadata=ApiObjectMetadata(name="runner"),
-        spec=keda.ScaledJobSpec(
-            job_target_ref=keda.ScaledJobSpecJobTargetRef(
-                template=keda.ScaledJobSpecJobTargetRefTemplate(spec=template)
-            ),
-            triggers=[],
-        ),
-    )
-
-
 def _deployment_pod(deployment: Deployment) -> dict[str, Any]:
     pod: dict[str, Any] = ApiObject.of(deployment).to_json()["spec"]["template"]["spec"]
     return pod
 
 
 def test_harden_fills_only_what_each_dialect_leaves_unset(scratch_chart: Chart) -> None:
-    deployment, cron_job, scaled_job = _deployment(scratch_chart), _cron_job(scratch_chart), _scaled_job(scratch_chart)
-    for workload in (deployment, cron_job, scaled_job):
+    deployment, cron_job = _deployment(scratch_chart), _cron_job(scratch_chart)
+    for workload in (deployment, cron_job):
         pod_policy.harden(workload)
 
     runtime_default, drop_all = {"type": "RuntimeDefault"}, {"drop": ["ALL"]}
@@ -81,17 +61,12 @@ def test_harden_fills_only_what_each_dialect_leaves_unset(scratch_chart: Chart) 
     # A patch into a cdk8s-plus container's securityContext survives rendering.
     assert deployment_pod["containers"][0]["securityContext"]["capabilities"] == drop_all
     cron_pod = cron_job.to_json()["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    assert cron_pod["securityContext"] == {"seccompProfile": runtime_default}
+    # What the CronJob states at construction survives.
+    assert cron_pod["securityContext"] == {"runAsUser": 1000, "seccompProfile": runtime_default}
     assert [c["securityContext"] for c in [*cron_pod["initContainers"], *cron_pod["containers"]]] == [
-        {"allowPrivilegeEscalation": False, "capabilities": drop_all}
-    ] * 2
-    # What the ScaledJob states at construction survives.
-    scaled_pod = scaled_job.to_json()["spec"]["jobTargetRef"]["template"]["spec"]
-    assert scaled_pod["securityContext"] == {"runAsUser": 1000, "seccompProfile": runtime_default}
-    assert scaled_pod["containers"][0]["securityContext"] == {
-        "allowPrivilegeEscalation": True,
-        "capabilities": {"add": ["NET_BIND_SERVICE"]},
-    }
+        {"allowPrivilegeEscalation": False, "capabilities": drop_all},
+        {"allowPrivilegeEscalation": True, "capabilities": {"add": ["NET_BIND_SERVICE"]}},
+    ]
 
 
 def test_place_requires_the_placement_and_appends_the_control_plane_toleration(scratch_chart: Chart) -> None:

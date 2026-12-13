@@ -9,7 +9,7 @@ export function decisionOutcome(decision: Decision): "allow" | "deny" | "unknown
   return "unknown";
 }
 
-/** A refusal as the proxy's `x-agentplane-egress` header spells it; "unknown" for one the proxy or this
+/** A refusal as the proxy's JSON `x-agentplane-egress` header spells its reason; "unknown" for one the proxy or this
  * bundle does not name. */
 export function decisionReason(decision: Decision): string | null {
   if (decision.reason === undefined) return null;

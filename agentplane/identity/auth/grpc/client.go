@@ -68,13 +68,11 @@ func DialDelegated(target, tokenPath string, timeout time.Duration, transport *p
 	if interceptors.Unary != nil {
 		unaryInterceptors = append(unaryInterceptors, interceptors.Unary)
 	}
-	clientOptions := []grpc.DialOption{
-		grpc.WithTransportCredentials(credentials),
-		observability.GRPCClientOption(),
+	clientOptions := observability.GRPCClientOptions(credentials,
 		grpc.WithPerRPCCredentials(delegatedCredentials{tokenPath: tokenPath, svid: transport.UsesSVID()}),
-		grpc.WithChainUnaryInterceptor(unaryInterceptors...),
 		grpc.WithDisableRetry(),
-	}
+	)
+	clientOptions = append(clientOptions, grpc.WithChainUnaryInterceptor(unaryInterceptors...))
 	if interceptors.Stream != nil {
 		clientOptions = append(clientOptions, grpc.WithChainStreamInterceptor(interceptors.Stream))
 	}

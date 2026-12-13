@@ -8,7 +8,9 @@ import { create } from "@bufbuild/protobuf";
 import { ago } from "./clock";
 
 /** What the Action Service auto-decides for ready-sandbox, from the sets those bindings name. */
-export function actionPolicy(namespace: string, name: string): GetActionPolicyResponse {
+export function actionPolicy(
+  subject: { namespace: string; name: string } | { name: string; uid: string }
+): GetActionPolicyResponse {
   const policy = (binding: string, policySet: string, index: number, actionNames: string[]) => ({
     binding,
     policySet,
@@ -17,7 +19,7 @@ export function actionPolicy(namespace: string, name: string): GetActionPolicyRe
   });
   return create(GetActionPolicyResponseSchema, {
     actionPolicy: {
-      subject: { namespace, name },
+      ...("uid" in subject ? { identity: subject } : { subject }),
       synced: true,
       autoApproveIf: [
         policy("ready-sandbox-k2m9x", "test-coder", 0, ["get_file_contents", "list_commits", "search_code"]),

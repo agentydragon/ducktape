@@ -2,12 +2,17 @@ package journal
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"go.uber.org/zap"
 )
+
+const harnessFailureBackfillPageSize = 1024
 
 // LatestHarnessFailureCursor recovers attachment failure evidence independently
 // from the one-shot launch/setup prefix. Stop at the latest start or failure;
@@ -15,30 +20,107 @@ import (
 func (j *Journal) LatestHarnessFailureCursor(ctx context.Context) (*uint64, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	rows, err := j.conn.QueryContext(ctx, "SELECT cursor, payload FROM event_entry ORDER BY cursor DESC")
-	if err != nil {
+	var through int64
+	var failure, validThrough sql.NullInt64
+	if err := j.conn.QueryRowContext(ctx, "SELECT through_cursor, harness_failure_cursor, harness_failure_through_cursor FROM checkpoint WHERE id = 1").Scan(&through, &failure, &validThrough); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cursor uint64
-		var payload []byte
-		if err := rows.Scan(&cursor, &payload); err != nil {
-			return nil, err
+	if through < 0 || uint64(through) != j.state.ThroughCursor {
+		return nil, ErrChangedOutside
+	}
+	if validThrough.Valid && validThrough.Int64 == through {
+		if !failure.Valid {
+			return nil, nil
 		}
-		entry, err := decodeEntry(payload, j.sourceID, cursor)
+		if failure.Int64 <= 0 || failure.Int64 > through {
+			return nil, errors.New("invalid harness failure checkpoint cursor")
+		}
+		cursor := uint64(failure.Int64)
+		return &cursor, nil
+	}
+
+	// Old journals are scanned in bounded pages. Persist the next cursor after
+	// every page so a cancelled startup resumes instead of rescanning the tail.
+	next := through
+	var savedThrough, savedNext int64
+	err := j.conn.QueryRowContext(ctx, "SELECT through_cursor, next_cursor FROM harness_failure_backfill WHERE id = 1").Scan(&savedThrough, &savedNext)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil && savedThrough == through && savedNext >= 0 && savedNext <= through {
+		next = savedNext
+	}
+	j.logger.Info("backfilling harness failure checkpoint", zap.Int64("through_cursor", through), zap.Int64("next_cursor", next))
+	pages := 0
+	for {
+		rows, err := j.conn.QueryContext(ctx, "SELECT cursor, payload FROM event_entry WHERE cursor <= ? ORDER BY cursor DESC LIMIT ?", next, harnessFailureBackfillPageSize)
 		if err != nil {
 			return nil, err
 		}
-		event := entry.GetEvent()
-		if event.GetHarnessStarted() != nil {
-			return nil, nil
+		var count int
+		var result *uint64
+		found := false
+		for rows.Next() {
+			var cursor int64
+			var payload []byte
+			if err := rows.Scan(&cursor, &payload); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if cursor <= 0 {
+				rows.Close()
+				return nil, errors.New("invalid journal cursor during harness failure backfill")
+			}
+			entry, err := decodeEntry(payload, j.sourceID, uint64(cursor))
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			count++
+			next = cursor - 1
+			event := entry.GetEvent()
+			if event.GetHarnessStarted() != nil {
+				found = true
+				break
+			}
+			if event.GetHarnessLaunchFailed() != nil || event.GetHarnessExited() != nil && !event.GetHarnessExited().StoppedByRunner {
+				value := uint64(cursor)
+				result, found = &value, true
+				break
+			}
 		}
-		if event.GetHarnessLaunchFailed() != nil || event.GetHarnessExited() != nil && !event.GetHarnessExited().StoppedByRunner {
-			return &cursor, nil
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if found || count == 0 || next == 0 {
+			updated, err := j.conn.ExecContext(ctx, "UPDATE checkpoint SET harness_failure_cursor = ?, harness_failure_through_cursor = ? WHERE id = 1 AND through_cursor = ?", result, through, through)
+			if err != nil {
+				return nil, err
+			}
+			if n, err := updated.RowsAffected(); err != nil || n != 1 {
+				return nil, errors.Join(ErrChangedOutside, err)
+			}
+			j.logger.Info("harness failure checkpoint backfilled", zap.Int64("through_cursor", through))
+			return result, nil
+		}
+		updated, err := j.conn.ExecContext(ctx, `INSERT INTO harness_failure_backfill (id, through_cursor, next_cursor)
+			SELECT 1, ?, ? FROM checkpoint WHERE id = 1 AND through_cursor = ?
+			ON CONFLICT(id) DO UPDATE SET through_cursor = excluded.through_cursor, next_cursor = excluded.next_cursor`, through, next, through)
+		if err != nil {
+			return nil, err
+		}
+		if n, err := updated.RowsAffected(); err != nil || n != 1 {
+			return nil, errors.Join(ErrChangedOutside, err)
+		}
+		pages++
+		if pages%16 == 0 {
+			j.logger.Info("harness failure checkpoint backfill progress", zap.Int64("through_cursor", through), zap.Int64("next_cursor", next))
 		}
 	}
-	return nil, rows.Err()
 }
 
 // ObservedItems reconstructs durable item evidence for a turn. Earlier events are replayed

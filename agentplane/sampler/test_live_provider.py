@@ -7,7 +7,6 @@ Run explicitly; it is `manual` and needs the BuildBuddy `OPENAI_API_KEY` secret:
 
 import json
 import os
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,9 +17,8 @@ from pydantic import SecretStr
 from agentplane.proto import event_pb2
 from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
 from agentplane.sampler.testing import create_request, service, settings, submit
-from agentplane.sampler.testing_store import IntentSnapshot, Store
+from agentplane.sampler.testing_store import Store
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
@@ -34,7 +32,7 @@ EFFORT = "low"
 
 @pytest.mark.live_openai_api
 async def test_agent_runs_a_nested_command_and_continues(
-    database_url: str, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
+    database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ["OPENAI_MODEL"]
     base = settings(
@@ -80,14 +78,13 @@ async def test_agent_runs_a_nested_command_and_continues(
             "What exact token did the command print? Answer with only the token.",
             timeout_s=FOLLOW_SECONDS,
         )
-        session = await sampler_session(request.session_id, database_url)
+        intents = await store.unblocked_intents(request.session_id)
 
     assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
     assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
-    assert not session.blocked
     nested = [
         intent
-        for intent in session.intents
+        for intent in intents
         if intent.request.get("kind") == "tool" and intent.request.get("tool_name", {}).get("name") == "exec_command"
     ]
     assert any(token in json.dumps(intent.result) for intent in nested), [intent.request for intent in nested]
@@ -95,18 +92,6 @@ async def test_agent_runs_a_nested_command_and_continues(
     # continued conversation (encrypted reasoning, `reasoning.context=all_turns`).
     assert any(token in text for text in first.assistant_text), first.assistant_text
     assert any(token in text for text in second.assistant_text), second.assistant_text
-
-
-@dataclass(frozen=True)
-class SessionState:
-    blocked: bool
-    intents: list[IntentSnapshot]
-
-
-async def sampler_session(session_id: str, database_url: str) -> SessionState:
-    async with postgres_async_engine(database_url) as engine:
-        store = Store(engine)
-        return SessionState(blocked=(await store.get_session(session_id)).blocked, intents=await store.intents())
 
 
 if __name__ == "__main__":

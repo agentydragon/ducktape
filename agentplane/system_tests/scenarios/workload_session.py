@@ -15,11 +15,7 @@ from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
-from agentplane.system_tests.driver.native_platform import (
-    NativePlatformClients,
-    native_dispatcher_client,
-    native_history_client,
-)
+from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_dispatcher_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -51,7 +47,7 @@ async def live_workload_session(
     *,
     sandbox_prefix: str,
     reconnect_egress: bool = False,
-    reconnect_history: bool = False,
+    check_history_workload: bool = False,
     reconnect_dispatcher: bool = False,
 ) -> AsyncIterator[LiveWorkloadSession]:
     """Complete a turn, then yield the running workload and a checked next-turn operation."""
@@ -97,17 +93,21 @@ async def live_workload_session(
 
     async def probe_workload_routes(*, after_roll: bool = False) -> None:
         read_rules = read_after_roll if after_roll and reconnect_egress else cli
-        rules = await read_rules("egress", "rules")
-        assert isinstance(rules, dict)
-        expected_identity = {"name": subject.name, "uid": subject.uid}
-        assert rules["identity"] == expected_identity
         # Actions resolves the caller through PolicyService, which the reader roll replaces.
         read_actions = read_after_roll if after_roll else cli
-        policy = await read_actions("actions", "policy")
+        read_sessions = read_after_roll if after_roll and reconnect_dispatcher else cli
+        async with asyncio.TaskGroup() as reads:
+            rules_read = reads.create_task(read_rules("egress", "rules"))
+            policy_read = reads.create_task(read_actions("actions", "policy"))
+            sessions_read = reads.create_task(read_sessions("session-dispatcher", "list"))
+        expected_identity = {"name": subject.name, "uid": subject.uid}
+        rules = rules_read.result()
+        assert isinstance(rules, dict)
+        assert rules["identity"] == expected_identity
+        policy = policy_read.result()
         assert isinstance(policy, dict)
         assert policy["identity"] == expected_identity
-        read_sessions = read_after_roll if after_roll and reconnect_dispatcher else cli
-        sessions = await read_sessions("session-dispatcher", "list")
+        sessions = sessions_read.result()
         assert isinstance(sessions, dict)
         (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
         assert current["identity"] == expected_identity
@@ -122,18 +122,28 @@ async def live_workload_session(
             return await cli(*args)
 
         target = {"namespace": view.target.namespace, "name": view.target.name, "uid": view.target.uid}
-        page = await read_environment("environments", "list")
+        async with asyncio.TaskGroup() as reads:
+            page_read = reads.create_task(read_environment("environments", "list"))
+            current_read = reads.create_task(
+                read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
+            )
+            credential_read = reads.create_task(credential_id())
+        page = page_read.result()
         assert isinstance(page, dict)
         assert [row["target"] for row in page["items"]] == [target]
-        current = await read_environment("environments", "get", target["namespace"], target["name"], target["uid"])
+        current = current_read.result()
         assert isinstance(current, dict)
         assert current["target"] == target
         assert current["identity_name"] == subject.name
         assert current["kubernetes_diagnostics"]["pod"]["uid"] == pod.uid
-        assert await credential_id() == id_before
+        assert credential_read.result() == id_before
 
-    await check_incarnation()
-    await probe_workload_routes()
+    async def check_workload(*, after_roll: bool = False) -> None:
+        async with asyncio.TaskGroup() as reads:
+            reads.create_task(check_incarnation(after_roll=after_roll))
+            reads.create_task(probe_workload_routes(after_roll=after_roll))
+
+    await check_workload()
     command_ids = ["before-migration"]
     baseline, _ = await drive_scripted_turn(
         session,
@@ -146,7 +156,7 @@ async def live_workload_session(
     )
     assert baseline.input_confirmed
     prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
-    if reconnect_history:
+    if check_history_workload:
         app_resources = await cluster.kubectl(
             "get", "deployment/app", "service/app", "--ignore-not-found", "-o", "name"
         )
@@ -157,20 +167,19 @@ async def live_workload_session(
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         nonlocal session
-        await check_incarnation(after_roll=True)
-        await probe_workload_routes(after_roll=True)
+        await check_workload(after_roll=True)
         previous_cursor = session.cursor
         async with (
-            native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history,
             native_dispatcher_client(cluster)
             if reconnect_dispatcher
-            else nullcontext(platform.dispatcher) as dispatcher,
+            else nullcontext(platform.dispatcher) as dispatcher
         ):
-            if reconnect_history or reconnect_dispatcher:
+            if reconnect_dispatcher:
                 # A fixture port-forward stays pinned to the original serving Pod after a roll.
+                # The History Deployment stays up throughout this scenario.
                 session = Session(
                     dispatcher,
-                    history,
+                    platform.history,
                     session_id=session.session_id,
                     environment=spec.placement.environment_hosted.environment,
                     cursor=previous_cursor,
@@ -187,7 +196,7 @@ async def live_workload_session(
             assert turn.input_confirmed
             assert "once" in turn.tool_outputs[-1].splitlines()
             await session.assert_completed_summary()
-        if reconnect_history:
+        if check_history_workload:
             archive = await read_after_roll(
                 "history",
                 "read-session-events",
@@ -205,8 +214,7 @@ async def live_workload_session(
     yield LiveWorkloadSession(view.target.name, pod.name, session.session_id, check_next_turn)
 
     await check_incarnation(after_roll=True)
-    async with native_history_client(cluster) if reconnect_history else nullcontext(platform.history) as history:
-        retained = await history.read_session_events(str(session.session_id), limit=1000)
+    retained = await platform.history.read_session_events(str(session.session_id), limit=1000)
     assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)
     admitted = [
         row.event.command_admitted.command.command_id

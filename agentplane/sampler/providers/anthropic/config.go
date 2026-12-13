@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 )
 
@@ -101,48 +102,5 @@ func (c Config) Validate() error {
 }
 
 func (c *Config) Compatible(other *Config) bool {
-	if c == nil || other == nil {
-		return c == other
-	}
-	if c.MaxTokens != other.MaxTokens || c.CacheDiagnostics != other.CacheDiagnostics || c.PerMessageEffort != other.PerMessageEffort || c.StrictToolInput != other.StrictToolInput || c.EagerInputStreaming != other.EagerInputStreaming {
-		return false
-	}
-	if !thinkingEqual(c.Thinking, other.Thinking) || !promptCacheEqual(c.PromptCache, other.PromptCache) || !compactionEqual(c.Compaction, other.Compaction) {
-		return false
-	}
-	return true
-}
-
-func thinkingEqual(left, right *ThinkingConfig) bool {
-	if left == nil || right == nil {
-		return left == right
-	}
-	if left.Type != right.Type || !intPointerEqual(left.BudgetTokens, right.BudgetTokens) {
-		return false
-	}
-	if left.BlockBinding == nil || right.BlockBinding == nil {
-		return left.BlockBinding == right.BlockBinding
-	}
-	return left.BlockBinding.PrefixMismatchBehavior == right.BlockBinding.PrefixMismatchBehavior
-}
-
-func promptCacheEqual(left, right *PromptCacheConfig) bool {
-	if left == nil || right == nil {
-		return left == right
-	}
-	return left.TTL == right.TTL
-}
-
-func compactionEqual(left, right *CompactionConfig) bool {
-	if left == nil || right == nil {
-		return left == right
-	}
-	return left.MaxTokens == right.MaxTokens && left.KeepRecentTurns == right.KeepRecentTurns
-}
-
-func intPointerEqual(left, right *int) bool {
-	if left == nil || right == nil {
-		return left == right
-	}
-	return *left == *right
+	return reflect.DeepEqual(c, other)
 }

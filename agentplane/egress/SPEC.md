@@ -66,6 +66,33 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Decision
 
+### PostgreSQL
+
+- PostgreSQL egress is enabled only when the central proxy has a complete `postgres` settings
+  block and the Sandbox relay has a PostgreSQL listener. The listener carries a reserved CONNECT
+  over the relay's workload SVID; it never dials that CONNECT authority.
+- Client TLS must name the upstream host with SNI. The proxy authenticates the client using the
+  declared credential's placeholder, and independently authenticates upstream using the Secret
+  password. It accepts PostgreSQL protocol 3.0 and preserves the requested database, user and
+  ordinary startup parameters; replication startup is refused. The client verifies the interception certificate and the proxy verifies the
+  upstream certificate against its configured roots.
+- A `postgres` rule grants one exact hostname, upstream port and login role, and a set of database
+  names. The credential must be Secret-backed and declare `postgresPassword`. HTTP rules cannot
+  grant PostgreSQL. If matching rules disagree about the port, credential or private-address
+  permission, admission fails. The proxy resolves and pins the authorized destination and records
+  its redacted admission before dialing. SQL operations are governed by the upstream role; the
+  proxy does not inspect queries or log their contents.
+- Each session owns one upstream connection. Revoking its Identity or matching grant, or changing
+  the substituted credential, closes the session under the existing live-policy watch semantics.
+  Separate cancellation connections use identity-bound random handles, never the upstream key.
+  An encrypted database notification routes cancellation to the owning replica, which checks
+  the live grant again and sends the actual key only over verified TLS to the pinned upstream.
+  Cancellation is best-effort during a notification listener outage or while replicas use
+  different interception CA keys. A cancel notification expires after its original budget,
+  including time queued on the receiving replica. No cancellation key or credential is persisted
+  in history. Drain gives PostgreSQL sessions a separate grace period before closing them, even
+  if a query is still active.
+
 - Exact configured first-party TLS authorities use opaque CONNECT after hop authentication.
   Each destination terminates TLS, resolves the workload SVID and applies its own authorization.
   Central cannot read these calls or assert their caller. Other destinations retain normal rules
@@ -164,11 +191,27 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   placeholder presentation remain the only substitution authority.
 - Nothing else is forwarded: no binding, no rule, an unproven token, a Pod that does not match,
   or any failure to reach the API server all refuse. A refusal is `403`
-  (`502` when the proxy itself could not decide) with an empty body and
-  `x-agentplane-egress: denied; reason=<reason>`, where reason is one of `token-missing`,
+  (`502` when the proxy itself could not decide) with
+  `X-Agentplane-Egress: {"source":"egress","reason":"<reason>"}`, where reason is one of `token-missing`,
   `token-rejected`, `pod-mismatch`, `no-binding`, `no-rule`,
   `placeholder-unresolved`, `credential-unavailable`, `impersonation-forbidden`, `invalid-body`,
-  `address-forbidden`, `host-unresolved`, `unavailable`.
+  `protocol-rule-forbidden`, `protocol-content-encoding-unsupported`,
+  `git-push-invalid-commands`, `git-push-unsupported-capability`, `git-push-ref-not-allowed`,
+  `git-push-operation-not-allowed`, `git-push-fast-forward-unverified`,
+  `address-forbidden`, `host-unresolved`, `unavailable`. Git protocol refusals with one of the
+  encoding or push reasons also include a short plain-text explanation. The HTTP relay removes any upstream
+  `x-agentplane-egress` response header: an upstream 403 is not a proxy refusal.
+- The single diagnostic header matches the [refusal schema](diagnostics/refusal.schema.json).
+  A workload CONNECT failure can include additional fields, for example
+  `{"source":"egress","reason":"unavailable","stage":"destination-connect","cause":"connection-refused"}`.
+  Locally generated sidecar refusals use `"source":"sidecar"` in the same header.
+  Proxy-generated refusals also carry a human-readable text body based on the diagnostic; HTTP
+  HEAD responses have no body. CONNECT clients may discard it. Stages are `policy-check`, `destination-resolution`,
+  `admission-or-identity-check`, `identity-check`, `destination-connect`, and `client-handoff`.
+  Causes are `unavailable`, `failed`, `connection-refused`, `timed-out`, `canceled`, or
+  `network-unreachable`. These describe only the attempted tunnel setup, before the proxy returns
+  CONNECT success; raw errors, resolved addresses and credentials stay out of the response. The
+  sidecar forwards the central proxy's headers and strips them from service responses.
 
 ## Upstream address
 
@@ -188,8 +231,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   calls require TLS on that same port. Probes and independently authorized operator methods use
   the same TLS gRPC server. Operator callers verify the proxy service SVID and retain their bearer
   audience/account policy; a Sandbox SVID never authorizes an operator method. Plaintext is refused.
-- `agentplane egress guide` and `agentplane egress guide credentials` print the bundled Markdown
-  workflow guides without requiring a service connection. Effective access comes from the live
+- `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` read Markdown workflow guides from the shared guide service. Effective access comes from the live
   authenticated rules response.
 - The admitted host is resolved by the proxy, never by the sandbox. A host with any address that
   is not globally reachable unicast — loopback, private, link-local, carrier-grade NAT, multicast,
@@ -249,9 +291,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   raw exceptions, and Kubernetes object payloads are not recorded. An unauthenticated attempt has
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
-  remove committed history. `ListDecisions` selects one subject -- a ServiceAccount or an Identity by
-  name (`at` is decision time) -- or the requests that never authenticated. A lookup spans every
-  workload that has run as that account, or every incarnation of that Identity name.
+  remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
+  unauthenticated requests, an Identity name across incarnations, or `exact_identity` with
+  the authenticated name and UID. Exact queries exclude older decisions without a recorded
+  UID. Name queries retain those decisions. `at` is decision time.
 - `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
   IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
   removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
@@ -287,9 +330,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
-- Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
-  embedded migrations preserve existing history when taking over the verified Alembic baseline;
-  Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
+- Schema changes are Goose-managed in the serving binary and run before it opens listeners. Goose
+  serializes concurrent migrations. The [history baseline](README.md#decision-history) preserves
+  earlier decisions without inventing Identity UIDs. A startup probe gates readiness, while old
   replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope

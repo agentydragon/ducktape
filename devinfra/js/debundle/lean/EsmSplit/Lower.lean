@@ -1,5 +1,9 @@
-import EsmSplit.ESTree.Node
-import Lean.Data.Json
+module
+
+public import EsmSplit.ESTree.Node
+public import Lean.Data.Json
+
+@[expose] public section
 
 /-!
 # What each top-level statement mentions, from raw ESTree, in Lean
@@ -436,3 +440,5 @@ def Footprint.ofJson (j : Json) : Except String Footprint := do
            rawLazy := ← get "rawLazy" }
 
 end Lower
+
+end

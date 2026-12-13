@@ -1,0 +1,10 @@
+[
+  {
+    "op": "batch",
+    "imports": { "entry.mjs": ["startup.mjs", "reader.mjs"] },
+    "moves": [
+      { "source": "entry.mjs", "target": "startup.mjs", "units": [1, 2, 3], "importOrder": ["reader.mjs"] },
+      { "source": "entry.mjs", "target": "reader.mjs", "units": [0], "importOrder": ["startup.mjs"] }
+    ]
+  }
+]

@@ -47,7 +47,6 @@ py_test(
         ":platform_routes",
         ":resources",
         ":settings",
-        ":sidecar_config",
         "//:conftest",
         "//agentplane:subjects",
         "//agentplane/egress/api/rules:egress_rules_pb2",
@@ -64,6 +63,7 @@ py_test(
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "//testing:postgres",
+        "//testing:postgres_fixtures",
         "//util:net",
         "@pypi//aiohttp",
         "@pypi//cryptography",
@@ -105,7 +105,7 @@ py_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/cdk8s/haku_ci:__pkg__",
+        "//cluster/cdk8s/haku_gitlab_ci:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
     deps = [
@@ -151,6 +151,7 @@ py_library(
     srcs = ["settings.py"],
     visibility = [
         "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [

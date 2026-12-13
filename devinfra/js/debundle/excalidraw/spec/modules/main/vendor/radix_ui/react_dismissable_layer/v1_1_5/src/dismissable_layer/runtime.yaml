@@ -1,0 +1,103 @@
+# Source: runtime helpers selected from Radix UI packages used by DismissableLayer.
+source_matches:
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        NODES = [ARRAY_ELEMENTS],
+        Primitive = EXPR;
+    bindings:
+      - local: import_jsx_runtime
+        name: reactPrimitiveJsx
+      - Primitive
+
+  - match: |
+      var React = toESM(requireReact(), 1);
+      function useCallbackRef(callback) {
+        let callbackRef = React.useRef(callback);
+        return React.useEffect(() => { callbackRef.current = callback; }),
+          React.useMemo(() => (...args) => callbackRef.current?.(...args), []);
+      }
+    bindings:
+      - local: React
+        name: useCallbackRefReact
+      - useCallbackRef
+
+  - match: |
+      var React = toESM(requireReact(), 1);
+      function useEscapeKeydown(onEscapeKeyDownProp, ownerDocument = globalThis?.document) {
+        let onEscapeKeyDown = useCallbackRef(onEscapeKeyDownProp);
+        React.useEffect(() => {
+          let handleKeyDown = event => { event.key === "Escape" && onEscapeKeyDown(event); };
+            return ownerDocument.addEventListener("keydown", handleKeyDown, { capture: !0 }),
+              () => ownerDocument.removeEventListener("keydown", handleKeyDown, { capture: !0 });
+        }, [onEscapeKeyDown, ownerDocument]);
+      }
+    bindings:
+      - local: React
+        name: useEscapeKeydownReact
+      - useEscapeKeydown
+
+  - match: |
+      var import_jsx_runtime = toESM(N(), 1),
+        DISMISSABLE_LAYER_NAME = "DismissableLayer",
+        CONTEXT_UPDATE = "dismissableLayer.update",
+        POINTER_DOWN_OUTSIDE = "dismissableLayer.pointerDownOutside",
+        FOCUS_OUTSIDE = "dismissableLayer.focusOutside",
+        originalBodyPointerEvents,
+        DismissableLayerContext = externalReact.createContext({
+          layers: new Set(),
+          layersWithOutsidePointerEventsDisabled: new Set(),
+          branches: new Set(),
+        }),
+        DismissableLayer = EXPR;
+    bindings:
+      - local: import_jsx_runtime
+        name: dismissableLayerJsx
+      - originalBodyPointerEvents
+      - DismissableLayerContext
+      - DismissableLayer
+
+  - match: |
+      DismissableLayer.displayName = DISMISSABLE_LAYER_NAME;
+    claim_statement: true
+
+  - match: |
+      var BRANCH_NAME = "DismissableLayerBranch",
+        DismissableLayerBranch = EXPR;
+    bindings: [BRANCH_NAME, DismissableLayerBranch]
+
+  - match: |
+      DismissableLayerBranch.displayName = BRANCH_NAME;
+    claim_statement: true
+
+  - match: |
+      function usePointerDownOutside(onPointerDownOutside, ownerDocument = globalThis?.document) {
+        let handlePointerDownOutside = useCallbackRef(onPointerDownOutside),
+          isPointerInsideReactTreeRef = dismissableLayerReact.useRef(!1),
+          handleClickRef = dismissableLayerReact.useRef(() => {});
+        return dismissableLayerReact.useEffect(EXPR, [ownerDocument, handlePointerDownOutside]), {
+          onPointerDownCapture: () => isPointerInsideReactTreeRef.current = !0,
+        };
+      }
+    bindings: [usePointerDownOutside]
+
+  - match: |
+      function useFocusOutside(onFocusOutside, ownerDocument = globalThis?.document) {
+        let handleFocusOutside = useCallbackRef(onFocusOutside),
+          isFocusInsideReactTreeRef = dismissableLayerReact.useRef(!1);
+        return dismissableLayerReact.useEffect(EXPR, [ownerDocument, handleFocusOutside]), {
+          onFocusCapture: () => isFocusInsideReactTreeRef.current = !0,
+          onBlurCapture: () => isFocusInsideReactTreeRef.current = !1,
+        };
+      }
+    bindings: [useFocusOutside]
+
+  - match: |
+      function dispatchUpdate() {
+        let event = new CustomEvent(CONTEXT_UPDATE);
+        document.dispatchEvent(event);
+      }
+    bindings: [dispatchUpdate]
+
+  - match: |
+      function handleAndDispatchCustomEvent(name, handler, detail, { discrete }) { STMT_LIST; }
+    bindings: [handleAndDispatchCustomEvent]

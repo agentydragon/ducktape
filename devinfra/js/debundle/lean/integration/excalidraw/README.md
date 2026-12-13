@@ -4,40 +4,88 @@
 
 The goal is a runnable, Lean-certified split of the pinned bundle that recovers the files and members of [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1/packages). Review each proposed owner against that source. Track the members still in the entry and the reason each group cannot yet move. The certificate establishes the requested CoreJS guarantee for the emitted placement; source evidence establishes whether a module is a faithful recovery.
 
-| Placement                                                                             | What the evidence establishes                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Former browser deployment replay](#browser-deployment-replay)                        | Historical structural certification and Chromium evidence for the checked-in subset. There is no active certified-browser gate until a real placement meets the criterion below.                                                     |
-| [236-unit scroll proposal](proposals/scroll/README.md)                                | Additional upstream groups passed emit, disk and Chromium checks with the recorded Lean order. The same owners were refused with the authored priority. The proposal and its order are separate from the checked-in smoke selection. |
-| [Full authored editor and main replay](#replaying-the-authored-excalidraw-placements) | Compares placement and execution order with the Rust reports and records refusals. It does not establish a certificate for the full split.                                                                                           |
+### What a successful recovery would look like
+
+Start with the upstream tree. Treat the [authored spec](../../../excalidraw/spec)
+as a proposal. For example, upstream [heading.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/element/heading.ts#L19-L40)
+owns the four direction vectors and `headingForDiamond`. It gets
+`radiansToDegrees` from the math package, where [angle.ts](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/angle.ts#L38-L40)
+defines it. A reader should find those definitions and be able to follow the
+import in the recovered JavaScript. An illustrative slice, relative to the
+editor root:
+
+```text
+packages/
+  math/angle.mjs                    radiansToDegrees
+  excalidraw/element/heading.mjs    HEADING_RIGHT, …, headingForDiamond
+  excalidraw/scene/ShapeCache.mjs   class, static initialization, public alias
+```
+
+For this slice, check two things independently:
+
+- **Did we recover the intended files?** In the [pinned inventory](https://github.com/agentydragon/ducktape/blob/97abdb945d92bc9373ad80a9bc667f3bba3fe57a/devinfra/js/debundle/excalidraw/startup_source_inventory.tsv),
+  editor unit 490 defines the conversion and 1225–1236 belong to the heading
+  module. Check where each declaration actually landed. Putting the conversion
+  in the heading file might preserve behavior but would miss its upstream home.
+  Count declarations in the right file, elsewhere, generated, and left in the
+  bundle separately. A facade that re-exports a generated startup phase earns
+  no credit for housing its implementation. Types and tree-shaken code need
+  no reconstruction.
+- **Did we preserve the bundle's behavior?** Reparse the emitted files. Check
+  that the call reads the same live binding and that the direction arrays
+  retain their identities. Check initialization order across the whole linked
+  graph. For example, moving the `ShapeCache` class without its field writes
+  could expose an uninitialized cache. A reader that can observe that change
+  must cause refusal, even if every declaration has the right name and path.
+
+Apply the [replay-free proof goal](../../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
+to the emitted tree. Match observable requests and prove that the
+continuations agree for every permitted reply, including throws and callbacks.
+If React asks for randomness, both programs must agree for any admissible
+draw. A captured list of draws can exercise a browser test; it cannot justify
+a move. Report the assumptions about names, callable source and the loader.
+
+Follow the editor through a lazy font import and messages to the subsetting
+worker. For example, [WorkerPool.create](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/excalidraw/workers.ts#L56)
+compares a URL with `import.meta.url`. Rebasing the import alone can leave that
+comparison reading the wrong URL. Keep such a reader at its original URL
+unless the checker can establish the same observation. If a required move
+fails, refuse the request before publication. Revise the spec explicitly if
+the move itself was wrong. Track these exceptions alongside the recovered
+files and run the browser checks on the tree the checker actually accepted.
+
+The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
 The [unchanged-artifact baseline](identity_baseline.md) compares the original
-Excalidraw and library files byte for byte, and records what the ordinary
-CLI does with identity requests.
-
-The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) gives the current Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
+Excalidraw and library files byte for byte. The [main renderer trial](main.md)
+describes the proof obligations for retained module metadata and bare imports.
 
 ## Timing
 
 `operations_resolved_bench` runs `operations_resolved` and reports the CLI's wall time as `elapsedMs`. It is tagged `bench` and `manual`, so CI never runs it. Run it by label before and after a change to the Operations checker, ideally on the same runner: `bbr test //devinfra/js/debundle/lean/integration/excalidraw:operations_resolved_bench`. A Tana slice needs gaffer-private's snapshot, so it cannot be a target here.
 
-## Full-spec refusals
+## Active spec and deferred placements
 
-`operations_resolved` loads the typed authoring config and modules from
-[`excalidraw/spec`](../../../excalidraw/spec) and resolves them in-process in
-the Operations CLI. `operations_resolved_selected` uses the same route and
-excludes owners absent from the checked-in subset. It checks only the bindings listed in
-`deployment_smoke_subset.json`. The subset leaves out each owner's unmovable
-members, such as `ORIG_ID` and `DEFAULT_ELEMENT_PROPS` in `constants` or
-`COLOR_PALETTE` in `colors`. That is why the selected view passes and the full
-view mostly fails. The Rust pipeline reads its own frozen copy (#22245), so the
-Rust gate no longer constrains this spec. Both targets pass
-`--host-profile standard-globals`; the runs below used its predecessor,
-`--host-profile browser-page`.
-With the profile the selected view accepts all 46 subset owners, as `lowersplit`
-once did ([deployment replay](joint.md)). That replay proved normal completion
-under `browser-page`, native metadata, `Math.PI@1` and an empty import map; this
-route proves normal completion and uncaught exceptions under the
-`standard-globals` premises alone.
+The production Operations build requires `all-outcomes` and normal modeled
+startup for the complete [active spec](../../../excalidraw/spec). The current
+full layout earns `up-to-stop`. The browser replay uses a test-only placement
+preview, so it can still compare each requested owner and readable rename with
+the active module YAMLs. Code outside those requests stays in the original chunks.
+
+The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
+remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
+every accepted owner and source unit.
+Jotai and Zustand both called their store constructor `createStore`. The active
+selectors use `createJotaiStore` and `createZustandStore` to give both bindings
+a distinct readable name within the main chunk. The interactive and static
+canvas modules likewise use canvas-specific names for their prop selectors
+and comparators.
+
+### Historical full-spec refusals
+
+The following measurements concern earlier versions of the spec, including a
+selected deployment of 46 owners and 366 units. The current selected fixture
+exercises projection and selector comparison on a smaller sample.
 
 | Spec                                                                                                                                    | Owners accepted | Units | Refused |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------: | ----: | ------: |
@@ -57,7 +105,7 @@ same spec on devel `10a7e17`, that measures 12/140/74, selected 38/327/8
 `typechecks`, `emitter`, `groups` and `math/angle` share a run with `change`,
 and `history` shares one with `App`, so they fail on those owners' refusals.
 
-### Refusal buckets on devel
+### Refusal buckets before pruning
 
 - **Back edge, 48 of 49 owners.** The owner reads a binding left in its chunk
   that the chunk does not already export. The checker then reports "entry
@@ -70,247 +118,106 @@ and `history` shares one with `App`, so they fail on those owners' refusals.
   and retargeting alone in 14.
 - **Dynamic `import()`, 1 owner.** `components/App`: the class (main unit 1566) contains `import()`.
 
-### Roots: units that cannot move under today's checker
+### Current scope of the older refusals
 
-A unit with `import()` or `import.meta` stays in its chunk. So does every
-non-exported unit that reads it, or whose binding it assigns. Closing over
-that rule gives 309 `main` units and 62 `editor` units.
+The active Excalidraw rule supplies `import-meta-absent-env` for the static HTML
+deployment. Jotai's vanilla owner and part of Zustand's vanilla owner already
+pass. The React bindings still have separate setup-time call and dependency
+obligations. See the [setup-time proof work](../../operations/plans/setup_time_initializers.md)
+and the [current placement trials](../../../excalidraw/deferred_placements.md).
 
-| Root                                                                                                              |                                                                                                                                                                             Owners blocked |
-| ----------------------------------------------------------------------------------------------------------------- | -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-| bundled jotai `atom`/store: `import.meta.env` checks (`main` units 23–58)                                         |                                                                        17 `main` owners, every component except Card, PickerHeading, HotkeyLabel, ExcalidrawLogo, DragInput, ActionManager |
-| font subsetting: `WorkerPool` reads `import.meta.url`; the lazy `import()` loaders (`editor` 872, 877, 878)       | 12 `editor` owners through `Fonts` → `ExcalidrawFontFace` → `subset-main`: newElement, store, change, restore, clipboard, json, blob, both fonts owners, renderElement, both static scenes |
-| i18n: `setLanguage` assigns `currentLang`/`currentLangData` and reads the `import()` locale map (`main` 817, 825) |                                                                                                                                 `t` alone blocks 13 `main` owners (overlaps the jotai row) |
-| file-system and image loaders (`editor` 354, 357, 1751, 1767)                                                     |                                                                                                                                                                   `data/json`, `data/blob` |
+Operations can relocate literal relative `import()` calls and checks that the
+reparsed output requests the same target. Font subsetting still reaches
+`WorkerPool.create`, which inspects the module's own URL and compares it with
+the worker URL. Its [deployment decision](../../operations/PLAN.md#status-2026-12-06)
+is independent of literal import relocation.
+[Dynamic import contract](../../operations/README.md#dynamic-imports-and-importmeta)
 
-### Remaining blockers, by owners unblocked
+The first calls of the PromisePool and lodash.throttle CommonJS require
+thunks stay in the editor chunk and execute their vendor bodies there.
+`PromisePool` reads its alias in the constructor. `validateIndicesThrottled`
+reads its alias eagerly. These two cases remain subject to the
+[no-back-edge rule](../../operations/README.md#no-back-edges).
 
-**Needs a checker extension**
+## Icon initialization order
 
-1. **`import.meta.env` in vendor code.** Blocks 17 `main` owners. Eleven
-   `main` units test `(import.meta.env ? import.meta.env.MODE : void 0) !== "production"`.
-   In this esbuild build `import.meta.env` is undefined in every module, so
-   relocation would not change the result. The checker needs a premise for that. The owner approved this premise, `import-meta-absent-env@1`, as a separate `--host-premise` flag.
-2. **Relocating `import()` and `import.meta.url`.** Blocks 12 `editor` owners
-   (font subsetting), `data/{json,blob}` and the i18n loader. That is 7 `editor`
-   and 1 `main` `import()` sites. Relocation needs the specifier rewritten
-   relative to the new module, and an `import.meta.url` premise for
-   `WorkerPool.create`. The owner has not decided this item; the spec does not claim `workers.ts` or its readers.
-3. **Init-time calls to bundler and intrinsic helpers ("may throw ahead").** The
-   remaining small owners hit these:
-   - `__toESM(require_x())` namespace aliases: 254 in `main`, 5 in `editor`.
-     Every React component has one for `react/jsx-runtime`. Card, PickerHeading,
-     HotkeyLabel and ExcalidrawLogo are refused only for this.
-   - `__commonJS` wrapper creation: 7 in `main`, 9 in `editor`. es6-promise-pool
-     blocks `utils` (65 units); lodash.throttle blocks `scene/Scene`.
-   - `__publicField(C, "f", new WeakMap)` static fields: 3 in `main`, 10 in `editor`.
-     `ElementBounds.boundsCache` blocks `getElementBounds`, and through it scroll,
-     collision, sizeHelpers, resizeElements, snapping and linearElementEditor.
-   - `new Set`/`Map`/`WeakMap`: 11 in `main`, 9 in `editor`, for example
-     analytics' `ALLOWED_CATEGORIES_TO_TRACK`.
-   - Host and intrinsic reads: `navigator.*` (`isAndroid` blocks transformHandles
-     and resizeTest), `devicePixelRatio` (appState), `Symbol.for` (`ORIG_ID`),
-     `"…".toLocaleUpperCase()` (`DUMMY_TEXT` blocks textMeasurements and
-     textWrapping), `new Random(Date.now())` (random) and
-     `getSpecificColorShades` calls (`COLOR_PALETTE`).
+Two small JavaScript fixtures run Operations and compare the original and
+emitted modules in Node. The [exception test](icon_exception_order_test.mjs)
+checks that a failing setup assignment takes precedence over a forwarded
+getter or a child property read. Operations refuses to advance the initializer
+alone, and a reordered control demonstrates the change in exception.
 
-   A `browser-page`-style premise for these (like `Math.PI`) covers most of it.
-   The bundler helpers are fixed, local functions and could get a proved summary.
+The [same-site test](icon_same_site_initializer_test.mjs) moves a factory and
+leaves its call in the entry. A cyclic reader sees `undefined` before the
+private `var` is initialized and the same object afterwards. Constructing the
+object eagerly in the dependency misses an option installed during setup and
+changes which exception escapes.
 
-4. **Init-time member read of another live object.** `DEFAULT_ELEMENT_PROPS`
-   reads `COLOR_PALETTE.black` ("not a local allocating declaration"). It blocks
-   appState, newElement and restore.
-5. **Region exposure.** A non-exported declaration cannot move while an earlier
-   residual unit reads it. This blocks `getDiamondPoints` (read by
-   `deconstructDiamondElement`, so `element/utils` stays), `getBoundsFromPoints`
-   and `getLinearElementRotatedBounds` (read by `ElementBounds`),
-   `getCenterForBounds` (so `heading` stays) and `getVisibleElements` (so `scroll`
-   stays). A batch move would avoid it, but batch mode fails on App's `import()`.
+## Scroll source and runtime controls
 
-**Spec recuts tried** (none kept: each drops correct claims, and none makes
-the owner pass; each refusal points back to a checker item above)
+The active Operations spec places `isOutsideViewPort` (#1336) and
+`centerScrollOn` (#1337) in `packages/excalidraw/scene/scroll.mjs`.
+The [wrapper fixture](scroll_refusal.md) traces the pinned editor's first
+CommonJS wrapper to its provider and tests the loader's cache on reentry.
+The [visible-elements fixture](visible_elements_region.md) isolates the
+filter called by `calculateScrollCenter` (#1338) and exercises its linked
+predicates in Node.
 
-| Recut                                                                                                        | Next refusal                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `utils` without `PromisePool` and its `Pool` alias (63 units)                                                | Region exposure of `toBrandedType` (editor 601), even with `math/range` ordered first. [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58) |
-| `App` as its contexts and hooks only, without the class and its state                                        | Main unit 75, `__toESM(require_react())`: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/4241f8b3-fd8e-47bd-9103-2e8f2c510240)                    |
-| `textMeasurements` without `DUMMY_TEXT` and its readers `isMeasureTextSupported` and `getApproxMinLineWidth` | The `charWidth` IIFE: may throw ahead (item 3). [bbr](https://app.buildbuddy.io/invocation/dfbbfe40-9114-46d0-b1dc-bc5258e71f58)                                        |
+## Browser deployment replay
 
-### CommonJS require thunks stay in the chunk
+The smoke serves the test-only `operations_placement_preview` at the original
+bundle routes. It checks the report against the authored owners, requested
+renames and [pinned source units](operations_accepted_placements.json).
+Chromium runs the original first, then reuses its clock and random inputs for
+the preview. The test compares startup effects through synchronous module
+return, including listener changes, scheduler calls, DOM markers and image
+sources. It also checks file-system requests, drawing, namespace and geometry.
+The paired observations are in `startup-observations.json`.
 
-`ns = __toESM(require_es6_promise_pool())` (editor unit 307) and
-`is = __toESM(require_lodash_throttle())` (306) stay unclaimed in the editor
-chunk. Each is the first call of a lazy CommonJS require thunk, which runs the
-vendor module body. First calls stay pinned because nothing yet proves a
-vendor module body free of observable effects. That is a modeling and proof
-gap; `vendor-proofs-design` is designing proven vendor-function summaries.
-
-- **`utils`** is refused only for `ns`: `PromisePool` reads it lazily, in its
-  constructor. A lazy read of a binding left in the chunk is still a refused
-  back edge ([no back edges](#full-spec-refusals)). Lazy cycles are admitted
-  only between moved owners.
-- **`scene/Scene`** is refused for four unclaimed Scene.ts helpers
-  (`getNonDeletedElements`, `validateIndicesThrottled`, `hashSelectionOpts`,
-  `isIdKey`; units 1688–1691). Claiming them would not help yet:
-  `validateIndicesThrottled = throttle(…)` reads `is` eagerly at module
-  initialization.
-
-Unblocking `utils` needs either a proof that es6-promise-pool's module body is
-effect-free, after which `ns` gets its own owner, or a policy decision on lazy
-reads of chunk bindings. `Scene` needs the lodash.throttle proof, because its
-read of `is` is eager.
-
-## Diagnostic census
-
-Run the experimental Lean checker against the public, pinned Excalidraw bundle:
+`operations_publication_test` exercises the production gate separately. It runs
+the full spec with the [Window deployment](../../../excalidraw/spec/deployment.json)
+and checks that refusal leaves no output tree. The browser comparison supplies
+no startup certificate.
 
 ```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_certificate_census
+bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
 
-This manual investigation target inventories every JS chunk. It probes the main
-entry, shared editor, shared roughjs, and smallest chunk with more than ten
-source statements, plus every chunk for which the frontend reports no module
-correspondence refusals. Each probe uses the actual Effects output, with
-default premises, and the CoreJS frontend with outside imports treated as the
-world. No source code, import.meta expression, or unsupported statement is removed.
+### Empty collection constructors
 
-For each selected chunk, the harness tries all statements in one module
-(`identity`), a prefix in another module (`prefix`), and alternating statements
-in two modules (`alternating`). Imports and exports stay in the entry module.
-These are diagnostic placements, not recovered upstream module boundaries or a
-translation of the Rust Excalidraw spec. They are not a search over partitions.
-Two editor probes keep the worker factory (unit 872) in the entry. One moves the
-usual prefix except for the factory (`prefix-fixed-factory`), and one stops the
-prefix just before it (`prefix-before-factory`). Both use the original chunk
-filename so the entry can be served at the original URL. The other probes use
-`entry.mjs`. A successful investigation target means the measurements
-completed, not that its splits were certified or executed successfully in a browser.
-The census results below are historical structural and CoreJS model diagnostics. Current `split_diagnostic` verdicts lower source AST directly; unsupported units produce no model verdict. The historical model counts below used a separately generated CoreJS program and do not establish a current splitter verdict.
-Only an artifact-verified success from the normal `lowersplit` command certifies
-emitted JavaScript; diagnostic model proofs do not validate the printer's output.
+`certificateStartup.collectionSites` records the original source location,
+constructor and schedule position of each direct zero-argument collection
+declaration on both replays. At that point in the run, the host lookup must
+return the intrinsic constructor and leave the host state unchanged. Lean then
+executes an allocation in the declaration's own region and proves it has the
+same result and state as the linked statement. The replay rejects a recognized
+site for which it cannot establish that lookup. Other placement obligations,
+including visibility of the initialized binding, still apply.
 
-Each subprocess has a 180-second budget. A killed process is reported separately
-from rejection. Outputs retain the complete AST, model, actual footprints, plans,
-checker stdout/stderr, and `--move-report` JSON. The latter reports individual
-statement categories and up to 64 failing inverted pairs in original source IDs;
-it is diagnostic evidence, not a certificate bypassing the checker's other premises.
+For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
+`bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
+It instruments the original and emitted initializer in fresh Chromium contexts.
+At each site it checks the global's own data property, the actual lexical
+constructor, and the native map size. A getter returning native Map and a
+replacement constructor exercise the two ways that check can fail. The browser
+observations cover those two executions; the page model supplies its binding
+data independently.
 
-For the main entry, the [first renderer placement](main.md) isolates the missing proof for a retained module metadata reader.
+### Synchronous editor page
 
-## Replaying the authored Excalidraw placements
+`EditorInit.page` uses a fixed Window environment and the
+[Operations startup inputs](../../operations/Operations/Deployment.lean)
+for clock readings, random draws, number formatting and sort order.
+The page test runs a React-style listener through bind, apply and registration.
+[Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_authored_placements
-```
-
-This is an explicit Rust-placement/ordered-plan comparison. It reads
-`excalidraw:spec_placements` (authored ownership alone) for the full view and
-`excalidraw:selected_deployment_placements` for the historical selected subset.
-The separate `selector_resolution_oracle_test` compares Rust resolver reports
-with the in-process Lean selector output. Unclaimed units stay in the entry,
-which keeps the original chunk filename. Lean's `split_diagnostic` chooses the
-evaluation order for both views.
-
-Only `editor` and `main` have named module assignments in the Excalidraw spec.
-The shared roughjs chunk stays in its entry. The vendor swap on the roughjs
-entry stub is a separate transformation.
-
-See the [current strict fidelity report](strict_fidelity.md)
-for the executable-row denominators, per-owner artifacts, independent refusals,
-and the nearest host-independent feature region.
-
-### Strict certification of the scroll module
-
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_certificate
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_scroll_single_certificate
-```
-
-The authored editor placement assigns `isOutsideViewPort` (unit 1336) and the two
-exported helpers (1337 and 1338) to `packages/excalidraw/scene/scroll.mjs`.
-CI keeps the two exported helpers as the strict namespace-refusal replay. The
-on-demand single trial moves only `#1337`. Each keeps the other units in source
-order in `chunk-PN7KOLDJ.js`. The replay resolves the stable `editor.js` alias
-via the generated JS roster and submits an explicit plan to the splitter
-on the original esbuild file. It checks that all 13 `import()` and
-`import.meta` sites stay in that entry, the 11 relative dynamic imports resolve
-to existing bundle files, and the scroll module uses a new asset path.
-Each target records the source filename, authored placement, and rejected
-certificate verdict. The [first-refusal report](scroll_refusal.md) records
-the separate source classification and dependency-closed reductions.
-
-One target needs the existing editor module record. Unit `#1751` imports
-`image-GAAHSSAO-YDUOJAAS.js`, which statically imports `ok`, `pk` and `qk`
-from `chunk-PN7KOLDJ.js`. This unit follows the moved scroll function in both
-orders. A behavioral proof must preserve the live export cells seen on re-entry
-and account for the promise returned by the loader.
-
-Both targets request two placements through `split_diagnostic --plan`.
-The report-only runs leave their output directories absent and preserve the structural conflict
-counts as sidecars. The report does not certify an output artifact.
-
-| Units moved                         | Inverted conflicts | Failed check |
-| ----------------------------------- | -----------------: | ------------ |
-| Exported scroll pair, 1337 and 1338 |                518 | `OrderOk`    |
-| 1337 only                           |                259 | `OrderOk`    |
-
-Unit 1337 creates the arrow `Jb`. Its body reads no module bindings. The other arrow, `Qb`,
-reads `Jb` and five bindings resident in the entry. The test records the source-level binding
-reads and probes the pinned provider directly in Node; it does not execute an unchecked output tree.
-[Alias replay](https://app.buildbuddy.io/invocation/50a13338-069e-4061-a8b3-d049f7740076)
-
-The first five conflicts for the single-arrow placement are with units 5–9. Unit 5 is the
-first statement after five named-import declarations and initializes `po` with `Ve(callback)`.
-The import resolves to export `b` of `./chunk-BLPUKQJE.js`. The probe calls that exact
-provider export with a counting callback. Creating the wrapper calls the callback zero times.
-Loading it twice calls the callback once and returns the same exports object both times.
-The probe runs the provider in Node. It does not execute the complete editor.
-
-The separate CoreJS theorem covers wrapper creation and the independent arrow declaration from
-a common linked environment. Both orders reach exactly the same successful final states.
-[Linked reproduction](../../x/corejs_research/CoreJSResearch/WrapperLinked.lean)
-
-The single-arrow move plan records 259 structural source-order conflicts. All
-cross `#1337`, including the conflict with the first source unit after imports.
-The test records them in `scroll-move-report.json` alongside
-`import-boundary.json` and `diagnostic-plans.json`. The reduced case in
-[`host_profile_test.mjs`](https://github.com/agentydragon/ducktape/blob/86fdb4774330bc6180bfe09afe107a83893e02ac/devinfra/js/debundle/lean/x/ordered_plan/linked/host_profile_test.mjs) uses a
-small imported wrapper and reproduces the ambient `Symbol.for` refusal. A
-lexical `Symbol` binding passes strict certification and the Node control in
-the existing local host-binding proof.
-[Scroll experiment](https://app.buildbuddy.io/invocation/15221e72-0c85-46fe-8be6-354e108878e3)
-
-### Full scroll owner acceptance
-
-The upstream [`scene/scroll.ts`](https://github.com/excalidraw/excalidraw/blob/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/scene/scroll.ts)
-has three recovered members in the [authored placement report](strict_fidelity.md).
-A successful replay would publish the exact entry and owner files at
-`all-outcomes`, recheck them from disk, and reject a modified owner. Chromium
-would then load the same routes at the original origin and exercise the
-**Scroll back to content** control on an offscreen rectangle. The upstream
-handler calls `calculateScrollCenter`. The current ordered certificate
-supports one declaration source chunk.
-
-### Browser deployment replay
-
-The stock `//devinfra/js/debundle/lean:operations` binary takes the pinned JS, authored YAML and deployment promises. It emits ordinary JavaScript. The integration package supplies fixtures and checks the result. The [older deployment replay](joint.md) used a [selected ownership subset](../../../excalidraw/deployment_smoke_subset.json).
-
-`excalidraw_operations_split_browser_smoke` runs the full-spec Operations CLI
-on this pinned bundle, overlays the CLI's changed `main.js`, editor chunk and
-new owner files at their original routes, and compares fresh Chromium contexts
-on one origin. It checks the actual fetched bytes, the editor's initial UI,
-drawing, namespace and geometry behavior. An entry wrapper stops an
-`addEventListener` recorder immediately after the `main.js` static import
-graph evaluates; the ordered original and split registration records are saved
-as `startup-observations.json` in the test outputs. On devel `898cfb7081`,
-the CLI accepted 25 owners / 238 units and both graphs made the same 145
-registrations. The CLI's guarantee remains `up-to-stop`, so this browser test
-is native evidence for those observations, not a full initialization proof.
-
-```sh
-bbr test //devinfra/js/debundle/lean/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
-```
+The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures.
+`deployment_consumption_test` checks the completed prefix and rejects missing
+or unused inputs. `editor_init_runner_certificate_test` also invokes Operations
+with a `startup` section, which requires replay of the original and candidate
+and comparison of their observations. It checks the emitted module and verifies
+that missing promises, unsupported observer delivery and input mismatches
+prevent publication.
 
 ### Direct AST lowering for negated initializers
 
@@ -467,36 +374,35 @@ For every CoreJS world, the split ends normally in a given state exactly when
 the bundle does. The other eleven probe verdicts match the default-derived
 census. [Census and inheritance differential suite](https://app.buildbuddy.io/invocation/6d319638-a866-4e58-a82c-144fbcff326f)
 
-## Two subclass moves on the pinned roughjs chunk
+## Class creation and parent replacement
 
-The [roughjs heritage test](roughjs_heritage_test.mjs) uses all 73 units of
-`chunk-X4ON7R5K.js`. Its placement runs the independent class allocation #10
-before both #8 and #9. The [original checker](https://app.buildbuddy.io/invocation/57916dc0-55c6-4e49-b5eb-f907b73ac57f)
-rejects the two inversions (`(10,8)` and `(10,9)`); one subclass slide leaves
-the other inversion unproved. The [updated checker](https://app.buildbuddy.io/invocation/8a4dca69-f439-4051-b20e-2635cc074640)
-accepts both slides with matching source footprints and a valid plan. Each
-slide establishes the same lexical parent `T` from unit #6 and checks that
-intervening units preserve its constructor and own data prototype. The
-intermediate orders are checked as permutations. The guarantee remains
-CoreJS normal completion for this plan; the test does not publish a split.
+The [heritage test](roughjs_heritage_test.mjs) defines a subclass before
+or after a call that replaces its parent with zero. In the first order,
+the implicit constructor and explicit `super` call forward the same object
+to the original parent. In the second, defining the subclass throws a
+`TypeError`. Operations accepts a split in each order. Node checks the
+input and emitted modules with throwing getters for the globals used by
+a deferred method.
 
-An execution probe uses the unchanged `T`, `H` and `N` declarations. Both
-subclasses forward the supplied helper to `T` and inherit its methods.
-Node also runs the reordered class allocations with throwing ambient
-`Object` and `Math` getters: the methods that mention them are deferred.
-For the negative control, replacing `T` with `0` causes class creation to
-throw before construction in Node and CoreJS. Moving the subclass declarations
-ahead of the replacement makes the Node control succeed and the move checker
-refuses that placement.
+Moving both classes would leave a direct assignment to an imported
+binding. Operations refuses that move. Putting the assignment in a
+function that moves with the parent makes the import legal, but advancing
+the subclass past the call would suppress the throw. The test checks that
+Operations refuses that exchange and writes no files in either case.
 
-## Roughjs public bindings and facade
+## RoughJS public bindings and facade
 
-The [terminal-export test](roughjs_terminal_exports_test.mjs) checks the
-pinned 73-unit RoughJS chunk and its original `export { Z as a, L as b, is as c }`
-row. Node runs the original graph directly and through `vendor/roughjs.js`.
-The facade's default resolves to the chunk's live `c` export. Both routes
-give the same seeded geometry, drawing effects, callable source text, and
-constructor identities. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
+The [terminal-export test](roughjs_terminal_exports_test.mjs) runs Operations
+on the complete pinned RoughJS chunk. The placement moves an independent
+class ahead of two subclasses into `prefix.mjs`. Operations accepts the
+preview at `up-to-stop` and the reference run finishes normally.
+
+Node loads the original entry, the split entry and the original
+`vendor/roughjs.js` facade. All three expose the same seeded geometry and
+drawing effects. The test checks the constructors behind those results
+and the public bindings in each graph. It also checks that the facade's
+default resolves to the chunk's live `c` export and preserves the original
+callable source text. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
 records the historical 11-unit split and disk reread.
 
 ## How much can be split without modeling module URLs?
@@ -609,3 +515,20 @@ establish the receiver and its descriptors in the state at the proposed swap.
 The editor still has 70,439 inverted pairs without move proofs and fails
 `OrderOk`.
 [Authored replay and move report](https://app.buildbuddy.io/invocation/6d74c931-dd6b-4b00-b02f-39a97300c68d)
+
+### Replay an initial debug-ID registration
+
+`editor_init_runner --probe-registration BASE_URL WINDOW_PROPERTY ENTRY.js`
+checks the first executed source unit under a one-frame Chromium stack policy.
+The deployment base ends in `/`; the named window property starts absent.
+The supported initializer is an anonymous module IIFE with one constructor
+site and no nested callable or other explicit call. The probe parses the
+physical module for the frame's one-based UTF-16 column. It checks the actual
+intrinsic receiver and the single own registry entry before continuing the
+same state to the next stop. The result includes the stack key, string ID,
+number of completed source units and the next stopping unit, if any.
+
+For example, a caught exception that skips registration, a second constructor
+site, or a replaced stack key fails this checkpoint. The probe is diagnostic:
+its stack policy and host slot are explicit inputs. Neither its prefix nor
+its registry check certifies completion of an authored split.

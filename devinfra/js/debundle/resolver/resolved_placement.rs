@@ -29,9 +29,11 @@ struct ResolvedPlacement {
     chunk_id: String,
     source_sha256: String,
     import_order: Vec<ModulePath>,
-    /// Authored `imports:` lists of owners in `import_order`, copied verbatim.
+    /// Authored `imports:` lists for owners in `import_order`; subset views project targets.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     module_imports: BTreeMap<ModulePath, Vec<ModuleImport>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chunk_imports: Option<Vec<ModuleImport>>,
     units: Vec<ResolvedUnit>,
 }
 
@@ -50,7 +52,7 @@ struct ResolvedUnit {
 
 /// Add source-backed ownership claims to one logical module in the exported chunk.
 #[derive(Clone, Debug)]
-pub struct ProposalFragment {
+struct ProposalFragment {
     owner: ModulePath,
     path: PathBuf,
 }
@@ -75,7 +77,7 @@ impl FromStr for ProposalFragment {
 
 /// Add source-backed ownership claims to a module in a batch export.
 #[derive(Clone, Debug)]
-pub struct ChunkProposalFragment {
+struct ChunkProposalFragment {
     chunk: String,
     fragment: ProposalFragment,
 }
@@ -348,6 +350,22 @@ fn resolve_placements_inner(
     check_import_chunks(&spec.logical_modules, |id| {
         loaded.chunk_table.get(id).is_some()
     })?;
+    for (chunk, imports) in &spec.chunk_imports {
+        ensure!(
+            chunk_ids.contains(chunk),
+            "chunk_imports: unknown materialized chunk {chunk:?}"
+        );
+        for entry in imports {
+            if let ModuleImport::Chunk { chunk: id } | ModuleImport::Qualified { chunk: id, .. } =
+                entry
+            {
+                ensure!(
+                    loaded.chunk_table.get(id).is_some(),
+                    "{chunk}: chunk_imports: unknown input chunk {id:?}"
+                );
+            }
+        }
+    }
     // Hash the actual bytes supplied to SWC. SourceMap can normalize a UTF-8 BOM.
     let mut source_hashes = BTreeMap::new();
     for chunk in chunks {
@@ -427,10 +445,12 @@ fn resolve_placements_inner(
             subset.as_ref(),
         )?;
         selection.module_imports = declared_imports(modules, &selection.import_order)?;
+        selection.chunk_imports = spec.chunk_imports.get(chunk).cloned();
         if let Some(canonical) = &mut canonical {
             let mut view =
                 placement_view(&ownership, chunk, &source_sha256, (authored, added), None)?.0;
             view.module_imports = declared_imports(modules, &view.import_order)?;
+            view.chunk_imports = selection.chunk_imports.clone();
             canonical.push(view);
         }
         if include_gaps {
@@ -446,6 +466,57 @@ fn resolve_placements_inner(
             ));
         }
         selected.push(selection);
+    }
+
+    if let Some(subset) = &subset {
+        // Qualified imports can target another chunk in this same result. Use
+        // resolved selected owners, which omit subset entries that materialize
+        // no units, instead of treating subset file membership as output
+        // existence. The requested chunks are already resolved above; compute
+        // only missing target orders from the remaining canonical results.
+        let mut selected_import_orders = selected
+            .iter()
+            .map(|placement| (placement.chunk_id.clone(), placement.import_order.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let target_chunks = selected
+            .iter()
+            .flat_map(|placement| {
+                placement
+                    .module_imports
+                    .values()
+                    .flatten()
+                    .chain(placement.chunk_imports.iter().flatten())
+            })
+            .filter_map(|entry| match entry {
+                ModuleImport::Qualified { chunk, .. } => Some(chunk.clone()),
+                ModuleImport::Module { .. } | ModuleImport::Chunk { .. } => None,
+            })
+            .filter(|chunk| !selected_import_orders.contains_key(chunk))
+            .collect::<BTreeSet<_>>();
+        for chunk in target_chunks {
+            let Some(ownership) = resolved.get(&chunk) else {
+                continue;
+            };
+            let authored = spec
+                .import_order
+                .get(&chunk)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let added = added.get(&chunk).map(Vec::as_slice).unwrap_or_default();
+            let (placement, _) =
+                placement_view(ownership, &chunk, "", (authored, added), Some(subset))?;
+            selected_import_orders.insert(chunk, placement.import_order);
+        }
+        for placement in &mut selected {
+            let chunk = placement.chunk_id.as_str();
+            for imports in placement
+                .module_imports
+                .values_mut()
+                .chain(placement.chunk_imports.iter_mut())
+            {
+                imports.retain(|entry| keep_import(entry, chunk, &selected_import_orders));
+            }
+        }
     }
     Ok(Resolution {
         selected,
@@ -563,6 +634,7 @@ fn placement_view(
             source_sha256: source_sha256.to_owned(),
             import_order,
             module_imports: BTreeMap::new(),
+            chunk_imports: None,
             units,
         },
         cycles,
@@ -577,7 +649,9 @@ fn check_import_chunks(
     for (chunk, modules) in logical_modules {
         for (module, declared) in modules {
             for entry in declared.imports.iter().flatten() {
-                if let ModuleImport::Chunk { chunk: id } = entry {
+                if let ModuleImport::Chunk { chunk: id }
+                | ModuleImport::Qualified { chunk: id, .. } = entry
+                {
                     ensure!(
                         known(id),
                         "{chunk}::{module}: imports: unknown chunk `{id}` (not an input chunk)"
@@ -589,8 +663,31 @@ fn check_import_chunks(
     Ok(())
 }
 
-/// The authored `imports:` lists of the owners `import_order` retains, copied
-/// verbatim. Owners without a list are absent: the consumer derives theirs.
+/// Whether an authored import still names a generated target in this subset.
+/// Bare chunk requests refer to original chunk files and remain valid.
+fn keep_import(
+    entry: &ModuleImport,
+    chunk: &str,
+    selected_import_orders: &BTreeMap<String, Vec<ModulePath>>,
+) -> bool {
+    let contains_owner = |chunk: &str, module: &ModulePath| {
+        selected_import_orders
+            .get(chunk)
+            .is_some_and(|owners| owners.contains(module))
+    };
+    match entry {
+        ModuleImport::Module { module } => contains_owner(chunk, module),
+        ModuleImport::Chunk { .. } => true,
+        ModuleImport::Qualified {
+            chunk: target_chunk,
+            module: target_module,
+        } => contains_owner(target_chunk, target_module),
+    }
+}
+
+/// The authored `imports:` lists of retained owners, with requests to omitted
+/// generated modules projected away. Owners without a list are absent: the
+/// consumer derives theirs.
 fn declared_imports(
     modules: Option<&BTreeMap<String, LogicalModule>>,
     import_order: &[ModulePath],

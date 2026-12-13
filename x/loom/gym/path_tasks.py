@@ -11,15 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
-from itertools import pairwise
 
 from more_itertools import first
 
-from x.loom.gym.bundle_tasks import bucket_for
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.bundle_tasks import HORIZON_MONTHS, bucket_for, bucket_labels, series_bundle_id
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.task import CategoricalOutcome, CategoricalQuestion, GridCoordinates, GridShape, Task
-
-HORIZON_MONTHS = 12
 
 # Realized CPI year-over-year change bucket edges, in percent.
 _YOY_EDGES = (2.0, 3.0, 4.0)
@@ -30,38 +28,35 @@ _DRAWDOWN_EDGES = {
     "btcusd": (0.15, 0.30, 0.50),
     "eth": (0.15, 0.30, 0.50),
 }
-# First-cross threshold as a multiple of the anchor level: the series' 12-month
-# ceiling multiplier from the binary threshold family.
-_FIRST_CROSS_MULTIPLIERS = {"sp500": 1.10, "spy": 1.10, "btcusd": 1.50, "eth": 1.50}
+# The binary ceiling and time-of-first-crossing questions use the same
+# (horizon in months, multiplier of the anchor level) for each series.
+FIRST_CROSS_THRESHOLDS = {
+    "sp500": (HORIZON_MONTHS, 1.10),
+    "spy": (HORIZON_MONTHS, 1.10),
+    "btcusd": (HORIZON_MONTHS, 1.50),
+    "eth": (HORIZON_MONTHS, 1.50),
+}
 _FIRST_CROSS_CATEGORIES = ("months 1-3", "months 4-6", "months 7-9", "months 10-12", "never")
-
-
-def percent_bucket_labels(edges: tuple[float, ...]) -> tuple[str, ...]:
-    """`bundle_tasks.bucket_labels` for percent-valued edges — "under 5.0%" style."""
-    labels = [f"under {edges[0]:.1f}%"]
-    labels += [f"{low:.1f}% to under {high:.1f}%" for low, high in pairwise(edges)]
-    labels.append(f"at or above {edges[-1]:.1f}%")
-    return tuple(labels)
 
 
 def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     anchor_level = series.values.get(anchor)
     if anchor_level is None:
         return []
-    target = add_months(anchor, HORIZON_MONTHS)
+    target = offset_calendar_month(anchor, HORIZON_MONTHS)
     # Path tasks join the per-(series, anchor) bundle from bundle_tasks: same
     # dossier, same as_of, so one bundled request elicits all of them together.
-    bundle_id = f"{series.series_id}-bundle-{anchor:%Y-%m}"
+    bundle_id = series_bundle_id(series, anchor)
     header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
     source = f"computed from {series.provenance}"
-    as_of = add_months(anchor, 1)
+    as_of = offset_calendar_month(anchor, 1)
     resolution = month_end(target)
 
     tasks: list[Task] = []
     # YoY needs only the two months 12 apart; at this horizon the baseline month is the anchor itself.
     if series.series_id == "cpi" and (target_value := series.values.get(target)) is not None:
         yoy = (target_value / anchor_level - 1.0) * 100.0
-        labels = percent_bucket_labels(_YOY_EDGES)
+        labels = bucket_labels(_YOY_EDGES, percent=True)
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-yoy",
@@ -84,11 +79,9 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
 
     # Drawdown and first-cross are order-sensitive path statistics: any hole in
     # the window makes them uncomputable, so those tasks are skipped entirely.
-    window: list[float] = []
-    for offset in range(1, HORIZON_MONTHS + 1):
-        if (value := series.values.get(add_months(anchor, offset))) is None:
-            return tasks
-        window.append(value)
+    window = series.observed_after(anchor, HORIZON_MONTHS)
+    if len(window) != HORIZON_MONTHS:
+        return tasks
 
     if (drawdown_fractions := _DRAWDOWN_EDGES.get(series.series_id)) is not None:
         peak = anchor_level
@@ -97,7 +90,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
             peak = max(peak, value)
             fractions.append((peak - value) / peak)
         edges = tuple(fraction * 100.0 for fraction in drawdown_fractions)
-        labels = percent_bucket_labels(edges)
+        labels = bucket_labels(edges, percent=True)
         tasks.append(
             Task(
                 task_id=f"{bundle_id}-drawdown",
@@ -120,7 +113,8 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
             )
         )
 
-    if (multiplier := _FIRST_CROSS_MULTIPLIERS.get(series.series_id)) is not None:
+    if (ceiling := FIRST_CROSS_THRESHOLDS.get(series.series_id)) is not None:
+        _, multiplier = ceiling
         threshold = round(anchor_level * multiplier, 2)
         crossed = first((offset for offset, value in enumerate(window, start=1) if value >= threshold), default=None)
         realized = _FIRST_CROSS_CATEGORIES[-1] if crossed is None else _FIRST_CROSS_CATEGORIES[(crossed - 1) // 3]
@@ -132,7 +126,7 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
                 question=CategoricalQuestion(
                     text=(
                         f"{header} In which window of months after {anchor:%Y-%m} (if any) will its value first "
-                        f"be at or above {threshold:,.2f}? Month 1 is {add_months(anchor, 1):%Y-%m}; the last "
+                        f"be at or above {threshold:,.2f}? Month 1 is {offset_calendar_month(anchor, 1):%Y-%m}; the last "
                         f"counted month, month {HORIZON_MONTHS}, is {target:%Y-%m}."
                     ),
                     categories=_FIRST_CROSS_CATEGORIES,
@@ -147,13 +141,10 @@ def tasks_for_path(series: MonthlySeries, anchor: date) -> list[Task]:
     return tasks
 
 
-def path_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    tasks: list[Task] = []
-    for one_series in series:
-        anchor = anchor_start
-        while anchor <= one_series.last_month():
-            tasks.extend(tasks_for_path(one_series, anchor))
-            anchor = add_months(anchor, anchor_step_months)
-    return tuple(tasks)
+def path_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(
+        task
+        for one_series in series
+        for anchor in grid.through(one_series.last_month())
+        for task in tasks_for_path(one_series, anchor)
+    )

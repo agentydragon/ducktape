@@ -1,5 +1,9 @@
+module
+
 import EsmSplit.CoreJS.ProjectedOrder
 import EsmSplit.Split
+
+public section
 
 open CoreJS CoreJS.ProjectedOrder
 
@@ -96,3 +100,5 @@ def main : IO Unit := do
       executable [.decl .const "x" (.num 1)] graph == [0] &&
       shortened.evalOrder != graph.evalOrder do
     throw (IO.userError "metadata-only dependency was discarded before module ordering")
+
+end

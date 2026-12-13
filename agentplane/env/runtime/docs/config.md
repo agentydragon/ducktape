@@ -139,7 +139,11 @@ persistence, operation receipts or execution configuration.
 
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
-where that executor runs native commands.
+where that executor runs native commands. The native implementation also requires `shell` with
+`name` (`bash`, `sh` or `zsh`) and `path` (an absolute executable path in that environment).
+Staging sets `bash` at `/bin/bash` in the Pod companion and at `/run/current-system/sw/bin/bash`
+in KubeVirt and Firecracker guests. The upstream `codex` implementation discovers its own shell
+and rejects this setting.
 
 | Owner                                       | Required settings                                                                          | Allowed placement                                    |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
@@ -171,6 +175,12 @@ every configured executor. Version 2 and version 3 readers reject the other wire
 Deploy the matching runner disk, KubeVirt root, Firecracker boot image, and ConfigMaps in one cutover.
 The guest roots consume `environment.supervision` in their boot settings and supply
 `agentplane-commands.slice`.
+
+For the native executor shell rollout, first deploy compatible reader images for the runner disk,
+KubeVirt and Firecracker while the ConfigMaps still omit `executor.shell`. Verify their pins before
+applying ConfigMaps with the field. The images that require the field can roll out once the ConfigMaps
+supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
+verify fresh Pod and guest executor sessions can open before rolling farther back.
 
 ## Shared layout
 

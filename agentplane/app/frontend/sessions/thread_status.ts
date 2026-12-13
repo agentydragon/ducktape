@@ -1,6 +1,7 @@
 import {
   SessionActivity_EnvironmentDown_Cause,
   SessionActivity_Unknown_Reason,
+  SessionStatus_Admission as Admission,
   SessionStatus_Materialization as Materialization,
   SessionStatus_RequiredEnvironment as RequiredEnvironment,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -43,6 +44,7 @@ export function observedSession(thread: ThreadView | undefined, fresh: boolean):
 }
 
 export function archiveBlockReason(thread: ThreadView, fresh: boolean): string | null {
+  if (thread.historical) return null;
   const status = threadStatusFromSnapshot(thread, fresh);
   if (status.kind === "unknown") return "Wait for Session activity to be known before archiving";
   const session = observedSession(thread, fresh);
@@ -66,8 +68,38 @@ const unknown = (reason: string): ThreadTabStatus => ({
 
 /** Dispatcher owns current activity. History contributes only the last completed turn's outcome. */
 export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
-  if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
+  if (thread?.historical) {
+    return thread.metadata.archived
+      ? { kind: "archived", label: "Historical Thread archived · read only", tabLabel: "Archived history" }
+      : { kind: "stopped", label: "Historical Thread · read only", tabLabel: "Historical" };
+  }
+  const status = threadActivityFromSnapshot(thread, fresh);
+  if (!fresh || thread?.session?.status?.admission !== Admission.CLOSED) return status;
+  return {
+    ...status,
+    closed: true,
+    label: `Session closed · ${status.label}`,
+    tabLabel: `Closed · ${status.tabLabel}`,
+  };
+}
+
+/** Display only. Controls must use the current observation, never the last-seen mark. */
+export function threadDisplayStatus(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
+  if (thread?.historical || (thread && fresh)) return threadStatusFromSnapshot(thread, fresh);
+  if (!thread?.session?.status?.activity)
+    return { kind: "unobserved", label: "Waiting for Session activity", tabLabel: "Waiting" };
+  const last = threadStatusFromSnapshot(thread, true);
+  return {
+    ...last,
+    stale: true,
+    label: `Last seen: ${last.label} · waiting for current Session activity`,
+    tabLabel: `Last seen: ${last.tabLabel}`,
+  };
+}
+
+function threadActivityFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
   if (!fresh) return unknown("Dispatcher watch is not current");
+  if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
   const activity = thread?.session?.status?.activity?.kind;
   if (activity?.case === "unknown")
     return unknown(

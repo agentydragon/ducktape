@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.PlanPlacement
+module
+
+public import EsmSplit.CoreJS.PlanPlacement
+
+@[expose] public section
 
 /-! An order projection for source units whose original ordinals have holes.
 The plan continues to enumerate every source unit, including standalone
@@ -412,3 +416,5 @@ theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.P
   CoreJS.PlanPlacement.authored_owner faithful member
 
 end CoreJS.SparseProjectedOrder
+
+end

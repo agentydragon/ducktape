@@ -18,6 +18,7 @@ import (
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
 	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
+	"GitSmartHTTPRule", "GitPushRule", "GitHubAPIRule", "GitHubPullRequestRule", "GitHubPRCreate", "GitHubPRAuthor", "GitHubStackRule", "GitHubStackMemberSelector", "PostgresRule", "SessionIdentity",
 	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
 	"ManagedServiceAccountStatus",
 }
@@ -102,6 +103,9 @@ message IdentitySpec {
 func protoType(expr ast.Expr) (string, error) {
 	switch x := expr.(type) {
 	case *ast.StarExpr:
+		if scalar, ok := x.X.(*ast.Ident); ok && (scalar.Name == "string" || scalar.Name == "bool") {
+			return "optional " + scalar.Name, nil
+		}
 		return protoType(x.X)
 	case *ast.ArrayType:
 		t, err := protoType(x.Elt)
@@ -114,6 +118,9 @@ func protoType(expr ast.Expr) (string, error) {
 		if !ok || key.Name != "string" {
 			return "", fmt.Errorf("map key must be string")
 		}
+		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "string" {
+			return "map<string, string>", nil
+		}
 		if v, ok := x.Value.(*ast.Ident); ok && v.Name == "ActionNames" {
 			return "map<string, google.protobuf.ListValue>", nil
 		}
@@ -124,6 +131,8 @@ func protoType(expr ast.Expr) (string, error) {
 			return "string", nil
 		case "bool":
 			return "bool", nil
+		case "int32":
+			return "int32", nil
 		default:
 			for _, name := range types {
 				if x.Name == name {

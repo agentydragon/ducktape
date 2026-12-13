@@ -60,11 +60,11 @@ func TestAdmissionDeduplicatesFullCommandAndRejectsConflicts(t *testing.T) {
 	if err != nil || !admitted || entry.GetCursor() != 1 {
 		t.Fatalf("first admission = (%v, %t, %v)", entry, admitted, err)
 	}
-	duplicate, admitted, err := journal.Admit(ctx, proto.Clone(command).(*commandpb.Command), "")
+	duplicate, admitted, err := journal.Admit(ctx, proto.CloneOf(command), "")
 	if err != nil || admitted || duplicate == nil || !proto.Equal(duplicate, entry) || journal.LastCursor() != 1 {
 		t.Fatalf("duplicate admission = (%v, %t, %v), first=%v cursor=%d", duplicate, admitted, err, entry, journal.LastCursor())
 	}
-	conflict := proto.Clone(command).(*commandpb.Command)
+	conflict := proto.CloneOf(command)
 	conflict.GetSubmitInput().Text = "different"
 	if _, _, err := journal.Admit(ctx, conflict, ""); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("conflicting admission error = %v", err)
@@ -138,16 +138,16 @@ func TestDuplicateInterruptReturnsOriginalAdmissionAfterTurnEndsAndSeal(t *testi
 		t.Fatal(err)
 	}
 
-	retried, admitted, err := journal.Admit(ctx, proto.Clone(command).(*commandpb.Command), "turn-1")
+	retried, admitted, err := journal.Admit(ctx, proto.CloneOf(command), "turn-1")
 	if err != nil || admitted || retried == nil || !proto.Equal(retried, original) {
 		t.Fatalf("duplicate interrupt admission = (%v, %t, %v), original %v", retried, admitted, err, original)
 	}
-	conflicting := proto.Clone(command).(*commandpb.Command)
+	conflicting := proto.CloneOf(command)
 	conflicting.GetInterruptTurn().TurnId = "another-turn"
 	if _, _, err := journal.Admit(ctx, conflicting, "another-turn"); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("conflicting stale interrupt error = %v", err)
 	}
-	fresh := proto.Clone(command).(*commandpb.Command)
+	fresh := proto.CloneOf(command)
 	fresh.CommandId = "interrupt-2"
 	if _, _, err := journal.Admit(ctx, fresh, "turn-1"); !errors.Is(err, ErrSealed) {
 		t.Fatalf("fresh interrupt after seal error = %v", err)
@@ -273,9 +273,34 @@ func TestNativeRequestSurvivesJournalReopenAndPartialSettlement(t *testing.T) {
 	}
 }
 
+func requireJournalChange(t *testing.T, changed <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-changed:
+	default:
+		t.Fatal("journal reader missed a change")
+	}
+}
+
+func TestCloseWakesIdleJournalReaders(t *testing.T) {
+	journal := openTestJournal(t)
+	changed := journal.ChangesSince()
+	if entries, err := journal.Since(t.Context(), 0, 1); err != nil || len(entries) != 0 {
+		t.Fatalf("initial read = %v, %v", entries, err)
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	requireJournalChange(t, changed)
+	if _, err := journal.Since(t.Context(), 0, 1); err == nil {
+		t.Fatal("closed journal remained readable")
+	}
+}
+
 func TestJournalBatchPublishesAtCommitBoundary(t *testing.T) {
 	journal := openTestJournal(t)
 	ctx := context.Background()
+	changed := journal.ChangesSince()
 	err := journal.WithBatch(ctx, func(batchCtx context.Context) error {
 		first, err := journal.Append(batchCtx, &eventpb.Event{
 			Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "batch-turn"}},
@@ -286,12 +311,19 @@ func TestJournalBatchPublishesAtCommitBoundary(t *testing.T) {
 		if first.GetCursor() != 1 || journal.LastCursor() != 0 {
 			return errors.New("batch exposed an uncommitted cursor")
 		}
+		select {
+		case <-changed:
+			return errors.New("uncommitted entry woke journal readers")
+		default:
+		}
 		if err := journal.CommitBatch(batchCtx); err != nil {
 			return err
 		}
 		if journal.LastCursor() != 1 || journal.RecoveryState().ActiveTurnID != "batch-turn" {
 			return errors.New("batch commit did not publish its checkpoint")
 		}
+		requireJournalChange(t, changed)
+		changed = journal.ChangesSince()
 		_, err = journal.Append(batchCtx, &eventpb.Event{
 			Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
 				TurnId: "batch-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED,
@@ -302,6 +334,7 @@ func TestJournalBatchPublishesAtCommitBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requireJournalChange(t, changed)
 	if journal.LastCursor() != 2 || journal.RecoveryState().ActiveTurnID != "" {
 		t.Fatalf("batch final state = %+v", journal.RecoveryState())
 	}
@@ -474,12 +507,14 @@ func TestFailedJournalWriteDoesNotPublishCursor(t *testing.T) {
 	if _, err := journal.conn.ExecContext(ctx, `CREATE TRIGGER reject_event BEFORE INSERT ON event_entry BEGIN SELECT RAISE(ABORT, 'blocked write'); END`); err != nil {
 		t.Fatal(err)
 	}
+	changed := journal.ChangesSince()
 	_, err := journal.Append(ctx, &eventpb.Event{
 		Observation: &eventpb.Event_HarnessLost{HarnessLost: &eventpb.HarnessLost{}},
 	}, AppendOptions{})
 	if err == nil {
 		t.Fatal("expected injected journal write failure")
 	}
+	requireJournalChange(t, changed)
 	if journal.LastCursor() != 0 || journal.RecoveryState().ThroughCursor != 0 {
 		t.Fatalf("failed write was published: state=%+v", journal.RecoveryState())
 	}
@@ -677,10 +712,12 @@ func TestJournalSealReopensWithDurableReopenEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	changed := journal.ChangesSince()
 	sealedAt, err := journal.Seal(ctx, "incarnation-a")
 	if err != nil || sealedAt != first.GetCursor() {
 		t.Fatalf("seal = %d, %v", sealedAt, err)
 	}
+	requireJournalChange(t, changed)
 	if _, err := journal.Append(ctx, &eventpb.Event{
 		Observation: &eventpb.Event_Native{Native: &eventpb.Native{Line: "after seal"}},
 	}, AppendOptions{}); !errors.Is(err, ErrSealed) {
@@ -698,9 +735,11 @@ func TestJournalSealReopensWithDurableReopenEvent(t *testing.T) {
 	if seal := reopened.SealState(); seal == nil || seal.Cursor != first.GetCursor() {
 		t.Fatalf("reopened seal = %+v", seal)
 	}
+	changed = reopened.ChangesSince()
 	if err := reopened.Reopen(ctx, "incarnation-b"); err != nil {
 		t.Fatal(err)
 	}
+	requireJournalChange(t, changed)
 	if reopened.SealState() != nil {
 		t.Fatal("reopen left the seal published")
 	}

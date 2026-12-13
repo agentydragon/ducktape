@@ -18,12 +18,9 @@ func trendCmd() *cobra.Command {
 		Use:   "trend",
 		Short: "Show build performance trends over time",
 		RunE: withClient(func(c *client, _ []string) error {
-			var err error
-			if repo == "" {
-				repo, err = detectRepoURL()
-				if err != nil {
-					return fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
-				}
+			repo, err := resolveRepoURL(repo)
+			if err != nil {
+				return err
 			}
 			now := time.Now()
 			after := now.AddDate(0, 0, -days)

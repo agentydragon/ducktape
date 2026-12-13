@@ -45,6 +45,30 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   provider's SVID in both lists to manage policy sets and bindings.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
+- The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
+  binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way; ServiceAccountGrant
+  resolves each `roleSets` name to a KubernetesRoleSet UID.
+- `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
+  keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
+  missing. An explicit `uid`, `policySetUids` or `roleSetUids` value pins that UID directly; changing it in the declaration
+  can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
+  replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
+  later target. `Always` cannot be combined with an explicit UID.
+- The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>`, `credentials.<name>` and
+  `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
+  follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.
+
+## StandingWorkloadRegistration
+
+- `forProvider.identityName` selects the Identity and cannot change on an existing declaration. Optional
+  `forProvider.identityUid` pins a specific Identity record; when omitted, the provider resolves the name with
+  `GetIdentity`. `referencePolicies.identity.resolve` defaults to `IfNotPresent` and can be set to `Always`.
+- Existing registrations without an Identity UID are pinned in place using their observed registration UID. The provider
+  checks that PolicyService retained the requested Identity UID before reporting the pin as complete. An API server that
+  ignores the pin fields stays unready and reports a reconcile error.
+- Once a registration has an Identity UID, a later same-name Identity with another UID is never adopted. `Always` detects
+  that replacement and reports that the declaration must be replaced; PolicyService only allows an empty-to-live pin
+  update. `status.atProvider.uid` is the registration record UID used to fence pin updates and deletion.
 
 ## Kubernetes account intent
 
@@ -57,7 +81,7 @@ and grants.
 
 ## EnvironmentTemplate
 
-- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/sandboxes/api`, with its validation. The template name
+- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/environments/templatespec`, with its validation. The template name
   is `metadata.name`; Sandboxes name their template by it.
 - Name, UID and create recovery follow policy sets. EnvironmentService refuses a spec that cannot start a Sandbox
   (`INVALID_ARGUMENT`), reported as `Synced=False`.

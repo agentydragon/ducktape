@@ -58,5 +58,6 @@ py_library(
         "//finance/augur/sim:actions",
         "//finance/augur/sim:ids",
         "//finance/augur/sim:observations",
+        "//finance/augur/x:payments",
     ],
 )

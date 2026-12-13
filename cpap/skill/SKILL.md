@@ -3,7 +3,7 @@ name: cpap
 description: >
   Analyze CPAP sleep therapy data from the user's ResMed AirSense 11.
   Read daily summaries (AHI, leak, pressure, compliance) and per-session
-  waveforms from EDF files in the private cpap-data Forgejo git repo. Use
+  waveforms from EDF files in the private cpap-data GitLab git repo. Use
   when user asks about sleep quality, CPAP data, AHI, therapy compliance,
   or sleep analysis.
 ---
@@ -11,31 +11,31 @@ description: >
 # CPAP Data Analysis
 
 Analyze ResMed AirSense 11 AutoSet CPAP data synced daily from an ez Share
-WiFi SD card into the private Forgejo repo `cpap-data/cpap-data`.
+WiFi SD card into the private GitLab repo `datasets/cpap-data`.
 
 ## Data access
 
-Clone `https://git.allegedly.works/cpap-data/cpap-data.git` (the secret's
-`repo_url` key) with the read-only `cpap-data-reader` credentials from the
-`cpap-data-git-read` Kubernetes secret (keys: `username`, `password`,
+Clone `https://gitlab.allegedly.works/datasets/cpap-data.git` (the secret's
+`repo_url` key) with the read-only project token from the
+`cpap-data-gitlab-reader` Kubernetes secret (keys: `username`, `password`,
 `repo_url`):
 
 - **Claude Code web**: read the reflected copy in `claude-sandbox` through the
-  connected Kubernetes MCP path: `kubectl -n claude-sandbox get secret cpap-data-git-read`.
-- **Laptops** (admin kubeconfig): `kubectl -n cpap-sync get secret cpap-data-git-read`.
+  connected Kubernetes MCP path: `kubectl -n claude-sandbox get secret cpap-data-gitlab-reader`.
+- **Laptops** (admin kubeconfig): `kubectl -n cpap-sync get secret cpap-data-gitlab-reader`.
 
 ```bash
-USERNAME=$(kubectl -n claude-sandbox get secret cpap-data-git-read -o jsonpath='{.data.username}' | base64 -d)
-PASSWORD=$(kubectl -n claude-sandbox get secret cpap-data-git-read -o jsonpath='{.data.password}' | base64 -d)
+USERNAME=$(kubectl -n claude-sandbox get secret cpap-data-gitlab-reader -o jsonpath='{.data.username}' | base64 -d)
+PASSWORD=$(kubectl -n claude-sandbox get secret cpap-data-gitlab-reader -o jsonpath='{.data.password}' | base64 -d)
 
 # Credentials via env config, not argv/URL (no leak into process listings):
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://gitlab.allegedly.works/datasets/cpap-data.git.extraHeader
 export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf '%s:%s' "$USERNAME" "$PASSWORD" | base64 -w0)"
 
 # Fetch only the daily summary's blob from the multi-GB archive.
 cpap_archive=/tmp/agents/YYYY_MM_DD/cpap-analysis/checkout
 mkdir -p "$(dirname "$cpap_archive")"
-git clone --filter=blob:none --no-checkout https://git.allegedly.works/cpap-data/cpap-data.git "$cpap_archive"
+git clone --filter=blob:none --no-checkout https://gitlab.allegedly.works/datasets/cpap-data.git "$cpap_archive"
 git -C "$cpap_archive" checkout main -- STR.EDF
 ```
 
