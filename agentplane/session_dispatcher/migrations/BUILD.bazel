@@ -24,7 +24,10 @@ go_test(
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/testing/postgres",
+    ],
 )
 
 py_library(

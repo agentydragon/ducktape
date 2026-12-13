@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -644,5 +645,77 @@ func TestDeletedAdmittedInputRetainsKnownAdmissionWithUnknownEffect(t *testing.T
 	row, err := store.GetDispatch(ctx, head.CommandID)
 	if err != nil || row.State != UnknownState || !proto.Equal(row.Admission, admission) || !proto.Equal(row.Command, head.Command) {
 		t.Fatalf("retained input = %+v, %v; want original command and admission with unknown effect", row, err)
+	}
+}
+
+func TestServiceProofSurvivesLostReplies(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	creator := &identitypb.Identity{Name: "original", Uid: uuid.NewString()}
+	execution := testExecutionIdentity()
+	action := ActionCorrelation{RequestID: uuid.NewString(), ExecutionID: uuid.NewString()}
+	caller := IdentityCaller{
+		Identity: creator, AdditionalOwners: []*identitypb.Identity{execution},
+		Proof: IdentityServiceDelegation{ActorSPIFFEID: peertls.ActionsURI, Action: action},
+	}
+	id := uuid.NewString()
+	spec := &sessionpb.SessionSpec{}
+	command := input(uuid.NewString(), "test")
+	if _, err := createSessionForCaller(store, ctx, id, "sandbox", sandboxUID, spec, nil, execution, caller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Enqueue(ctx, id, "sandbox", sandboxUID, command, caller); err != nil {
+		t.Fatal(err)
+	}
+
+	// Retry from a new process with a new Action envelope. Both receipts must
+	// carry the originally admitted proof, including the distinct creator UID.
+	restarted := NewStore(store.DB, 3)
+	caller.Proof = IdentityServiceDelegation{ActorSPIFFEID: peertls.ActionsURI, Action: ActionCorrelation{
+		RequestID: uuid.NewString(), ExecutionID: uuid.NewString(),
+	}}
+	session, err := createSessionForCaller(restarted, ctx, id, "sandbox", sandboxUID, spec, nil, execution, caller)
+	if err != nil || !SameIdentity(session.ExecutionIdentity, execution) {
+		t.Fatalf("Session retry: %+v, %v", session, err)
+	}
+	dispatch, err := restarted.Enqueue(ctx, id, "sandbox", sandboxUID, command, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for table, recorded := range map[string]Attribution{"session": session.Attribution, "dispatch": dispatch.Attribution} {
+		a, ok := recorded.(*ServiceAttribution)
+		if !ok || a.ActorSPIFFEID != peertls.ActionsURI || !SameIdentity(a.Identity, creator) || a.Action == nil || *a.Action != action {
+			t.Fatalf("%s retry proof = %#v", table, recorded)
+		}
+		if n := postgres.Count(t, store.DB, "SELECT count(*) FROM "+table+` WHERE service_attribution=jsonb_build_object(
+			'actor_spiffe_id', $1::text, 'identity', jsonb_build_object('name', $2::text, 'uid', $3::text),
+			'action', jsonb_build_object('RequestID', $4::text, 'ExecutionID', $5::text))`,
+			peertls.ActionsURI, creator.Name, creator.Uid, action.RequestID, action.ExecutionID); n != 1 {
+			t.Fatalf("%s: rollback reader cannot recover the original proof", table)
+		}
+	}
+}
+
+func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	owner := testExecutionIdentity()
+	for _, pod := range []*PodIdentity{nil, {Name: "pod", UID: uuid.NewString()}} {
+		caller := IdentityCaller{Identity: owner, Proof: IdentitySVID{Pod: pod}}
+		id := uuid.NewString()
+		session, err := createSessionForCaller(store, ctx, id, "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, owner, caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatch, err := store.Enqueue(ctx, id, "sandbox", sandboxUID, input(uuid.NewString(), "test"), caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, recorded := range []Attribution{session.Attribution, dispatch.Attribution} {
+			a, ok := recorded.(*IdentityAttribution)
+			if !ok || !SameIdentity(a.Identity, owner) || (pod == nil) != (a.Pod == nil) || pod != nil && *a.Pod != *pod {
+				t.Fatalf("workload proof = %#v, want Pod %+v", recorded, pod)
+			}
+		}
 	}
 }

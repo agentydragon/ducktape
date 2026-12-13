@@ -5,21 +5,13 @@ across four stores. This counts nullable and retired columns, regardless of row 
 Start with Dispatcher and MCP. Both have small, fixed records whose invariants currently
 depend on Go decoding. GitHub has the most SQL reaching into documents.
 
-## 1. Dispatcher — enforce attribution in PostgreSQL (2)
+## 1. Dispatcher — retire rollback storage (2)
 
-- [ ] Replace `dispatch.service_attribution` and `session.service_attribution` with a service
-      actor SPIFFE ID (text) and an optional delegation tuple (Identity name, Identity UUID,
-      Action request UUID and execution UUID). Constrain the tuple to be complete and require
-      the actor when present. A service acting directly has only the SPIFFE ID.
-- [ ] Preserve the existing exclusion with actor/creator Identity and Pod attribution.
-      Session execution Identity is independent. Backfill from recorded proofs, never from
-      today's Identity lookup. Report incomplete records before enforcing constraints.
-- [ ] Round-trip direct service, delegated service, workload and absent attribution through
-      dispatch and Session reads. Reject mixed and partial proofs. Verify a lost reply and
-      retry return the original attribution.
-
-[Schema](../session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
-[Go validation and decoder](../session_dispatcher/internal/store/service_attribution.go)
+- [ ] After all supported Sessions images read and write typed service proofs, run the
+      [attribution checks](../session_dispatcher/README.md#service-attribution-rollout).
+      Require zero missing or divergent proofs. Drop both `service_attribution` columns,
+      their compatibility triggers, legacy checks and conversion functions in a new migration.
+      Keep the typed proof constraints and the independent Session execution Identity.
 
 ## 2. MCP edge — separate active bindings from consent history (7)
 
