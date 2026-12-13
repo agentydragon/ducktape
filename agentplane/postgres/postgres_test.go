@@ -133,3 +133,32 @@ func TestNamedTransactionTimingIncludesPoolWait(t *testing.T) {
 		t.Errorf("name timing = %+v, want the application-name query duration", got.timing)
 	}
 }
+
+func TestSnapshotKeepsRelatedReadsConsistent(t *testing.T) {
+	ctx := t.Context()
+	db := fixture.Open(t, database.Clone(t))
+
+	err := postgres.ReadTransaction(ctx, db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		count := func() int {
+			var n int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM transaction_probe").Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := count()
+		// A separate connection commits between the reader's two queries.
+		if _, err := db.ExecContext(ctx, "INSERT INTO transaction_probe VALUES (1)"); err != nil {
+			return err
+		}
+		if after := count(); after != before {
+			t.Errorf("snapshot saw row count change from %d to %d", before, after)
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO transaction_probe VALUES (2)")
+		return err
+	})
+	var state interface{ SQLState() string }
+	if !errors.As(err, &state) || state.SQLState() != "25006" {
+		t.Fatalf("write in snapshot returned %v, want read_only_sql_transaction", err)
+	}
+}

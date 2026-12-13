@@ -3,11 +3,14 @@
 // edit of the output tree: a find-and-replace in a file, or a new file) must give the verdict in its `variants.json`.
 //
 //   node test.mjs [--keep]
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkerVerdict } from "./checker_verdict.mjs";
+import { frontBundle, UnsupportedSyntax } from "./frontend.mjs";
 import { checkMutations } from "./mutate.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,14 +23,28 @@ function run(command, args) {
 }
 
 let failures = 0;
+let checkedMutants = 0;
 for (const name of readdirSync(path.join(here, "fixtures"))) {
   const fixture = path.join(here, "fixtures", name);
   const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "translation_"));
   const bundleJson = path.join(work, "bundle.json");
-  const expectFile = path.join(fixture, "expect.json");
-  const baseExpect = existsSync(expectFile)
-    ? JSON.parse(readFileSync(expectFile, "utf8"))
+  const files = new Set(readdirSync(fixture));
+  const baseExpect = files.has("expect.json")
+    ? JSON.parse(readFileSync(path.join(fixture, "expect.json"), "utf8"))
     : { code: 0, contains: "PLAN SOUND" };
+  if (baseExpect.frontend_error) {
+    assert.throws(
+      () => frontBundle(path.join(fixture, "bundle.js")),
+      (error) => error instanceof UnsupportedSyntax && error.message.includes(baseExpect.frontend_error),
+      `${name}: expected frontend syntax refusal ${baseExpect.frontend_error}`
+    );
+    const original = run(process.execPath, [path.join(fixture, "bundle.js")]);
+    if (original.status !== 1 || !original.stderr.includes(baseExpect.node_error))
+      throw new Error(`${name}: expected Node ${baseExpect.node_error}, got ${original.stderr}`);
+    console.log(`pass  ${name}: frontend and Node reject invalid input`);
+    if (!process.argv.includes("--keep")) rmSync(work, { recursive: true, force: true });
+    continue;
+  }
   const front = run(process.execPath, [
     path.join(here, "frontend.mjs"),
     "bundle",
@@ -35,16 +52,6 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
     "--out",
     bundleJson,
   ]);
-  if (baseExpect.frontend_error) {
-    if (front.status === 0 || !front.stderr.includes(baseExpect.frontend_error))
-      throw new Error(`${name}: expected frontend error ${baseExpect.frontend_error}, got ${front.stderr}`);
-    const original = run(process.execPath, [path.join(fixture, "bundle.js")]);
-    if (original.status === 0 || !original.stderr.includes(baseExpect.node_error))
-      throw new Error(`${name}: expected Node ${baseExpect.node_error}, got ${original.stderr}`);
-    console.log(`pass  ${name}: frontend and Node reject invalid input`);
-    if (!process.argv.includes("--keep")) rmSync(work, { recursive: true, force: true });
-    continue;
-  }
   if (front.status !== 0) throw new Error(front.stderr);
   const check = (outDir, certMode, baseCert) => {
     const outputJson = path.join(work, "output.json");
@@ -57,14 +64,15 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
       "--out",
       outputJson,
     ]);
-    if (tree.status !== 0) return { code: -1, text: tree.stderr };
+    if (tree.status !== 0) throw new Error(tree.stderr);
     const cert = certMode === "base" ? baseCert : path.join(work, "cert.json");
     if (certMode !== "base") {
       const pairing = run(process.execPath, [path.join(here, "pair.mjs"), bundleJson, outputJson, "--out", cert]);
       if (pairing.status !== 0) throw new Error(pairing.stderr);
     }
     const result = run(translate, [bundleJson, outputJson, cert]);
-    return { code: result.status, text: result.stdout + result.stderr };
+    checkerVerdict(result);
+    return { code: result.status, text: result.stdout };
   };
   // the fixture itself
   const baseOut = path.join(fixture, "out");
@@ -77,7 +85,7 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
     const original = run(process.execPath, [path.join(fixture, "bundle.js")]);
     if (original.status !== 0) throw new Error(`${name}: original bundle failed: ${original.stderr}`);
     const emitted = run(process.execPath, [path.join(baseOut, "entry.js")]);
-    if (emitted.status === 0 || !emitted.stderr.includes(baseExpect.node_error))
+    if (emitted.status !== 1 || !emitted.stderr.includes(baseExpect.node_error))
       throw new Error(`${name}: expected Node ${baseExpect.node_error}, got ${emitted.stderr}`);
   }
   if (baseExpect.node_stdout) {
@@ -90,7 +98,7 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
   }
   const cases = [{ name: "(unchanged)", expect: baseExpect, run: () => base }];
   const variantsFile = path.join(fixture, "variants.json");
-  for (const variant of existsSync(variantsFile) ? JSON.parse(readFileSync(variantsFile, "utf8")) : []) {
+  for (const variant of files.has("variants.json") ? JSON.parse(readFileSync(variantsFile, "utf8")) : []) {
     cases.push({
       name: variant.name,
       expect: variant.expect,
@@ -130,7 +138,9 @@ for (const name of readdirSync(path.join(here, "fixtures"))) {
   const report = checkMutations(bundleJson, baseOutput, baseCert, { count: 24, seed: 1 });
   if (!(report.total > 0 && report.total === Object.values(report.rejected).reduce((a, b) => a + b, 0)))
     throw new Error(`${name}: missing mutation coverage`);
+  checkedMutants += report.total;
   console.log(`pass  ${name}: ${report.total} mutants rejected ${JSON.stringify(report.rejected)}`);
   if (!process.argv.includes("--keep")) rmSync(work, { recursive: true, force: true });
 }
 if (failures) throw new Error(`${failures} fixture cases gave the wrong verdict`);
+if (!checkedMutants) throw new Error("no fixture mutations checked");

@@ -45,6 +45,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
       sync (lift v)
     | none =>
       protoPropWith sync call "String.prototype" stringProtoNames base k
+  | .bigint _ => sync (unknown "BigInt prototype lookup")
   | .num _ =>
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
   | .bool _ =>
@@ -87,7 +88,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       throwErr .type s!"cannot assign to read only property {k}"
     else
       unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"

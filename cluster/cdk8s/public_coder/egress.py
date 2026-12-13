@@ -25,8 +25,9 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.subjects import ServiceAccountRef
+from cluster.cdk8s import external_creds
 from cluster.cdk8s.agentplane import actions, egress, platform_routes
-from cluster.cdk8s.agentplane.egress_credentials import EXTERNAL_CREDS_STORE, credential_external_secret
+from cluster.cdk8s.agentplane.egress_credentials import credential_external_secret
 from cluster.cdk8s.agentplane.standing_caller import StandingCaller
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import yaml_config
@@ -165,7 +166,7 @@ def add_gateway_resources(
         target=BRAVE_CREDENTIAL,
         source="brave-search-api-key",
         key="api-key",
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
     EgressCredential(
         scope,

@@ -28,7 +28,7 @@ still use `Nat` at their public boundaries; the graph planner keeps file-local
 ordinals distinct from graph-wide identities while translating between them. -/
 structure FileUnitOrdinal where
   value : Nat
-  deriving Repr, BEq, Hashable, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
 
 def FileUnitOrdinal.ofNat (value : Nat) : FileUnitOrdinal := ⟨value⟩
 
@@ -738,7 +738,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, proof := .behavioral .runs (Strength.Holds.refl .runs _ installed)
+           layout := { installed, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed)
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
@@ -1453,6 +1453,15 @@ private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Na
     simp [Array.set!, bound]
   · simp [Array.set!, h]
 
+theorem GraphState.rename_checked {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.checked.program = state.checked.program := by
+  simp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  simp only [checked, together]
+  rw [modules_set (by assumption)]
+
 /-- The moves an operation makes. -/
 def Operation.moveOps : Operation → List MoveOperation
   | .phases source stages => stages.map (StartupPhase.move source)
@@ -1596,6 +1605,18 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
     Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
+
+theorem applyAll_nil {σ α : Type} (step : σ → α → Except Refusal σ) (initial : σ) :
+    applyAll step initial [] = .ok initial := by
+  simp [applyAll, pure, Except.pure]
+
+theorem applyAll_snoc {σ α : Type} {step : σ → α → Except Refusal σ}
+    {initial state next : σ} {ops : List α} {op : α}
+    (prior : applyAll step initial ops = .ok state) (accepted : step state op = .ok next) :
+    applyAll step initial (ops ++ [op]) = .ok next := by
+  unfold applyAll at prior ⊢
+  rw [List.zipIdx_append, List.foldlM_append, prior]
+  simp [List.zipIdx_cons, accepted, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
     {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
@@ -1796,13 +1817,29 @@ private theorem GraphState.replayLevels {state next : GraphState} {ops : List Op
       rw [Array.toList_push, List.append_assoc] at recorded
       exact ⟨fun start => ran (start + 1), _, recorded, by simp [len]⟩
 
-private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
+theorem GraphState.applyAll_accepted {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)}
+    (run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      .ok (next, levels)) :
+    applyAll (·.apply · existing) state ops = .ok next :=
+  (replayLevels (ops := ops) (offset := 0) (existing := existing)
+    (state := state) (initial := #[]) run).1 0
+
+theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused)) :
     applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
-  (replayLevels (ops := acceptedOperations ops refused) (offset := 0) (existing := existing)
-    (state := state) (initial := #[]) (applyKeepGoing_replay run)).1 0
+  applyAll_accepted (applyKeepGoing_replay run)
+
+/-- Installation of the final raw graph follows from the accepted log,
+including exchanges, empty logs and a final display-only operation. -/
+theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed :=
+  ((applyAll_installed accepted).2.2.1 (init_installed initialized).1).1
 
 /-- Strict execution enforces the complete replay on the final graph.
 Each successful batch contributes its requests once, even on retry. -/

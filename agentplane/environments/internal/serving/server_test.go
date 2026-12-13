@@ -133,8 +133,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
-			PolicySets: []string{policySet.Name},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
+			PolicySetRefs: policyapi.RequestedSets([]string{policySet.Name}),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)

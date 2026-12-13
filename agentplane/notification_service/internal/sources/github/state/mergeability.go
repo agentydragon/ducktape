@@ -58,7 +58,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 		baseRef string
 	}
 	previousLifecycleFound := false
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'state', payload->>'headSha', payload->>'baseRef'
+	err = tx.QueryRowContext(ctx, `SELECT pr_state, head_sha, base_ref
 		FROM github_pr_state_current WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3
 			AND pull_request_number = $4 AND event = 'pull_request' AND entity_id = $4`,
 		access.AppID, access.InstallationID, subject.RepositoryID, number).
@@ -132,7 +132,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 			return err
 		}
 	}
-	lifecycleChanged, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
+	lifecycle, err := observeGitHubPRLifecycle(ctx, tx, access.AppID, access.InstallationID,
 		subject.RepositoryID, githubmodel.PRLifecycleObservation{
 			PullRequestNumber: number, State: observation.State, HeadSHA: observation.HeadSHA,
 			BaseRef: observation.BaseRef, Action: lifecycleAction,
@@ -140,7 +140,7 @@ func observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectK
 	if err != nil {
 		return err
 	}
-	*changed = *changed || lifecycleChanged
+	*changed = *changed || lifecycle.changed
 	if recheckAt != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE github_subject SET next_attempt = $4
 			WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,

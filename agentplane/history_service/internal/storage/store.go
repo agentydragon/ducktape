@@ -192,10 +192,6 @@ func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any
 	return s.readScope.Predicate(alias, firstArgument)
 }
 
-// snapshot is one read-only snapshot: settlement deletes entries and adds their range in one commit,
-// so a page read across that commit could pair entries with the range that removed them.
-var snapshot = sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
-
 // notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
 func notify(ctx context.Context, tx *sql.Tx, channel string, sessionID uuid.UUID) error {
 	return postgres.Notify(ctx, tx, channel, sessionID.String())
@@ -711,8 +707,9 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
+	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var lastCursor uint64
 		var feedState []byte
 		predicate, scopeArgs := s.sessionPredicate("h", 2)
@@ -788,7 +785,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 	}
 	var page SequenceReadPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
@@ -975,7 +972,7 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 		return nil, invalid("observation page")
 	}
 	page := &historypb.ReadSessionObservationsResponse{}
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err

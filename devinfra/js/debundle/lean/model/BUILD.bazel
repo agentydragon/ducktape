@@ -224,6 +224,16 @@ js_test(
 )
 
 executable_test(
+    name = "promise_resolve_test",
+    src = "PromiseResolveTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+executable_test(
     name = "typed_array_metadata_state_test",
     src = "TypedArrayMetadataStateTest.lean",
     module_system = True,
@@ -533,6 +543,20 @@ js_test(
     ],
     entry_point = "own_enumeration_differential_test.mjs",
     env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
+)
+
+test_runner(
+    name = "bigint_conversion_test_runner",
+    src = "BigIntConversionTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_runtime_ecmascript_big_int"],
+)
+
+js_test(
+    name = "bigint_conversion_differential_test",
+    data = [":bigint_conversion_test_runner"],
+    entry_point = "bigint_conversion_differential_test.mjs",
+    env = {"BIGINT_CONVERSION": "$(rootpath :bigint_conversion_test_runner)"},
 )
 
 test_runner(

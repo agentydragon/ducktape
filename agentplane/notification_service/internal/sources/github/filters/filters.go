@@ -35,7 +35,7 @@ func (a *Args) CommitObservationClause(alias string, selection githubmodel.Commi
 	if selection.CheckRuns {
 		part := alias + ".event = " + a.Add(string(githubmodel.EventCheckRun))
 		if selection.CompletedCheckRunsOnly {
-			part += " AND " + alias + ".payload->>'status' = " + a.Add(string(githubmodel.CheckRunCompleted))
+			part += " AND " + alias + ".check_status = " + a.Add(string(githubmodel.CheckRunCompleted))
 		}
 		selected = append(selected, "("+part+")")
 	}
@@ -50,7 +50,7 @@ func (a *Args) PRStateClause(alias string, source githubmodel.Source) string {
 	var selected []string
 	for _, filter := range source.Filters() {
 		if filter.Event == githubmodel.EventPullRequest || filter.Event == githubmodel.EventPullRequestReview {
-			part := a.EventClause(filter, alias+".event", alias+".payload->>'action'")
+			part := a.EventClause(filter, alias+".event", alias+".action")
 			selected = append(selected, "("+part+")")
 		}
 	}

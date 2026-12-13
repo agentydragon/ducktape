@@ -76,7 +76,7 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if retryAt.Before(before.Add(120*time.Second)) || retryAt.After(time.Now().Add(120*time.Second)) {
 		t.Fatalf("retry at %v, want 120s after the limit", retryAt)
 	}
-	if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
 
@@ -355,7 +355,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 		claim := h.claim()
 		due := h.next(claim)
 		deferred := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due))
-		if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, deferred.Until); err != nil {
+		if err := h.store.SourceDeferred(t.Context(), claim, due, deferred.Until); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -562,6 +562,9 @@ func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testin
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
 	subscription := h.follow(pullRequestSource(7), "follow")
+	if grants := postgres.Count(t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 0 {
+		t.Fatalf("authorization persisted %d fork grants before the first refresh", grants)
+	}
 	inFork := checkInFork(nextSHA, forkInstallation)
 	h.ingest("check_run", inFork)
 	// The same commit under an unrelated installation is never owed.

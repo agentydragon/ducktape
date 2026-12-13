@@ -30,6 +30,20 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("a derived Error cannot be certified with the intrinsic prototype", () => {
+  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const body = `
+    class Alternate extends Error {}
+    Alternate.prototype.message = "alternate";
+    if (new Alternate().message !== "alternate") throw 1;
+  `;
+  runInNewContext(body);
+  const refused = run(exact + body, { flags, status: 1 });
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "Error construction requires the intrinsic Error new target");
+  assert.equal(refused.certificateStartup, undefined);
+});
+
 test("Error layout is explicit evidence, including absence, descriptors and inherited reads", () => {
   const host = ["--host-promise", "ecmascript"];
   const presence = `"captureStackTrace" in Error`;
@@ -80,14 +94,40 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
-test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
-  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  const source =
+    exact +
+    `
+    const convert = BigInt;
+    if (typeof convert !== "function" || convert !== BigInt) throw 1;
+    const n = convert("9007199254740993");
+    if (typeof n !== "bigint" || !n || convert(0) || n === convert(9007199254740992)) throw 2;
+    if (convert(1) === 1 || convert(n) !== n || convert(true) !== convert("1")) throw 3;
+    if (n !== convert("0x20000000000001") || "" + n !== "9007199254740993") throw 4;
+    if (convert("-18446744073709551617") >= convert("-18446744073709551616")) throw 5;
+    if (Object.is(convert("2"), 2) || !Object.is(convert(1), convert("1"))) throw 6;
+  `;
+  const file = path.join(process.env.TEST_TMPDIR, "bigint.mjs");
+  writeFileSync(file, source);
+  const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+  assert.ifError(native.error);
+  assert.equal(native.status, 0, native.stderr);
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
-  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
-  assert.equal(conversion.reference.end, "stopped");
-  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
-  assert.equal(conversion.certificateStartup, undefined);
+});
+
+test("BigInt conversion throws for invalid primitives and refuses effectful or unsupported operations", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const call of ['BigInt("1.0")', "BigInt(3.5)", "BigInt(null)", "BigInt()", "new BigInt(1)"]) {
+    const result = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(result.reference.end, "threw", call + ": " + result.reason);
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const call of ["BigInt({ valueOf() { throw 1; } })", "BigInt(1) + BigInt(2)"]) {
+    const refused = run(exact + call + ";", { flags, status: 1 });
+    assert.equal(refused.reference.end, "stopped", call + ": " + refused.reason);
+    assert.equal(refused.certificateStartup, undefined);
+  }
 });
 
 test("single move and one-move batch require the same startup evidence", () => {

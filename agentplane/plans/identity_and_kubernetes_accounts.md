@@ -8,7 +8,7 @@ acts as an account by impersonation. Policy objects stay Kubernetes objects. Sta
 dependencies are DAG section [14](task_dag.md#14-identity-and-kubernetes-accounts-cutover).
 
 The landed contracts are in the kind doc comments (`agentplane/policy/api/v1alpha1/types.go`), the
-[Policy Controller SPEC](../policy_controller/SPEC.md) (grants, managed ServiceAccounts, expiry,
+[Policy Controller SPEC](../policy_controller/SPEC.md) (grants, expiry,
 `PolicyService` Identity watches and deletes), the [egress SPEC](../egress/SPEC.md) § Decision
 (impersonation), [workload authentication](../docs/workload_authentication.md) (per-incarnation
 `WorkloadCredential`s) and [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts) (the
@@ -31,9 +31,9 @@ An identity is never owned by a Sandbox or any other environment (operator, 2026
 Session attaches and detaches environments repeatedly, and a standing agent moves between Sandboxes.
 Who creates it decides its lifetime: Flux for a standing agent; the app at launch, deleted by the
 operator's explicit "finish with this agent"; Dispatcher for a Session-managed identity, deleted
-with the Session. Every binding, grant and `ManagedServiceAccount` of the agent is owned by the
-identity, so its whole authority goes with one delete and survives any number of environment
-changes. Deleting an environment never deletes the identity; deleting the identity is blocked while a
+with the Session. An Identity can own a binding that lets it use a standing account. The
+account and its Kubernetes grants can be shared by several Identities and outlive any one.
+Deleting an environment never deletes the identity; deleting the identity is blocked while a
 Sandbox, open Session or Connection names it (operator, 2026-11-30;
 [Identity ownership](identity_ownership.md#3-deleting-an-identity)). A leaked identity costs nothing while
 nothing authenticates as it, but its bindings stay latent authority for whoever can later run as it.

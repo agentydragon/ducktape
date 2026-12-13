@@ -290,13 +290,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
 			prior = priorPins(old.Spec.RoleSetRefs)
 		}
-		refs := requestedSetReferences(obj.Spec.RoleSetRefs, obj.Spec.RoleSets, obj.Spec.RoleSetUIDs)
-		if err := pinSets(tx, identitystore.RoleSet, refs, prior); err != nil {
-			return err
-		}
-		obj.Spec.RoleSetRefs = refs
-		obj.Spec.RoleSetUIDs = nil
-		return obj.Spec.ProjectReferences()
+		return pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSetRefs, prior)
 	}
 	return nil
 }
@@ -379,26 +373,7 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 	if previous != nil {
 		prior = priorPins(previous.PolicySetRefs)
 	}
-	refs := requestedSetReferences(spec.PolicySetRefs, spec.PolicySets, spec.PolicySetUIDs)
-	if err := pinSets(tx, identitystore.Set, refs, prior); err != nil {
-		return err
-	}
-	spec.PolicySetRefs = refs
-	spec.PolicySetUIDs = nil
-	return spec.ProjectReferences()
-}
-
-// Accept legacy declarations only at the authoring boundary. Never recover
-// stored references from a name list or UID map.
-func requestedSetReferences(refs []policyapi.SetReference, names []string, pins map[string]string) []policyapi.SetReference {
-	if refs != nil {
-		return refs
-	}
-	requested := make([]policyapi.SetReference, len(names))
-	for i, name := range names {
-		requested[i] = policyapi.SetReference{Name: name, UID: pins[name]}
-	}
-	return requested
+	return pinSets(tx, identitystore.Set, spec.PolicySetRefs, prior)
 }
 
 // Keep omitted pins distinct from new references. An unrelated edit must
@@ -413,8 +388,13 @@ func priorPins(refs []policyapi.SetReference) map[string]string {
 
 // A zero UUID records a known missing target.
 func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []policyapi.SetReference, prior map[string]string) error {
+	requested := make(map[string]string, len(refs))
 	for i, ref := range refs {
 		name, want := ref.Name, ref.UID
+		if other, seen := requested[name]; seen && other != want {
+			return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
+		}
+		requested[name] = want
 		if prior != nil && len(prior) == 0 && want == "" {
 			return status.Errorf(codes.FailedPrecondition, "stored record lacks %s references, supply UIDs explicitly", kind)
 		}
@@ -536,7 +516,7 @@ func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
 	if err := validateSubject(spec.Subject); err != nil {
 		return err
 	}
-	if len(spec.PolicySets) == 0 || slices.Contains(spec.PolicySets, "") {
+	if len(spec.PolicySetRefs) == 0 || slices.ContainsFunc(spec.PolicySetRefs, func(ref policyapi.SetReference) bool { return ref.Name == "" }) {
 		return status.Error(codes.InvalidArgument, "at least one nonempty PolicySet name is required")
 	}
 	return nil

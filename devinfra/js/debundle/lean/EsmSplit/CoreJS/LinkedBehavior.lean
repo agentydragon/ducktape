@@ -8,14 +8,15 @@ public import EsmSplit.CoreJS.Scope
 
 namespace CoreJS
 
+/-- The level a split proof requests from `ScheduleEquivalent`. Verdicts report
+`Strength` instead: `Strength.allOutcomes` holds exactly when
+`ScheduleEquivalent .allOutcomes` does. `normalCompletion` compares normal
+endings only, which is weaker than `Strength.endings`, so it has no verdict
+label. -/
 inductive Guarantee where
   | allOutcomes
   | normalCompletion
   deriving DecidableEq
-
-def Guarantee.label : Guarantee → String
-  | .allOutcomes => "all-outcomes"
-  | .normalCompletion => "normal-completion"
 
 end CoreJS
 

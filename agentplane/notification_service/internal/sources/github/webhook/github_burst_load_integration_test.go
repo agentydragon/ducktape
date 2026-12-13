@@ -365,18 +365,6 @@ func (l burstLoadTarget) drain(t *testing.T) burstDrainResult {
 			Scan(&subjectGeneration); err != nil {
 			t.Fatal(err)
 		}
-		baseUntil, err := l.state.ValidUntil(ctx, l.baseAccess)
-		if err != nil {
-			t.Fatal(err)
-		}
-		forkUntil, err := l.state.ValidUntil(ctx, l.forkAccess)
-		if err != nil {
-			t.Fatal(err)
-		}
-		repairAt := baseUntil
-		if forkUntil.Before(repairAt) {
-			repairAt = forkUntil
-		}
 		fences := []githubstate.AccessFence{l.baseFence, l.forkFence}
 		matched, err := l.coordinator.Deliveries(ctx, fanout.Match{
 			SubscriptionID: claim.SubscriptionID, AppID: burstLoadApp, Subject: l.subject,
@@ -390,7 +378,7 @@ func (l burstLoadTarget) drain(t *testing.T) burstDrainResult {
 		recording := fanout.Recording{
 			SubscriptionID: claim.SubscriptionID, Version: version, Generation: generation,
 			Matched: matched, More: len(matched) == fanout.DeliveryPageSize,
-			Fences: fences, Subject: l.subject, SubjectGeneration: subjectGeneration, RepairAt: repairAt,
+			Fences: fences, Subject: l.subject, SubjectGeneration: subjectGeneration,
 		}
 		if err := l.coordinator.Record(ctx, *claim, recording); err != nil {
 			t.Fatalf("record follower %s: %v", claim.SubscriptionID, err)

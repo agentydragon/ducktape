@@ -15,7 +15,7 @@ import (
 
 var errCleanupPending = errors.New("target cleanup not yet confirmed")
 
-// The leader is the only process that materializes account intent. PostgreSQL records are the
+// The leader is the only process that materializes grant intent. PostgreSQL records are the
 // durable work queue, including after a crash between sending a target delete and observing it.
 type kubernetesIntentWorker struct{ r *Reconciler }
 
@@ -42,7 +42,7 @@ func (k kubernetesIntentWorker) Start(ctx context.Context) error {
 			return expireKubernetesIntents(ctx, k.r.Policies, k.r.PolicySweepInterval, now)
 		})
 	}()
-	runPolicyLoop(ctx, targetWake, "reconciling Kubernetes account intent", func(ctx context.Context, _ time.Time) (time.Duration, error) {
+	runPolicyLoop(ctx, targetWake, "reconciling Kubernetes grant intent", func(ctx context.Context, _ time.Time) (time.Duration, error) {
 		return k.r.PolicySweepInterval, k.reconcileTargets(ctx)
 	})
 	<-expiryDone
@@ -70,37 +70,22 @@ func expireKubernetesIntents(ctx context.Context, store *identitystore.Store, sw
 	delay := sweepInterval
 	ctx, cancel := context.WithTimeout(ctx, delay)
 	defer cancel()
-	accounts, err := store.Policies(ctx, identitystore.Account)
-	if err != nil {
-		return delay, err
-	}
 	grants, err := store.Policies(ctx, identitystore.Grant)
 	if err != nil {
 		return delay, err
 	}
 
 	var expired []pendingExpiry
-	for _, record := range append(slices.Clone(accounts), grants...) {
-		var object metav1.Object
-		var expires *metav1.Time
-		if record.Kind == identitystore.Account {
-			var account policyapi.ManagedServiceAccount
-			if err := record.Decode(&account); err != nil {
-				return delay, err
-			}
-			object, expires = &account, account.Spec.ExpiresAt
-		} else {
-			var grant policyapi.ServiceAccountGrant
-			if err := record.Decode(&grant); err != nil {
-				return delay, err
-			}
-			object, expires = &grant, grant.Spec.ExpiresAt
+	for _, record := range grants {
+		var grant policyapi.ServiceAccountGrant
+		if err := record.Decode(&grant); err != nil {
+			return delay, err
 		}
-		if object.GetDeletionTimestamp() == nil && expires != nil {
+		if expires := grant.Spec.ExpiresAt; grant.DeletionTimestamp == nil && expires != nil {
 			if remaining := expires.Sub(now); remaining > 0 {
 				delay = min(delay, remaining)
 			} else {
-				expired = append(expired, pendingExpiry{record, object})
+				expired = append(expired, pendingExpiry{record, &grant})
 			}
 		}
 	}
@@ -116,11 +101,6 @@ func expireKubernetesIntents(ctx context.Context, store *identitystore.Store, sw
 				}
 				if sameRecord(current, entry.record) {
 					entry.object.SetDeletionTimestamp(&metav1.Time{Time: now})
-					if current.Kind == identitystore.Account {
-						if err := tx.RemoveAccountUse(entry.object); err != nil {
-							return err
-						}
-					}
 					if err := updatePolicyObject(tx, &current, entry.object); err != nil {
 						return err
 					}
@@ -134,10 +114,6 @@ func expireKubernetesIntents(ctx context.Context, store *identitystore.Store, sw
 }
 
 func (k kubernetesIntentWorker) reconcileTargets(ctx context.Context) error {
-	accounts, err := k.r.Policies.Policies(ctx, identitystore.Account)
-	if err != nil {
-		return err
-	}
 	grants, err := k.r.Policies.Policies(ctx, identitystore.Grant)
 	if err != nil {
 		return err
@@ -156,9 +132,6 @@ func (k kubernetesIntentWorker) reconcileTargets(ctx context.Context) error {
 			failures = append(failures, err)
 		}
 		return err
-	}
-	for _, record := range accounts {
-		run(func(ctx context.Context) error { return k.account(ctx, record) })
 	}
 	grantsConverged := true
 	for _, record := range grants {
@@ -184,7 +157,7 @@ func (k kubernetesIntentWorker) reconcileTargets(ctx context.Context) error {
 
 type pendingExpiry struct {
 	record identitystore.PolicyRecord
-	object metav1.Object
+	object *policyapi.ServiceAccountGrant
 }
 
 func sameRecord(a, b identitystore.PolicyRecord) bool {
@@ -240,59 +213,5 @@ func (k kubernetesIntentWorker) grant(ctx context.Context, record identitystore.
 	grant.Status.MissingRoles = e.missingRoles
 	return errors.Join(err, k.finish(ctx, record, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
 		return updatePolicyObject(tx, &current, &grant)
-	}))
-}
-
-func (k kubernetesIntentWorker) account(ctx context.Context, record identitystore.PolicyRecord) error {
-	var account policyapi.ManagedServiceAccount
-	if err := record.Decode(&account); err != nil {
-		return err
-	}
-	if account.DeletionTimestamp != nil {
-		// Also cover deletion markers committed by a pre-cutover controller.
-		if err := k.r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-			return tx.RemoveAccountUse(&account)
-		}); err != nil {
-			return err
-		}
-		if err := k.r.removeServiceAccount(ctx, &account); err != nil {
-			return err
-		}
-		return k.confirmRemoval(ctx, record)
-	}
-	if !policyapi.Live(account.Spec.ExpiresAt, time.Now()) {
-		return errCleanupPending
-	}
-	serviceAccount, err := k.r.ensureServiceAccount(ctx, &account)
-	var created *policyapi.CreatedServiceAccount
-	if err == nil {
-		created = &policyapi.CreatedServiceAccount{Namespace: serviceAccount.Namespace, Name: serviceAccount.Name, UID: serviceAccount.UID}
-		// Save the actual ServiceAccount UID even on a credential error so revocation can
-		// find its bindings after independent deletion of the ServiceAccount.
-		err = k.r.ensureAccountUse(ctx, &account, serviceAccount)
-	}
-	condition := metav1.Condition{
-		Type: KubernetesReady, Status: metav1.ConditionTrue, ObservedGeneration: account.Generation,
-		Reason: "Created", Message: "ServiceAccount, EgressCredential and PolicySet created",
-	}
-	if err != nil {
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionFalse, "ApplyFailed", err.Error()
-		var conflict *errForeignAccountUse
-		if errors.As(err, &conflict) {
-			condition.Reason = conflict.reason
-		} else if errors.Is(err, errForeignServiceAccount) {
-			condition.Reason = "ServiceAccountConflict"
-		}
-	}
-	changed := apimeta.SetStatusCondition(&account.Status.Conditions, condition)
-	if created != nil && (account.Status.ServiceAccount == nil || *account.Status.ServiceAccount != *created) {
-		account.Status.ServiceAccount = created
-		changed = true
-	}
-	if !changed {
-		return err
-	}
-	return errors.Join(err, k.finish(ctx, record, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
-		return updatePolicyObject(tx, &current, &account)
 	}))
 }

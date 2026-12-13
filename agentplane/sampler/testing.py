@@ -43,9 +43,6 @@ class SamplerTestClient:
     target: str
     client_tls: ClientTLS
 
-    def __getattr__(self, method: str) -> Any:
-        return getattr(self.harness_host, method)
-
 
 class Endpoint(ModelEndpoint[Request]):
     @override
@@ -261,6 +258,21 @@ async def turn_completed(
     return events[-1].turn_completed
 
 
+async def assert_provider_request(
+    stub: SamplerTestClient, request: sampler_admin_pb2.ReadProviderRequestRequest, expected: dict[str, Any]
+) -> sampler_admin_pb2.ReadProviderRequestMetadata:
+    """The admin stream reconstructs the provider's request without its credentials."""
+    frames = [frame async for frame in stub.admin.ReadProviderRequest(request, timeout=10)]
+    assert frames
+    assert frames[0].HasField("metadata")
+    metadata = frames[0].metadata
+    assert metadata.request_id == request.request_id
+    assert {"authorization", "x-api-key"}.isdisjoint(name.lower() for name in metadata.headers)
+    assert all(frame.HasField("body_chunk") for frame in frames[1:])
+    assert json.loads(b"".join(frame.body_chunk for frame in frames[1:])) == expected
+    return metadata
+
+
 async def wait_for_command(
     stub: SamplerTestClient,
     session_id: str,
@@ -320,8 +332,22 @@ async def follow_turn(stub: SamplerTestClient, session_id: str, turn_id: str, *,
     raise AssertionError(f"event stream ended before {turn_id=} completed")
 
 
+async def change_model(
+    stub: SamplerTestClient, session_id: str, *, command_id: str, model: str, timeout_s: float | None = 10
+) -> harness_host_pb2.ChangeModelResponse:
+    request = harness_host_pb2.ChangeModelRequest(session_id=session_id, command_id=command_id, model=model)
+    return await stub.harness_host.ChangeModel(request, timeout=timeout_s)
+
+
+async def change_reasoning_effort(
+    stub: SamplerTestClient, session_id: str, *, command_id: str, effort: str
+) -> harness_host_pb2.ChangeReasoningEffortResponse:
+    request = harness_host_pb2.ChangeReasoningEffortRequest(session_id=session_id, command_id=command_id, effort=effort)
+    return await stub.harness_host.ChangeReasoningEffort(request, timeout=10)
+
+
 async def submit_input(
-    stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float | None
+    stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float | None = 10
 ) -> harness_host_pb2.SubmitInputResponse:
     """Admit one input and return its receipt without following the resulting turn."""
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text)
@@ -330,7 +356,7 @@ async def submit_input(
 
 async def submit(stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float) -> Turn:
     """Submit one input and follow the turn it starts, which takes the command's ID."""
-    await submit_input(stub, session_id=session_id, command_id=command_id, text=text, timeout_s=10)
+    await submit_input(stub, session_id, command_id, text)
     return await follow_turn(stub, session_id, command_id, timeout_s=timeout_s)
 
 

@@ -1,4 +1,4 @@
 [
   { "source": "entry.mjs", "target": "base.mjs", "units": [0] },
-  { "source": "entry.mjs", "target": "worker.mjs", "units": [1], "importOrder": ["base.mjs"] }
+  { "source": "entry.mjs", "target": "multiply.mjs", "units": [1], "importOrder": ["base.mjs"] }
 ]

@@ -241,7 +241,7 @@ ServiceAccounts nothing runs as. The egress proxy acts as one by impersonation, 
 (<../cdk8s/agentplane/kubernetes_accounts.py>; [egress SPEC](../../agentplane/egress/SPEC.md#decision)).
 An agent reaches an account only through an `egress` rule naming the account's
 `kubernetesServiceAccount` `EgressCredential`. The account's roles come from `ServiceAccountGrant`s
-of `KubernetesRoleSet`s, or it is a temporary `ManagedServiceAccount`
+of `KubernetesRoleSet`s
 ([Policy Controller SPEC](../../agentplane/policy_controller/SPEC.md#kubernetes-account-intent)).
 
 **The staging chart always renders shared, per-preset, and standing caller accounts.** The new

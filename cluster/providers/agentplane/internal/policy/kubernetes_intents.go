@@ -4,6 +4,7 @@ import (
 	"context"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
@@ -25,10 +26,6 @@ func setupKubernetesIntents(mgr ctrl.Manager, service policypb.PolicyServiceClie
 		Complete(records.NewReconciler(mgr, egressCredentialOperations(service))); err != nil {
 		return err
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-managed-service-account").For(&v1alpha1.ManagedServiceAccount{}).
-		Complete(records.NewReconciler(mgr, managedServiceAccountOperations(service))); err != nil {
-		return err
-	}
 	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-service-account-grant").For(&v1alpha1.ServiceAccountGrant{}).
 		Complete(records.NewReconciler(mgr, serviceAccountGrantOperations(service))); err != nil {
 		return err
@@ -38,36 +35,6 @@ func setupKubernetesIntents(mgr ctrl.Manager, service policypb.PolicyServiceClie
 		return err
 	}
 	return nil
-}
-
-func managedServiceAccountOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.ManagedServiceAccount, *resourcepb.ManagedServiceAccountSpec] {
-	return records.Operations[*v1alpha1.ManagedServiceAccount, *resourcepb.ManagedServiceAccountSpec]{
-		Kind: v1alpha1.ManagedServiceAccountGroupVersionKind,
-		Desired: func(_ context.Context, cr *v1alpha1.ManagedServiceAccount, _ *resourcepb.ManagedServiceAccountSpec) (*resourcepb.ManagedServiceAccountSpec, error) {
-			return resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.ManagedServiceAccountSpec{})
-		},
-		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.ManagedServiceAccountSpec], error) {
-			response, err := service.GetManagedServiceAccount(ctx, &policypb.GetManagedServiceAccountRequest{Name: name, CreateIdempotencyKey: createKey})
-			got := response.GetRecord()
-			return records.Record[*resourcepb.ManagedServiceAccountSpec]{
-				Key: keyOf(got.GetIdentity()), Spec: got.GetSpec(),
-				Removing:        got.GetRemovalRequestedAt() != nil,
-				TargetCondition: kubernetesReady(got.GetConditions(), got.GetGeneration()), TargetBacked: true,
-			}, err
-		},
-		Create: func(ctx context.Context, name, key string, spec *resourcepb.ManagedServiceAccountSpec) error {
-			_, err := service.CreateManagedServiceAccount(ctx, &policypb.CreateManagedServiceAccountRequest{Name: name, IdempotencyKey: key, Spec: spec})
-			return err
-		},
-		Update: func(ctx context.Context, key records.Key, spec *resourcepb.ManagedServiceAccountSpec) error {
-			_, err := service.UpdateManagedServiceAccount(ctx, &policypb.UpdateManagedServiceAccountRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
-			return err
-		},
-		Delete: func(ctx context.Context, key records.Key) error {
-			_, err := service.DeleteManagedServiceAccount(ctx, &policypb.DeleteManagedServiceAccountRequest{Name: key.Name, RecordUid: key.UID})
-			return err
-		},
-	}
 }
 
 func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records.Operations[*v1alpha1.ServiceAccountGrant, *resourcepb.ServiceAccountGrantSpec] {
@@ -80,8 +47,9 @@ func serviceAccountGrantOperations(service policypb.PolicyServiceClient) records
 				return nil, err
 			}
 			names, explicit := desired.RoleSets, desired.RoleSetUIDs
-			desired.RoleSets, desired.RoleSetUIDs = nil, nil
-			spec, err := resourceproto.Encode(desired, &resourcepb.ServiceAccountGrantSpec{})
+			spec, err := resourceproto.Encode(policyapi.ServiceAccountGrantSpec{
+				ServiceAccount: desired.ServiceAccount, ExpiresAt: desired.ExpiresAt,
+			}, &resourcepb.ServiceAccountGrantSpec{})
 			if err != nil {
 				return nil, err
 			}

@@ -88,7 +88,7 @@ def initial (promises : List HostPromise) (program : Program) : ProvenCoreJS :=
   { promises
     baseline := program
     program
-    proof := .behavioral .runs (Strength.Holds.refl .runs _ program) }
+    proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ program) }
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -235,7 +235,7 @@ private def checkPlanSchedule (promises : List HostPromise) {baseline : Program}
       MoveRefusal.ofReason
     return {
       output := built.program
-      proof := .behavioral .runs fun world _ display fuel => by
+      proof := .behavioral .allOutcomes fun world _ display fuel => by
         have sourceRun := congrArg (runProgram world display fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world display fuel)] }
 
@@ -263,7 +263,7 @@ def preferRequests {ε α : Type} (strength : α → Strength) (bothFailed : ε 
     (retry : Unit → Option (Except ε α)) : Except ε α :=
   match first with
   | .ok a =>
-    if strength a = .runs then first
+    if strength a = .allOutcomes then first
     else match retry () with
       | some (.ok b) =>
         if (strength a).meet (strength b) ≠ strength b then .ok b else first
@@ -283,8 +283,8 @@ theorem preferRequests_checked {ε α : Type} {strength : α → Strength} {firs
   all_goals first | exact .inl ok | cases ok; exact .inr (by assumption)
 
 theorem preferRequests_exact {ε α : Type} {strength : α → Strength} {a b : α}
-    {retry : Unit → Option (Except ε α)} (bothFailed : ε → ε → ε) (weak : strength a ≠ .runs)
-    (checked : retry () = some (.ok b)) (exact : strength b = .runs) :
+    {retry : Unit → Option (Except ε α)} (bothFailed : ε → ε → ε) (weak : strength a ≠ .allOutcomes)
+    (checked : retry () = some (.ok b)) (exact : strength b = .allOutcomes) :
     preferRequests strength bothFailed (.ok a) retry = .ok b := by
   cases h : strength a <;> simp_all [preferRequests, Strength.meet]
 
@@ -428,6 +428,7 @@ theorem applyCheckedNaming_afterPrefix {state moved : ProvenCoreJS} {operation :
     simp only [Res.ok.injEq] at eq
     rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
     exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
+  | runUnit _ ran ih => exact ih.runUnit ran
   | resume _ checked reply ih => exact ih.resume checked reply
 
 open CoreJS.HoistedFunctionLink in

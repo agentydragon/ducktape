@@ -405,7 +405,8 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     let simpleControl := located.isNone && (match j with
       | .for_ (some (.variable { kind := .var, .. })) _ _ body =>
         (Lower.topDefs (.statement body)).isEmpty
-      | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      -- A block owns its lexical bindings; only hoisted vars would add module cells.
+      | .block _ | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent

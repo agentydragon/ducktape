@@ -62,11 +62,6 @@ func decodeSpec(wire proto.Message, out any) error {
 	if err := resourceproto.Decode(wire, out); err != nil {
 		return status.Errorf(codes.InvalidArgument, "invalid policy: %v", err)
 	}
-	if spec, ok := out.(interface{ ProjectReferences() error }); ok {
-		if err := spec.ProjectReferences(); err != nil {
-			return status.Errorf(codes.InvalidArgument, "invalid set references: %v", err)
-		}
-	}
 	return nil
 }
 

@@ -49,7 +49,9 @@ export async function replay(
     assert.equal(move.coverage, "covered");
   }
   assert.equal(run.status, 0, run.stderr);
+  assert.ok(verdict.modules.length > 1, "expected a split");
+  console.log(name, verdict.modules.length, "modules");
   const graph = await load(path.join(out, outputEntry));
   assert.deepEqual(observe(graph.api), original);
-  return { verdict, out, entry, input, graph };
+  return { verdict, out };
 }

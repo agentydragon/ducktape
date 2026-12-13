@@ -124,8 +124,9 @@ delivery-ID deduplication, including for active subscriptions.
 YAML `null` for infinite body retention. It cannot exceed fact retention, and null is valid only
 when fact retention is also infinite. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
-its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
-bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+its receipt position, digest, identity, compact fact and subject links.
+Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
+expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
@@ -133,11 +134,14 @@ has yet to match it. Setting `fact_retention_hours: null` disables that cleanup 
 setting still applies independently. Neither setting deletes
 [Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
-The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
-1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
-transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
-active PR followers are pruned in bounded batches. Current facts for an actively followed head
-remain. These settings do not enable the GitHub provider.
+Fact cleanup uses the same page size independently for receipts, mergeability transitions,
+CI transitions, review/lifecycle transitions and obsolete CI head facts. Unconsumed transitions
+can expire. Current PR snapshots and CI facts for actively followed heads remain.
+
+Each subscription can record a checkpoint for the same observation. Cleanup deletes up to one page of
+expired observation checkpoints per pass, only after their events are gone. Extra checkpoints
+can remain across passes without extending event retention. These settings do not enable the GitHub
+provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
@@ -330,6 +334,10 @@ latency with `github.apply_receipt`. The queue metrics share the prefix
 - Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
   arrivals and completions. Inline processing normally leaves both flat. An inline writer
   joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+- `publication_seconds` measures each queued receipt once, from the database receipt timestamp
+  through the worker observing a successful publication commit. It includes retries and excludes
+  subsequent mailbox delivery. Aggregate bucket rates across replicas before computing percentiles.
+  Pair this with `oldest_seconds` since a stalled receipt contributes no latency sample until it succeeds.
 - Sum increases in `failures_total` across replicas to count failed worker attempts.
   Repeated failures can all refer to the same receipt.
 

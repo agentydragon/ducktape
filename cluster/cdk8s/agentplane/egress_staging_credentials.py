@@ -44,13 +44,11 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
 from constructs import Construct
 
-from cluster.cdk8s import cilium
+from cluster.cdk8s import cilium, external_creds
 from cluster.cdk8s.activitywatch import app as activitywatch
 from cluster.cdk8s.agentplane import gaffer_archive
 from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
-    EXTERNAL_CREDS_READER,
-    EXTERNAL_CREDS_STORE,
     GITHUB_PAT_SECRET,
     credential_external_secret,
     inference_credentials,
@@ -102,7 +100,9 @@ HOME_ASSISTANT_READONLY_CREDENTIAL = "home-assistant-readonly"
 def add_staging_egress_credentials(scope: Construct, *, namespace: str, credentials_namespace: str) -> None:
     construct = Construct(scope, "staging-egress-credentials")
     reader = ServiceAccount(
-        construct, "reader", metadata=ApiObjectMetadata(name=EXTERNAL_CREDS_READER, namespace=credentials_namespace)
+        construct,
+        "reader",
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=credentials_namespace),
     )
     credential_external_secret(
         construct,
@@ -110,7 +110,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         target=GITHUB_PAT_SECRET,
         source="github-agentydragon-agent",
         key="token",
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
     archive = "gaffer-private-archive"
     _present(
@@ -889,7 +889,7 @@ def _buildbuddy(scope: Construct, *, credentials_namespace: str) -> None:
         target="buildbuddy-api-key",
         source="buildbuddy-api-key",
         key="api-key",
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
 
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
@@ -129,8 +130,9 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 		return nil, err
 	}
 	names, explicit := desired.PolicySets, desired.PolicySetUIDs
-	desired.PolicySets, desired.PolicySetUIDs = nil, nil
-	spec, err := resourceproto.Encode(desired, &resourcepb.PolicyBindingSpec{})
+	spec, err := resourceproto.Encode(policyapi.PolicyBindingSpec{
+		Subject: desired.Subject, ExpiresAt: desired.ExpiresAt,
+	}, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}

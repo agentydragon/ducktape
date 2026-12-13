@@ -66,6 +66,24 @@ private def checkBacking : IO Unit := do
   let js : ECMAScriptStartup.RealmState := allocated.world.state
   let memory := js.memory
   let truncated := { memory with buffers := #[.copied #[0]] }
+  -- Keep the actual constructed view and its host identity. Change only
+  -- the bytes, including a short copy that still has a zero at index 0.
+  let withBuffers (buffers : Array TypedArrays.Buffer) : State ECMAScriptStartup.world :=
+    { allocated with world := { allocated.world with state := { js with memory := { memory with buffers } } } }
+  let read := getProp (callFn 100) (.obj real)
+  let .ok (.num stored) _ := read (.str "0") (withBuffers #[.copied #[0, 0]])
+    | throw (IO.userError "could not read a stored zero")
+  unless stored.toBits == 0 do throw (IO.userError "stored zero should be +0")
+  for buffers in [#[], truncated.buffers] do
+    let damaged := withBuffers buffers
+    let .unknown (.world "missing typed-array backing") _ := attempt (read (.str "0")) damaged
+      | throw (IO.userError "missing storage became a value or a catchable throw")
+    let .unknown (.world "missing typed-array backing") _ := readOwnProperty real (.str "0") damaged
+      | throw (IO.userError "descriptor read accepted incomplete storage")
+    let .ok .undef _ := read (.str "2") damaged
+      | throw (IO.userError "out-of-range read required storage")
+    let .ok none _ := readOwnProperty real (.str "2") damaged
+      | throw (IO.userError "out-of-range descriptor required storage")
   unless (TypedArrays.element truncated heap 0).isNone &&
       (TypedArrays.read truncated heap.backing "0").isNone &&
       (TypedArrays.write heap.backing "1" (.num 1) truncated).isNone &&

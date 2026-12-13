@@ -170,6 +170,7 @@ def Replay.told (told : Told) (st : Replay) : Request × Replay :=
 def samePrimitive : Primitive → Primitive → Bool
   | .undef, .undef | .null, .null => true
   | .bool a, .bool b => a == b
+  | .bigint a, .bigint b => a == b
   | .num a, .num b => (a.isNaN && b.isNaN) || a.toBits == b.toBits
   | .str a, .str b => a == b
   | _, _ => false
@@ -183,6 +184,7 @@ def showPrimitive : Primitive → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => toString b
+  | .bigint n => toString n ++ "n"
   | .num n => Num.toString n
   | .str s => s.quote
 
@@ -473,6 +475,7 @@ def describe {W : World} (s : State W) : Val → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => if b then "boolean:true" else "boolean:false"
+  | .bigint n => "bigint:" ++ toString n
   | .num n => "number:" ++ Num.toString n
   | .str x => "string:" ++ toString x
   | .wellKnownSymbol sym => s!"symbol:Symbol({sym.description})"
@@ -494,6 +497,7 @@ def showVal : Val → String
   | .undef => "undefined"
   | .null => "null"
   | .bool b => toString b
+  | .bigint n => s!"bigint:{n}"
   | .num n => s!"#{n.toBits}"
   | .str x => x.quote
   | .wellKnownSymbol sym => sym.description

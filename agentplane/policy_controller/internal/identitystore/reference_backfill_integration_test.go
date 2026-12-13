@@ -75,7 +75,7 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	if err := Up(ctx, db); err != nil {
+	if err := throughSetBackfill(t).Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -160,12 +160,12 @@ func TestReferenceBackfillPreservesOpaqueContentAndExistingPins(t *testing.T) {
 	read(RoleSet, "test-role", before)
 
 	// Both a restart and a provider without the Go migrations must leave pins intact.
-	older := schema
+	older := throughSetBackfill(t)
 	older.GoMigrations = nil
 	if err := older.Up(ctx, db); err != nil {
 		t.Fatalf("preceding migration provider could not open the expanded schema: %v", err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if err := throughSetBackfill(t).Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := store.PolicyRevision(ctx); err != nil || after != before+2 {

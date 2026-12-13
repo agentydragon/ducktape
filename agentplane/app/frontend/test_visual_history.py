@@ -76,69 +76,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     await expect(thread_name).to_have_value("Running thread")
     history = page.get_by_role("region", name="Thread history", exact=True)
     await expect(history).to_have_attribute("data-layout-settled", "true")
-    await page.evaluate(
-        """() => {
-          const samples = [];
-          const observed = new WeakSet();
-          let active = true;
-          let frame = 0;
-          const resize = new ResizeObserver(() => sample());
-          const sample = () => {
-            const history = document.querySelector('[aria-label="Thread history"]');
-            if (!history) return;
-            const content = history.firstElementChild;
-            const rows = [...history.querySelectorAll('[data-history-row-key]')].map(row => {
-              const rect = row.getBoundingClientRect();
-              return { key: row.dataset.historyRowKey, top: rect.top, bottom: rect.bottom, height: rect.height };
-            });
-            samples.push({
-              route: window.location.hash,
-              rowCount: rows.length,
-              rows,
-              rowSpan: rows.length > 0 ? rows[rows.length - 1].bottom - rows[0].top : 0,
-              contentHeight: content?.getBoundingClientRect().height ?? 0,
-              scrollHeight: history.scrollHeight,
-              clientHeight: history.clientHeight,
-              historyClientWidth: history.clientWidth,
-              historyScrollTop: history.scrollTop,
-              windowScrollY: window.scrollY,
-              documentScrollTop: document.scrollingElement?.scrollTop ?? 0,
-            });
-          };
-          const attachTargets = () => {
-            const history = document.querySelector('[aria-label="Thread history"]');
-            if (!history) return;
-            for (const target of [history, history.firstElementChild, ...history.querySelectorAll('[data-history-row-key]')]) {
-              if (target && !observed.has(target)) {
-                observed.add(target);
-                resize.observe(target);
-              }
-            }
-          };
-          const mutations = new MutationObserver(() => {
-            attachTargets();
-            sample();
-          });
-          mutations.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-          const tick = () => {
-            if (!active) return;
-            attachTargets();
-            sample();
-            frame = requestAnimationFrame(tick);
-          };
-          frame = requestAnimationFrame(tick);
-          window.__shortThreadSwitchProbe = {
-            stop() {
-              active = false;
-              cancelAnimationFrame(frame);
-              mutations.disconnect();
-              resize.disconnect();
-              sample();
-              return samples;
-            },
-          };
-        }"""
-    )
+    probe = await page.evaluate_handle("() => window.startSwitchProbe()")
 
     target_thread = page.locator(".agentplane-thread-list-row[role='button']").filter(has_text="Short thread arriving")
     await expect(target_thread).to_be_visible()
@@ -155,7 +93,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     await view.check(context="short thread after switch")
     await view.capture()
 
-    samples = await page.evaluate("() => window.__shortThreadSwitchProbe.stop()")
+    samples = await probe.evaluate("stop => stop()")
     final = samples[-1]
     assert any(sample["rowCount"] == 0 for sample in samples), "the switched-to Thread never mounted empty"
     assert final["contentHeight"] < final["clientHeight"], final

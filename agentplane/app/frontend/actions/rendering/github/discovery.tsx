@@ -4,12 +4,12 @@ import { z } from "zod";
 
 import { TextBlock } from "../../../ui/text_block";
 import { useCompactPane } from "../entry";
-import type { ActionPresentation } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   displayState,
   Field,
   githubPresentation,
+  type GitHubRenderer,
   GitHubItem,
   pageInput,
   RepoSlug,
@@ -128,11 +128,10 @@ const organization = z.object({
 const collaborators = z.object({ items: z.array(user), nextPage: z.int().optional() });
 const teamArgs = z.strictObject({ org: z.string().min(1), team_slug: z.string().min(1) });
 
-export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const discoveryRenderers: GitHubRenderer[] = [
   [
     "get_me",
     githubPresentation({
-      label: "Read authenticated GitHub profile",
       schema: z.strictObject({}),
       staticCard: true,
       result: defineResultPreview(user, Person),
@@ -141,7 +140,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "get_team_members",
     githubPresentation({
-      label: "List GitHub team members",
       schema: teamArgs,
       compact: ({ args }) => (
         <Text size="sm">
@@ -166,7 +164,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "get_teams",
     githubPresentation({
-      label: "List GitHub teams",
       schema: z.strictObject({ user: z.string().optional() }),
       compact: ({ args }) => <Field name="Member" value={args.user || "Authenticated account"} />,
       request: ({ args }) => <Field name="Member" value={args.user || "Authenticated account"} />,
@@ -192,7 +189,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "list_repository_collaborators",
     githubPresentation({
-      label: "List GitHub repository collaborators",
       schema: repoInput.extend({ ...pageInput, affiliation: z.enum(["direct", "outside", "all"]).optional() }),
       compact: RepoSlug,
       request: ({ args }) => (
@@ -214,7 +210,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "search_code",
     githubPresentation({
-      label: "Search GitHub code",
       schema: codeSearch,
       request: SearchScope,
       compact: SearchScope,
@@ -246,7 +241,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "search_repositories",
     githubPresentation({
-      label: "Search GitHub repositories",
       schema: repoSearch,
       request: SearchScope,
       compact: SearchScope,
@@ -281,7 +275,6 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
   [
     "search_users",
     githubPresentation({
-      label: "Search GitHub users",
       schema: searchBase,
       request: SearchScope,
       compact: SearchScope,
@@ -301,4 +294,4 @@ export const discoveryRenderers: ReadonlyMap<string, ActionPresentation> = new M
       )),
     }),
   ],
-]);
+];

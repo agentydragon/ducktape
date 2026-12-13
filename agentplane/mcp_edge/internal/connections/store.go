@@ -121,7 +121,7 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx) error) error {
 
 // read runs f on one snapshot, so a Connection and its grants agree.
 func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
+	return postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), f)
 }
 
 func parseIdentityUID(identity auth.Identity) (uuid.UUID, error) {

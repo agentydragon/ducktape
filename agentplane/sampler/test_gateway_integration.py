@@ -643,7 +643,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
         await manager.create_policy_binding(
             "parent-actions",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["parent-actions"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "parent-actions"}],
+            },
         )
 
         async def open_native(session_id: str, *, instructions: str = "") -> None:
@@ -791,7 +794,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
         await manager.create_policy_binding(
             "bind-child",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["bind-child"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "bind-child"}],
+            },
         )
         async with asyncio.timeout(15):
             while True:

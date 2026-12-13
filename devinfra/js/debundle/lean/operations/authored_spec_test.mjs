@@ -126,6 +126,18 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
   assert.equal(after.width, before.width);
 });
 
+test("an atomic rename collision reports the refusal without claiming the planned edits", () => {
+  const { out, status, verdict } = run("atomic-collision", { flags: ["--renames=on"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.match(verdict.reason, /label/);
+  assert.ok(verdict.refusal.operation > verdict.moves.length);
+  assert.equal(existsSync(out), false);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(verdict.renames, undefined);
+});
+
 test("authored keep-going publishes accepted moves and reports a refused rename", () => {
   const { out, status, verdict } = run("keep-going", { flags: ["--placement-only", "--keep-going"] });
   assert.equal(status, 2, JSON.stringify(verdict));
