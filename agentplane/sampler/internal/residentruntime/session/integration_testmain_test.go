@@ -17,15 +17,6 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 
-func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner) {
-	t.Helper()
-	store, _, owner := storetest.ClaimedSession(t, integrationDatabase)
-	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
-		t.Fatal(err)
-	}
-	return store, owner
-}
-
 func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, sessionID, commandID string, compact bool) {
 	t.Helper()
 	if compact {

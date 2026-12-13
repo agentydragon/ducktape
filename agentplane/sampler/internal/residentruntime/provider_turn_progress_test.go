@@ -94,7 +94,7 @@ func TestRuntimeRenewsProviderAttemptAcrossLongSemanticProgress(t *testing.T) {
 func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	requestObserved := make(chan providerTurnRequest, 1)
 	lastDeltaSent := make(chan time.Time, 1)
 	streamDuration := make(chan time.Duration, 1)
@@ -241,7 +241,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 
 func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -298,7 +298,7 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 
 func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

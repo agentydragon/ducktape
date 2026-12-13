@@ -160,7 +160,7 @@ func waitProviderTaskReleased(t *testing.T, runtime *Runtime, sessionID string) 
 
 func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-retry-after-partial-stream"
 	const input = "original sampling input must appear once"
 	storetest.AdmitInput(t, store, session.ID, commandID, input)
@@ -270,7 +270,7 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := storetest.New(t, integrationDatabase)
-			session := storetest.OpenSession(t, store, "")
+			session := storetest.OpenSession(t, store)
 			const failedCommandID = "permanent-sampling-failure"
 			const failedInput = "input whose provider route is rejected"
 			storetest.AdmitInput(t, store, session.ID, failedCommandID, failedInput)
@@ -353,7 +353,7 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 
 func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	waitingSession := storetest.OpenSession(t, store, "")
+	waitingSession := storetest.OpenSession(t, store)
 	const waitingCommandID = "provider-waiting-command"
 	const waitingInput = "provider attempt waiting for backoff"
 	storetest.AdmitInput(t, store, waitingSession.ID, waitingCommandID, waitingInput)
@@ -414,7 +414,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 		t.Fatalf("repeated work wakes reserved provider backoff capacity: idle=%v permits=%d", waitingStillIdle, len(runtime.executing))
 	}
 
-	readySession := storetest.OpenSession(t, store, "")
+	readySession := storetest.OpenSession(t, store)
 	const readyCommandID = "ready-session-command"
 	storetest.AdmitInput(t, store, readySession.ID, readyCommandID, "separate ready Session input")
 	runtime.Wake(readySession.ID)
@@ -457,7 +457,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 
 func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	storetest.AdmitInput(t, store, session.ID, "turn", "begin sampling")
 	requested := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -500,7 +500,7 @@ func TestInterruptWakesInFlightProviderRequest(t *testing.T) {
 
 func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	const commandID = "interrupted-provider-turn"
 	storetest.AdmitInput(t, store, session.ID, commandID, "provider request canceled by user")
 	var requestCount atomic.Int32
@@ -551,7 +551,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 
 func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-after-owner-loss"
 	const input = "continue after provider owner loss"
 	storetest.AdmitInput(t, store, session.ID, commandID, input)
@@ -681,7 +681,7 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 
 func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	const commandID = "sampling-across-drain"
 	storetest.AdmitInput(t, store, session.ID, commandID, "continue across a sampler rollout")
 	firstRequest := make(chan struct{})

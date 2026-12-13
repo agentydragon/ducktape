@@ -114,7 +114,7 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
@@ -156,7 +156,7 @@ func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 
 func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
-	session := storetest.OpenSession(t, store, "")
+	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
 	runtime := New(store, samplersettings.Settings{MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60}, fakeCodeHost(t))
 	releaseCommitted := make(chan sessionstore.Owner, 1)

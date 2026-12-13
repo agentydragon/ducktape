@@ -283,7 +283,7 @@ type actionTurn struct {
 
 func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, commandID string) actionTurn {
 	t.Helper()
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	session, err := store.GetSessionForConversation(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)

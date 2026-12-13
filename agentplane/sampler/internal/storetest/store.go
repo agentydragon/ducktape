@@ -37,9 +37,9 @@ func CreateSession(t *testing.T, store *sessionstore.Store, request *sessionconf
 	return store.CreateSession(t.Context(), request, ownerUID, api, &platformInstructions)
 }
 
-func OpenSession(t *testing.T, store *sessionstore.Store, setup string) *sessionstore.Session {
+func OpenSession(t *testing.T, store *sessionstore.Store) *sessionstore.Session {
 	t.Helper()
-	request := testsupport.SessionConfig(setup)
+	request := testsupport.SessionConfig("")
 	session, err := CreateSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
@@ -50,12 +50,21 @@ func OpenSession(t *testing.T, store *sessionstore.Store, setup string) *session
 func ClaimedSession(t *testing.T, database *postgres.Database) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner) {
 	t.Helper()
 	store := New(t, database)
-	session := OpenSession(t, store, "")
+	session := OpenSession(t, store)
 	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return store, session, owner
+}
+
+func ClaimedExecutorStore(t *testing.T, database *postgres.Database) (*sessionstore.Store, sessionstore.Owner) {
+	t.Helper()
+	store, _, owner := ClaimedSession(t, database)
+	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
+		t.Fatal(err)
+	}
+	return store, owner
 }
 
 func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {

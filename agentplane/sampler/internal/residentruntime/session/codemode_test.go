@@ -95,7 +95,7 @@ func TestCodeModeInputErrorsReturnOutputWithoutAHostRequest(t *testing.T) {
 }
 
 func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "existing-process", 77, false); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 }
 
 func TestCodeModeStoreFailureIsNotModelInputError(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.DB().Close(); err != nil {
 		t.Fatal(err)
 	}
