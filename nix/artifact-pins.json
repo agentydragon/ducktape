@@ -29,8 +29,8 @@
       "sha256": "f+Ik7zjcLsfNyfVYpDAHh2OYvncl3Vr1xBWT65dsuRo="
     },
     "gmail-archiver": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-66863b54cce0/gmail_archiver-0.1.0-py3-none-any.whl",
-      "sha256": "ZoY7VMzguxJrg4KdUjf8Io5LsDIQ0p3SmIZKdHYRVFs="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fgmail-archiver%2Fsha256-273ad10c1564/gmail_archiver-0.1.0-py3-none-any.whl",
+      "sha256": "JzrRDBVkCYC/P9dVvuimDNXqWYE15X+IMP/IAQ4Tya8="
     },
     "vm-interact": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fvm-interact%2Fsha256-acc38ab506a1/vm_interact-0.1.0-py3-none-any.whl",
