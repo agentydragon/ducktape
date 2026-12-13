@@ -102,16 +102,8 @@ func (g *State) completeCommit(ctx context.Context, lease RefreshLease, fences [
 			if sha != headSHA {
 				return &RefreshDeferredError{Until: now()}
 			}
-			var installationID int64
-			for _, fence := range fences {
-				if fence.Key.AppID == commit.AppID && fence.Key.RepositoryID == repositoryID {
-					installationID = fence.Key.InstallationID
-					if repositoryID == commit.Subject.RepositoryID && installationID == commit.InstallationID {
-						break
-					}
-				}
-			}
-			if installationID == 0 {
+			installationID, ok := commit.InstallationFor(repositoryID, fences)
+			if !ok {
 				return errors.New("commit observation repository has no matching access fence")
 			}
 			var current bool

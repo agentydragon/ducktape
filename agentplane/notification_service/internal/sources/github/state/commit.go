@@ -26,6 +26,19 @@ type CommitRefreshKey struct {
 	Event          githubmodel.EventName
 }
 
+// InstallationFor selects the same grant for the API read and the stored facts.
+// The base uses the subscription's installation. Fork grants arrive in installation order.
+func (k CommitRefreshKey) InstallationFor(repositoryID int64, fences []AccessFence) (int64, bool) {
+	for _, fence := range fences {
+		key := fence.Key
+		if key.AppID == k.AppID && key.RepositoryID == repositoryID &&
+			(repositoryID != k.Subject.RepositoryID || key.InstallationID == k.InstallationID) {
+			return key.InstallationID, true
+		}
+	}
+	return 0, false
+}
+
 func (k CommitRefreshKey) refresh() (lease.Table, []any) {
 	return commitRefresh, []any{k.AppID, k.InstallationID, k.Subject.RepositoryID, "pull_request", k.Subject.Key, string(k.Event)}
 }
