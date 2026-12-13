@@ -234,6 +234,31 @@ def build_dashboard() -> dashboard.Dashboard:
         "Estimated requests that waited for a free database connection. Compare with advisory lock waits and pool usage.",
         (f"sum(increase(agentplane_notifications_database_pool_waits_total{{{_JOB}}}[5m]))", "Connection waits"),
     )
+    chart(
+        16,
+        "Mailbox retries scheduled · 5 min",
+        "short",
+        "Estimated retry schedules committed after a refused append, by provider and reason. "
+        "Repeats count again. Other includes refusals from older Dispatchers without a specific reason. "
+        "Transport failures are excluded. Counters start at the first retry.",
+        (
+            f"sum by (provider, reason) (increase(agentplane_notifications_mailbox_retries_total{{{_JOB}}}[5m]))",
+            "{{provider}} · {{reason}}",
+        ),
+    )
+    chart(
+        17,
+        "Subscriptions and sessions awaiting mailbox retry",
+        "short",
+        "Active subscriptions and distinct destination sessions by last refusal. A session can appear under several reasons. "
+        "Counts include backoff and use the maximum across replicas reading the same database. "
+        "Session closed describes the last append, so a reopened session can remain until the next attempt.",
+        (
+            f"max by (reason) (agentplane_notifications_mailbox_retry_subscriptions{{{_JOB}}})",
+            "Subscriptions · {{reason}}",
+        ),
+        (f"max by (reason) (agentplane_notifications_mailbox_retry_sessions{{{_JOB}}})", "Sessions · {{reason}}"),
+    )
     built = result.build()
     built.schema_version = 39
     return built

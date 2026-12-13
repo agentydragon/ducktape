@@ -76,7 +76,16 @@ def _samples() -> str:
         histogram(f"{_RECONCILIATION}_duration", 0.05)
         histogram("agentplane_notifications_worker_oldest_overdue_seconds", 0.5)
         sample("agentplane_notifications_mailbox_append_rpc_total", accepted // 8, ',code="ok"')
-        sample("agentplane_notifications_mailbox_append_rpc_total", timeout, ',code="failed_precondition"')
+        closed = 12 if 32 <= i < 86 else 0
+        missing = 2 if 76 <= i < 105 else 0
+        sample("agentplane_notifications_mailbox_append_rpc_total", closed + missing, ',code="failed_precondition"')
+        for reason, source, count in [("session_closed", "github", closed), ("no_mailbox", "actions", missing)]:
+            labels = f',reason="{reason}"'
+            sample("agentplane_notifications_mailbox_retries_total", count, f'{labels},provider="{source}"')
+            for replica in ("a", "b"):
+                gauges = f'{labels},instance="{replica}"'
+                sample("agentplane_notifications_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
+                sample("agentplane_notifications_mailbox_retry_sessions", count, gauges, gauge=True)
     return "\n".join([*lines, "# EOF", ""])
 
 
@@ -97,6 +106,10 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "Deadlines advanced",
             "not_seen_at_poll",
             "failed_precondition",
+            "github · session_closed",
+            "actions · no_mailbox",
+            "Subscriptions · session_closed",
+            "Sessions · no_mailbox",
         ):
             await expect(page.get_by_text(legend, exact=True)).to_be_visible()
         for legend in ("Predicted wake", "No predicted wake"):
