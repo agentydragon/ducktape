@@ -1344,6 +1344,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
+        "EsmSplit.Approaches.Operations.DisplayWriter.invokeInitialized",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
         "EsmSplit.Approaches.Operations.DisplayWriter.report",
     ],
@@ -1394,9 +1395,86 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.argument",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.linked",
         "EsmSplit.Approaches.Operations.DisplayMove.Registration.start",
     ],
     deps = [":operations_display_registration"],
+)
+
+lean_library(
+    name = "operations_display_two",
+    testonly = False,
+    srcs = ["Operations/DisplayTwo.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_registration",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch",
+    ],
+)
+
+lean_proof_test(
+    name = "display_two_axioms_test",
+    modules = ["Operations.DisplayTwo"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversation",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.conversationAfter",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.live",
+        "EsmSplit.Approaches.Operations.DisplayMove.Delivery.lookupHost",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.initialize",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.resume",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.resumeAfter",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.second",
+        "EsmSplit.Approaches.Operations.DisplayMove.LateCopy.twice",
+        "EsmSplit.Approaches.Operations.DisplayMove.Registration.first",
+    ],
+    deps = [":operations_display_two"],
+)
+
+lean_library(
+    name = "operations_display_derived",
+    testonly = False,
+    srcs = ["Operations/DisplayDerived.lean"],
+    module_system = True,
+    deps = [
+        ":operations_display_two",
+        "//devinfra/js/debundle/lean:corejs_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "display_derived_axioms_test",
+    modules = ["Operations.DisplayDerived"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.call",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.early",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.observe",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.resume",
+        "EsmSplit.Approaches.Operations.DisplayMove.Derived.retained",
+        "EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog",
+        "EsmSplit.Approaches.Operations.DisplayMove.frame_keeps",
+        "EsmSplit.Approaches.Operations.DisplayMove.survives",
+    ],
+    deps = [":operations_display_derived"],
+)
+
+lean_library(
+    name = "operations_callback_startup",
+    testonly = False,
+    srcs = ["Operations/CallbackStartup.lean"],
+    module_system = True,
+    deps = [":operations_display_derived"],
+)
+
+lean_proof_test(
+    name = "callback_startup_axioms_test",
+    modules = ["Operations.CallbackStartup"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.completed",
+        "EsmSplit.Approaches.Operations.CallbackStartup.lookupOnly",
+    ],
+    deps = [":operations_callback_startup"],
 )
 
 lean_library(
@@ -1636,6 +1714,7 @@ lean_library(
     srcs = ["Operations/Main.lean"],
     module_system = True,
     deps = [
+        ":operations_callback_startup",
         ":operations_deployment",
         ":operations_deployment_startup",
         ":operations_discover",
@@ -1829,7 +1908,7 @@ test_runner(
     src = "Operations/DisplayMoveTest.lean",
     module_system = True,
     deps = [
-        ":operations_display_registration",
+        ":operations_callback_startup",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:estree_output_check",
@@ -1840,9 +1919,15 @@ test_runner(
 
 js_test(
     name = "display_move_test",
-    data = [":display_move_runner"],
+    data = [
+        ":display_move_runner",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "display_move_test.mjs",
-    env = {"DISPLAY_MOVE_RUNNER": "$(rootpath :display_move_runner)"},
+    env = {
+        "DISPLAY_MOVE_RUNNER": "$(rootpath :display_move_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 test_runner(

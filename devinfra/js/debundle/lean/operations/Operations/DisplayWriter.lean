@@ -97,19 +97,20 @@ theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
   simp only [getOrdinaryFromWith, M.bind_apply, lookup]
   rfl
 
-/-- Invoke the exported closure through evaluator dispatch. Its one write
-uses the captured address, independent of the spelling printed there. -/
-theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
+/-- Both deliveries execute the same assignment before the tail can read
+a late binding. Leave that read to the caller. -/
+private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
     {closed : Env} {bit old : Bool}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (writer key target bit mode) closed []))
     (capture : closed.vars.lookup target = some cell)
     (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
-    (pending : mode.Pending closed s.cellAt)
     (args : (freeStmts (writer key target bit mode).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode).body).contains newTargetName = false)
     (n : Nat) :
-    callFn (n + 5) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
+    callFn (n + 5) (.obj a) .undef [] s =
+      (execStmts (n + 3) {closed with this := .undef} mode.tail >>= Flow.functionResult)
+        (s.assign cell (.bool bit)) := by
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, obj, plain]
   have dispatch : callFn (n + 5) (.obj a) .undef [] s =
       runLocalCall (execStmts (n + 4)) (writer key target bit mode) closed .undef [] s := by
@@ -133,6 +134,23 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
   change ((continueBody (execStmt (n + 3) inner (.expr (.assign (.var target) (.bool bit))))
     (execStmts (n + 3) inner mode.tail) >>= Flow.functionResult) s) = _
   simp only [continueBody, M.bind_apply, write]
+  rfl
+
+/-- Invoke the exported closure through evaluator dispatch. Its one write
+uses the captured address, independent of the spelling printed there. -/
+theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
+    {closed : Env} {bit old : Bool}
+    (obj : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (writer key target bit mode) closed []))
+    (capture : closed.vars.lookup target = some cell)
+    (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
+    (pending : mode.Pending closed s.cellAt)
+    (args : (freeStmts (writer key target bit mode).body).contains "arguments" = false)
+    (nt : (freeStmts (writer key target bit mode).body).contains newTargetName = false)
+    (n : Nat) :
+    callFn (n + 5) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
+  rw [invoke_tail obj plain code capture live args nt]
+  let inner := {closed with this := Val.undef}
   cases mode with
   | normal | raise => rfl
   | tdz late =>
@@ -152,6 +170,34 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
       | other => pure other) >>= Flow.functionResult) after = _
     rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
     rfl
+
+/-- Call the same closure after the late initializer. The return comes
+from the other capture; the repeated assignment cannot affect it. -/
+theorem invokeInitialized {a cell delayed : Addr} {o : Obj} {key : DisplayKey} {target late : Name}
+    {closed : Env} {bit old value : Bool}
+    (obj : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (writer key target bit (.tdz late)) closed []))
+    (capture : closed.vars.lookup target = some cell)
+    (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
+    (bound : closed.vars.lookup late = some delayed) (other : delayed ≠ cell)
+    (initialized : s.cellAt delayed = some ⟨some (.bool value), true⟩)
+    (args : (freeStmts (writer key target bit (.tdz late)).body).contains "arguments" = false)
+    (nt : (freeStmts (writer key target bit (.tdz late)).body).contains newTargetName = false)
+    (n : Nat) :
+    callFn (n + 5) (.obj a) .undef [] s = .ok (.bool value) (s.assign cell (.bool bit)) := by
+  rw [invoke_tail obj plain code capture live args nt]
+  let inner := {closed with this := Val.undef}
+  let after := s.assign cell (.bool bit)
+  have read : readVar inner late after = .ok (.bool value) after := by
+    simp only [readVar, inner, bound, M.bind_apply, getState, after, State.cellAt_assign_other _ _ _ _ other,
+      initialized]
+    rfl
+  change (((readVar inner late >>= fun v => pure (Flow.ret v)) >>= fun flow =>
+    match flow with
+    | .normal => execStmts (n + 2) inner []
+    | other => pure other) >>= Flow.functionResult) after = _
+  rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
+  rfl
 
 /-- The actual callback request and reply conversion used by converse.
 An abrupt exit carries the store at the throw. -/

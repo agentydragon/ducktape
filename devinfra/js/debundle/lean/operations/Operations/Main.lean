@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackStartup
 public import Operations.ScheduleReport
 public import Operations.Deployment
 public import Operations.DeploymentStartup
@@ -212,9 +213,11 @@ private structure ReportSink where
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
   deployment : Deployment
+  callback : Option CallbackStartup.Spec
 
 private def ReportSink.worldName (sink : ReportSink) : String :=
-  if sink.deployment.json?.isSome then "deployment" else "reference"
+  if sink.callback.isSome then "callback-registration"
+  else if sink.deployment.json?.isSome then "deployment" else "reference"
 
 private def ReportSink.recordStartup {ps before after} (sink : ReportSink)
     (_ : sink.placementOnly = false → MatchedStartup ps before after) : IO Unit := do
@@ -226,10 +229,15 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (strength : S
     (holds : strength.Holds (CoreJS.HostPromise.Worlds ps) before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (locate : Nat → Option (String × Nat)) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
+    (registration : Option (CallbackStartup.Certified before) := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after)) := do
   let original ← IO.ofExcept link
-  let base := sink.deployment.world
+  if sink.callback.isSome && registration.isNone then
+    throw (IO.userError "callback registration requires a checked graph")
+  let base := match registration with
+    | some host => CallbackStartup.world host.spec
+    | none => sink.deployment.world
   let run ← ReferenceRun.bounded original sink.budgetMs ps base
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
@@ -247,8 +255,9 @@ private abbrev ReportedGraph (sink : ReportSink) :=
 /-- Record the guarantee report for `levels` checked against `state`'s original graph. -/
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
     IO (ReportedGraph sink) := do
+  let registration ← sink.callback.mapM fun spec => IO.ofExcept (CallbackStartup.certify state spec)
   let ⟨matched⟩ ← sink.check state.layout.strength state.layout.holds (state.originalLink.map (·.link)) state.locate
-    state.unitIds levels state.layout.allOutcomesFailure
+    state.unitIds levels state.layout.allOutcomesFailure registration
   return ⟨state, matched⟩
 
 /-- One operation on an import-free input. `existing` is as for `GraphState.apply`.
@@ -456,7 +465,7 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
   let profile := guarantees.deployment.profile
-  if deps.isEmpty then
+  if deps.isEmpty && guarantees.callback.isNone then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests absentKeys emptyMap profile) then
       let ((state, renames), refused) ← checked promises emptyMap decoded requests existing keepGoing refusal guarantees
       record refused
@@ -717,7 +726,8 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --reference-error-realm node|standard, --max-import-depth N, --reference-budget-ms N and --report-exchanges"
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, " ++
+      "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
 private def hostPromisesJson (a : CoreJS.HostPromises) : Json :=
@@ -737,6 +747,7 @@ private structure Flags where
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
+  callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -745,7 +756,7 @@ private structure Flags where
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
+`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 private partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--placement-only" :: rest => flags { acc with placementOnly := true } rest
@@ -765,6 +776,10 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
       | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
       | _ => throw "expected --reference-error-realm node or standard"
     flags { acc with errorRealm := some snapshot } rest
+  | "--callback-registration" :: file :: rest => do
+    if acc.callback.isSome then throw "--callback-registration can be specified only once"
+    flags { acc with callback := some file } rest
+  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
   | "--deployment" :: file :: rest => do
     if acc.deployment.isSome then throw "--deployment can be specified only once"
     flags { acc with deployment := some file } rest
@@ -807,6 +822,15 @@ def main (args : List String) : IO UInt32 := do
     | .error why =>
       IO.println (verdict "rejected" [("reason", .str why)]).compress
       return 1
+  let callback ← try
+    flagged.callback.mapM fun file => do
+      if flagged.deployment.isSome || flagged.errorRealm.isSome || !flagged.host.entries.isEmpty || flagged.emptyMap ||
+          flagged.placementOnly || flagged.keepGoing || args.length != 3 || args.head? == some "--spec-config" then
+        throw (IO.userError "callback registration requires an atomic certified source log without other hosts")
+      IO.ofExcept (CallbackStartup.parse (← readJson file))
+    catch e =>
+      IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+      return 1
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     IO.println (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")]).compress
     return 1
@@ -829,11 +853,12 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))

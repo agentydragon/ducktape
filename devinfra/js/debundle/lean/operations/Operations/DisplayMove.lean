@@ -35,7 +35,14 @@ def through (cut : Option Nat) (units : List LinkedUnit) : List LinkedUnit :=
   | some k => units.take k
   | none => units
 
-structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit) (cut : Option Nat) where
+/-- The parameterized shape reads the actual argument on every call. -/
+def writerFor (key : DisplayKey) (target : Name) (old : Bool) (mode : Exit) : Option Name → Func
+  | none => writer key target (!old) mode
+  | some param => .mk (.binding key) .normal false [param]
+      (.expr (.assign (.var target) (.var param)) :: mode.tail)
+
+structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit) (cut : Option Nat)
+    (param : Option Name := none) where
   ordered : (state.layout.proof matches .ordered _) = true
   scalar : DisplayKey
   printed : String
@@ -64,11 +71,11 @@ structure Checked (state : GraphState) (valueName callback : Name) (mode : Exit)
   field : object.props.lookup (.str "name") = some (.named key false false true)
   distinct : key.spelling ≠ scalar.spelling
   closed : Env
-  code : object.code = some (.closure (writer key scalar.spelling (!old) mode) closed [])
+  code : object.code = some (.closure (writerFor key scalar.spelling old mode param) closed [])
   pending : mode.Pending closed ready.cellAt
   capture : closed.vars.lookup scalar.spelling = some cell
-  args : (freeStmts (writer key scalar.spelling (!old) mode).body).contains "arguments" = false
-  nt : (freeStmts (writer key scalar.spelling (!old) mode).body).contains newTargetName = false
+  args : (freeStmts (writerFor key scalar.spelling old mode param).body).contains "arguments" = false
+  nt : (freeStmts (writerFor key scalar.spelling old mode param).body).contains newTargetName = false
 
 def verify (p : Prop) [Decidable p] (why : String) : Except String (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error why
@@ -92,8 +99,8 @@ def pendingCapture (mode : Exit) (closed : Env) (s : State World.probe) :
 /-- Inspect either the whole startup or the linked prefix preceding a
 registration. The renamed Boolean must be the callback's captured export. -/
 def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
-    (cut : Option Nat := none) :
-    Except String (Checked state valueName callback mode cut) := do
+    (cut : Option Nat := none) (param : Option Name := none) :
+    Except String (Checked state valueName callback mode cut param) := do
   if state.layout.moves.isEmpty then throw "expected a move"
   let ⟨ordered⟩ ← verify ((state.layout.proof matches .ordered _) = true) "expected an ordered move"
   let ⟨(scalar, printed), table⟩ ← result (presentation state)
@@ -119,7 +126,7 @@ def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
     | throw "missing binding name"
   let ⟨distinct⟩ ← verify (key.spelling ≠ scalar.spelling) "callback name changed"
   let ⟨some (.closure f closed []), closure⟩ := inspectValue object.code | throw "expected a closure"
-  let expected := writer key scalar.spelling (!old) mode
+  let expected := writerFor key scalar.spelling old mode param
   let some ⟨same⟩ := SyntaxMatch.funcEq f expected | throw "unexpected callback body"
   let code := closure.trans (congrArg (fun g => some (Code.closure g closed [])) same)
   let ⟨capture⟩ ← verify (closed.vars.lookup scalar.spelling = some cell) "wrong captured cell"
