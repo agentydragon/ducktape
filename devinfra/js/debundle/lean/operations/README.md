@@ -1309,10 +1309,19 @@ The [ambient-call fixture](fixtures/ambient_call/) exercises
 `foo.bar(1234, xyzzy)` with both names supplied, with the receiver missing,
 and with the argument missing.
 
+The reference world stops at the first lookup of `console` or `foo`.
+The [tests](retained_entry_test.mjs) require that refusal and an absent
+output directory before running those Node comparisons on a placement preview.
+
 The [retained control fixture](fixtures/retained_control/) moves a constant
 into a new module while the entry keeps an `if`, a block, and a `try` statement.
 A callback registered in the branch still reads the extracted binding. The
 block and catch clause each write to a shadowing local of the same name.
+Here the CLI certifies startup. The original and emitted entries record
+`2` in the block, `5` in the catch, then `7` in both the finalizer and
+the callback. The [lexical block tests](lexical_block_test.mjs) also
+check the early read of an uninitialized local. Blocks that declare a
+module `var` or a block function still stop in these examples.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the new module would
