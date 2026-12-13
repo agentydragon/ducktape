@@ -159,12 +159,27 @@ async def launcher_drives_only_the_sandbox_it_launched(
             (f"{name}.launcher", launcher_set.identity.uid)
         ]
         launched_identity = await get_identity(cluster, name)
-        execution = {"name": name, "uid": launched_identity.uid}
+        # Resolve the execution Identity as the launcher, just as a real caller must do.
+        discovered = await launcher.run(
+            *submission(
+                "environments",
+                "get",
+                {"target": json_format.MessageToDict(environment_target)},
+                title="Discover the launched Environment",
+                wait=True,
+            ),
+            "--profile",
+            "caller_identity",
+        )
+        assert discovered.state == action_service_pb2.ACTION_STATE_SUCCEEDED, discovered
+        descriptor = json_format.MessageToDict(discovered.execution.result)
+        execution = {"name": descriptor["identity_name"], "uid": descriptor["identity_uid"]}
+        assert execution == {"name": name, "uid": launched_identity.uid}
         assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
             {"type": "session_access", "targetIdentity": execution, "operations": ["control", "create"]},
             {
                 "type": "environment",
-                "operations": ["bind_session"],
+                "operations": ["bind_session", "read"],
                 "environments": [{"sandbox": target, "boundIdentity": execution}],
             },
         ]
