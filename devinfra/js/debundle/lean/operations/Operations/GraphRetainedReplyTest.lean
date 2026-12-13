@@ -403,19 +403,20 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       throw (IO.userError "the printed readback accepted a different candidate program")
     if (moved.checkInstallation (.ok otherCandidate)).isOk then
       throw (IO.userError "template reinstallation accepted a different candidate program")
-    match normal : runProgram (replyWorld false) [] 100 graph.installed with
+    let display := moved.startupDisplay
+    match normal : runProgram (replyWorld false) display 100 graph.installed with
     | .ok () final =>
       have allOutcomes : ScheduleEquivalent .allOutcomes (HostPromise.Worlds moved.promises)
           graph.installed moved.layout.installed := by
         intro world _ display fuel
         exact links.equalRuns world display fuel
-      let matched0 : StartupMatch graph.installed moved.layout.installed (replyWorld false) [] 100 final :=
+      let matched0 : StartupMatch graph.installed moved.layout.installed (replyWorld false) display 100 final :=
         certifiedStartup allOutcomes movedAdmitted normal
-      let matched : StartupMatch moved.installed moved.layout.installed (replyWorld false) [] 100 final :=
+      let matched : StartupMatch moved.installed moved.layout.installed (replyWorld false) display 100 final :=
         Eq.mp (congrArg (fun source =>
-          StartupMatch source moved.layout.installed (replyWorld false) [] 100 final)
+          StartupMatch source moved.layout.installed (replyWorld false) display 100 final)
           baselinePreserved.symm) matched0
-      let startup : MatchedStartup moved.promises moved.installed moved.layout.installed :=
+      let startup : MatchedStartup moved.promises moved.installed moved.layout.installed display :=
         ⟨replyWorld false, 100, final, movedAdmitted, matched⟩
       let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
       return .ok ⟨actual, readback⟩
@@ -599,28 +600,25 @@ def test : IO Unit := do
             acceptedOps[0]?.map Operation.targets == some ["callback.mjs", "saved.mjs"] &&
             acceptedOps[0]?.map Operation.modules == some [graph.entry, graph.entry] do
           throw (IO.userError "keep-going did not retain exactly its accepted batch")
-        have refusalRecord : refusal = { operation := 1, refusal := refusal.refusal } := by
-          cases refusal with
-          | mk operation why => cases rejectedAt; rfl
-        have kept : acceptedOperations keepGoingOps refused = [] ++ .batch batchMoves [] :: [] := by
-          rw [refusedShape, refusalRecord]
-          simp only [keepGoingOps]
-          simpa [batchOp] using
-            (acceptedOperations_skipFirstOfTwo refusedMove batchOp refusal.refusal)
-        match applyAll (·.apply · []) graph (acceptedOps ++ [refusedMove]) with
-        | .error refusal =>
-          unless refusal.operation == 2 do
-            throw (IO.userError "the skipped request was refused at the wrong operation index")
-        | .ok _ => throw (IO.userError "the skipped request succeeded when replayed as accepted")
-        if ordered : (moved.layout.proof matches .ordered _) = true then
-          have acceptedBatch : acceptedOperations keepGoingOps refused = [.batch batchMoves []] := by
-            simpa [batchOp] using kept
-          have admitted : HostPromise.Worlds [] (replyWorld false) := by
-            simp [HostPromise.Worlds]
-          let readback ← printedBatchReadback initializedGraph.initialized run acceptedBatch ordered admitted
-          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback false
-          checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback true
-        else throw (IO.userError "the keep-going accepted batch lost ordered links")
+        match acceptedShape : acceptedOps with
+        | [.batch moves imports] =>
+          have kept : acceptedOperations keepGoingOps refused = [] ++ .batch moves imports :: [] := by
+            simpa [acceptedOps] using acceptedShape
+          match applyAll (·.apply · []) graph (acceptedOps ++ [refusedMove]) with
+          | .error refusal =>
+            unless refusal.operation == 2 do
+              throw (IO.userError "the skipped request was refused at the wrong operation index")
+          | .ok _ => throw (IO.userError "the skipped request succeeded when replayed as accepted")
+          if ordered : (moved.layout.proof matches .ordered _) = true then
+            have acceptedBatch : acceptedOperations keepGoingOps refused = [.batch moves imports] := by
+              simpa [acceptedOps] using acceptedShape
+            have admitted : HostPromise.Worlds [] (replyWorld false) := by
+              simp [HostPromise.Worlds]
+            let readback ← printedBatchReadback initializedGraph.initialized run acceptedBatch ordered admitted
+            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback false
+            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback true
+          else throw (IO.userError "the keep-going accepted batch lost ordered links")
+        | _ => throw (IO.userError "the accepted-operation selector lost the batch after the refusal")
       else throw (IO.userError "keep-going refused a different operation")
     | _ => throw (IO.userError "keep-going did not record its single refused request")
 

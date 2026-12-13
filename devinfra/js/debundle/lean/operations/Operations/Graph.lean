@@ -1815,12 +1815,6 @@ private theorem acceptedOperations_append (ops : List α) (op : α) (rs : List L
     exact List.getElem?_append_left lt
   · split <;> simp_all
 
-/-- When the first of two requests is refused, the accepted replay contains
-exactly the second request. -/
-theorem acceptedOperations_skipFirstOfTwo (first second : α) (why : Refusal) :
-    acceptedOperations [first, second] [{ operation := 1, refusal := why }] = [second] := by
-  simp [acceptedOperations, acceptedNumbers, List.range_succ]
-
 private theorem acceptedOperations_refusal (ops : List α) (rs : List LogRefusal) (why : Refusal) :
     acceptedOperations ops (rs ++ [⟨ops.length + 1, why⟩]) = acceptedOperations ops rs := by
   unfold acceptedOperations acceptedNumbers

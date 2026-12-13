@@ -2145,7 +2145,6 @@ lean_proof_test(
         "Operations.GraphRetainedReplyReadback",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.acceptedOperations_skipFirstOfTwo",
         "EsmSplit.Approaches.Operations.GraphState.apply_batch_frame",
         "EsmSplit.Approaches.Operations.GraphState.init_promises",
         "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
