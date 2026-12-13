@@ -226,6 +226,7 @@ structure Refusal where
   missingDependencies : Option (List DependencyRow) := none
   /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
   scheduleFailure : Option ScheduleFailure := none
+  retainedFailure : Option RetainedFailure := none
 
 /-- Stable, machine-readable summary of the refusal's primary cause. When
 back-edge evidence exists, use the most upstream standing among dependencies;
@@ -241,12 +242,26 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
+private def Refusal.bothFailed (plain retained : Refusal) : Refusal :=
+  { plain with retainedFailure := some {
+      reason := retained.reason, scheduleFailure := retained.scheduleFailure
+      implicated := retained.implicated, planning := retained.planned, importList := retained.kind == .importList } }
+
+private def RetainedFailure.toJson (r : RetainedFailure) : Lean.Json :=
+  let stage := if r.planning then "planning" else if r.importList then "imports"
+    else if r.scheduleFailure.isSome then "schedule" else "layout"
+  Lean.Json.mkObj <|
+    [("stage", .str stage), ("reason", .str r.reason)] ++
+    (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
+    (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
+
 def Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
   ("reason", .str r.reason) ::
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++
     [("primaryCause", .str r.primaryCause.label)] ++
     (if dependencies.isEmpty then [] else [("missingDependencies", .arr dependencies.toArray)]) ++
+    (r.retainedFailure.map fun detail => [("retainedRequestsFailure", detail.toJson)]).getD [] ++
     (r.scheduleFailure.map fun detail => [("scheduleFailure", detail.toJson)]).getD []
 
 /-- A refused operation and its number (from 1) in the log. -/
@@ -1129,7 +1144,7 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   let check (parts : Array GraphPart) (units : List (List GraphUnitId)) : Except Refusal GraphState := do
     let layout ← (state.check parts moves).mapError (implicate units .other)
     return { state with parts, layout }
-  preferRequests (·.layout.strength) (check plain selected) fun _ =>
+  preferRequests (·.layout.strength) Refusal.bothFailed (check plain selected) fun _ =>
     match attempt true with
     | .error refusal => some (.error refusal)
     | .ok (kept, units) =>
@@ -1213,7 +1228,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       let next ← (state.settle next).mapError (·.toRefusal .importList)
       let layout ← (state.check next [request]).mapError (·.toRefusal .other)
       return { state with parts := next, layout }
-    preferRequests (·.layout.strength) (attempt false) fun _ =>
+    preferRequests (·.layout.strength) Refusal.bothFailed (attempt false) fun _ =>
       -- Keep earlier requests when that gives a different module order.
       let order (retainRequests : Bool) : Option (List String) :=
         (state.plan state.parts existing request retainRequests).toOption.map

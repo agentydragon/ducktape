@@ -218,7 +218,7 @@ private def checkedStep (uses : LocationUses) (facts : RenameFacts) (existing : 
   | .move request => do
     (uses.checkTarget existing request.target).mapError Refusal.ofReason
     let next ← (applyCheckedNaming state.1 request).mapError fun why =>
-      { reason := why.reason, scheduleFailure := why.scheduleFailure }
+      { reason := why.reason, scheduleFailure := why.scheduleFailure, retainedFailure := why.retainedFailure }
     return (next, state.2)
   | .rename op => do
     let some current := state.1.program.find op.module |

@@ -31,14 +31,22 @@ test("an importer keeps an earlier request whose last named use moved into a lat
   assert.equal(run(out), original);
 });
 
-function splitLastUse({ batch = false, graph = false, imports } = {}) {
+function splitLastUse({ batch = false, graph = false, imports, blockers = false } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "last-use-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
   const out = path.join(root, "split");
   writeFileSync(
     entry,
-    `
+    blockers
+      ? `
+    const table = new WeakMap([]);
+    const key = new WeakMap([]);
+    const barrier = new WeakMap([]);
+    const alias = (new WeakMap([]), table);
+    export const pair = [key, alias, barrier];
+  `
+      : `
     const table = new WeakMap([]);
     const key = { id: 7 };
     const alias = table;
@@ -46,7 +54,7 @@ function splitLastUse({ batch = false, graph = false, imports } = {}) {
   `
   );
   const move = (target, unit, importOrder) => ({ source: "entry.mjs", target, units: [unit], importOrder });
-  const last = move("alias.mjs", 2, ["table.mjs"]);
+  const last = move("alias.mjs", blockers ? 3 : 2, ["table.mjs"]);
   writeFileSync(
     operations,
     JSON.stringify([
@@ -60,6 +68,32 @@ function splitLastUse({ batch = false, graph = false, imports } = {}) {
   });
   assert.ifError(result.error);
   return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
+}
+
+for (const [name, options] of [
+  ["standalone", {}],
+  ["graph", { graph: true }],
+  ["batch", { batch: true }],
+]) {
+  test(name + " reports a different blocker after retention", () => {
+    const { out, status, verdict } = splitLastUse({ ...options, blockers: true });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(existsSync(out), false);
+    assert.equal(verdict.refusal.operation, 3, JSON.stringify(verdict));
+    const { scheduleFailure, retainedRequestsFailure: retry } = verdict.refusal;
+    assert.deepEqual(
+      scheduleFailure.namedUnits.map(({ id }) => id),
+      [0, 1],
+      JSON.stringify(verdict.refusal)
+    );
+    assert.equal(retry.stage, "schedule");
+    assert.deepEqual(
+      retry.scheduleFailure.namedUnits.map(({ id }) => id),
+      [2, 3],
+      JSON.stringify(retry)
+    );
+    if (options.batch) assert.deepEqual(retry.implicated, [1]);
+  });
 }
 
 test("declared imports can require a weaker order", () => {
