@@ -16,7 +16,10 @@ const single = { binding: "listen", callback: "alias", first: true, late: "snaps
 const caught = { ...single, second: "confirm" };
 const propagated = { ...caught, propagate: true };
 
-function run(label, spec, { text = source, reason, flags = [] } = {}) {
+const move = { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5, 6] };
+const rename = { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" };
+
+function run(label, spec, { text = source, reason, flags = [], requests = [move, rename], status = 0 } = {}) {
   const dir = path.join(process.env.TEST_TMPDIR, label);
   mkdirSync(dir);
   const entry = path.join(dir, "entry.mjs");
@@ -25,16 +28,10 @@ function run(label, spec, { text = source, reason, flags = [] } = {}) {
   const settings = path.join(dir, "registration.json");
   writeFileSync(entry, text);
   writeFileSync(settings, JSON.stringify(spec));
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "entry.mjs", target: "cells.mjs", units: [0, 1, 2, 3, 4, 5, 6] },
-      { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" },
-    ])
-  );
+  writeFileSync(log, JSON.stringify(requests));
   const args = ["--callback-registration", settings, ...flags, entry, log, out];
   const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
-  assert.equal(result.status, reason ? 1 : 0, label + ": " + result.stdout + result.stderr);
+  assert.equal(result.status, reason ? 1 : status, label + ": " + result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   if (reason) {
     assert.match(verdict.reason, reason);
@@ -123,3 +120,72 @@ run("empty-second", { ...caught, second: "" }, { reason: /empty callback registr
 run("legacy", single, { reason: /expected registration followed by a lexical copy/ });
 const refused = run("depth", caught, { flags: ["--max-import-depth", "1"], reason: /output import depth 2 exceeds/ });
 assert.equal(refused.verdict.reference.end, "normal");
+
+// Operation 2 cannot bind the same name as the private scalar. Only 1 and 3
+// may determine the printed files and the callback's linked addresses.
+const collision = { ...rename, to: "spare" };
+const requests = [move, collision, rename];
+const replay = { flags: ["--keep-going"], requests };
+const pinned = { ...caught, accepted: [1, 3] };
+const partial = run("partial", pinned, { ...replay, status: 2 });
+assert.equal(partial.verdict.status, "partial");
+assert.equal(partial.verdict.mode, "certified-startup");
+assert.deepEqual(partial.verdict.accepted, [1, 3]);
+assert.equal(partial.verdict.refused.length, 1);
+const [dropped] = partial.verdict.refused;
+assert.equal(dropped.operation, 2);
+assert.deepEqual(dropped.request, collision);
+assert.match(dropped.reason, /spare.*already names a binding/);
+for (const file of ["entry.mjs", "cells.mjs"]) {
+  assert.equal(readFileSync(path.join(partial.out, file), "utf8"), readFileSync(path.join(normal.out, file), "utf8"));
+}
+await observe(path.join(partial.out, "entry.mjs"), false);
+
+const stopped = run("partial-propagated", { ...pinned, propagate: true }, { ...replay, reason: /threw|throw/ });
+assert.deepEqual(stopped.verdict.accepted, [1, 3]);
+assert.deepEqual(stopped.verdict.refused, [dropped]);
+assert.equal(stopped.verdict.reference.end, "threw");
+await observe(stopped.entry, true);
+
+// [1, 2] also has the right operation kinds but selects the wrong rename.
+for (const accepted of [
+  [1, 2],
+  [1, 2, 3],
+]) {
+  const claimed = run(
+    "claim-" + accepted.join("-"),
+    { ...pinned, accepted },
+    {
+      ...replay,
+      reason: /callback accepted IDs differ from the checked operation log/,
+    }
+  );
+  assert.deepEqual(claimed.verdict.accepted, [1, 3]);
+  assert.deepEqual(claimed.verdict.refused, [dropped]);
+  assert.equal(claimed.verdict.reference, undefined);
+}
+run(
+  "partial-skipped",
+  { ...pinned, propagate: true },
+  {
+    ...replay,
+    text: source.replace("confirm(update)", "confirm(other)"),
+    reason: /different confirmation argument/,
+  }
+);
+
+const changedName = run("partial-observable", pinned, {
+  ...replay,
+  requests: [move, collision, { ...rename, binding: "update" }],
+  reason: /^(renamed declaration does not own the export|callback accepted IDs differ from the checked operation log)$/,
+});
+if (changedName.verdict.accepted.length === 1) {
+  // A checker with an observable-name guard rejects the rename before registration.
+  assert.deepEqual(changedName.verdict.accepted, [1]);
+  const [, refusal] = changedName.verdict.refused;
+  assert.equal(refusal.operation, 3);
+  assert.match(refusal.reason, /update.*supplies the observable name/);
+} else {
+  assert.deepEqual(changedName.verdict.accepted, [1, 3]);
+  assert.equal(changedName.verdict.reason, "renamed declaration does not own the export");
+}

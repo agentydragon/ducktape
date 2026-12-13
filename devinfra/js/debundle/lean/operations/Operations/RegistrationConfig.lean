@@ -25,6 +25,16 @@ def parse (json : Lean.Json) : Except String Config := do
   if host.isEmpty then throw "empty callback registration field second"
   return ⟨← CallbackStartup.parse (.obj (fields.erase "second")), some host⟩
 
+/-- The existing host contract remains atomic unless the caller explicitly
+pins the complete one-based keep-going subsequence. -/
+def parseLog (json : Lean.Json) (keepGoing : Bool) : Except String (Config × Option (List Nat)) := do
+  unless keepGoing do return (← parse json, none)
+  let fields ← json.getObj?
+  let some raw := fields.get? "accepted" |
+    throw ("callback registration requires an atomic certified source log without other hosts " ++
+      "unless accepted IDs are pinned")
+  return (← parse (.obj (fields.erase "accepted")), some (← Lean.fromJson? raw))
+
 inductive Checked (state : GraphState) (config : Config) where
   | one (h : config.second = none) (v : CallbackStartup.Validated state config.spec)
   | pair (second : String) (h : config.second = some second) (v : SecondSite.Pair state config.spec second)

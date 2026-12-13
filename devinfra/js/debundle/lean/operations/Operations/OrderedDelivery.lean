@@ -119,7 +119,7 @@ variable {requests : List Operation} {refused : List LogRefusal} {ids : List Nat
 
 /-- The actual leveled keep-going fold, including its refusal records.
 The CLI's selected operations replay strictly on the very same input. -/
-def Ran (ps : List HostPromise) (entry : String) (input : GraphInput)
+@[expose] def Ran (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (refused : List LogRefusal) (state : GraphState) : Prop :=
   ∃ initial levels, GraphState.init ps entry input = .ok initial ∧
     applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (initial, #[]) requests =
