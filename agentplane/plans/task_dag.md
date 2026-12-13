@@ -3941,10 +3941,11 @@ the name references to switch, one PR each:
   The [App](https://github.com/agentydragon/ducktape/pull/24316),
   [direct-only writer](https://github.com/agentydragon/ducktape/pull/24317) and
   [migration 23](https://github.com/agentydragon/ducktape/pull/24318) have merged.
-  At 21:43 PST on 2026-12-12 both staging writers ran `8eb639d`. Schema 22 had zero
-  incompatible rows across 13 bindings and six grants. Verify [migration 23](../policy_controller/README.md#removing-stored-projections)
-  on staging before closing the rollout. Keep `8eb639d` as the earliest supported Policy
-  Controller rollback image. A dual writer could restore removed projections.
+  On 2026-12-12 at 22:14 PST both staging replicas ran `cb8639c`, which includes migration 23.
+  All 17 managed RoleBindings matched the pre-rollout roles and subjects. Confirm
+  [schema 23 and zero legacy rows](../policy_controller/README.md#removing-stored-projections)
+  on the staging primary. Keep `8eb639d` as the earliest supported Policy Controller
+  rollback image. A dual writer could restore removed projections.
 - **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
   Identity and optional Sandbox UID. The [Dispatcher](../session_dispatcher/dispatcher/mailbox.go)
   still requires a Sandbox owner for Identity callers and the [store](../session_dispatcher/internal/store/mailbox.go)
@@ -3967,17 +3968,17 @@ supported writer has stopped producing them. Reserve retired protobuf field numb
 install and an upgrade with a same-name replacement. Keep display names only where a user needs
 them. Do not invent UIDs for historical rows.
 
-- Isolate Crossplane declaration fields from the direct policy types. The provider still
-  [projects ordered references](../policy/api/v1alpha1/set_references.go) into names and UID maps.
-  Preserve per-reference resolution, order, duplicates and conflicting-pin rejection. Keep the
-  migration readers for historical rows.
+- [Crossplane declaration types](https://github.com/agentydragon/ducktape/pull/24405) move
+  name lists and UID maps out of direct policy types. Preserve per-reference resolution, order,
+  duplicates and conflicting-pin rejection. Keep migration readers for historical rows.
 - Environment template UIDs and acting Identity UID pairs are stored by EnvironmentService.
   The [template trigger](https://github.com/agentydragon/ducktape/pull/24236) is gone and
   [creates and rebinds](https://github.com/agentydragon/ducktape/pull/24242) require the acting
   Identity UID. A restart must never resolve a replacement by name.
-- The [Sandbox log](../app/frontend/egress/egress.tsx) uses `exactIdentity`. Check remaining
-  clients before reserving the name-only [DecisionFilter](../egress/api/admin/egress_admin.proto)
-  field. Keep legacy decisions with unknown attribution distinguishable.
+- The [Sandbox log](../app/frontend/egress/egress.tsx) uses `exactIdentity`.
+  [Egress filter removal](https://github.com/agentydragon/ducktape/pull/24404) migrates the
+  system-test client and retires name-only reads. Keep legacy decisions with unknown
+  attribution out of exact-UID results.
 - Remove mandatory sender Sandbox names as part of the
   [Identity subject audit](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller).
 
