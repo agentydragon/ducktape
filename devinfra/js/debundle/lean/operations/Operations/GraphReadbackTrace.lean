@@ -59,12 +59,11 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     exact admitted
   have runs : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed := by
     have exactHolds := exactRun ▸ next.layout.holds
-    rw [baseline, promiseBaseline] at exactHolds
-    exact exactHolds
-  have publicExports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    have public := next.preservesPublicExports
-    rw [context.1, baseline] at public
-    exact public
+    exact baseline ▸ exactHolds
+  have exportsPreserved : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+    have preserved := next.preservesPublicExports
+    rw [context.1, baseline] at preserved
+    exact preserved
   obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
   have sourceEquation : link next.installed (initialState w next.installed.regions next.startupDisplay) =
       .ok source.linked source.ready := by
@@ -75,7 +74,7 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     rw [context.1]
     exact originalMember
   obtain ⟨published, targetResolved, sameCells⟩ :=
-    publicExports sourceNext target original originalMemberNext cells resolved
+    exportsPreserved sourceNext target original originalMemberNext cells resolved
   refine ⟨installed, ?_⟩
   refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member, targetTrace, ?_, rfl⟩
   cases ending with
