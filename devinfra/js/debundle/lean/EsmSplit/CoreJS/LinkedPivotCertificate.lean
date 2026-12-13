@@ -1100,7 +1100,7 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
         (by simp) 0 fun n _ => and_congr_left fun _ => middle.1.1 w hw display n final
     · intro w hw display v out world view
       obtain ⟨minimum, thrown⟩ := middle.1.2
-      exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view)
+      exact bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view)
         (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
   if enabled : stops = true then
     refine ⟨.stops, exports, preserved, ?_⟩

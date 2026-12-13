@@ -33,7 +33,7 @@ theorem CheckedInitializer.throws {current candidate : Program} {originalModules
     ThrowEquivalent worlds current candidate := by
   intro w _ display v out world view
   constructor
-  · rintro ⟨n, s, run, outEq, worldEq, viewEq⟩
+  · rintro ⟨n, s, run, outEq, worldEq, jobsEq, viewEq⟩
     obtain ⟨m, erased, _⟩ := (extraction.ends w display (.throw v s)).mp ⟨n, run, by simp⟩
     cases candidateRun : runProgram w display m candidate with
     | throw v' t =>
@@ -42,15 +42,15 @@ theorem CheckedInitializer.throws {current candidate : Program} {originalModules
       have sourceAccess := extraction.sourceAccessible w display n
       rw [run] at sourceAccess
       exact ⟨m, t, candidateRun, (congrArg State.out erased).trans outEq,
-        (congrArg State.world erased).trans worldEq,
+        (congrArg State.world erased).trans worldEq, (congrArg State.jobs erased).trans jobsEq,
         (viewAfterErasing erased sourceAccess.2 sourceAccess.1).trans viewEq⟩
     | ok | unknown | fuel | violated => simp [candidateRun, Res.put] at erased
-  · rintro ⟨m, t, run, outEq, worldEq, viewEq⟩
+  · rintro ⟨m, t, run, outEq, worldEq, jobsEq, viewEq⟩
     obtain ⟨n, sourceRun, _⟩ := (extraction.ends w display (.throw v (t.put q #[] #[]))).mpr
       ⟨m, by rw [run]; rfl, by simp⟩
     have sourceAccess := extraction.sourceAccessible w display n
     rw [sourceRun] at sourceAccess
-    exact ⟨n, t.put q #[] #[], sourceRun, outEq, worldEq,
+    exact ⟨n, t.put q #[] #[], sourceRun, outEq, worldEq, jobsEq,
       (viewAfterErasing rfl sourceAccess.2 sourceAccess.1).symm.trans viewEq⟩
 
 /-- The raw candidate preserves the host's view at a model stop. The stop's

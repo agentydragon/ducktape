@@ -43,18 +43,20 @@ noncomputable def View (s : State W) (v : Val) (node : HeapNode) : Option (Obj �
   if Exposed s v node then content s node else none
 
 /-- A run of `units` ends with the uncaught `v`, after the output `out`, in
-`world`, with the reachable heap `view`. -/
+`world`, with no pending job and the reachable heap `view`. A job holds heap the
+view does not root, so a throw with pending jobs is not observed. -/
 def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : Array String)
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
-with the reachable heap `view`, under presentation `display`. -/
+with no pending job and the reachable heap `view`, under presentation `display`. -/
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
 
-/-- Both programs can end with the same uncaught exceptions, as the host sees them. An engine error's message is
+/-- Both programs can end with the same uncaught exceptions, as the host sees them. A throw with
+pending jobs is not observed (`ThrowsWith`). An engine error's message is
 model text that names a binding by its identity, not by the presentation's display name, so it is not JavaScript's
 message; no program can read it (inspecting it ends `unknown`). -/
 def ThrowEquivalent (worlds : World → Prop) (source candidate : Program) : Prop :=
@@ -226,7 +228,7 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
   unfold ThrowsAt
   rw [runUnits_append]
   let observes : Res W Unit → Prop := fun result =>
-    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
   have ok_false : ∀ t, ¬ observes (.ok () t) := by
     intro t
     simp [observes]
@@ -363,18 +365,18 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
     simp only [List.singleton_append, ThrowsAt, runUnits_cons_apply, hp]
     rw [runUnits_put keep (fun u hu t ht => replace u hu t ht H C) crossed (fun _ h => h) t0 p0]
     constructor
-    · rintro ⟨t, hrun, hout, hworld, hview⟩
+    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
       cases h : runUnits n crossed t0 with
       | throw v' t' =>
         rw [h] at hrun
         simp only [Res.put, Res.throw.injEq] at hrun
         obtain ⟨rfl, rfl⟩ := hrun
-        exact ⟨t', rfl, hout, hworld, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
+        exact ⟨t', rfl, hout, hworld, hjobs, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
       | ok _ _ | unknown _ _ => rw [h] at hrun; simp [Res.put] at hrun
       | fuel => rw [h] at hrun; simp [Res.put] at hrun
       | violated _ => rw [h] at hrun; simp [Res.put] at hrun
-    · rintro ⟨t, hrun, hout, hworld, hview⟩
-      exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, (hidden t0 p0 v t hrun H C).trans hview⟩
+    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
+      exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, hjobs, (hidden t0 p0 v t hrun H C).trans hview⟩
   exact source.trans candidate.symm
 
 /-- A run of `units` stops after the output `out`, in `world`, with the handed
