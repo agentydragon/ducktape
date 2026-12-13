@@ -84,6 +84,7 @@ _WINDOW_GUARD = """
     const navigatorGetter = descriptor(window, "navigator").get;
     const scaleGetter = descriptor(window, "devicePixelRatio").get;
     const clock = window.Date, now = clock.now;
+    const logger = window.console, log = logger.log;
     const unchanged = key => {
         const getter = descriptor(proto, key).get;
         return () => !descriptor(device, key) && descriptor(proto, key)?.get === getter;
@@ -93,6 +94,8 @@ _WINDOW_GUARD = """
         return descriptor(window, "navigator")?.get === navigatorGetter &&
             window.navigator === device && navigator === device && getPrototypeOf(device) === proto &&
             platform() && userAgent() && descriptor(window, "devicePixelRatio")?.get === scaleGetter &&
+            descriptor(window, "console")?.value === logger && console === logger &&
+            descriptor(logger, "log")?.value === log &&
             descriptor(window, "Date")?.value === clock && Date === clock && descriptor(clock, "now")?.value === now;
     }});
 })();
@@ -122,7 +125,22 @@ async def check_window_deployment(page: Page, deployment: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    "case", ["clean", "own", "inherited", "other-realm", "port", "scale", "clock", "clock-getter", "clock-global"]
+    "case",
+    [
+        "clean",
+        "own",
+        "inherited",
+        "other-realm",
+        "port",
+        "scale",
+        "clock",
+        "clock-getter",
+        "clock-global",
+        "console",
+        "console-getter",
+        "log",
+        "log-getter",
+    ],
 )
 async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfiles, case: str) -> None:
     deployment = json.loads(bundled_file(runfiles, "SPEC_INPUTS", "spec/deployment.json").read_text())
@@ -137,11 +155,15 @@ async def test_window_deployment(playwright_driver: Playwright, runfiles: Runfil
             "clock": "Date.now = () => 0;",
             "clock-getter": 'Object.defineProperty(Date, "now", {get() { reads++; return original; }});',
             "clock-global": "window.Date = class extends Date {};",
+            "console": "window.console = {log: console.log};",
+            "console-getter": 'Object.defineProperty(window, "console", {get() { reads++; return logger; }});',
+            "log": 'console.log = () => { throw Error("substituted"); };',
+            "log-getter": 'Object.defineProperty(console, "log", {get() { reads++; return log; }});',
         }
         if case in patches:
             html += f"""<script>
                 let reads = 0;
-                const original = Date.now, scale = devicePixelRatio;
+                const original = Date.now, scale = devicePixelRatio, logger = console, log = logger.log;
                 function install() {{ {patches[case]} }}
                 install();
             </script>"""
