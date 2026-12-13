@@ -384,6 +384,19 @@ py_test(
 )
 
 py_test(
+    name = "window_deployment_browser_test",
+    srcs = [_EXCALIDRAW_BROWSER_PY],
+    args = [
+        "-k",
+        "test_window_deployment",
+    ],
+    data = ["//devinfra/js/debundle/excalidraw:selector_spec_inputs"],
+    env = {"SPEC_INPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:selector_spec_inputs)"},
+    main = _EXCALIDRAW_BROWSER_PY,
+    deps = _EXCALIDRAW_BROWSER_DEPS,
+)
+
+py_test(
     name = "excalidraw_operations_split_browser_smoke",
     size = "medium",
     srcs = [_EXCALIDRAW_BROWSER_PY],

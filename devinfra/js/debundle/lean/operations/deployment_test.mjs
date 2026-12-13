@@ -75,6 +75,31 @@ test("the same bundle completes in two configured Windows", () => {
   }
 });
 
+test("a platform observation belongs to Navigator, not every receiver with that key", () => {
+  const base = { version: 1, profile: "window" };
+  const deployed = { ...base, navigator: { platform: "Example" } };
+  const read = (receiver) => `
+    const marker = 1;
+    const device = ${receiver};
+    export const value = device.platform;
+    export { marker };
+  `;
+  const known = split(deployed, [], read("navigator"));
+  assert.equal(known.status, 0, JSON.stringify(known.verdict));
+  assert.equal(known.verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const [deployment, receiver, end] of [
+    [base, "navigator", "stopped"],
+    [deployed, "window", "stopped"],
+    [deployed, '{ get platform() { throw "denied"; } }', "threw"],
+  ]) {
+    const { status, verdict, out } = split(deployment, [], read(receiver));
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, end, JSON.stringify(verdict.reference));
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("the Window document is truthy through the global object", () => {
   const source = `
     const marker = 1;
