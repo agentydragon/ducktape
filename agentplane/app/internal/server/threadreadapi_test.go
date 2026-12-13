@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -89,6 +90,34 @@ func threadReadIdleSession(id uuid.UUID) *dispatcherpb.Session {
 			EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{Setup: sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED, Harness: &harnesshostpb.HarnessAttachment{State: harnesshostpb.HarnessAttachment_STATE_DETACHED}},
 		}}},
 	}}}
+}
+
+func TestThreadMetadataPageToken(t *testing.T) {
+	// An App replica can serve the next page after a rollout.
+	const previous = `{"listing":{},"created_at":"2026-01-01T00:00:00Z","id":"00000000-0000-0000-0000-000000000002"}`
+	id := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: &threadReadStoreFake{rows: []threads.Thread{
+		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), CreatedAt: created},
+		{ID: id, CreatedAt: created},
+	}}})
+	for _, encoding := range []*base64.Encoding{base64.URLEncoding, base64.RawURLEncoding} {
+		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: encoding.EncodeToString([]byte(previous))})
+		if err != nil || len(page.Threads) != 1 || page.Threads[0].ThreadId != id.String() {
+			t.Fatalf("resume from previous replica: page %v, err %v", page, err)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(previous, `"2026-01-01T00:00:00Z"`, "null", 1),
+		strings.Replace(previous, `"listing":{},`, "", 1),
+		strings.Replace(previous, `{}`, `{"sandbox_uid":"old"}`, 1),
+		previous + "{}",
+	} {
+		_, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: base64.URLEncoding.EncodeToString([]byte(invalid))})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("accepted invalid cursor %s: %v", invalid, err)
+		}
+	}
 }
 
 func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
