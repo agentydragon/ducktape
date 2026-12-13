@@ -571,7 +571,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
-    renamed.set renames
     let (state, found) ← ofLog refusal
       (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
     -- Renames are numbered after the moves, one per move even in a batch.
@@ -579,6 +578,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
       (rename claims state next).mapError fun (why : RenameRefusal) =>
         { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
+    -- An atomic refusal discards the entire rename batch, including any valid prefix.
+    renamed.set renames
     return ← publish state (numberLevels (acceptedNumbers operations.length []) found)
   -- The state also holds each refused owner and its refusal, for later explanations.
   let step (step : Resolved.Step) (known : Option Refusal) :
