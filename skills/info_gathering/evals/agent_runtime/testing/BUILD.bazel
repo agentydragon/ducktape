@@ -12,13 +12,3 @@ py_library(
         "//skills/info_gathering/evals/agent_runtime:handler",
     ],
 )
-
-py_library(
-    name = "matchers",
-    srcs = ["matchers.py"],
-    visibility = ["//:__subpackages__"],
-    deps = [
-        "//skills/info_gathering/evals/agent_runtime:events",
-        "@pypi//pyhamcrest",
-    ],
-)

@@ -102,7 +102,6 @@ live_openai_py_test(
         "//openai_utils/testing:fixtures",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime:agent",
-        "//skills/info_gathering/evals/agent_runtime:loop_control",
         "//skills/info_gathering/evals/agent_runtime:mcp_provider",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
         "//util/exec:models",

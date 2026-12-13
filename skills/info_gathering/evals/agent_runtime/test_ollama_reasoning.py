@@ -19,7 +19,6 @@ import pytest_bazel
 
 from openai_utils.model import ReasoningItem, UserMessage
 from skills.info_gathering.evals.agent_runtime.agent import Agent
-from skills.info_gathering.evals.agent_runtime.loop_control import AllowAnyToolOrTextMessage
 from skills.info_gathering.evals.agent_runtime.testing.handlers import TextCaptureHandler, run_until_text
 from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import EchoMock
 
@@ -33,9 +32,7 @@ async def test_reasoning_elicited(mock_or_live, mcp_tool_provider_echo) -> None:
         yield [m.make_item_reasoning(), m.assistant_text("$1,504")]
 
     capture = TextCaptureHandler()
-    agent = Agent(
-        tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_policy=AllowAnyToolOrTextMessage()
-    )
+    agent = Agent(tool_provider=mcp_tool_provider_echo, client=client, handlers=[capture], tool_choice="auto")
     agent.process_message(
         UserMessage.text(
             "A farmer has 3 fields. Field A produces 12 bushels/acre across 15 acres. "

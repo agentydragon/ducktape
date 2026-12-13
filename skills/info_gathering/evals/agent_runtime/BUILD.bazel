@@ -11,19 +11,10 @@ py_library(
 )
 
 py_library(
-    name = "loop_control",
-    srcs = ["loop_control.py"],
-    visibility = ["//:__subpackages__"],
-)
-
-py_library(
     name = "events",
     srcs = ["events.py"],
     visibility = ["//:__subpackages__"],
-    deps = [
-        ":tool_provider",
-        "@pypi//pydantic",
-    ],
+    deps = ["@pypi//pydantic"],
 )
 
 py_library(
@@ -40,7 +31,6 @@ py_library(
     deps = [
         ":events",
         ":handler",
-        ":loop_control",
         ":tool_provider",
         "//openai_utils:model",
         "//openai_utils:pydantic_strict_mode",
@@ -77,8 +67,6 @@ py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":events",
-        ":loop_control",
         "//:conftest",
         "//openai_utils:model",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
@@ -94,8 +82,6 @@ py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":events",
-        ":loop_control",
         ":mcp_provider",
         ":tool_provider",
         "//:conftest",
@@ -103,11 +89,8 @@ py_test(
         "//openai_utils:pydantic_strict_mode",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
-        "//skills/info_gathering/evals/agent_runtime/testing:matchers",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
         "@pypi//fastmcp_slim",
-        "@pypi//more_itertools",
-        "@pypi//pyhamcrest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -119,13 +102,11 @@ py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":loop_control",
         "//:conftest",
         "//openai_utils:model",
         "//openai_utils/testing:openai_mock",
         "//openai_utils/testing:responses",
         "//skills/info_gathering/evals/agent_runtime/testing:handlers",
-        "//skills/info_gathering/evals/agent_runtime/testing:matchers",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:echo_server",
         "//skills/info_gathering/evals/agent_runtime/testing/mcp:responses",
         "@pypi//pyhamcrest",
@@ -141,7 +122,6 @@ live_openai_py_test(
     deps = [
         ":agent",
         ":conftest",
-        ":loop_control",
         "//:conftest",  # keep: macro rule — gazelle does not manage the conftest chain here
         "//openai_utils:model",
         "//openai_utils/testing:fixtures",
