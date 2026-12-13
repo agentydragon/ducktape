@@ -99,7 +99,16 @@ async def wait_for_folded_turn(
     cursor = await wait_for_turn_status(
         deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED, timeout_s=turn_timeout_s
     )
-    async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
+    summary = await wait_for_history_fold(deployed, session_id, cursor)
+    assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+
+
+async def wait_for_history_fold(
+    deployed: CentralStack, session_id: str, cursor: int, *, timeout_s: float = 60
+) -> history_service_pb2.SessionSummary:
+    """Wait for History to project at least the given sampler cursor."""
+    async with asyncio.timeout(timeout_s), aclosing(deployed.history.watch_session_summaries()) as changes:
         async for _ in changes:
             try:
                 summary = await deployed.history.get_session_summary(session_id)
@@ -107,11 +116,10 @@ async def wait_for_folded_turn(
                 if error.code == grpc.StatusCode.NOT_FOUND:
                     continue
                 raise
+            assert summary.feed_status != history_service_pb2.FEED_STATUS_FAILED, summary
             if summary.folded_through >= cursor:
-                assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
-                assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                return
-    raise TimeoutError(f"History did not fold completed turn {command_id} through cursor {cursor}")
+                return summary
+    raise TimeoutError(f"History watch ended before folding {session_id=} through {cursor=}")
 
 
 async def assert_single_command_settlement(deployed: CentralStack, session_id: str, *command_ids: str) -> None:

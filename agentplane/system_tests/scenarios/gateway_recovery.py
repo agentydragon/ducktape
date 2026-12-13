@@ -31,6 +31,7 @@ from agentplane.system_tests.scenarios.session import (
     submit_exact_input,
     wait_for_execution_progress,
     wait_for_folded_turn,
+    wait_for_history_fold,
 )
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text, ToolOutput
@@ -299,21 +300,12 @@ async def _wait_for_failed_proxy_resume(
 
 async def _wait_for_active_history_through(deployed: CentralStack, session_id: str, cursor: int) -> int:
     """Require user-facing History to project the failed resume before the Runtime proxy returns."""
-    async with asyncio.timeout(10):
-        while True:
-            try:
-                summary = await deployed.history.get_session_summary(session_id)
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.NOT_FOUND:
-                    raise
-            else:
-                if summary.folded_through >= cursor:
-                    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                    entities = await read_thread_entities(deployed, session_id)
-                    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-                    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
-                    return summary.folded_through
-            await asyncio.sleep(0.1)
+    summary = await wait_for_history_fold(deployed, session_id, cursor, timeout_s=10)
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+    entities = await read_thread_entities(deployed, session_id)
+    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
+    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    return summary.folded_through
 
 
 async def _wait_for_cell_result_in_history(
