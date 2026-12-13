@@ -163,7 +163,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let v := arg 0
     let .obj a := v | unknown "Array.from source needs a modeled iterable"
     let o ← getNonProxyObj a
-    if !(o.array && o.frozen) then
+    if !(o.array && o.testIntegrity .frozen) then
       unknown "Array.from source is not a template array"
     else
       match ← lookupProp a (.wellKnownSymbol .iterator) with
