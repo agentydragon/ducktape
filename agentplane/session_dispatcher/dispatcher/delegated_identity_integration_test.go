@@ -176,11 +176,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
-	if _, err := client.CreateSession(actingFor(ownerIdentity), &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-		}}}},
-	}); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
 	}
 
@@ -250,9 +246,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		PolicySetRefs: []policyapi.SetReference{{Name: "delegated-bind-session", UID: bindSessionPolicySetUID}},
 	}})
 	createdID := uuid.NewString()
-	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-		Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
-	}}}}}
+	createAsOther := nativeCreateRequest(createdID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
 	bind()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("placement plus control without create: %v", err)
@@ -290,9 +284,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}},
-		}}},
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerSandbox.Name, ownerSandbox.UID),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
 	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {

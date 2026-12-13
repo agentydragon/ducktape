@@ -33,19 +33,6 @@ import (
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
 
-func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
-	return &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID,
-		Identity:  identity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID},
-				Harness:     sessionpb.Harness_HARNESS_CODEX,
-			},
-		}}},
-	}
-}
-
 func addEnvironmentGrant(
 	rules *reader.Index[access.Rule],
 	name string,
@@ -181,9 +168,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Identity:  ownerIdentity,
-		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}},
-		}}},
+		Spec:      sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, sandbox.Name, sandbox.UID),
 	}
 	centralCreated, err := client.CreateSession(t.Context(), central)
 	if err != nil {
