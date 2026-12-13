@@ -42,6 +42,7 @@ def Code.nodes : Code → List HeapNode
   | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ => env.nodes
   | .opaque _ _ cells _ => cells.filterMap (fun a => a.map HeapNode.cell)
   | .host _ => []
+  | .awaitResume _ env _ promise _ => env.nodes ++ [.obj promise]
 
 def Property.nodes : Property → List HeapNode
   | .data v _ _ _ => v.nodes

@@ -542,6 +542,8 @@ def showCode : Code → String
     s!"closure {f.name} {f.params} {env.vars.map fun (x, a) => (x, showAddr a)} {showVal env.this} {fields.map fun (k, _) => showKey k}"
   | .host name => s!"host {name}"
   | .opaque code part cells ctor => s!"opaque {code} {part} {cells.map (·.map showAddr)} {ctor}"
+  | .awaitResume rest env _ promise rejected =>
+    s!"await resume {rest.length} {env.vars.map fun (x, a) => (x, showAddr a)} {showAddr promise} {rejected}"
 
 def showObj (o : Obj) : String :=
   let promise :=

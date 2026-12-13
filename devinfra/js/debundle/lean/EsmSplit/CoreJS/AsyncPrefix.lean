@@ -41,28 +41,33 @@ def complete (promise : Addr) : Except Val Val → M W Val
     | _ => settle promise false value
   | .error reason => settle promise true reason
 
-def finish (promise : Addr) : Res W Val → Res W Val
-  | .ok value s => complete promise (.ok value) s
+/-- How the body's outcome settles the promise: `none` suspended at an `await`, which keeps it pending. -/
+def finish (promise : Addr) : Res W (Option Val) → Res W Val
+  | .ok none s => .ok (.obj promise) s
+  | .ok (some value) s => complete promise (.ok value) s
   | .throw reason s => complete promise (.error reason) s
   | .unknown why s => .unknown why s
   | .fuel => .fuel
   | .violated promise => .violated promise
 
-/-- Start the synchronous part of an async invocation. `body` is passed at the
-caller's smaller fuel, just as it is for a synchronous function call. -/
-def invokeBody (prototype : Addr) (body : M W Val) : M W Val := do
+/-- Start an async invocation (AsyncFunctionStart, § 27.7.5.1). `body` gets the new promise, and is passed at the
+caller's smaller fuel, just as it is for a synchronous function call. It returns the function's result, or `none`
+when it suspended at an `await`; the caller then gets the pending promise. -/
+def invokeBody (prototype : Addr) (body : Addr → M W (Option Val)) : M W Val := do
   let promise ← allocate prototype
-  let result ← attempt body
-  complete promise result
+  match ← attempt (body promise) with
+  | .ok none => pure (.obj promise)
+  | .ok (some value) => complete promise (.ok value)
+  | .error reason => complete promise (.error reason)
 
 /-- Allocates before running the supplied body at smaller fuel. A completed
 body returns the promise reference; it does not return the settled value. -/
-def invoke (prototype : Addr) (body : Nat → M W Val) : Nat → M W Val
+def invoke (prototype : Addr) (body : Nat → Addr → M W (Option Val)) : Nat → M W Val
   | 0 => outOfFuel
   | n + 1 => invokeBody prototype (body n)
 
 @[simp]
-theorem invoke_zero (prototype : Addr) (body : Nat → M W Val) (s : State W) :
+theorem invoke_zero (prototype : Addr) (body : Nat → Addr → M W (Option Val)) (s : State W) :
     invoke prototype body 0 s = .fuel :=
   rfl
 
@@ -76,11 +81,13 @@ private theorem bindResult {α β : Type} (m : M W α) (next : α → M W β) (s
       | .violated promise => .violated promise :=
   rfl
 
-theorem invoke_after_allocate {prototype promise : Addr} {body : Nat → M W Val} {n : Nat}
+theorem invoke_after_allocate {prototype promise : Addr} {body : Nat → Addr → M W (Option Val)} {n : Nat}
     {s allocated : State W} (fresh : allocate prototype s = .ok promise allocated) :
-    invoke prototype body (n + 1) s = finish promise (body n allocated) := by
+    invoke prototype body (n + 1) s = finish promise (body n promise allocated) := by
   simp only [invoke, invokeBody, bindResult, fresh, attempt]
-  cases body n allocated <;> rfl
+  cases body n promise allocated with
+  | ok value t => cases value <;> rfl
+  | _ => rfl
 
 end CoreJS.AsyncPrefix
 

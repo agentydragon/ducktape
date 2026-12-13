@@ -651,8 +651,9 @@ and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
 
-A function declaration whose body Lean keeps opaque (async, generator,
-destructuring parameters, or syntax outside concrete lowering) uses the same
+A function declaration whose body Lean keeps opaque (async with an `await`
+that is not a top-level statement, generator, destructuring parameters, or
+syntax outside concrete lowering) uses the same
 check, whether it moves or stays. Linking installs it without running the
 body, so a move never reorders effects. Lean compares the linked closure: the
 body's code identity (original unit and callable site) and the cells it

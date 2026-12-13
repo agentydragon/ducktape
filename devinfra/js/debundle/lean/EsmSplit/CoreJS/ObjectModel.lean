@@ -139,6 +139,10 @@ inductive Code where
   /-- Part of the code the world runs with the supplied cells. The constructor capability is
   independent of changes to the function's public `prototype` property. -/
   | opaque (code part : Nat) (cells : List (Option Addr)) (constructor : Bool)
+  /-- A handler of an `await` (Await, ECMA-262 § 27.7.5.3): resuming runs `rest` in `env`, the async function's
+  scope, after putting the awaited value in `target` (or throwing it when `rejected`), and settles `promise`, the
+  async function's promise. Only a job calls it. -/
+  | awaitResume (rest : List Stmt) (env : Env) (target : AwaitTarget) (promise : Addr) (rejected : Bool)
 
 /-- A PromiseCapability Record (ECMA-262 § 27.2.1.1). -/
 structure PromiseCapability where
