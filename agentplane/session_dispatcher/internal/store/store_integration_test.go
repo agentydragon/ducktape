@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -344,7 +345,7 @@ func TestOnlyRunnerAdmissionRecordsAdmission(t *testing.T) {
 
 func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	ctx := context.Background()
-	store, _ := testStoreWithURL(t, 3)
+	store, databaseURL := testStoreWithURL(t, 3)
 	uid := "00000000-0000-4000-8000-000000000099"
 	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-queued", "q")); err != nil {
 		t.Fatal(err)
@@ -378,7 +379,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	// Both replicas must wake to read the settled outcomes.
 	subscribers := make([]<-chan struct{}, 0, 2)
 	for range 2 {
-		hub := testWatchHub(t, store)
+		hub := testwakeups.NewHub(t, databaseURL, NotifyChannel)
 		sub, unsubscribe, err := hub.Subscribe(NotifyChannel)
 		if err != nil {
 			t.Fatal(err)

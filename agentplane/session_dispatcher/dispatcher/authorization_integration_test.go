@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -209,8 +210,8 @@ func serveAuthoritySVIDServer(
 	if err != nil {
 		t.Fatal(err)
 	}
-	queueStore := testStore(t, 10)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
@@ -329,13 +330,13 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 }
 
 func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
-	queueStore := testStore(t, 10)
+	queueStore, databaseURL := testStoreWithURL(t, 10)
 	ownerIdentity := &identitypb.Identity{Name: "authority-owner", Uid: "00000000-0000-4000-8000-00000000a003"}
 	inventory := &authorityInventory{
 		sandbox:  SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authoritySandboxUID},
 		identity: ownerIdentity,
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	peers := authorityClients(t, queueStore, inventory, hub)
 	client := peers.component
 

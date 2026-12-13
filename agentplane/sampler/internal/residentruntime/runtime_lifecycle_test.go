@@ -21,12 +21,12 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
@@ -54,11 +54,7 @@ func startRuntimeForTest(t *testing.T, runtime *Runtime) (context.CancelFunc, <-
 		t.Fatal(err)
 	}
 	dsn.Path = "/" + databaseName
-	hub, err := wakeups.Listen(t.Context(), dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, dsn.String(), sessionstore.WorkChannel, sessionstore.TurnChannel)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runtime.Run(ctx, hub) }()

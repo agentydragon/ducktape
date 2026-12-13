@@ -72,7 +72,7 @@ here or in the owning service's `testing/`.
   `ForTest` shares one fixture for the same test, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
-- [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
+- [`wakeups`](wakeups/): `NewHub` owns a PostgreSQL listener for the test. `ListenWakeups` subscribes to individual channels. `Observe` and `ObserveKeys` check which channels or keys a committed step woke.
 - [`listenertest`](listenertest/): `Loopback` opens a local TCP listener and closes it at cleanup.
   `InheritedTCP` hands a service an independently owned `fd:` address.
   Use `RefusingAddress` when a dial must fail. It holds a bound port without listening until cleanup, so
