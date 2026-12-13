@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, strictRefusal } from "./check_move.mjs";
+import { certifyMove, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -484,8 +484,23 @@ test("an inert function declaration preserves facts for a later own member read"
     ].join("\n")
   );
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
-  previewAfterRefusal([entry, operations, out], { level: "up-to-stop" });
+  certifyMove(entry, operations, out);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+});
+
+test("an array expression that writes a nested member cannot be crossed by its read", () => {
+  const producer = 'const settings = { audio: { extension: "before" } };';
+  const mutation = '[settings.audio.extension = "after"];';
+  const read = "const formats = [settings.audio.extension];";
+  const visible = "export { formats };";
+  const result = checkReordering({
+    source: [producer, mutation, read, visible].join("\n"),
+    candidate: [producer, read, mutation, visible].join("\n"),
+    units: [0, 2],
+    promises: [],
+  });
+  assert.deepEqual(result.before, { output: "", exports: { formats: ["after"] } });
+  assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
 });
 
 // Projection can flatten dense spreads with sufficient fuel. That alone does
