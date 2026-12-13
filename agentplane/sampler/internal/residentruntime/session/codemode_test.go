@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,6 +129,7 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			startTurnForStore(t, store, session, owner, "turn-1")
+			requests := serveToolContinuation(t, runtime, false)
 			invocations := make(chan string, 2)
 			code.invokeTool = func(_ context.Context, name string, input json.RawMessage) (any, error) {
 				invocations <- name + ":" + string(input)
@@ -152,8 +158,8 @@ func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
-			if err != nil || turnResult != "cell" {
-				t.Fatalf("advance = %q, %v", turnResult, err)
+			if err != nil || turnResult != sessionstore.TurnSample || requests.Load() != 1 {
+				t.Fatalf("advance = %q, %v, requests=%d", turnResult, err, requests.Load())
 			}
 			assertToolResultSucceeded(t, store, owner, call.CallID, true)
 
@@ -1111,4 +1117,79 @@ func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observatio
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
 	return NewCodeModeHost(manager, nil, nil), peers, directory
+}
+
+func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	admitProviderCommand(t, store, owner, session.ID, "turn", false)
+	manager, peers := newFakeCodeModeManager(t)
+	manager.store = store
+	code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer code.Detach(ctx)
+	if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
+		t.Fatal(err)
+	}
+	settings := fixtureSettings()
+	settings.Models[session.Model] = settings.Models["test-model"]
+	runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+	requests := serveToolContinuation(t, runtime, true)
+	peer := peers()[0]
+	result, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+		started, err := json.Marshal(codemode.HostResponse{Type: "execution/started", CellID: "first-cell"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+			t.Fatal(err)
+		}
+		observation := json.RawMessage(`{"Result":{"cell_id":"first-cell","content_items":[{"type":"input_text","text":"output-from-execution"}]}}`)
+		if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: new(id), Result: &codemode.WireResult{Status: "ok", Value: observation}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err != nil || result != sessionstore.TurnSample || requests.Load() != 2 {
+		t.Fatalf("advance=%q err=%v requests=%d", result, err, requests.Load())
+	}
+	conversation, err := store.Read(ctx, owner)
+	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
+		t.Fatalf("expected complete turn after one advance: %v", err)
+	}
+}
+
+// A standalone call only needs its continuation. With issueCall the same
+// server also supplies the original model request to execute the tool.
+func serveToolContinuation(t *testing.T, runtime *Driver, issueCall bool) *atomic.Int32 {
+	t.Helper()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		item := `{"type":"custom_tool_call","id":"ctc_1","status":"completed","call_id":"first","name":"exec","input":"text(1)"}`
+		if !issueCall || n > 1 {
+			if issueCall && (n != 2 || strings.Count(string(body), "output-from-execution") != 1) {
+				t.Errorf("request %d should contain one result: %s", n, body)
+			}
+			item = `{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"done"}]}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, wiretest.SSEEventStream(
+			fmt.Sprintf(`{"type":"response.output_item.done","output_index":0,"item":%s}`, item),
+			fmt.Sprintf(`{"type":"response.completed","response":{"id":"resp_%d","status":"completed","output":[%s]}}`, n, item),
+		))
+	}))
+	t.Cleanup(server.Close)
+
+	connection := runtime.settings.Connections["provider"]
+	connection.BaseURL = server.URL
+	runtime.settings.Connections["provider"] = connection
+	runtime.providerClients = samplersettings.NewProviderClients(runtime.settings.Connections)
+	return &requests
 }
