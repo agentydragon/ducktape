@@ -173,7 +173,7 @@ let
       propagatedBuildInputs ? [ ],
       nativeBuildInputs ? [ ],
       buildInputs ? [ ],
-      mainProgram ? null,
+      mainProgram ? pname,
       entrypointChecks ? [ ],
       runtimeInputs ? [ ],
     }:
@@ -235,6 +235,7 @@ let
 
   ducktape-util = mkWheel {
     pname = "ducktape-util";
+    mainProgram = null;
     description = "Shared utility library (devinfra.bazel, util.otel, etc.)";
     importsCheck = [ "util.otel" ];
     propagatedBuildInputs = with python314Packages; [
@@ -246,6 +247,7 @@ let
   };
   ducktape-network-monitor = mkWheel {
     pname = "ducktape-network-monitor";
+    mainProgram = null;
     description = "Shared NetworkManager D-Bus monitor";
     importsCheck = [ "util.network_monitor" ];
     propagatedBuildInputs = with python314Packages; [ dbus-fast ];
@@ -273,6 +275,7 @@ let
 
   ducktape-claude-api = mkWheel {
     pname = "ducktape-claude-api";
+    mainProgram = null;
     description = "Shared Claude Code API models and hook types";
     importsCheck = [
       "devinfra.claude.claude_api.credentials"
@@ -335,12 +338,12 @@ let
   mkBinaryArtifact =
     {
       pname,
-      src,
       description,
       extraBinaries ? { },
     }:
     pkgs.stdenvNoCC.mkDerivation {
-      inherit pname src;
+      inherit pname;
+      src = artifacts.${pname};
       version = "latest";
       nativeBuildInputs = [ pkgs.autoPatchelfHook ];
       buildInputs = [ pkgs.stdenv.cc.cc.lib ];
@@ -362,7 +365,6 @@ let
 
   debundle = mkBinaryArtifact {
     pname = "debundle";
-    src = artifacts.debundle;
     extraBinaries = lib.optionalAttrs (artifacts ? debundle-run) { inherit (artifacts) debundle-run; };
     description = "JavaScript debundling CLI";
   };
@@ -372,7 +374,6 @@ let
   # reqwest links aw-server-rust's rustls backend, so no libssl to autopatch.
   aw-importer = mkBinaryArtifact {
     pname = "aw-importer";
-    src = artifacts.aw-importer;
     description = "ActivityWatch instance-to-instance importer (Rust)";
   };
 
@@ -389,7 +390,6 @@ rec {
   bbr = mkWheel {
     pname = "bbr";
     description = "bb remote wrapper with session metadata and invocation tracking";
-    mainProgram = "bbr";
     # Check the public entry point, including when the released pin still has
     # the previous Python module layout.
     importsCheck = [ ];
@@ -400,7 +400,6 @@ rec {
   cpap-gateway-health = mkWheel {
     pname = "cpap-gateway-health";
     description = "Self-healing check for the CPAP gateway's USB WiFi adapter";
-    mainProgram = "cpap-gateway-health";
     importsCheck = [ "cpap.gateway.health" ];
     # SYNC: requires in //cpap/gateway:health_wheel. `modprobe` comes from the guest's
     # service PATH (cpap/gateway/nixos.nix).
@@ -439,7 +438,6 @@ rec {
   claude-statusline = mkWheel {
     pname = "claude-statusline";
     description = "Python Claude Code statusline";
-    mainProgram = "claude-statusline";
     importsCheck = [ "devinfra.claude.statusline.statusline" ];
     # SYNC: This list must match `requires` in //devinfra/claude/statusline:claude_statusline_wheel.
     # The wheel declares pip-level deps; this provides Nix-level equivalents.
@@ -480,7 +478,6 @@ rec {
   gterm-theme = mkWheel {
     pname = "gterm-theme";
     description = "GNOME Terminal theme follower";
-    mainProgram = "gterm-theme";
     importsCheck = [ "gnome.gterm_theme.main" ];
     nativeBuildInputs = with pkgs; [
       gobject-introspection
@@ -544,13 +541,11 @@ rec {
   # devinfra/gazelle_python.yaml and the BUILD directives from the tree.
   gazelle = mkBinaryArtifact {
     pname = "gazelle";
-    src = artifacts.gazelle;
     description = "Gazelle BUILD generator with ducktape's Python plugin";
   };
 
   bbapi = mkBinaryArtifact {
     pname = "bbapi";
-    src = artifacts.bbapi;
     description = "BuildBuddy API CLI";
   };
 
@@ -581,7 +576,6 @@ rec {
   workspace-gc-python = mkWheel {
     pname = "workspace-gc";
     description = "Reclaim stale Git worktrees, branches, and Bazel output bases";
-    mainProgram = "workspace-gc";
     importsCheck = [ "devinfra.gc.workspace_gc" ];
     entrypointChecks = [ "workspace-gc" ];
     # SYNC: requires in //devinfra/gc:workspace_gc_wheel.
@@ -599,7 +593,6 @@ rec {
   let
     native = mkBinaryArtifact {
       pname = "workspace-gc-native";
-      src = artifacts.workspace-gc-native;
       description = "Reclaim stale Git worktrees, branches, Bazel output bases, and repository cache entries";
     };
   in
@@ -622,7 +615,6 @@ rec {
   difftree = mkWheel {
     pname = "difftree";
     description = "Summarize unified diffs as file trees";
-    mainProgram = "difftree";
     importsCheck = [ "difftree.cli" ];
     entrypointChecks = [ "difftree" ];
     # SYNC: requires in //difftree:difftree_wheel.
@@ -638,7 +630,6 @@ rec {
   gmail-archiver = mkWheel {
     pname = "gmail-archiver";
     description = "Gmail archive, label, filter, and planning tools";
-    mainProgram = "gmail-archiver";
     importsCheck = [ "gmail_archiver.main" ];
     entrypointChecks = [ "gmail-archiver" ];
     # SYNC: Requires-Dist in the currently pinned Gmail wheel.
@@ -662,7 +653,6 @@ rec {
   vm-interact = mkWheel {
     pname = "vm-interact";
     description = "Interact with Proxmox VMs over SSH";
-    mainProgram = "vm-interact";
     importsCheck = [ "cluster.skills.proxmox_vm.vm_interact" ];
     entrypointChecks = [ "vm-interact" ];
     runtimeInputs = [ pkgs.openssh ];
@@ -678,7 +668,6 @@ rec {
   ws = mkWheel {
     pname = "ws";
     description = "Disposable agent workspaces on the cluster";
-    mainProgram = "ws";
     importsCheck = [ "devinfra.ws.cli" ];
     entrypointChecks = [ "ws" ];
     runtimeInputs = [ pkgs.kubectl ];
