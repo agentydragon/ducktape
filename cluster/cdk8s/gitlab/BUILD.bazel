@@ -64,7 +64,6 @@ py_library(
         "//cluster/cdk8s/providers/flux:gitrepository",
         "//cluster/cdk8s/providers/flux:imagerepository",
         "//cluster/cdk8s/providers/flux:imageupdateautomation",
-        "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/flux:notification",
         "//cluster/cdk8s/providers/flux:receiver",
         "@pypi//cdk8s",

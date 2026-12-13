@@ -167,6 +167,7 @@ py_library(
     deps = [
         ":api_objects",
         ":manifest_roots",
+        "//cluster/cdk8s/providers/flux:gitrepository",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/source_watcher:artifactgenerator",
         "@pypi//cdk8s",
