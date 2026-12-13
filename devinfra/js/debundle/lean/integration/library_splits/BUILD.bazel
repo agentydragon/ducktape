@@ -125,6 +125,30 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
 _COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
 
 js_test(
+    name = "acorn_strict_layout_test",
+    size = "medium",
+    args = ["$(rootpath :real_bundles/acorn.mjs)"],
+    data = _NATIVE_PARSE_DATA + [
+        "acorn_bindings.mjs",
+        "entry_graph.mjs",
+        "results/acorn-8.19.0-rollup-map.json.gz",
+        "smoke.mjs",
+        "source_ownership.mjs",
+        "source_pins.json",
+        ":real_bundles/acorn.map",
+        ":real_bundles/acorn.meta.json",
+        ":real_bundles/acorn.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "//devinfra/js/debundle/lean/frontend:scope_metadata",
+    ],
+    entry_point = "acorn_strict_layout_test.mjs",
+    env = _NATIVE_PARSE_ENV | {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
     name = "acorn_consumer",
     size = "medium",
     args = ["$(rootpath :real_bundles/acorn.mjs)"],
