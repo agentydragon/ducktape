@@ -5,8 +5,17 @@ import (
 	"slices"
 )
 
-// Project the old fields for readers that predate field 5. Reject ambiguous
-// writes instead of letting different releases authorize different targets.
+// RequestedSets leaves resolution to the Policy Controller's writer transaction.
+func RequestedSets(names []string) []SetReference {
+	refs := make([]SetReference, len(names))
+	for i, name := range names {
+		refs[i].Name = name
+	}
+	return refs
+}
+
+// Project direct references into the Crossplane declaration fields. Reject
+// contradictory declarations before applying per-reference resolution policy.
 func project(refs []SetReference, names *[]string, pins *map[string]string) error {
 	if refs == nil {
 		for name := range *pins {

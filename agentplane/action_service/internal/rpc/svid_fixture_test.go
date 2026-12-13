@@ -80,7 +80,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		callers[selector] = s.namespace.identities.RegisterStandingWorkload(t, identity, id)
 		s.connections.workloads[selector] = id
-		binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "admit-" + name}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: name}}, PolicySets: []string{"fixture-admission"}}}
+		binding := &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "admit-" + name}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: name}}, PolicySetRefs: policyapi.RequestedSets([]string{"fixture-admission"})}}
 		s.namespace.identities.SeedPolicies(t, binding)
 		eventually.Eventually(t, "the workload Identity binding", func() bool {
 			admitted, _ := s.index.AdmitsIdentity(identity)

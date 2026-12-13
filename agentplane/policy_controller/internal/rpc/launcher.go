@@ -91,7 +91,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySets: []string{meta.Name},
+		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
 	if subject.Identity != nil {
 		binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
