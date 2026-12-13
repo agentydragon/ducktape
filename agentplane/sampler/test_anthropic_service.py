@@ -9,7 +9,6 @@ import grpc
 import pytest
 import pytest_bazel
 from pydantic import SecretStr
-from sqlalchemy import text
 
 from agentplane.native.testing.model_endpoint import SseEvent
 from agentplane.proto import event_pb2
@@ -35,7 +34,7 @@ from agentplane.sampler.testing import (
     turn_completed,
     wait_for_command,
 )
-from agentplane.sampler.testing_store import Store
+from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
@@ -101,50 +100,14 @@ def end_turn_events(message_id: str) -> tuple[SseEvent, ...]:
     )
 
 
-async def provider_attempts(engine: Any, command_id: str) -> list[dict[str, Any]]:
-    async with engine.connect() as connection:
-        rows = (
-            (
-                await connection.execute(
-                    text(
-                        "SELECT id::text AS id, provider_step_id::text AS step_id, provider_attempt_no AS number, "
-                        "provider_attempt_budget AS budget, previous_provider_intent_id::text AS previous_id, "
-                        "provider_retry_not_before IS NOT NULL AS retry_scheduled, result_json::text AS result "
-                        "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
-                    ),
-                    {"command_id": command_id},
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return [
-        {
-            "id": row.id,
-            "step_id": row.step_id,
-            "number": row.number,
-            "budget": row.budget,
-            "previous_id": row.previous_id,
-            "retry_scheduled": row.retry_scheduled,
-            "result": json.loads(row.result),
-        }
-        for row in rows
-    ]
-
-
-async def expire_retry_window(store: Store, command_id: str) -> None:
-    async with store.engine.begin() as connection:
-        await connection.execute(
-            text(
-                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
-                "WHERE provider_command_id=:command_id AND provider_attempt_no=1"
-            ),
-            {"command_id": command_id},
-        )
-
-
-async def assert_reconstructed_request(stub: SamplerTestClient, request_id: str, expected: dict[str, Any]) -> None:
-    request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=request_id)
+async def assert_reconstructed_request(
+    stub: SamplerTestClient, intent: IntentSnapshot, expected: dict[str, Any]
+) -> None:
+    assert intent.body == expected, "reconstructed content differs from the captured provider request"
+    assert intent.request.get("profile_id"), "request has no stored profile reference"
+    assert "body" not in intent.request
+    assert "wire_request" not in intent.request
+    request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=intent.id)
     await assert_provider_request(stub, request, expected)
     with pytest.raises(grpc.aio.AioRpcError) as denied:
         _ = [
@@ -282,25 +245,11 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
                 "failed compaction changed the transcript"
             )
             assert await store.active_context(SESSION_ID) == active_before, "failed compaction changed active context"
-            attempts = await provider_attempts(store.engine, "anthropic-compact-failed")
-            assert len(attempts) == 3
-            assert [attempt["number"] for attempt in attempts] == [1, 2, 3]
-            assert {attempt["step_id"] for attempt in attempts} == {attempts[0]["step_id"]}
-            assert [attempt["previous_id"] for attempt in attempts] == [None, attempts[0]["id"], attempts[1]["id"]]
-            assert [attempt["budget"] for attempt in attempts] == [3, 3, 3]
-            assert [attempt["retry_scheduled"] for attempt in attempts] == [True, True, False]
-            assert all(attempt["result"]["status"] == "abandoned" for attempt in attempts)
-            intents = await store.intents()
-            compaction_intents = [intent for intent in intents if intent.request.get("kind") == "compaction"]
-            assert len(compaction_intents) == 3
+            compaction_intents = await store.assert_abandoned_attempts(
+                "anthropic-compact-failed", "compaction", await store.intents(), count=3
+            )
             for intent in compaction_intents:
-                assert intent.body == compact_request, (
-                    "reconstructed content differs from the captured provider request"
-                )
-                assert intent.request.get("profile_id"), "compact request has no stored profile reference"
-                assert "body" not in intent.request
-                assert "wire_request" not in intent.request
-                await assert_reconstructed_request(stub, intent.id, compact_request)
+                await assert_reconstructed_request(stub, intent, compact_request)
             snapshot = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=SESSION_ID))
             assert not snapshot.blocked, "exhausting provider retries blocked the Session"
 
@@ -361,23 +310,10 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
             command = await wait_for_command(stub, SESSION_ID, TURN_ID, sampler_pb2.COMMAND_OUTCOME_FAILED)
             assert command.failure_reason
             assert not (await store.get_session(SESSION_ID)).blocked
-            attempts = await provider_attempts(store.engine, TURN_ID)
-            assert len(attempts) == 3
-            assert [attempt["number"] for attempt in attempts] == [1, 2, 3]
-            assert {attempt["step_id"] for attempt in attempts} == {attempts[0]["step_id"]}
-            assert [attempt["previous_id"] for attempt in attempts] == [None, attempts[0]["id"], attempts[1]["id"]]
-            assert [attempt["budget"] for attempt in attempts] == [3, 3, 3]
-            assert [attempt["retry_scheduled"] for attempt in attempts] == [True, True, False]
-            assert all(attempt["result"]["status"] == "abandoned" for attempt in attempts)
             intents = await store.intents()
-            sampling_intents = [intent for intent in intents if intent.request.get("kind") == "sampling"]
-            assert len(sampling_intents) == 3
+            sampling_intents = await store.assert_abandoned_attempts(TURN_ID, "sampling", intents, count=3)
             for intent in sampling_intents:
-                assert intent.body == body, "reconstructed content differs from the captured provider request"
-                assert intent.request.get("profile_id"), "sampling request has no stored profile reference"
-                assert "body" not in intent.request
-                assert "wire_request" not in intent.request
-                await assert_reconstructed_request(stub, intent.id, body)
+                await assert_reconstructed_request(stub, intent, body)
             assert not any(intent.request.get("kind") == "tool" for intent in intents), (
                 "partial tool arguments crossed the terminal provider-message boundary"
             )
