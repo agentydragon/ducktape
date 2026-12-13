@@ -33,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -651,8 +652,7 @@ func TestCommitThatStallsIsCutOffAtTheBoundAndStoresNothing(t *testing.T) {
 }
 
 func TestUnreachableDatabaseIsUnavailable(t *testing.T) {
-	// Nothing listens on port 1.
-	db := openDatabase(t, "postgres://postgres:postgres@127.0.0.1:1/postgres?sslmode=disable")
+	db := openDatabase(t, "postgres://postgres:postgres@"+listenertest.RefusingAddress(t)+"/postgres?sslmode=disable")
 	url := serve(t, newHandler(db, nil))
 
 	signedDelivery("issue_comment", issueComment(7, "nowhere")).post(t, url).

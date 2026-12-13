@@ -151,6 +151,7 @@ go_test(
         "//agentplane/session_dispatcher/migrations",
         "//agentplane/testing/grpcmethods",
         "//agentplane/testing/kubeapiserver",
+        "//agentplane/testing/listenertest",
         "//agentplane/testing/postgres",
         "//agentplane/watchhealth",
         "@io_k8s_api//core/v1:core",

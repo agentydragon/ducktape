@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"slices"
 	"sync"
@@ -34,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -150,10 +150,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 // stops the server with a watch still open. Cleanup also runs on early failure.
 func serveAdmin(t *testing.T, server *adminServer) (address string, shutdown func()) {
 	t.Helper()
-	bound, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	bound := listenertest.Loopback(t)
 	served := make(chan error, 1)
 	go func() { served <- serving("admin", server.Serve(bound)) }()
 	shutdown = sync.OnceFunc(func() {
