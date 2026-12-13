@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -51,5 +51,23 @@ export async function replay(
   assert.equal(run.status, 0, run.stderr);
   const graph = await load(path.join(out, outputEntry));
   assert.deepEqual(observe(graph.api), original);
-  return { verdict, out, entry, input, graph };
+  function rejectImports(imports) {
+    const moves = JSON.parse(readFileSync(operations));
+    const last = moves.at(-1);
+    last.imports = { ...last.imports, ...imports };
+    const request = path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, name + "-early.json");
+    writeFileSync(request, JSON.stringify(moves));
+    const target = path.join(dir, "early");
+    const result = spawnSync(process.env.OPERATIONS, [...flags, entry, request, target], { encoding: "utf8" });
+    assert.ifError(result.error);
+    const rejected = JSON.parse(result.stdout);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(rejected.status, "rejected");
+    assert.equal(rejected.certificateStartup, undefined);
+    assert.equal(existsSync(target), false);
+
+    assert.equal(rejected.refusal.operation, moves.length, rejected.reason);
+    return rejected.refusal;
+  }
+  return { verdict, out, entry, input, graph, rejectImports };
 }
