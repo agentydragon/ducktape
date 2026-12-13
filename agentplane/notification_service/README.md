@@ -149,11 +149,18 @@ publish a JSON-null payload.
 
 ### GitHub source work and mailbox delivery
 
-Receipts and subscription creation or renewal trigger GitHub work. Successful subscriptions go
-idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observations and access checks
-reused by that work. Expiry alone schedules no repair. See
-[webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
-[matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
+Subscription creation, renewal and [publication](docs/transactions.md#github-wake-selection)
+can trigger a read. After a successful read, check
+[`next_source_check_at`](docs/api.md#current-source-processing-observations). A partial page
+continues immediately. A drained subscription goes idle only when it has no repair or retry due.
+
+- Active PR subscriptions keep a [periodic repair deadline](#periodic-pull-request-repair).
+- Branch subscriptions selecting `push`, `create` or `delete` schedule the next head check
+  `github.freshness_seconds` after the last successful read. This setting also bounds reuse of
+  observations and access checks (default 600 seconds, range 60–3600).
+- Branch and fixed-commit CI events still depend on webhooks. See the
+  [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up limits
+  and [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery.
 
 The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
 
@@ -235,23 +242,24 @@ and the [agent GitHub guide](docs/agents/github.md#follow-github-activity) for r
 
 ### Periodic pull request repair
 
-Active PR subscriptions keep a durable source deadline at the earliest of the next repair, mergeability
-settling, and explicit resource retries. The next repair follows the last successful read by
-`github.pr_repair_interval_seconds` plus up to 20% jitter shared by followers of the same PR. Set the interval
-at or above `github.freshness_seconds`. Staging sets both to 600 seconds. Maintenance seeds up to 100 older idle
-PR subscriptions on startup and each minute, spreading their first deadlines over the interval.
+The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,
+selected resource repair, mergeability settling and explicit retries. Each successful read
+starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
+`github.pr_repair_interval_seconds`. The interval defaults to `github.freshness_seconds` and
+must be at least that long. See the [settings](internal/sources/github/settings/settings.go)
+for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
-Staging allots `github.pr_api_requests_per_hour` of 3,600 and `github.pr_api_request_burst` of 32 to each
-installation's PR reconciliation traffic across replicas. An App-authenticated installation lookup uses a
-separate App bucket. Token mints and subsequent pages count against their request scope. Once admitted, a
-leased multi-page read can consume future credit to finish its collection. GitHub's rate-limit reset and
-`Retry-After` suspend requests within that scope. Ordinary PR reconciliation and periodic repair share
-the pacing budget. The budget applies to worker reconciliation of PRs.
+Ordinary and periodic PR reconciliation share `github.pr_api_requests_per_hour` and
+`github.pr_api_request_burst` across replicas per installation. App-authenticated installation
+lookups have a separate App budget. Token mints and subsequent pages count against their scope.
+An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
+`Retry-After` suspend requests within that scope.
 
-The added budget table and YAML keys support overlapping old and new replicas. An image rollback leaves the
-table in place. Check that webhook-triggered reconciliation still delivers and use a current image to resume
-periodic repair. The current image inherits the freshness setting for the repair interval when reading a
-settings file from before periodic repair.
+During a rolling upgrade, [maintenance](internal/sources/github/maintenance.go) seeds up to 100
+idle PR subscriptions per pass at startup and each minute, spreading first deadlines over the
+interval. On rollback leave the budget table in place and verify webhook-triggered delivery.
+A replica without periodic repair can leave subscriptions idle until an upgraded replica
+reschedules them.
 
 ### GitHub API transport overrides
 
