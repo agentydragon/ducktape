@@ -15,9 +15,7 @@ import (
 // Policy builds a child environment on the executor; `env` is applied over it.
 // Codex rust-v0.162.1 exec-server-protocol/src/protocol.rs ExecEnvPolicy.
 type Policy struct {
-	Inherit string `json:"inherit"`
-	// Codex disables its *KEY*, *SECRET* and *TOKEN* filters by default.
-	// Native execution ignores this flag. The adapter forwards it to Codex.
+	Inherit               string            `json:"inherit"`
 	IgnoreDefaultExcludes bool              `json:"ignoreDefaultExcludes"`
 	Exclude               []string          `json:"exclude"`
 	Set                   map[string]string `json:"set"`
@@ -57,6 +55,11 @@ var (
 func (p *Policy) Build(explicit map[string]string) ([]string, error) {
 	env := map[string]string{}
 	if p != nil {
+		// Codex disables its *KEY*, *SECRET* and *TOKEN* filters by default.
+		// Reject requests for those filters before inheriting any variables.
+		if !p.IgnoreDefaultExcludes {
+			return nil, errors.New("native execution requires ignore_default_excludes (ignoreDefaultExcludes) to be true")
+		}
 		switch p.Inherit {
 		case "none":
 		case "core", "all":

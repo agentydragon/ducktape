@@ -28,6 +28,21 @@ func TestUnsupportedSandboxIsRejected(t *testing.T) {
 	}
 }
 
+func TestMissingIgnoreDefaultExcludesRejectsStart(t *testing.T) {
+	ctx := t.Context()
+	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
+	shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"})
+	v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{
+		"processId": "p", "cwd": "file:///tmp", "argv": []string{"/bin/true"},
+		"envPolicy": map[string]any{"inherit": "all"},
+	})
+	e, _ := v["error"].(map[string]any)
+	message, _ := e["message"].(string)
+	if e["code"] != float64(-32602) || !strings.Contains(message, "ignoreDefaultExcludes") {
+		t.Fatalf("unexpected response: %v", v)
+	}
+}
+
 func TestUnknownResumeUsesNativeRejection(t *testing.T) {
 	ctx := context.Background()
 	ws := dialShim(t, ctx, serveShim(t, DefaultLimits()))
@@ -70,7 +85,7 @@ func TestProcessNotifications(t *testing.T) {
 	shimCall(t, ctx, ws, 1, "initialize", map[string]any{"clientName": "test"})
 	if v := shimCall(t, ctx, ws, 2, "process/start", map[string]any{
 		"processId": "p", "cwd": "file:///tmp",
-		"envPolicy": map[string]any{"inherit": "none", "set": map[string]string{"MESSAGE": "hello"}},
+		"envPolicy": map[string]any{"inherit": "none", "ignoreDefaultExcludes": true, "set": map[string]string{"MESSAGE": "hello"}},
 		"env":       map[string]string{"NODE_REPL_AUTH_TOKEN": "hidden"},
 		// Produce output only if the shim forwarded the policy and scrubbed the credential.
 		"argv": []string{"/bin/sh", "-c", `[ "$MESSAGE" = hello ] && [ -z "${NODE_REPL_AUTH_TOKEN+x}" ] && printf hello`},

@@ -11,7 +11,7 @@ func TestFilterOrder(t *testing.T) {
 	t.Setenv("NATIVE_TEST_X1", "hide")
 	t.Setenv("NATIVE_TEST_X12", "show")
 	p := Policy{
-		Inherit:     "all",
+		Inherit: "all", IgnoreDefaultExcludes: true,
 		Exclude:     []string{"native_test_x?", "NATIVE_TEST_ADDED"},
 		Set:         map[string]string{"NATIVE_TEST_ADDED": "yes", "OUTSIDE": "hide", "NATIVE_TEST_[1]": "literal", "NATIVE_TEST_1": "hide"},
 		IncludeOnly: []string{"native_test_[1]", "native_test_visible", "native_test_X*", "native_test_added", "native_test_secret_key_token"},
