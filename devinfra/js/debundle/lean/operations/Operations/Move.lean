@@ -428,6 +428,7 @@ theorem applyCheckedNaming_afterPrefix {state moved : ProvenCoreJS} {operation :
     simp only [Res.ok.injEq] at eq
     rw [executableUnits, eq.1, OrderedRegion.sameUnits_capture same, eq.2, ready]
     exact .start (pair.after.forWorld w display) (by rw [ready] at root; exact root)
+  | runUnit _ ran ih => exact ih.runUnit ran
   | resume _ checked reply ih => exact ih.resume checked reply
 
 open CoreJS.HoistedFunctionLink in

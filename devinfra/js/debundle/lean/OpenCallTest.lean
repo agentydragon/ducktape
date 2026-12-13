@@ -67,7 +67,38 @@ private def checkPrefix (abrupt tdz : Bool) : IO Unit := do
     let .throw (.bool true) s := run | throw (IO.userError "suffix did not throw the observed value")
     let some (.num 7) := linkedValue s env "live" | throw (IO.userError "observer lost first result")
 
+-- A single successful, effectful registration is recognized as a request.
+-- Crossing it must record a checkpoint even when its effects are preserved.
+private def checkRegistrationTrace : IO Unit := do
+  let p := Program.single (registration false (.var "callback"))
+  let linked ← IO.ofExcept (checkLink p)
+  let [(_, env)] := linked.linked | throw (IO.userError "expected one module")
+  let .fuel := runProgram World.probe [] 4 p | throw (IO.userError "expected exhausted callback fuel")
+  let .ok () full := runProgram World.probe [] 102 p | throw (IO.userError "registration failed")
+  let some (.bool true) := linkedValue full env "live" | throw (IO.userError "callback did not write")
+  if root : linked.ready.region = 0 then
+    match split : executableUnits linked with
+    | [u] =>
+      have cursor : AfterPrefix p [] callFn 98 [u] linked.ready := by
+        rw [← split]
+        exact .start linked root
+      match checked : directInitializer? linked.ready u with
+      | some _ =>
+        match ran : DirectCallSchedule.run callFn 102 [u] linked.ready with
+        | .ok () next =>
+          let some (.bool true) := linkedValue next env "live" | throw (IO.userError "captured call lost write")
+          have _required : ¬ SuccessfulReplyPrefix p [] callFn 98 [u] linked.ready [] next [] := by
+            intro trace
+            cases trace with
+            | runUnit _ ordinary => rw [checked] at ordinary; contradiction
+          pure ()
+        | _ => throw (IO.userError "captured call failed")
+      | none => throw (IO.userError "missing direct registration")
+    | _ => throw (IO.userError "expected a single executable unit")
+  else throw (IO.userError "unexpected allocation region")
+
 def main : IO Unit := do
+  checkRegistrationTrace
   checkReply false
   checkReply true
   checkPrefix false false
