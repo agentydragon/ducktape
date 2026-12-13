@@ -317,6 +317,13 @@ func TestRequestHandoffIncludesCommitAndPreparation(t *testing.T) {
 			requestStart(send, start.Add(time.Second))
 			EndTurn(ctx, false)
 			got := collectMetrics(t, reader)
+			var wantPhases uint64
+			if shared {
+				wantPhases = 4
+			}
+			if n := histogramCount(got["sampler_shared_handoff_phase_seconds"]); n != wantPhases {
+				t.Fatalf("got %d shared phases after retry, want %d", n, wantPhases)
+			}
 			points := got["sampler_handoff_to_request_seconds"].(metricdata.Histogram[float64]).DataPoints
 			if len(points) != 1 || points[0].Count != 1 || points[0].Sum != 0.3 {
 				t.Fatalf("latency %+v", points)
@@ -328,6 +335,69 @@ func TestRequestHandoffIncludesCommitAndPreparation(t *testing.T) {
 			pairs := got["sampler_handoff_pairs_total"].(metricdata.Sum[int64]).DataPoints
 			if len(pairs) != 1 || pairs[0].Value != 1 || stringAttributes(pairs[0].Attributes.ToSlice())["outcome"] != "paired_"+path {
 				t.Fatal(pairs)
+			}
+		})
+	}
+}
+
+func TestSharedHandoffPhases(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		sampling                       bool
+		direction                      string
+		result, dispatch, commit, send time.Duration
+		valid                          bool
+	}{
+		{"model", true, "model_to_cell", 1, 3, 6, 10, true},
+		{"tool", false, "cell_to_model", 0, 2, 2, 7, true},
+		{"send before commit", false, "cell_to_model", 1, 3, 6, 5, false},
+		{"reversed marks", true, "model_to_cell", 3, 1, 6, 10, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader, _ := testInstruments(t)
+			ctx := WithTurn(t.Context())
+			start := time.Now()
+			at := func(ms time.Duration) time.Time { return start.Add(ms * time.Millisecond) }
+			resultReady(WithRequest(ctx, "result"), start)
+			tx := &trackedTransaction{started: start, marks: []boundary{
+				{intent: "result", at: at(tc.result), sampling: tc.sampling, result: true},
+				{intent: "dispatch", at: at(tc.dispatch), sampling: !tc.sampling},
+			}}
+			tr := ctx.Value(turnKey{}).(*turn)
+			tr.finishTransaction(ctx, tx, at(tc.commit), true)
+			send := WithRequest(ctx, "dispatch")
+			requestStart(send, at(tc.send))
+			requestStart(send, at(tc.send+1))
+			got := collectMetrics(t, reader)
+			total := got["sampler_handoff_to_request_seconds"].(metricdata.Histogram[float64]).DataPoints
+			if len(total) != 1 || total[0].Count != 1 || total[0].Sum != at(tc.send).Sub(start).Seconds() {
+				t.Fatalf("request latency %+v", total)
+			}
+			phases := got["sampler_shared_handoff_phase_seconds"]
+			if !tc.valid {
+				if histogramCount(phases) != 0 {
+					t.Fatal("published unordered phases")
+				}
+				return
+			}
+			want := map[string]time.Duration{
+				"ready_to_result":    tc.result,
+				"result_to_dispatch": tc.dispatch - tc.result,
+				"dispatch_to_commit": tc.commit - tc.dispatch,
+				"commit_to_request":  tc.send - tc.commit,
+			}
+			var sum float64
+			for _, point := range phases.(metricdata.Histogram[float64]).DataPoints {
+				labels := stringAttributes(point.Attributes.ToSlice())
+				ms, ok := want[labels["phase"]]
+				if !ok || len(labels) != 2 || labels["direction"] != tc.direction || point.Count != 1 || point.Sum != (ms*time.Millisecond).Seconds() {
+					t.Fatalf("unexpected point %+v", point)
+				}
+				delete(want, labels["phase"])
+				sum += point.Sum
+			}
+			if len(want) > 0 || math.Abs(sum-total[0].Sum) > 1e-9 {
+				t.Fatalf("missing %v, phase sum %g, total %g", want, sum, total[0].Sum)
 			}
 		})
 	}
@@ -357,7 +427,7 @@ func TestRequestHandoffCoverage(t *testing.T) {
 		EndTurn(ctx, false)
 	}
 	got := collectMetrics(t, reader)
-	if histogramCount(got["sampler_handoff_to_request_seconds"]) != 0 {
+	if histogramCount(got["sampler_handoff_to_request_seconds"]) != 0 || histogramCount(got["sampler_shared_handoff_phase_seconds"]) != 0 {
 		t.Fatal("unexpected latency sample")
 	}
 	remaining := map[string]bool{"missing_start": true, "missing_send": true, "interrupted": true, "superseded": true}
