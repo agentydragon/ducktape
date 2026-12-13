@@ -176,6 +176,24 @@ The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges a
 `agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
 counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
 
+## Mailbox retries
+
+When the Dispatcher refuses an event append, the worker records a processing error and schedules
+a retry. The subscription and the retry log distinguish `MailboxSessionClosed` from `MailboxMissing`.
+Other refusals, including unclassified responses from older Dispatchers, remain `MailboxError`.
+Transport failures follow the separate unavailable path.
+
+- `agentplane_notifications_mailbox_retries_total` counts committed retry schedules by `provider`
+  and `reason` (`session_closed`, `no_mailbox`, or `other`). Sum increases across replicas.
+- `agentplane_notifications_mailbox_retry_subscriptions` and `agentplane_notifications_mailbox_retry_sessions`
+  count active subscriptions and distinct destination Sessions by the last refusal reason. They include
+  subscriptions in backoff. A Session can appear under multiple reasons. Each replica samples the same
+  database once per export, so take the maximum across replicas for each reason.
+
+A closed Session may have reopened since the last attempt. The gauges clear on successful processing,
+cancellation or expiry, and omit samples when the database read fails. The append RPC counter covers
+all attempts, including those whose subscription changed before the worker could record a retry.
+
 ## GitHub App setup
 
 To enable GitHub ingestion, set `github.app_id` and any non-default provider settings in YAML

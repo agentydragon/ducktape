@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Quotas bound what one owner or Session may hold. The service's config holds them under its
@@ -77,9 +78,10 @@ func (e *QuotaError) Error() string {
 
 // Store reads and writes the Notification Service's database.
 type Store struct {
-	db     *sql.DB
-	runner *transaction.Runner
-	quotas Quotas
+	db             *sql.DB
+	runner         *transaction.Runner
+	quotas         Quotas
+	mailboxRetries metric.Int64Counter
 }
 
 func New(db *sql.DB, runner *transaction.Runner, quotas Quotas) *Store {

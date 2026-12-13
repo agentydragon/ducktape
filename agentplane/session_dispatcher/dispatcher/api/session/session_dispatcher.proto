@@ -146,6 +146,7 @@ service SessionDispatcher {
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
   // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
+  // A closed Session or missing mailbox returns FAILED_PRECONDITION with a MailboxAppendRefusal detail.
   rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
@@ -600,6 +601,16 @@ message WatchHistoricalThreadsResponse {
     google.protobuf.Empty reconnect_required = 4;
   }
   string resume_token = 3;
+}
+
+// Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
+message MailboxAppendRefusal {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_SESSION_CLOSED = 1;
+    REASON_NO_MAILBOX = 2;
+  }
+  Reason reason = 1;
 }
 
 message Mailbox {
