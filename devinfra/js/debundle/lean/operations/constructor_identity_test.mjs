@@ -25,9 +25,10 @@ function observe(api) {
 
 test("retained factories use the moved constructors and their installed prototype", async () => {
   const { entry, operation, out } = stageMove(source, [0, 1, 2]);
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operation, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, [entry, operation, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
   const api = await import(path.join(out, "entry.mjs"));
   const { Point, Span } = await import(path.join(out, "worker.mjs"));
   assert.deepEqual(Object.keys(api), Object.keys(original));
