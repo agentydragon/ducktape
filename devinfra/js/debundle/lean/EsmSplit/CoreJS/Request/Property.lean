@@ -765,7 +765,9 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
                   · exact reachFrame_readObjectToString away intrinsic
                   · split
                     · exact reachFrame_readInheritedHostMethod away intrinsic name key
-                    · exact reachFrame_readHostMember away intrinsic name key
+                    · split
+                      · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+                      · exact reachFrame_readHostMember away intrinsic name key
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with

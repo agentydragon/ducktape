@@ -17,7 +17,7 @@ structure Iteration where
 
 inductive Pending where
   | firstEntry (iteration : Iteration)
-  | callable (iteration : Iteration) (first : Option Primitive)
+  | callable (iteration : Iteration) (first : Option WVal)
   | nextEntry (iteration : Iteration)
   | returned (iteration : Iteration)
 
@@ -27,10 +27,9 @@ def start (receiver : WVal) (args : List WVal) : Next :=
   let iteration : Iteration := ⟨receiver, args.headD (.prim .undef), args[1]?.getD (.prim .undef), 0⟩
   (.setEntry receiver 0, some (.firstEntry iteration))
 
-def visit (iteration : Iteration) : Option Primitive → Next
+def visit (iteration : Iteration) : Option WVal → Next
   | none => (.done (.prim .undef), none)
-  | some key =>
-    let value := WVal.prim key
+  | some value =>
     (.call iteration.callback iteration.thisArg [value, value, iteration.receiver],
       some (.returned iteration))
 

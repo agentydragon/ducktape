@@ -21,7 +21,18 @@ def canonicalCollectionKey : Primitive → Primitive
   | .num n => .num (if n == 0 then 0 else n)
   | key => key
 
-def readPrimitiveSet : Val → M W (List Primitive)
+/-- [Set.prototype.add](https://tc39.es/ecma262/#sec-set.prototype.add)
+canonicalizes -0 before storing it. Object keys are never coerced. -/
+def SetKey.ofVal? : Val → Option SetKey
+  | .obj address => some (.obj address)
+  | value => value.primitive?.map fun key => .prim (canonicalCollectionKey key)
+
+def SetKey.sameValueZero : SetKey → SetKey → Bool
+  | .prim a, .prim b => a.sameValueZero b
+  | .obj a, .obj b => a == b
+  | _, _ => false
+
+def readSet : Val → M W (List SetKey)
   | .obj address => do
     let some entries := (← getNonProxyObj address).setData | throwErr .type "incompatible Set receiver"
     pure entries
@@ -31,25 +42,25 @@ def readPrimitiveSet : Val → M W (List Primitive)
 def setAdd (receiver value : Val) : M W Val :=
   match receiver with
   | .obj address => do
-    let entries ← readPrimitiveSet (.obj address)
-    match value.primitive? with
+    let entries ← readSet (.obj address)
+    match SetKey.ofVal? value with
     | some key =>
       if entries.any (·.sameValueZero key) then
         pure (.obj address)
       else
-        writeObj address fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])}
+        writeObj address fun o => {o with setData := some (entries ++ [key])}
         pure (.obj address)
-    | none => unknown "Set.add requires a represented primitive key"
+    | none => unknown "Set.add requires a represented key"
   | .host name => unknown s!"cannot determine the Set brand of host value {name}"
   | _ => throwErr .type "incompatible Set receiver"
 
 def setHas (receiver value : Val) : M W Val := do
-  let entries ← readPrimitiveSet receiver
-  let some key := value.primitive? | unknown "Set.has requires a represented primitive key"
+  let entries ← readSet receiver
+  let some key := SetKey.ofVal? value | unknown "Set.has requires a represented key"
   pure (.bool (entries.any (·.sameValueZero key)))
 
 def setSize (receiver : Val) : M W Val := do
-  let entries ← readPrimitiveSet receiver
+  let entries ← readSet receiver
   pure (.num (Float.ofNat entries.length))
 
 def readMap : Val → M W (List (Primitive × Val))
@@ -124,14 +135,14 @@ value read from the heap, independent of the property used to reach it. -/
 inductive CollectionCall where
   | setAdd | setHas | setSize | mapHas | mapGet | mapSet
 
-/-- Opaque host receivers and object-valued Set additions go to the world.
+/-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
 def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : Option CollectionCall := do
   if receiver matches .host _ then none
   else
     match name with
     | "Set.prototype.add" =>
-      guard (args.headD .undef).primitive?.isSome
+      guard (SetKey.ofVal? (args.headD .undef)).isSome
       return .setAdd
     | "Set.prototype.has" => return .setHas
     | "get Set.prototype.size" => return .setSize
@@ -173,7 +184,7 @@ def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
 
 def constructPrimitiveSet (iterable : Val) : M W Val := do
   let entries ← primitiveSetEntries iterable
-  .obj <$> alloc { collectionObject .set with setData := some entries }
+  .obj <$> alloc { collectionObject .set with setData := some (entries.map SetKey.prim) }
 
 /-! [AddEntriesFromIterable](https://tc39.es/ecma262/#sec-add-entries-from-iterable)
 reads each entry with `Get(entry, "0")` and then `Get(entry, "1")`. The supported

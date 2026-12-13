@@ -651,9 +651,15 @@ theorem perform_reachFrame {r R cells A} (away : Away r R A)
       (reachFrame_readNumericArray away (intrinsic _) v safe).bind fun numbers _ =>
         reachFrame_pure r R cells A (P := fun _ => True) (Told.numbers numbers) trivial
   | setEntry receiver index =>
-    exact (reachFrame_fromW r R cells A receiver).bind fun value safe =>
-      (reachFrame_readPrimitiveSet away value safe).bind fun entries _ =>
-        reachFrame_pure r R cells A (P := fun _ => True) (Told.setEntry entries[index]?) trivial
+    apply (reachFrame_fromW r R cells A receiver).bind
+    intro value safe
+    apply (reachFrame_readSet away value safe).bind
+    intro entries accessible
+    split
+    · rename_i key found
+      exact (reachFrame_toW r R cells A key.val (accessible key (List.mem_of_getElem? found))).bind
+        fun v _ => reachFrame_pure r R cells A (Told.setEntry (some v)) trivial
+    · exact reachFrame_pure r R cells A (Told.setEntry none) trivial
   | set o k v => exact perform_set away call construct code hf o k v
   | delete o k => exact perform_delete away call construct code o k
   | has k o => exact perform_has away call construct code k o

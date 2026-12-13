@@ -612,6 +612,28 @@ test("the reference world recognizes Array.prototype.at in a feature probe", () 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("Set.add stores object identities and a saved method survives replacement", () => {
+  const source = `
+    const set = new Set();
+    const first = {};
+    const twin = {};
+    const saved = Set.prototype.add;
+    if (typeof saved !== "function" || set.add !== saved || set.add(first) !== set) throw 1;
+    first.changed = true;
+    if (set.add(first) !== set || !set.has(first) || set.has(twin) || set.size !== 1) throw 2;
+    Set.prototype.add = Set.prototype.has;
+    if (set.add(twin) !== false || set.size !== 1) throw 3;
+    set.insert = saved;
+    if (set.insert(twin) !== set || set.size !== 2 || !set.has(twin)) throw 4;
+    let caught = false;
+    try { ({ add: saved }).add(first); } catch { caught = true; }
+    if (!caught) throw 5;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world visits Set entries added by a callback", () => {
   const files = {
     "entry.mjs": `const marker = 1;
