@@ -44,6 +44,7 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",
         "//agentplane/postgres/wakeups",
+        "//agentplane/servicecmd",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_lib_pq//:pq",
         "@io_opentelemetry_go_otel//:otel",
