@@ -434,7 +434,7 @@ test("a graph module's binding renames inside an opaque body and a moved unit", 
   assert.equal(await load(), 40);
 });
 
-test("certification must not miss a startup throw from the printed name", async () => {
+async function checkPrintedName(graph) {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-throw-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
@@ -449,14 +449,16 @@ test("certification must not miss a startup throw from the printed name", async 
   await assert.rejects(import(unsafe), (error) => error === 7);
   const move = { source: "entry.mjs", target: "handlers.mjs", units: [0] };
   const rename = { op: "rename", module: "handlers.mjs", binding: "handler", to: "processItem" };
+  // A one-move batch takes the graph route even on this import-free input.
+  const first = graph ? { op: "batch", moves: [move] } : move;
   const moved = path.join(tmp, "moved");
-  writeFileSync(ops, JSON.stringify([move]));
+  writeFileSync(ops, JSON.stringify([first]));
   assert.equal(operations(entry, ops, moved).status, 0);
   for (const file of [entry, path.join(moved, "entry.mjs")]) {
     assert.equal((await import(file)).handler.name, "handler");
   }
   const out = path.join(tmp, "renamed");
-  writeFileSync(ops, JSON.stringify([move, rename]));
+  writeFileSync(ops, JSON.stringify([first, rename]));
   const run = operations(entry, ops, out);
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(JSON.parse(run.stdout).reason, /operation 2: .*handler.*observable/);
@@ -474,7 +476,10 @@ test("certification must not miss a startup throw from the printed name", async 
   assert.equal(JSON.parse(accepted.stdout).certificateStartup.candidateCertifiedNormal, true);
   assert.match(readFileSync(path.join(safe, "handlers.mjs"), "utf8"), /const processItem = function handler/);
   assert.equal((await import(path.join(safe, "entry.mjs"))).handler.name, "handler");
-});
+}
+
+test("standalone publication checks the printed function name before startup", () => checkPrintedName(false));
+test("graph publication checks the printed function name before startup", () => checkPrintedName(true));
 
 test("an independent module can rename a value with a callable's spelling", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "same-spelling-"));
