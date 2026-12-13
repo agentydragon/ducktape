@@ -82,6 +82,7 @@ async def wait_for_turn_status(
             sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=timeout_s
         )
         try:
+            frame: sampler_admin_pb2.FollowEventsResponse
             async for frame in events:
                 event = frame.entry.event
                 if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
