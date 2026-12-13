@@ -12,7 +12,7 @@ namespace EsmSplit.Approaches.Operations.GraphRealization
 open CoreJS ModuleFiles
 
 /-- Restore the display table of the final owner, including imports from
-other workers in its source scope. The caller cannot supply a name map. -/
+other generated modules in its source scope. The caller cannot supply a name map. -/
 def restore (final : GraphState) (owner : String) (physical : ESTree.Program) : ESTree.Program :=
   match final.checked.parts.find? (·.modules.any (·.name == owner)) with
   | none => physical

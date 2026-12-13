@@ -60,12 +60,12 @@ private def test (root : System.FilePath) : IO Unit := do
       unless installed.modules.length == decoded.modules.length + 1 do
         throw (IO.userError "reinstallation did not add the live template provider")
       let text ← IO.FS.readFile (root / "strict" / last)
-      unless text.contains "forwarded" do throw (IO.userError "missing private rename in physical worker")
-      let some file := tree.files.get? last | throw (IO.userError "missing worker")
+      unless text.contains "forwarded" do throw (IO.userError "missing private rename in last.mjs")
+      let some file := tree.files.get? last | throw (IO.userError "missing output file last.mjs")
       let physical ← IO.ofExcept (ESTreeUnits.nodes file)
       let logical ← IO.ofExcept (ESTreeUnits.nodes (restore final last file))
       -- The entry consumes two IDs. Library ordinal 2 is graph ID 4,
-      -- executable rank 0 and physical slot 0 in the last worker.
+      -- executable rank 0 and physical slot 0 in last.mjs.
       let site ← IO.ofExcept (locate initial final last physical logical
         (CoreJS.LinkedInput.executableSlots physical) 4 0)
       unless site.val.source == library && site.val.ordinal.toNat == 2 && site.val.slot == 0 do
