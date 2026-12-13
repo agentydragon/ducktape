@@ -633,9 +633,11 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
 Preserve that exact identity on the return trip to native construction; an
 arbitrary handed object cannot be distinguished from it by handle number. -/
 def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
-  if name == Error.identity && snapshot.isSome &&
-      target == .obj (snapshotConstructor snapshot chromiumErrorConstructor) then
-    .host Error.identity
+  if snapshot.isSome &&
+      ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
+       (name == NativeErrorKind.type.identity &&
+        target == .obj (snapshotConstructor snapshot (nativeErrorConstructor .type)))) then
+    .host name
   else target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the

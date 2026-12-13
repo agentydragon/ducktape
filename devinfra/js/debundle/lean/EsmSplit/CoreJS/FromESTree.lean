@@ -1760,15 +1760,52 @@ private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts
     | _ =>
       result := result.push (← linkedStatement cx scope stmt)
   return result.toList
+/-- Evaluate the discriminant before entering the CaseBlock. As in the lexical
+for-in head, declarations after the final break supply uninitialized cells to
+enterBlock. Only a reached declaration initializes its cell: an ite executes
+its arm in the same environment, so tests and fallthrough see the same cells.
+Once matched, skip all remaining tests but keep executing consequents. -/
+private partial def linkedLexicalSwitch (cx : Lowering) (scope : LinkedScope) (discriminant : Expr)
+    (cases : Array ESTree.SwitchCase) : Except LoweringError Stmt := do
+  let saved := ":switch:discriminant"
+  let matched := ":switch:matched"
+  let mut body : Array Stmt := #[.decl .let_ matched (.bool false)]
+  let mut cells : Array Stmt := #[]
+  for (clause, i) in cases.toList.zipIdx do
+    let select ← match clause.test with
+      | some test => do
+        let test ← linkedExpr cx true (.fixed "") test
+        pure (Expr.logical .or (.var matched) (.binary .strictEq (.var saved) test))
+      | none => do
+        unless i + 1 == cases.size do
+          throw "unsupported nontrailing switch default"
+        pure (.bool true)
+    body := body.push (.expr (.assign (.var matched) select))
+    for statement in clause.consequent do
+      match statement with
+      | .declaration (.variable d) =>
+        if d.kind != .var then
+          for init in ← linkedBlockDeclarations cx scope d do
+            let .decl kind name _ := init | throw "unsupported switch binding pattern"
+            cells := cells.push (.decl kind name .undef)
+            body := body.push (.ite (.var matched) init (.block []))
+          continue
+      | .declaration (.class_ _) | .declaration (.function_ _) =>
+        throw "unsupported switch lexical declaration"
+      | _ => pure ()
+      body := body.push (.ite (.var matched) (← linkedStatement cx scope statement) (.block []))
+  return .block [.decl .const saved discriminant, .breakScope (.block (body.push .brk ++ cells).toList)]
 /-- Select a case against the saved discriminant. A selected branch contains
 the following consequents up to an unconditional exit, not their tests.
-The existing statement-list evaluator advances only on normal completion.
-Direct case lexical declarations still need the shared switch scope, so this
-fragment accepts only vars and ordinary statements (including nested blocks). -/
+Direct lexical declarations need a shared environment across branches. -/
 private partial def linkedSwitch (cx : Lowering) (scope : LinkedScope) (discriminant : ESTree.Expr)
     (cases : Array ESTree.SwitchCase) : Except LoweringError Stmt := do
   let lower := linkedExpr cx true (.fixed "")
   let discriminant ← lower discriminant
+  if cases.any (fun c => c.consequent.any fun
+      | .declaration (.variable d) => d.kind != .var
+      | _ => false) then
+    return ← linkedLexicalSwitch cx scope discriminant cases
   let saved := ":switch:discriminant"
   let mut dispatch := Stmt.block []
   let mut following : Option (List Stmt) := none

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const entry = `
   const marker = [1];
@@ -52,12 +53,80 @@ function split(deployment, flags = [], sourceText = entry) {
   const out = path.join(root, "out");
   writeFileSync(source, sourceText);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
-  writeFileSync(config, JSON.stringify(deployment));
-  const run = spawnSync(process.env.OPERATIONS, [...flags, "--deployment", config, source, ops, out], {
+  if (deployment) writeFileSync(config, JSON.stringify(deployment));
+  const profile = deployment ? ["--deployment", config] : [];
+  const run = spawnSync(process.env.OPERATIONS, [...flags, ...profile, source, ops, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
-  return { status: run.status, verdict: JSON.parse(run.stdout), out };
+  return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
+}
+
+test("Window startup models primitive logging; a preloaded replacement can throw in both entries", () => {
+  const program = `const marker = 7;
+    let index = 0;
+    export const result = console.log(marker, ++index, ++index) === undefined;`;
+  const { status, verdict, out, source } = split(first, [], program);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.mode, "certified-startup");
+  assert.deepEqual(verdict.deployment, first);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.world, "deployment");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal(verdict.hostPromises, undefined);
+  assert.equal(verdict.certificateStartup.modeledConsoleLog, "primitive-output-then-undefined");
+  const original = observeModule(source);
+  assert.deepEqual(original, { output: "7 1 2\n", exports: { result: true } });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+
+  const preload = path.join(path.dirname(source), "replace-log.mjs");
+  writeFileSync(preload, "console.log = () => { throw new RangeError(); };");
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file, preload), { output: "", error: "RangeError" });
+  }
+});
+
+test("Window identities alone do not supply the primitive logger", () => {
+  const { status, verdict, out } = split(
+    undefined,
+    ["--host-promise", "window-startup"],
+    "const marker = 7; console.log(marker);"
+  );
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.reference.world, "reference");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /console\.log/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("a throwing replacement cannot inherit Window logging behavior", () => {
+  const program = `const marker = 7;
+    console.log = () => { throw new RangeError(); };
+    console.log(marker);`;
+  const { status, verdict, out, source } = split(first, [], program);
+  assert.deepEqual(observeModule(source), { output: "", error: "RangeError" });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "an object is written to a property of host value console");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+for (const [call, reason] of [
+  ["console.log(marker)", "console.log requires primitive arguments"],
+  ['console.log("%s", 1)', "console.log with a format string"],
+  ["(0, console.log)(1)", "unimplemented host function console.log"],
+]) {
+  test("Window stops at " + call, () => {
+    const { status, verdict, out } = split(first, [], `const marker = [1]; ${call}; export { marker };`);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  });
 }
 
 test("the same bundle completes in two configured Windows", () => {
@@ -443,6 +512,15 @@ test("host promises cannot override deployment observations, even before a probe
   const probe = 'const marker = 1; if (typeof Worker !== "undefined") throw 1; export { marker };';
   const dead = "const marker = 1; export { marker };";
   for (const [deployment, flags, program, reason] of [
+    [first, ["--host-promise", "typeof-undefined:console"], dead, /contradicts deployment: typeof console/],
+    [first, ["--host-promise", "window-property-undefined:console"], dead, /contradicts deployment: window\.console/],
+    [
+      { ...first, features: { windowPresence: { console: false } } },
+      [],
+      dead,
+      /console: present in the Window profile/,
+    ],
+    [{ ...first, startup: { undefinedGlobals: ["console"] } }, [], dead, /console has a non-undefined startup binding/],
     [second, worker, probe, /typeof Worker/],
     [second, ["--placement-only", ...worker], dead, /typeof Worker/],
     [second, ["--host-promise", "window-property-undefined:devicePixelRatio"], dead, /window\.devicePixelRatio/],

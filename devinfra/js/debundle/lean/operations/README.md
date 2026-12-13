@@ -129,7 +129,18 @@ bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json en
 }
 ```
 
-Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. The profile supplies the shared Window startup identities. Omitted optional observations remain unanswered. Unknown fields and mistyped values are refused before publication.
+
+Window certificates report `certificateStartup.modeledConsoleLog: "primitive-output-then-undefined"`.
+This describes the [startup world](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) even when the program never logs.
+For supported primitive arguments, `console.log(...)` appends one line to the modeled output and returns
+`undefined` synchronously without calling back or throwing. Object arguments and format strings with
+additional arguments stop the run.
+
+A normal certificate applies to that modeled execution. The CLI does not inspect the native logger.
+The `window-startup` promise fixes identities and types alone. A [preloaded replacement](deployment_test.mjs)
+can throw in both the original and the emitted entry: `all-outcomes` preserves that reply too.
+To apply the normal result to a native deployment, check that its logger behaves like the model at each call.
 
 For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
