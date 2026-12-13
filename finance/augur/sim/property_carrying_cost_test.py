@@ -22,6 +22,7 @@ from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.testing.accounts import account
+from finance.augur.sim.testing.housing import financing
 from finance.augur.sim.testing.rollouts import book, cash
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
@@ -71,19 +72,6 @@ def purchase(
     )
 
 
-def financing(
-    liability_id: LiabilityId, *, principal: int, annual_rate: Decimal | int, term_months: int
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=liability_id,
-        lender_agent_id=BANK,
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(annual_rate),
-        term_months=term_months,
-    )
-
-
 @dataclass(frozen=True)
 class Situation:
     """What Alice buys, where it sits, and who taxes it."""
@@ -127,9 +115,7 @@ def test_real_estate_purchase_mortgage_and_property_tax_numerics() -> None:
                     price=500_000,
                     down=100_000,
                     closing=10_000,
-                    mortgage=financing(
-                        LiabilityId("sf_home_mortgage"), principal=400_000, annual_rate=Decimal("0.06"), term_months=360
-                    ),
+                    mortgage=financing(LiabilityId("sf_home_mortgage"), BANK, principal=400_000),
                 ),
             ),
             tax_policies=(property_tax(PropertyId("sf_home"), AgentId("sf_tax_collector")),),

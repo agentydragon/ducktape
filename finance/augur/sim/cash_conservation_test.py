@@ -47,20 +47,14 @@ from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
 from finance.augur.sim.money import USD
 from finance.augur.sim.private_equity import TenderPolicy
-from finance.augur.sim.property import (
-    CapitalImprovement,
-    Housing,
-    MortgageFinancing,
-    Parcel,
-    ScheduledPurchase,
-    ScheduledSale,
-)
+from finance.augur.sim.property import CapitalImprovement, Housing, Parcel, ScheduledPurchase, ScheduledSale
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.situs import compile_situs
 from finance.augur.sim.testing.accounts import ref
 from finance.augur.sim.testing.bills import biller
+from finance.augur.sim.testing.housing import financing
 from finance.augur.sim.testing.issuer_protocol import at_month, issuer_protocol
 from finance.augur.sim.testing.rollouts import book
 from finance.augur.sim.testing.scripted import Scripted, sell_into_cash
@@ -288,14 +282,7 @@ def property_sale_world() -> World:
                     buyer_closing_cost=0,
                     rented_fraction_ppb=0,
                     land_value_fraction_ppb=rate_to_ppb(Decimal("0.2")),
-                    mortgage=MortgageFinancing(
-                        liability_id=LiabilityId("house-mortgage"),
-                        lender_agent_id=AgentId("bank"),
-                        lender_account_id=CHECKING,
-                        principal=USD.quanta(400_000),
-                        annual_interest_rate_ppb=rate_to_ppb(Decimal("0.06")),
-                        term_months=360,
-                    ),
+                    mortgage=financing(LiabilityId("house-mortgage"), AgentId("bank"), principal=400_000),
                 ),
             ),
             sales=(

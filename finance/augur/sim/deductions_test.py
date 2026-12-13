@@ -29,12 +29,13 @@ from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, LiabilityId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
 from finance.augur.sim.money import USD
-from finance.augur.sim.property import Housing, MortgageFinancing, ScheduledPurchase
+from finance.augur.sim.property import Housing, ScheduledPurchase
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.tax_authority import MortgageInterestDeduction, SaltCap, SaltDeduction
 from finance.augur.sim.testing.accounts import account
+from finance.augur.sim.testing.housing import financing
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.testing.tax_authority import filer
@@ -122,13 +123,8 @@ def financed_purchase(
         buyer_closing_cost=0,
         rented_fraction_ppb=0,
         land_value_fraction_ppb=rate_to_ppb(Decimal("0.20")),
-        mortgage=MortgageFinancing(
-            liability_id=liability_id,
-            lender_agent_id=BANK,
-            lender_account_id=CHECKING,
-            principal=USD.quanta(price - down),
-            annual_interest_rate_ppb=rate_to_ppb(annual_rate),
-            term_months=term_months,
+        mortgage=financing(
+            liability_id, BANK, principal=price - down, annual_rate=annual_rate, term_months=term_months
         ),
     )
 

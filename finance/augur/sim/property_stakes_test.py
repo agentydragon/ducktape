@@ -36,6 +36,7 @@ from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.testing.accounts import account
+from finance.augur.sim.testing.housing import financing
 from finance.augur.sim.testing.rollouts import book
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
@@ -76,19 +77,6 @@ PARCELS = {
     HOME_LOCATION_ID: flat_parcel(Decimal("0.012")),
     RENTAL_LOCATION_ID: flat_parcel(Decimal("0.024")),
 }
-
-
-def financing(
-    liability_id: LiabilityId, lender: AgentId, *, principal: int, annual_rate: Decimal | int
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=liability_id,
-        lender_agent_id=lender,
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(annual_rate),
-        term_months=360,
-    )
 
 
 def purchase(
@@ -195,9 +183,7 @@ def zero_stake_case() -> Situation:
                     month=1,
                     price=100_000,
                     down=0,
-                    mortgage=financing(
-                        LiabilityId("zero-stake-mortgage"), LENDER, principal=100_000, annual_rate=Decimal("0.06")
-                    ),
+                    mortgage=financing(LiabilityId("zero-stake-mortgage"), LENDER, principal=100_000),
                 ),
                 purchase(
                     "buy-positive-stake",
@@ -237,9 +223,7 @@ def home_and_rental_case() -> Situation:
                     seller=AgentId("seller"),
                     price=500_000,
                     down=100_000,
-                    mortgage=financing(
-                        LiabilityId("home-mortgage"), AgentId("bank"), principal=400_000, annual_rate=Decimal("0.06")
-                    ),
+                    mortgage=financing(LiabilityId("home-mortgage"), AgentId("bank"), principal=400_000),
                 ),
                 purchase(
                     "buy-rental",

@@ -26,6 +26,7 @@ from finance.augur.sim.results import Rejected
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.testing.accounts import account, ref
 from finance.augur.sim.testing.bills import biller
+from finance.augur.sim.testing.housing import financing
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.world import World
@@ -42,19 +43,6 @@ def home_value(*paths: list[Decimal | int], horizon_months: int) -> tuple[Series
         {SF_HOME: [[float(level) for level in path] for path in paths]},
         rollout_count=len(paths),
         horizon_months=horizon_months,
-    )
-
-
-def financing(
-    *, borrower: str, principal: Decimal | int, annual_rate: Decimal | int, term_months: int
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=LiabilityId(f"{borrower}-loan"),
-        lender_agent_id=AgentId("bank"),
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(annual_rate),
-        term_months=term_months,
     )
 
 
@@ -211,7 +199,7 @@ def test_financed_purchase_and_first_installment_match_contract() -> None:
                     purchase_price=500_000,
                     down_payment=100_000,
                     buyer_closing_cost=10_000,
-                    mortgage=financing(borrower=ALICE, principal=400_000, annual_rate=Decimal("0.06"), term_months=360),
+                    mortgage=financing(LiabilityId(f"{ALICE}-loan"), AgentId("bank"), principal=400_000),
                 ),
             )
         ),
@@ -247,7 +235,11 @@ def test_sale_pays_off_ledger_principal_before_the_sale_months_installment(
                 month=2,
                 purchase_price=1000,
                 down_payment=400 if financed else 1000,
-                mortgage=financing(borrower=ALICE, principal=600, annual_rate=0, term_months=60) if financed else None,
+                mortgage=financing(
+                    LiabilityId(f"{ALICE}-loan"), AgentId("bank"), principal=600, annual_rate=0, term_months=60
+                )
+                if financed
+                else None,
             ),
         ),
         sales=(
@@ -313,7 +305,7 @@ def test_paid_groups_update_entities_but_a_failed_year_end_does_not_reset_intere
                     purchase_price=500_000,
                     down_payment=100_000,
                     buyer_closing_cost=10_000,
-                    mortgage=financing(borrower=buyer, principal=400_000, annual_rate=Decimal("0.06"), term_months=360),
+                    mortgage=financing(LiabilityId(f"{buyer}-loan"), AgentId("bank"), principal=400_000),
                 )
                 for buyer in (ALICE, BOB)
             )
