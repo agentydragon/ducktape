@@ -1385,7 +1385,8 @@ allows evaluation to continue but does not supply a value for a later read of `x
 
 Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
 takes about 10 s), so the run also has a wall-clock budget,
-`--reference-budget-ms N` (default 20000). A run that exceeds it reports
+`--reference-budget-ms N` (0 to 4294967295 inclusive, default 20000).
+A run that exceeds it reports
 `end: budget`, and every move's coverage is `unknown`. Near the budget the
 verdict depends on timing; below it, it does not.
 

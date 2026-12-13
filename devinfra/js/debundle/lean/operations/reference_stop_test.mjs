@@ -393,6 +393,20 @@ test("the reference world starts dynamic imports during synchronous evaluation",
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("the reference timer accepts the largest UInt32 budget and rejects overflow before evaluation", () => {
+  const files = { "entry.mjs": "const marker = 1; export { marker };" };
+  const flags = (ms) => ["--reference-budget-ms", String(ms)];
+  for (const ms of [2 ** 32, 2 ** 32 + 1]) {
+    const verdict = split(files, [0], flags(ms), 1);
+    assert.match(verdict.reason, /--reference-budget-ms exceeds 4294967295/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  const ok = split(files, [0], flags(2 ** 32 - 1));
+  assert.equal(ok.reference.end, "normal");
+  assert.equal(ok.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("a finite loop nest within the budget runs to the end", () => {
   const verdict = split({ "entry.mjs": `const early = { k: 1 }; ${nest(20)} export const result = early;` }, [0], []);
   assert.equal(verdict.reference.end, "normal");
