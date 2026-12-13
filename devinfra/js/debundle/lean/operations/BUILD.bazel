@@ -1512,7 +1512,10 @@ lean_library(
 lean_proof_test(
     name = "ordered_delivery_axioms_test",
     modules = ["Operations.OrderedDelivery"],
-    required_theorems = ["EsmSplit.Approaches.Operations.OrderedDelivery.integrated"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedDelivery.Accepted.published",
+        "EsmSplit.Approaches.Operations.OrderedDelivery.integrated",
+    ],
     deps = [":operations_ordered_delivery"],
 )
 
@@ -1824,6 +1827,7 @@ lean_library(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_move",
+        ":operations_ordered_delivery",
         ":operations_reference",
         ":operations_resolved",
         ":operations_schedule_report",

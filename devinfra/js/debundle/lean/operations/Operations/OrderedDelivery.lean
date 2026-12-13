@@ -70,6 +70,32 @@ theorem integrated
   · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
   · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
 
+/-- Proof retained by the strict source-log path. No claim about a
+keep-going subset or a different log shape is needed here. -/
+@[expose] def Accepted (ps : List HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (state : GraphState) : Prop :=
+  keepGoing = false → ∃ initial, GraphState.init ps entry input = .ok initial ∧
+    applyAll (·.apply · existing) initial requests = .ok state
+
+def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
+    (requests : List Operation) (existing : List String) (keepGoing : Bool)
+    (v : Validated state spec) (actual : Except String Program) : Prop :=
+  keepGoing = false → ∀ move rename, requests = [.move move, .rename rename] →
+    ∃ initial, GraphState.init ps entry input = .ok initial ∧
+      applyAll (·.apply · existing) initial requests = .ok state ∧
+      PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
+      ∃ candidate, (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok candidate ∧
+        Pair v initial.installed candidate
+
+theorem Accepted.published {requests keepGoing}
+    (log : Accepted ps entry input requests existing keepGoing state)
+    (v : Validated state spec) (read : state.Readback false actual) :
+    PublishedLog ps entry input requests existing keepGoing v actual := by
+  intro strict move rename shape
+  subst requests
+  obtain ⟨initial, initialized, accepted⟩ := log strict
+  exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
+
 end EsmSplit.Approaches.Operations.OrderedDelivery
 
 end
