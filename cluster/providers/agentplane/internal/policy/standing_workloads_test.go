@@ -104,31 +104,34 @@ func TestStandingWorkloadCreateResolvesAndVerifiesIdentityPin(t *testing.T) {
 	}
 }
 
-func TestStandingWorkloadObserveUpdatesMissingPinWithObservedRecordUID(t *testing.T) {
+func TestStandingWorkloadObserveRefusesMissingIdentityPin(t *testing.T) {
 	service := &standingWorkloadService{identityUID: "identity-uid", view: standingWorkloadView("")}
 	cr := standingWorkloadCR()
 	cr.Status.AtProvider.UID = "registration-uid"
 	client := standingWorkloads{service}
 
-	observed, err := client.Observe(context.Background(), cr)
-	if err != nil {
+	_, err := client.Observe(context.Background(), cr)
+	if err == nil || !strings.Contains(err.Error(), "no Identity UID pin; revoke and recreate it") {
+		t.Fatalf("Observe error = %v, want a fail-closed missing-pin error", err)
+	}
+	if service.getIdentity != 0 || service.lastEnsure != nil {
+		t.Fatalf("Observe resolved or updated a name-only registration: GetIdentity calls = %d, Ensure = %v", service.getIdentity, service.lastEnsure)
+	}
+}
+
+func TestStandingWorkloadUpdateUsesObservedIdentityPin(t *testing.T) {
+	service := &standingWorkloadService{identityUID: "replacement-uid", view: standingWorkloadView("original-uid")}
+	cr := standingWorkloadCR()
+	cr.Status.AtProvider.UID = "registration-uid"
+
+	if _, err := (standingWorkloads{service}).Update(context.Background(), cr); err != nil {
 		t.Fatal(err)
 	}
-	if !observed.ResourceExists || observed.ResourceUpToDate {
-		t.Fatalf("Observe = %+v, want existing registration needing pin update", observed)
+	if service.getIdentity != 0 {
+		t.Fatalf("Update resolved the Identity name %d times, want it to retain the observed UID", service.getIdentity)
 	}
-	if _, err := client.Update(context.Background(), cr); err != nil {
-		t.Fatal(err)
-	}
-	if service.lastEnsure.GetRecordUid() != "registration-uid" || service.lastEnsure.GetIdentityUid() != "identity-uid" {
-		t.Fatalf("Update request = %v, want observed record UID and resolved Identity UID", service.lastEnsure)
-	}
-	observed, err = client.Observe(context.Background(), cr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !observed.ResourceUpToDate {
-		t.Fatalf("Observe after pin update = %+v, want up-to-date", observed)
+	if service.lastEnsure == nil || service.lastEnsure.GetRecordUid() != "registration-uid" || service.lastEnsure.GetIdentityUid() != "original-uid" {
+		t.Fatalf("Update request = %v, want the observed registration and Identity UIDs", service.lastEnsure)
 	}
 }
 
