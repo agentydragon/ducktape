@@ -127,16 +127,17 @@ body and begins expiring existing bodies on the next maintenance pass. Expiring 
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
 column contains JSON null. The same body and fact retention settings apply to them.
-Fact cleanup deletes the whole receipt and its links. Setting `fact_retention_hours: null`
-disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
-their independent 30-day retention.
+Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
+Once published, an expired receipt and its links are eligible for deletion even if a subscription
+has yet to match it. Setting `fact_retention_hours: null` disables that cleanup while the body
+setting still applies independently. Neither setting deletes
+[Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
 1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
 transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
-active PR followers are pruned in bounded batches; current facts for an actively followed head and
-copied mailbox payloads retain their independent lifetimes. These settings do not enable the GitHub
-provider.
+active PR followers are pruned in bounded batches. Current facts for an actively followed head
+remain. These settings do not enable the GitHub provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
 omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
