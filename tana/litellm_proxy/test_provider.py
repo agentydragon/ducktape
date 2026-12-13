@@ -5,6 +5,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import patch
 from urllib.parse import parse_qs
 
 import httpx
@@ -597,30 +598,30 @@ async def test_chat_completion_maps_upstream_status_to_litellm_error(
     error_type: type[litellm.RateLimitError] | type[litellm.AuthenticationError],
     optional_params: dict[str, Any],
 ) -> None:
-    async with tana_client(httpx.MockTransport(upstream_error_handler(status))) as client:
-        with pytest.raises(error_type) as exc_info:
-            await client.chat_completion("tana/claude-test", [{"role": "user", "content": "hi"}], optional_params)
+    client = TanaProxyClient(TanaProxyConfig(refresh_token="refresh-1"))
+    http = httpx.AsyncClient(transport=httpx.MockTransport(upstream_error_handler(status)))
+    with patch.object(httpx, "AsyncClient", return_value=http), pytest.raises(error_type) as exc_info:
+        await client.chat_completion("tana/claude-test", [{"role": "user", "content": "hi"}], optional_params)
     assert exc_info.value.status_code == status
+    assert http.is_closed
 
 
 def test_stream_completion_raises_rate_limit_error_on_429() -> None:
-    with (
-        tana_sync_client(httpx.MockTransport(upstream_error_handler(429))) as client,
-        pytest.raises(litellm.RateLimitError) as exc_info,
-    ):
+    client = TanaProxyClient(TanaProxyConfig(refresh_token="refresh-1"))
+    http = httpx.Client(transport=httpx.MockTransport(upstream_error_handler(429)))
+    with patch.object(httpx, "Client", return_value=http), pytest.raises(litellm.RateLimitError) as exc_info:
         list(client.stream_completion("tana/claude-test", [{"role": "user", "content": "hi"}], {}))
     assert exc_info.value.status_code == 429
+    assert http.is_closed
 
 
 async def test_astream_completion_raises_rate_limit_error_on_429() -> None:
-    async def run() -> None:
-        async with tana_client(httpx.MockTransport(upstream_error_handler(429))) as client:
-            async for _ in client.astream_completion("tana/claude-test", [{"role": "user", "content": "hi"}], {}):
-                pytest.fail("expected rate-limit error before any stream chunk")
-
-    with pytest.raises(litellm.RateLimitError) as exc_info:
-        await run()
+    client = TanaProxyClient(TanaProxyConfig(refresh_token="refresh-1"))
+    http = httpx.AsyncClient(transport=httpx.MockTransport(upstream_error_handler(429)))
+    with patch.object(httpx, "AsyncClient", return_value=http), pytest.raises(litellm.RateLimitError) as exc_info:
+        await anext(client.astream_completion("tana/claude-test", [{"role": "user", "content": "hi"}]))
     assert exc_info.value.status_code == 429
+    assert http.is_closed
 
 
 if __name__ == "__main__":
