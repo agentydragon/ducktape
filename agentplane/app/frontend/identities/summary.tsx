@@ -73,7 +73,8 @@ export function AccountsReached({ reached }: { reached: KubernetesAccounts }): J
       )}
       {!reached.complete && (
         <Text size="xs" c="dimmed">
-          {reached.accounts.length ? "and possibly more: " : ""}a named set or credential is not in view
+          {reached.accounts.length ? "and possibly more: " : ""}a referenced set or credential is missing, changed, or
+          not in view
         </Text>
       )}
     </Group>
