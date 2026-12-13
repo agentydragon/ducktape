@@ -2878,10 +2878,77 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_regexp_capture",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Capture.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_regexp_substitution",
+        "//devinfra/js/debundle/lean/native_js:regexp",
+    ],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_capture_proof",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/CaptureProof.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_regexp_capture",
+        ":corejs_runtime_ecmascript_regexp_substitution_proof",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_regexp_capture_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.CaptureProof"],
+    required_theorems = [
+        "CoreJS.RegExpCapture.attempt_consumes",
+        "CoreJS.RegExpCapture.declined_ineligible",
+        "CoreJS.RegExpCapture.first_ordered",
+        "CoreJS.RegExpCapture.over_budget",
+        "CoreJS.RegExpCapture.replace_correct",
+        "CoreJS.RegExpCapture.seek_iff",
+    ],
+    deps = [":corejs_runtime_ecmascript_regexp_capture_proof"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_substitution",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Substitution.lean"],
+    module_system = True,
+    deps = [":corejs_jsstring"],
+)
+
+lean_library(
+    name = "corejs_runtime_ecmascript_regexp_substitution_proof",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/SubstitutionProof.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_ecmascript_reg_exp_operations",
+        ":corejs_runtime_ecmascript_regexp",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_regexp_substitution_axioms_test",
+    modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.SubstitutionProof"],
+    required_theorems = [
+        "CoreJS.RegExpSubstitution.expand_correct",
+        "CoreJS.RegExpSubstitution.guarded_correct",
+        "CoreJS.RegExpSubstitution.replace_correct",
+        "CoreJS.RegExpSubstitution.unsupported_ineligible",
+    ],
+    deps = [":corejs_runtime_ecmascript_regexp_substitution_proof"],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_regexp",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Pattern.lean"],
     module_system = True,
     deps = [
+        ":corejs_runtime_ecmascript_regexp_capture",
+        ":corejs_runtime_ecmascript_regexp_substitution",
         ":corejs_syntax",
         "//devinfra/js/debundle/lean/native_js:regexp",
     ],
