@@ -26,7 +26,7 @@ def intrinsicType? : String → Option TypeofTag
   | "Number" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | Object.createHandle
-  | Object.definePropertiesHandle | Object.freezeHandle
+  | Object.definePropertiesHandle | Object.freezeHandle | Object.hasOwnHandle
   | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
   | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
   | "Set.prototype.add" | "Set.prototype.has"

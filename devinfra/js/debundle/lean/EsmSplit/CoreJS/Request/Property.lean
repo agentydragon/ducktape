@@ -2147,6 +2147,14 @@ theorem reachFrame_hasOwnProperty {r R cells A} (away : Away r R A)
     | exact reachFrame_unknown r R cells A _ _
     | exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
+theorem reachFrame_objectHasOwn {r R cells A} (away : Away r R A)
+    (receiver key : Val) (safe : SafeVal A receiver) :
+    ReachFrame G r R cells A (SafeVal A) (objectHasOwn receiver key : M W Val) := by
+  unfold objectHasOwn
+  split
+  · exact reachFrame_throwErr r R cells A _ _ _
+  · exact reachFrame_hasOwnProperty away receiver key safe
+
 private theorem reachFrame_ownDescriptorEntries {r R cells A}
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (root : A (.obj objectProto))
     (read : PropertyKey → M W (Option Property))

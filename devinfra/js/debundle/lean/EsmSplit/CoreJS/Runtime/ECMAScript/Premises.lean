@@ -54,7 +54,8 @@ def ecmascript : HostPremises := Id.run do
       members IntrinsicName.object [
         ("assign", Object.assignHandle), ("create", Object.createHandle),
         ("defineProperties", Object.definePropertiesHandle), ("defineProperty", Object.definePropertyHandle),
-        ("is", Object.isHandle), ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
+        ("hasOwn", Object.hasOwnHandle), ("is", Object.isHandle),
+        ("getOwnPropertyDescriptor", (IntrinsicIdentity.member "Object" "getOwnPropertyDescriptor").handle),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),
         ("getOwnPropertySymbols", Object.getOwnPropertySymbolsHandle),
