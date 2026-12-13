@@ -40,10 +40,7 @@ assert.deepEqual(model(source, "normal"), {
 
 // An `await` statement at the top of the body suspends there: the awaited promise is already fulfilled, so the
 // continuation is one pending job when the program ends.
-for (const source of [
-  "async function run() { await 0; } run();",
-  "const run = async () => { await 0; }; run();",
-]) {
+for (const source of ["async function run() { await 0; } run();", "const run = async () => { await 0; }; run();"]) {
   assert.deepEqual(model(source, "suspended"), { jobs: 1 });
 }
 for (const source of [
