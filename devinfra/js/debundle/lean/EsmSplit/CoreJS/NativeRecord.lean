@@ -10,7 +10,7 @@ def slot : Name :=
   ":import.meta"
 
 def resolver (id : Nat) :=
-  Func.opaque (.fixed "resolve") .method false 1 id 0 [] none
+  Func.opaque (.fixed "resolve") .method false 1 id 0 [] .world
 
 /-- The resolver is a fresh nonconstructor. Its code identity is private to
 the entry record, with no JS binding capabilities. A call runs the common

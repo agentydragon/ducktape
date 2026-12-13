@@ -1287,6 +1287,57 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "a generator call binds plain parameters and suspends at the start; resuming it stops",
+    source: `
+      let calls = 0;
+      function* g(a, b) { calls++; yield a; }
+      g.prototype.tag = "mine";
+      const it = g(1, 2);
+      console.log(typeof it, calls, Object.getPrototypeOf(it) === g.prototype, it.tag);
+      console.log("before next");
+      it.next();
+      console.log("after next");
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 7,
+      detail: "resuming a generator requires suspension semantics",
+      left: 0,
+      out: ["object 0 true mine", "before next"],
+    },
+  },
+  {
+    name: "generator methods make distinct suspended generators and are not constructors",
+    source: `
+      function* g(x) {}
+      try { new g(); } catch (e) { console.log("not a constructor"); }
+      const o = { *m(y) { yield y; } };
+      const a = o.m(1), b = o.m(2);
+      console.log(a !== b, Object.getPrototypeOf(a) === o.m.prototype);
+      console.log(Object.getPrototypeOf(o.m.prototype) === Object.getPrototypeOf(g.prototype));
+      class C { static *s(z) {} }
+      console.log(Object.getPrototypeOf(C.s(0)) === C.s.prototype);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a generator whose parameter default runs code stops at the call",
+    source: `
+      let seen = 0;
+      function* d(x = seen++) { yield x; }
+      console.log("before");
+      d();
+      console.log(seen);
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 4,
+      detail: "deferred function d: generator parameter binding runs code",
+      left: 0,
+      out: ["before"],
+    },
+  },
+  {
     // Node 22 has its own `nodejs.dispose` symbols; the model stops at their reads there.
     name: "dispose symbols key class methods",
     ...disposeBoundary(2),

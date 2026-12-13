@@ -73,6 +73,10 @@ def prototypeMethod : String → String → String
     | key => s!"String.prototype.{key}"
   | owner => fun key => s!"{owner}.{key}"
 
+/-- `%GeneratorPrototype%.next`, `return` and `throw`, which resume a generator. -/
+def resumesGenerator (name : String) : Bool :=
+  ["next", "return", "throw"].any (prototypeMethod "Generator.prototype" · == name)
+
 end CoreJS.IntrinsicName
 
 namespace CoreJS

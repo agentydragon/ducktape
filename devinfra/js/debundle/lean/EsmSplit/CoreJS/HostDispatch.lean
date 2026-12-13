@@ -39,7 +39,8 @@ theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [
   simp only [hostInvoke, beq_eq_false_iff_ne.mpr descriptors, beq_eq_false_iff_ne.mpr own,
     Bool.false_eq_true, ↓reduceIte, collection, show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
     List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-  simp only [M.bind_apply, getState, answers, Bool.false_eq_true, ↓reduceIte]
+  simp only [M.bind_apply, getState, answers, State.programGenerator, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte]
   cases toW (.obj a) s <;> rfl
 
 private theorem handoff (s : State w) (a : Addr) :

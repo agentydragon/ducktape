@@ -285,6 +285,17 @@ inductive ChainStep (α : Type) where
   | call (args : List α)
   | boundary
 
+/-- What calling deferred code (`Func.opaque`) does. -/
+inductive Invocation where
+  /-- The world runs it, given the callee, receiver and raw arguments. -/
+  | world
+  /-- Evaluation stops for `reason`. -/
+  | refused (reason : String)
+  /-- A generator whose parameters are plain identifiers, so binding them runs no code: the call makes a
+  generator object suspended at its start (GeneratorStart, ECMA-262 § 27.5.3.1). Resuming it stops. -/
+  | suspended
+  deriving DecidableEq, Repr
+
 mutual
 inductive Expr where
   | undef
@@ -373,12 +384,11 @@ inductive Func where
   |
   withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
-    /-- Deferred code: creation captures `free` cells. Invocation either refuses for the given
-  reason or gives the world the callee, receiver and raw arguments. `code` is the containing
-  source unit's stable ID; `part` identifies a lexical function within it. -/
+    /-- Deferred code: creation captures `free` cells, and `invocation` says what a call does. `code` is the
+  containing source unit's stable ID; `part` identifies a lexical function within it. -/
   |
   opaque (name : DisplayName) (kind : FuncKind) (self : Bool) (length code part : Nat) (free : List Name)
-    (refusal : Option String)
+    (invocation : Invocation)
 /-- A binding pattern initializes cells in its enclosing scope. Object properties
 evaluate their keys and bind their values from left to right. -/
 inductive BindingPattern where
@@ -458,8 +468,8 @@ def Func.body : Func → List Stmt
   | .mk _ _ _ _ b | .withDefaults _ _ _ _ _ b | .withRest _ _ _ _ _ b => b
   | .opaque .. => []
 
-def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Option String)
-  | .opaque _ _ _ _ code part free refusal => some (code, part, free, refusal)
+def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Invocation)
+  | .opaque _ _ _ _ code part free invocation => some (code, part, free, invocation)
   | .mk .. | .withDefaults .. | .withRest .. => none
 
 /-! ## Modules -/
