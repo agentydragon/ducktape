@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
 
 func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []packingEntry {
@@ -160,6 +162,51 @@ func TestLiveTailGuardPreservesRollbackOnMalformedCompressedRow(t *testing.T) {
 	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != 3 {
 		t.Fatalf("failed append cursor=%d err=%v, want cursor 3", cursor, err)
 	}
+}
+
+func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	appendAPBTestJournalThrough(t, store, session.ID, 3)
+	prefix := eventFrames(t, store, session.ID, 1, 3)
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
+	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
+
+	// Suppress one deletion after the block has been installed. The delete count
+	// must still abort the transaction, including the earlier cursor and wakeup.
+	postgres.Exec(t, store.DB(), `
+		CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RETURN NULL; END $$;
+		CREATE TRIGGER keep_second BEFORE DELETE ON sampler_event
+		FOR EACH ROW WHEN (OLD.sequence = 2) EXECUTE FUNCTION keep_row()`)
+	failed := observe(func() {
+		err := appendOneJournalEvent(t.Context(), store, session.ID)
+		if err == nil || !strings.Contains(err.Error(), "deleted 3 live journal rows") {
+			t.Fatalf("short delete error = %v", err)
+		}
+	})
+	if failed[OutboxChannel] {
+		t.Fatal("aborted seal woke the exporter")
+	}
+	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != 3 {
+		t.Fatalf("aborted seal cursor=%d err=%v, want cursor 3", cursor, err)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 0 {
+		t.Fatalf("aborted seal left %d blocks", got)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 3), prefix)
+
+	postgres.Exec(t, store.DB(), `DROP TRIGGER keep_second ON sampler_event`)
+	committed := observe(func() {
+		if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !committed[OutboxChannel] {
+		t.Fatal("committed seal did not wake the exporter")
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 4)[:3], prefix)
 }
 
 func TestJournalPackingBoundaries(t *testing.T) {
