@@ -179,6 +179,27 @@ js_test(
 )
 
 js_test(
+    name = "getter_order_test",
+    data = [
+        "fixtures/getter_order/entry.mjs",
+        "fixtures/getter_order/provider.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "getter_order_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "known_throws_test",
+    data = [
+        "moved_result.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "known_throws_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
     name = "reference_stop_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "reference_stop_test.mjs",
@@ -189,6 +210,16 @@ js_test(
     name = "resource_limits_test",
     data = ["//devinfra/js/debundle/lean:operations"],
     entry_point = "resource_limits_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+)
+
+js_test(
+    name = "promise_resolve_test",
+    data = [
+        "moved_result.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "promise_resolve_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 

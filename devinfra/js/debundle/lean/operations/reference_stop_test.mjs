@@ -221,8 +221,13 @@ test("the reference world declines Promise resolution requiring thenable semanti
       Promise.resolve({ then() {} });
       export { marker };`,
   };
-  const verdict = split(files, [0], ["--placement-only", "--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+  assert.equal(verdict.reference.cause, "model");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "before-stop" }]);
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 
