@@ -3060,6 +3060,7 @@ lean_library(
     deps = [
         ":corejs_runtime_coercion",
         ":corejs_runtime_ecmascript_array_prototype",
+        ":corejs_runtime_ecmascript_big_int",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_error",
         ":corejs_runtime_ecmascript_object_prototype",

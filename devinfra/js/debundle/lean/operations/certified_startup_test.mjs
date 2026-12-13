@@ -199,6 +199,7 @@ test("BigInt calls preserve precision, identity, type and truthiness", () => {
     if (n !== convert("0x20000000000001") || "" + n !== "9007199254740993") throw 4;
     if (convert("-18446744073709551617") >= convert("-18446744073709551616")) throw 5;
     if (Object.is(convert("2"), 2) || !Object.is(convert(1), convert("1"))) throw 6;
+    if (convert(1) + convert(2) !== convert(3) || convert(2) ** convert(64) !== convert("18446744073709551616")) throw 7;
   `;
   const file = path.join(process.env.TEST_TMPDIR, "bigint.mjs");
   writeFileSync(file, source);
@@ -215,7 +216,7 @@ test("BigInt conversion throws for invalid primitives and refuses effectful or u
     assert.equal(result.reference.end, "threw", call + ": " + result.reason);
     assert.equal(result.certificateStartup, undefined);
   }
-  for (const call of ["BigInt({ valueOf() { throw 1; } })", "BigInt(1) + BigInt(2)"]) {
+  for (const call of ["BigInt({ valueOf() { throw 1; } })", "BigInt(2) ** BigInt(2000000)"]) {
     const refused = run(exact + call + ";", { flags, status: 1 });
     assert.equal(refused.reference.end, "stopped", call + ": " + refused.reason);
     assert.equal(refused.certificateStartup, undefined);

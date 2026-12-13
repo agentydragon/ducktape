@@ -883,6 +883,41 @@ export const cases = [
     `,
   },
   {
+    name: "exponentiation gives the values the specification fixes and exact integer powers",
+    end: "normal",
+    source: `
+      console.log(2 ** 10, (-2) ** 3, 2 ** -0, NaN ** 0, 1 ** Infinity, (-1) ** -Infinity, (-8) ** 0.5);
+      console.log(0 ** -1, (-0) ** -3, (-0) ** 3, (-0) ** 2, Infinity ** -2, (-Infinity) ** 3, 0.5 ** Infinity);
+      let x = 3;
+      x **= 2;
+      console.log(x, 3 ** 33);
+    `,
+  },
+  {
+    name: "BigInt arithmetic, comparison and mixing",
+    end: "normal",
+    source: `
+      console.log(10n ** 20n, 7n / 2n, -7n / 2n, -7n % 2n, 5n & -3n, -5n | 2n, 5n ^ -1n, 1n << 70n, -9n >> 2n, -(3n), ~5n);
+      console.log(1n < 2, 2n > 1.5, 1n == 1, 1n == "1", 0n == "", 2n < "3", 3n < "x", 1n + "x", typeof 1n, 0n ? 1 : 2);
+      let b = 5n;
+      b++;
+      console.log(b, b--, b, -b);
+      let mixed = "no";
+      try {
+        1n + 1;
+      } catch (e) {
+        mixed = "yes";
+      }
+      let zero = "no";
+      try {
+        1n / 0n;
+      } catch (e) {
+        zero = "yes";
+      }
+      console.log(mixed, zero);
+    `,
+  },
+  {
     name: "String converts a symbol to its descriptive string",
     source: `
       let caught = "no";

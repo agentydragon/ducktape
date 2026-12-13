@@ -33,7 +33,7 @@ function run(programs, ast) {
 // Census counts concrete refusals even if structural mode could retain the unit.
 const concreteCensusSource = `import { imported } from "./provider.mjs";
   const a = 1, b = imported;
-  ${Array.from({ length: 25 }, (_, i) => `const f${i} = 2 ** 3;`).join("\n")}
+  ${Array.from({ length: 25 }, (_, i) => `const f${i} = [, ...[2]];`).join("\n")}
   const date = new Date();
   export { a };`;
 const concretePath = file(
