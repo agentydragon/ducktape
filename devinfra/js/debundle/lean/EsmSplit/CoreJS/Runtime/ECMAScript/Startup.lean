@@ -178,8 +178,9 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
 
+/-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if callable name || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
+  if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == "%BigInt%" || name == "Error.captureStackTrace" ||
       name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
