@@ -192,6 +192,26 @@ shape is an externally visible evidence-contract change even without a serving d
 `events` field. Preserve the correlated provider boundaries and source links used by partial-item
 reconciliation, and cover both export and direct event reads in the consumer checks.
 
+### Can we send less context on each Responses call?
+
+The sampler [stores references](../sampler/internal/sessionstore/provider_request.go) to shared
+items and a request profile. It [posts](../sampler/providers/responses/provider.go) the full
+active context over HTTP. Measure request bytes separately from retained evidence. Asking the
+provider to store a response does not by itself shorten the next request or remove a local copy.
+
+The subscription route has two constraints. The pinned CLIProxyAPI Codex
+[translator](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
+sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_stream.go#L73)
+removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
+can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
+removes `Upgrade`. Verify support through ingress and LiteLLM, including authorization and usage
+attribution for each turn, before relying on that path.
+
+Test a tool round trip using only the new items and the last response ID. Compare the input
+actually forwarded upstream, returned usage detail and retained bytes with a full replay.
+Keep enough local state to send a complete request after a reconnect, compaction or route change.
+Only retry an outstanding call if its outcome is known to permit replay.
+
 ### Share bodies across events and projections
 
 Inventory the paths from native harness/provider observations to semantic completions,
@@ -199,6 +219,10 @@ Inventory the paths from native harness/provider observations to semantic comple
 Distinguish observation identity, body identity, derived display state and provider continuation
 state. Store immutable body content once where ownership permits, with references from its
 observations and views. Equal outputs from distinct calls share bytes without merging call identity.
+
+One candidate is the `enabled_tools` catalog in `javascript/send` records. Compare exact catalog
+bytes within a Session and count the compressed catalog, references and indexes in the cost.
+Reconstruct the original event byte for byte, even when a later call changes one tool.
 
 Evaluate content addressing at useful boundaries: whole provider items/messages, content blocks,
 message text and tool-output bodies. Keep tool-call arguments and signed reasoning blocks together
