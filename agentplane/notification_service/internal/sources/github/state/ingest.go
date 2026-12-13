@@ -86,39 +86,59 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
 		return false, false, err
 	}
-	var digest []byte
-	err := tx.QueryRowContext(ctx, `SELECT digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
-		ingest.AppID, ingest.DeliveryID).Scan(&digest)
-	if err == nil {
-		if !bytes.Equal(digest, ingest.Digest) {
-			return false, false, ErrDeliveryReused
-		}
-		return false, false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, false, err
-	}
 	if !async {
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
 			return false, false, err
 		}
 	}
-	var repositoryID sql.NullInt64
-	if ingest.Repository != nil {
-		repositoryID = sql.NullInt64{Int64: ingest.Repository.ID, Valid: true}
+	var projection *string
+	if async {
+		data, err := json.Marshal(ingest.Projection)
+		if err != nil {
+			return false, false, err
+		}
+		projection = new(string(data))
 	}
+	var repositoryID *int64
+	if ingest.Repository != nil {
+		repositoryID = &ingest.Repository.ID
+	}
+	var rawPayload *string
+	if len(ingest.Payload) != 0 {
+		rawPayload = new(string(ingest.Payload))
+	}
+
+	// Take the statement snapshot after acquiring receiptLock so a waiting
+	// redelivery sees the previous commit. Only a new receipt can produce work.
+	// Cast through jsonb to reject values native event rows cannot store (e.g. escaped NUL).
 	var position int64
 	var receivedAt time.Time
-	var rawPayload any
-	if len(ingest.Payload) != 0 {
-		rawPayload = string(ingest.Payload)
-	}
-	if err := tx.QueryRowContext(ctx, `
-        INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb) RETURNING position, received_at`,
+	var priorDigest []byte
+	err := tx.QueryRowContext(ctx, `
+		WITH prior AS (
+			SELECT position, received_at, digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2
+		), inserted AS (
+			INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9::text::jsonb
+			WHERE NOT EXISTS (SELECT FROM prior)
+			RETURNING position, received_at
+		), queued AS (
+			INSERT INTO github_delivery_work (delivery_position, projection)
+			SELECT position, $10::text::jsonb::json FROM inserted WHERE $10::text IS NOT NULL
+		)
+		SELECT position, received_at, digest FROM prior
+		UNION ALL
+		SELECT position, received_at, NULL FROM inserted`,
 		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
-		ingest.Digest, rawPayload, string(ingest.Fact)).Scan(&position, &receivedAt); err != nil {
+		ingest.Digest, rawPayload, string(ingest.Fact), projection).Scan(&position, &receivedAt, &priorDigest)
+	if err != nil {
 		return false, false, err
+	}
+	if priorDigest != nil {
+		if !bytes.Equal(priorDigest, ingest.Digest) {
+			return false, false, ErrDeliveryReused
+		}
+		return false, false, nil
 	}
 	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
 	if fence {
@@ -126,17 +146,10 @@ func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool
 			return false, false, err
 		}
 	}
-	if !async {
-		return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	if async {
+		return true, true, nil
 	}
-	projection, err := json.Marshal(ingest.Projection)
-	if err != nil {
-		return false, false, err
-	}
-	// Native event rows use jsonb. Reject values they cannot store (such as
-	// escaped NUL) before acknowledging, even with raw body retention off.
-	_, err = tx.ExecContext(ctx, "INSERT INTO github_delivery_work (delivery_position, projection) VALUES ($1, $2::jsonb::json)", position, string(projection))
-	return true, true, err
+	return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
 }
 
 // QueuedReceipt carries the original receipt timestamp through the publication transaction.

@@ -108,6 +108,61 @@ func TestRedeliveryStoresNothingAndReusedIDIsRefused(t *testing.T) {
 	}
 }
 
+func TestConcurrentRetriesQueueOneReceipt(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	type result struct {
+		created bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			created, err := g.coordinator.Receive(t.Context(), d, true)
+			results <- result{created, err}
+		}()
+	}
+	close(start)
+	var created int
+	for range cap(results) {
+		r := <-results
+		if r.err != nil {
+			t.Error(r.err)
+		}
+		if r.created {
+			created++
+		}
+	}
+	if created != 1 || g.deliveries(t) != 1 {
+		t.Fatalf("%d requests reported a new receipt, %d stored", created, g.deliveries(t))
+	}
+	for _, want := range []bool{true, false} {
+		if applied, err := g.coordinator.applyNext(t.Context()); err != nil || applied != want {
+			t.Fatalf("apply = %t, %v, want %t", applied, err, want)
+		}
+	}
+}
+
+func TestUnstorableWorkDoesNotReserveDeliveryID(t *testing.T) {
+	g := newGitHubFixture(t)
+	d := g.delivery("issue_comment", onPullRequest(7))
+	d.Payload = nil
+	d.Fact = []byte("{}")
+	d.HeadSHA = new("bad\x00value")
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err == nil || created {
+		t.Fatalf("unpublishable work accepted = %t, %v", created, err)
+	}
+	if got := g.deliveries(t); got != 0 {
+		t.Fatalf("%d receipts left after queue failure", got)
+	}
+	d.HeadSHA = nil
+	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
+		t.Fatalf("retry = %t, %v", created, err)
+	}
+}
+
 func TestBodyExpirySkipsLockedReceiptWhileIngressHoldsGitHubLock(t *testing.T) {
 	g := newGitHubFixture(t)
 	first := g.deliver(t, "issue_comment", onPullRequest(7), labelled("first"))
