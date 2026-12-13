@@ -1,6 +1,7 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { githubTitles } from "../schemas/github/titles";
+import { gmailTitles } from "../schemas/gmail_titles";
 import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
@@ -91,22 +92,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     "contract:gmail",
     new Map([
       ["drafts_create", fixedActionNotification("Gmail: Draft email")],
-      ["drafts_delete", fixedActionNotification("Delete Gmail draft")],
-      ["drafts_get", fixedActionNotification("Read Gmail draft")],
-      ["drafts_list", fixedActionNotification("Search Gmail drafts")],
-      ["drafts_update", fixedActionNotification("Replace Gmail draft")],
-      ["filters_create", fixedActionNotification("Create Gmail filter")],
-      ["filters_delete", fixedActionNotification("Delete Gmail filter")],
-      ["filters_get", fixedActionNotification("Read Gmail filter")],
-      ["filters_list", fixedActionNotification("List Gmail filters")],
-      ["labels_create", fixedActionNotification("Create Gmail label")],
-      ["labels_delete", fixedActionNotification("Delete Gmail label")],
-      ["labels_get", fixedActionNotification("Read Gmail label")],
-      ["labels_list", fixedActionNotification("List Gmail labels")],
-      ["labels_patch", fixedActionNotification("Update Gmail label")],
-      ["messages_get", fixedActionNotification("Read Gmail message")],
-      ["threads_get", fixedActionNotification("Read Gmail thread")],
-      ["threads_list", fixedActionNotification("Gmail: Search threads")],
+      ...fixedNotifications(gmailTitles),
       ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],

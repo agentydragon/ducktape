@@ -8,7 +8,12 @@ import type { GrocyReferenceSummary } from "../../../../action_service/api/contr
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";
-import { type ActionPresentation, type CardDecisionProps, expandsForRejectedArguments } from "./presentation";
+import {
+  type ActionPresentation,
+  type CardDecisionProps,
+  expandsForRejectedArguments,
+  withTitles,
+} from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import {
   type GrocyRenderer,
@@ -519,5 +524,5 @@ const grocyRenderers: readonly GrocyRenderer[] = [
 
 export const grocyPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] = [
   "contract:grocy",
-  new Map(grocyRenderers.map(([name, renderer]) => [name, { ...renderer, fallbackLabel: grocyTitles[name] }])),
+  new Map(withTitles(grocyTitles, grocyRenderers)),
 ];

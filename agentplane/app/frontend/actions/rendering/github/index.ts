@@ -1,6 +1,6 @@
 import { githubTitles } from "../../schemas/github/titles";
 import type { GitHubRenderer } from "./display";
-import type { ActionPresentation } from "../presentation";
+import { type ActionPresentation, withTitles } from "../presentation";
 import { workflowRenderers } from "./workflows";
 import { githubMetadataRenderers } from "./metadata";
 import { discoveryRenderers } from "./discovery";
@@ -28,10 +28,7 @@ const titledRenderers: GitHubRenderer[] = [
 ];
 
 const githubRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string, ActionPresentation>([
-  ...titledRenderers.map(([name, presentation]): GitHubRenderer => [
-    name,
-    { ...presentation, fallbackLabel: githubTitles[name] },
-  ]),
+  ...withTitles(githubTitles, titledRenderers),
   ["create_or_update_file", createOrUpdateFilePresentation],
   ["push_files", pushFilesPresentation],
   ["delete_file", deleteFilePresentation],
