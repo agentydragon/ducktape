@@ -321,7 +321,7 @@ private def testHostBranch : IO Unit := do
     ⟨"result.mjs", [], [(1, HostBranch.result)], names⟩]⟩
   let pair ← IO.ofExcept (checkProbePair before kept)
   let checked ← IO.ofExcept (checkLinkedMove [] pair (allowInitializerSwap := true))
-  unless checked.proof.strength == .runs do
+  unless checked.proof.strength == .allOutcomes do
     throw (IO.userError "expected all-outcomes equality for the order-preserving split")
   for p in [before, kept] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")

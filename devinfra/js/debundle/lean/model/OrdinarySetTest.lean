@@ -20,7 +20,7 @@ private def checkReceiver : M World.probe Bool := do
   let locked ← alloc { proto := none, props := [(key, .data (.num 8) false false false)] }
   let refused ← setFromResult noCall target (.obj locked) key (.num 2)
   let lockedValue ← readOwnProperty locked key
-  let frozen ← alloc { proto := none, props := [], frozen := true }
+  let frozen ← alloc { proto := none, props := [], extensible := false }
   let frozenWrite ← setFromResult noCall target (.obj frozen) key (.num 2)
   return applied && !refused && !frozenWrite && targetOwn.isNone &&
     inherited == some (.data (.num 1) true false false) &&

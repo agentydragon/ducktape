@@ -12,7 +12,7 @@ Strict-mode module code: closures, objects with prototypes and accessors, base a
 What the front end rewrites, so that one construct here has one rule:
 
 - `while (c) s` is `for (; c; ) s`;
-- a template literal and `String(e)` are `+` over strings and `UnOp.toString`;
+- a template literal is `+` over strings and `UnOp.toString`; `String(e)` is `UnOp.string`;
 - `o.k` is `o["k"]`, and a declaration list is one declaration per name;
 - `try … catch … finally` is a `tryCatch` inside a `tryFinally`;
 - an assignment to a name that an `import` binds has the target `Target.frozen`: which declaration a name means is
@@ -64,6 +64,9 @@ inductive UnOp where
   | typeof
   | void
   | toString
+  /-- `String(value)` (ECMA-262 § 22.1.1.1): `ToString`, except that a symbol gives
+  `SymbolDescriptiveString` instead of throwing. -/
+  | string
   deriving DecidableEq, Repr
 
 inductive BinOp where

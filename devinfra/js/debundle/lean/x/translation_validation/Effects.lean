@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.Effects.Domain
-public import EsmSplit.Intrinsics
+public import Effects.Domain
+public import Intrinsics
 public import EsmSplit.Lower
 public import Std.Data.HashMap
 public import Std.Data.HashSet

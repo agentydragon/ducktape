@@ -31,7 +31,7 @@ eslint_test(
 
 _SEEDED_RANDOM = "//devinfra/js/debundle/lean:seeded_random"
 
-_TRANSLATE = "//devinfra/js/debundle/lean:translate"
+_TRANSLATE = "//devinfra/js/debundle/lean/x/translation_validation:translate"
 
 _CHECKER_RUNFILES = [
     ":frontend",
@@ -85,11 +85,11 @@ js_test(
     name = "lower_exports_test",
     size = "medium",
     data = [
-        "//devinfra/js/debundle/lean:lower",
         "//devinfra/js/debundle/lean/frontend:parser",
+        "//devinfra/js/debundle/lean/x/translation_validation:lower",
     ],
     entry_point = "lower_exports_test.mjs",
-    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean/x/translation_validation:lower)"},
 )
 
 js_test(
@@ -329,11 +329,11 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":syntax_inventory",
-        "//devinfra/js/debundle/lean:lower",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
+        "//devinfra/js/debundle/lean/x/translation_validation:lower",
     ],
     entry_point = "footprint_oracle_test.mjs",
-    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean:lower)"},
+    env = {"LOWER": "$(rootpath //devinfra/js/debundle/lean/x/translation_validation:lower)"},
 )
 
 # The generator of `testing/gen/`: every program parses, runs to the end, prints the same twice, and keeps its names consistent.

@@ -111,7 +111,7 @@ def preferRequests {ε α : Type} (strength : α → Strength) (bothFailed : ε 
     (retry : Unit → Option (Except ε α)) : Except ε α :=
   match first with
   | .ok a =>
-    if strength a = .runs then first
+    if strength a = .allOutcomes then first
     else match retry () with
       | some (.ok b) =>
         if (strength a).meet (strength b) ≠ strength b then .ok b else first

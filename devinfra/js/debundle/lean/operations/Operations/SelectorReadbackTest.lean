@@ -153,7 +153,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     let actual := ConstructedOutput.decodeConstructedOutput restored state.checked.program
     let ⟨read⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual state.checked.program)
     let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-    if exactRun : state.layout.strength = .runs then
+    if exactRun : state.layout.strength = .allOutcomes then
       let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
       let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises).certificate
       have matched := completed.transfer state.layout.holds exactRun

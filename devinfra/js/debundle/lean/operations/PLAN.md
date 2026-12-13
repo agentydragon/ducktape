@@ -10,7 +10,7 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 **First proof milestone: open.** These results cover startup and public bindings:
 
-- [x] Given an exact check (`.runs`) and a source startup trace in an admitted world, [`Checked.startupTraceRead`](Operations/GraphTrace.lean) gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
+- [x] Given an exact check (`.allOutcomes`) and a source startup trace in an admitted world, [`Checked.startupTraceRead`](Operations/GraphTrace.lean) gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
 - [x] For an ordered final layout, [`GraphState.applyKeepGoing_checkedLayout` and `applyKeepGoing_exportReads`](Operations/Graph.lean) connect the accepted operations to template installation, the linked schedule and live reads of resolved exports. The reads use the same display and direct-call dispatch. This leaves observable renames and more general interactions open.
 - [x] For a checked rename chain, [`Renames.checked_export_target`](Operations/Rename.lean) shows that reading back a public export distinguishes two different resolved bindings even if their values agree. Observable function and class names remain a separate obligation.
 - [x] [Placement replay](Operations/PlacementIntent.lean) checks where each statement goes using its original ordinal and the accepted moves. It starts **after** selector resolution. It can reject a wrong module even when the files agree with the generated layout.
@@ -143,7 +143,7 @@ For every admissible environment, match the interaction trace in both directions
 A model gap or unanswered request on any reachable branch blocks this claim. Matching stops, equal fuel exhaustion and a single successful replay cannot discharge it. For example, change a return to a throw only when a host query answers false. The checker must refuse even if the recording always answers true.
 
 - [ ] Attach the result to [`GraphState.check` and `CheckedLayout`](Operations/Graph.lean). Compare the installed baseline with the candidate built for the accepted parts, including templates and public export cells. Use the actual linked schedules from [`checkMoveNaming`](Operations/Schedule.lean). Cover batches and the accepted subset of a keep-going run.
-- [ ] Account for [`GraphState.rename`](Operations/Graph.lean): it checks a [rename](Operations/Rename.lean) and updates the spelling map while retaining binding identities. Prove which CoreJS program and display the accepted log denotes. Equality under a common display alone cannot justify changing an observable function name.
+- [ ] Account for [`GraphState.rename`](Operations/Graph.lean): it checks a [rename](Operations/Rename.lean) and updates the spelling map while retaining binding identities. Prove which CoreJS program and display the accepted log denotes. The claim is equality under the output's display, per [SPEC § Renamed spellings](../SPEC.md#acceptance).
 - [ ] Carry the same claim through the [standalone move path](Operations/Move.lean) before reporting it there. Pin both an accepted operation and a refusal in CLI tests. Audit the theorem’s axioms.
 
 ## Planning a move
@@ -184,19 +184,20 @@ regressions. Close each ID with a test that fails on the documented bad
 case, a nearby valid control and the fixing commit. Use small fresh JS for
 language and checker features. Use complete inputs for package regressions.
 
-**First integration check.** At [the planning baseline](https://github.com/agentydragon/ducktape/commit/c84c92a2de8602f112c394c8322090b5f1f179c0)
-the following fixes are under review. Exercise them together on the CLI and
-Bazel paths before closing the corresponding audit items:
+**First integration check.** [Deployment consistency](https://github.com/agentydragon/ducktape/pull/24262)
+(P4, W1–W2) and [installed startup on readback](https://github.com/agentydragon/ducktape/pull/24267)
+(E1) have landed. The following fixes are still under review. Exercise all of
+them together on the CLI and Bazel paths before closing the corresponding
+audit items:
 
-- [Printed names](https://github.com/agentydragon/ducktape/pull/24273) (P1),
-  [lazy URLs, output formats and ignored imports](https://github.com/agentydragon/ducktape/pull/24265)
-  (P2–P3, Q2) and [deployment consistency](https://github.com/agentydragon/ducktape/pull/24262)
-  (P4, W1–W2). Reproduce all four refusals with no output and test nearby
-  valid cases with a native consumer.
-- [Installed startup on readback](https://github.com/agentydragon/ducktape/pull/24267)
-  (E1) and [declared selector inputs](https://github.com/agentydragon/ducktape/pull/24279)
-  (Q1, I1). Check the emitted tree and the consumed inputs independently.
-  Placement replay alone cannot show that the log represents the authored spec.
+- [Printed names](https://github.com/agentydragon/ducktape/pull/24273) (P1)
+  and [lazy URLs, output formats and ignored imports](https://github.com/agentydragon/ducktape/pull/24265)
+  (P2–P3, Q2). Together with P4, reproduce all four refusals with no output
+  and test nearby valid cases with a native consumer.
+- [Declared selector inputs](https://github.com/agentydragon/ducktape/pull/24279)
+  (Q1, I1). With E1, check the emitted tree and the consumed inputs
+  independently. Placement replay alone cannot show that the log represents
+  the authored spec.
 
 **Retiring previews.** Keep the full layouts in [the test matrix](#test-inputs).
 For Zod and Lodash require the original one-group moves, full input bundle,
@@ -226,7 +227,7 @@ behavior controls (T1–T9). A Rust success cannot discharge a Lean obligation.
 **Target.** Replace the startup requirement with the theorem above. Keep [recordings](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof) for diagnostics and differential tests. Keep two independent checks on emitted JavaScript:
 
 - [ ] **Readback.** Reparse and lower the staged files. Match the program that passed the CoreJS check, including import targets and export bindings. Mutate a binding in the staged output and require refusal. The theorem takes CoreJS inputs and needs no parser correctness proof.
-- [ ] **Presentation.** Check the requested spellings and the effects of renaming on observable names. Test a changed inferred function name even when restoring binding identities makes readback match. State any remaining assumptions about source text, locations and reflection.
+- [ ] **Presentation.** The contract is stated ([SPEC § Renamed spellings](../SPEC.md#acceptance)). Remaining: report in the verdict whether the original run read the `name` of a renamed binding ("name-independent" vs "up to presentation", naming the binding and read site), and test a changed inferred function name even when restoring binding identities makes readback match.
 
 Keep paired [CLI](certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py) tests: a failed publication check leaves no output tree.
 
