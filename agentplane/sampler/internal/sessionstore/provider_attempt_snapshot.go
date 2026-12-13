@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -22,15 +23,21 @@ type turnSnapshot struct {
 	source       string
 }
 
-// WithTurnCheckpoint retains only the last committed result or input for this turn.
-// The interrupt watcher can read concurrently with the turn worker. Published
-// conversations are private to the store and readers clone their native contexts.
-func WithTurnCheckpoint(ctx context.Context) context.Context {
-	return context.WithValue(ctx, turnCheckpointKey{}, new(atomic.Pointer[turnSnapshot]))
+type turnCheckpointState struct {
+	owner           Owner
+	snapshot        atomic.Pointer[turnSnapshot]
+	providerContent atomic.Pointer[contentdb.WorkingSet]
 }
 
-func turnCheckpoint(ctx context.Context) *atomic.Pointer[turnSnapshot] {
-	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*atomic.Pointer[turnSnapshot])
+// WithTurnCheckpoint retains the latest committed native snapshot and verified
+// provider content for one turn under this owner. The interrupt watcher can
+// read concurrently with the turn worker.
+func WithTurnCheckpoint(ctx context.Context, owner Owner) context.Context {
+	return context.WithValue(ctx, turnCheckpointKey{}, &turnCheckpointState{owner: owner})
+}
+
+func turnCheckpoint(ctx context.Context) *turnCheckpointState {
+	checkpoint, _ := ctx.Value(turnCheckpointKey{}).(*turnCheckpointState)
 	return checkpoint
 }
 
@@ -38,7 +45,7 @@ func turnCheckpoint(ctx context.Context) *atomic.Pointer[turnSnapshot] {
 // origins, so retain that behavior during a rollback of the record format.
 func (s *Store) publishTurnCheckpoint(ctx context.Context, conversation *Conversation, source string) {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil && s.contextSourceWrites {
-		checkpoint.Store(&turnSnapshot{conversation: conversation, source: source})
+		checkpoint.snapshot.Store(&turnSnapshot{conversation: conversation, source: source})
 	}
 }
 
