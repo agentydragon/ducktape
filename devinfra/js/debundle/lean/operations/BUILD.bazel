@@ -1715,6 +1715,20 @@ executable_test(
 )
 
 executable_test(
+    name = "caught_allocation_test",
+    src = "Operations/CaughtAllocationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_caught_allocation",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "operations_graph_var_undefined_call_test",
     src = "Operations/GraphVarUndefinedCallTest.lean",
     module_system = True,

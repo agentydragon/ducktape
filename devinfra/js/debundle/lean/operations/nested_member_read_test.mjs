@@ -103,9 +103,7 @@ test("retain allocated cells after a local call catches a thrown value", () => {
     const catalog = { active: { label: "ready" } };
     const labels = [catalog.active.label]; export { labels };`;
   const { entry, operation, out } = stageMove(source, [1, 2]);
-  // The caught throw lets startup complete. The exchange is still only up-to-stop.
-  const verdict = previewAfterRefusal([entry, operation, out], { level: "up-to-stop" });
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "up-to-stop", coverage: "covered" }]);
+  certifyMove(entry, operation, out);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { labels: ["ready"] } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);

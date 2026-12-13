@@ -80,11 +80,12 @@ A [strict probe](https://app.buildbuddy.io/invocation/89a97b2e-e270-48b2-8c94-0b
 retried the 15 remaining positive `checkMove` calls with no flags at
 `193ba57c34`. Fourteen stopped on host reads (12 report, one Object, one
 factory). Only the caught throw in [nested_member_read](../lean/operations/nested_member_read_test.mjs)
-completed normally. The [regression](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
-now checks that strict publication fails without output or certificate
-even though the move is covered. The explicit preview and original both
-export `labels: ["ready"]` in Node. Retire this preview when the allocation
-exchange proves `all-outcomes` instead of `up-to-stop`.
+completed normally. Its [earlier refusal](https://app.buildbuddy.io/invocation/68cad8b4-86bd-480a-82cf-5b11166d778b)
+required a stronger exchange proof. The [caught allocation rule](../lean/EsmSplit/CoreJS/CaughtAllocation.lean)
+now proves equal outcomes at every fuel bound. The [strict run](https://app.buildbuddy.io/invocation/7baccf77-cba2-47f8-bcb5-0fce656cd9cc)
+certifies the move and Node observes `labels: ["ready"]` in the original
+and published entries. Rethrowing instead of returning fails the guard:
+only the reordered program allocates the record before the throw.
 
 [computed_initializer](../lean/operations/computed_initializer_test.mjs)
 now uses only `stageMove` from the old helper. The [strict run](https://app.buildbuddy.io/invocation/1a9f22ee-87ba-4b8e-ae23-5af32b438c3c)
