@@ -1,11 +1,8 @@
 """Agentplane staging sampler latency and service health."""
 
-from grafana_foundation_sdk.builders import stat
-from grafana_foundation_sdk.builders.common import ReduceDataOptions, VizLegendOptions
-from grafana_foundation_sdk.builders.dashboard import Dashboard
-from grafana_foundation_sdk.models import common, dashboard
+from grafana_foundation_sdk.models import dashboard
 
-from cluster.cdk8s.monitoring.dashboards.foundation import line_panel, mimir, mimir_query
+from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
 _JOB = 'job="agentplane/central-sampler"'
 _NS = 'namespace="agentplane-staging"'
@@ -23,69 +20,31 @@ def _quantile(metric: str, q: float = 0.95, *, group: str = "", filters: str = "
 
 
 def build_dashboard() -> dashboard.Dashboard:
-    result = (
-        Dashboard("Agentplane • Sampler and services")
-        .uid("agentplane")
-        .description(
-            "Agentplane staging. Follow provider events from the network read through persistence and tool dispatch."
-        )
-        .tags(["agentplane", "staging", "inference"])
-        .refresh("30s")
-        .time("now-1h", "now")
-        .version(1)
+    result = AgentplaneDashboard(
+        "Sampler and services",
+        "agentplane",
+        "Agentplane staging. Follow provider events from the network read through persistence and tool dispatch.",
+        "inference",
     )
-    for index, (title, expr, unit, description) in enumerate(
-        [
-            ("Available sampler replicas", f"max({_AVAILABLE})", "short", "Kubernetes deployment availability."),
-            (
-                "Sampler exporters",
-                f"count(group by (instance) (target_info{{{_JOB}}})) or vector(0)",
-                "short",
-                "Distinct sampler instances reporting telemetry, including idle replicas. Old instances can linger after rollouts.",
-            ),
-            (
-                "Events awaiting commit",
-                f"sum({_PENDING})",
-                "short",
-                "Complete SSE frames in memory across all reporting replicas.",
-            ),
-            (
-                "Oldest uncommitted event",
-                f"max({_AGE})",
-                "s",
-                "Age since the read containing the frame delimiter. Excludes unread bytes and partial frames.",
-            ),
-        ]
-    ):
-        result.with_panel(
-            stat.Panel()
-            .color_mode(common.BigValueColorMode.NONE)
-            .id(index + 1)
-            .title(title)
-            .description(description)
-            .datasource(mimir())
-            .grid_pos(dashboard.GridPos(h=4, w=6, x=index * 6, y=0))
-            .unit(unit)
-            .reduce_options(ReduceDataOptions().calcs(["lastNotNull"]).fields("").values(False))
-            .with_target(mimir_query(expr, "").instant())
-        )
+    result.summary(1, "Available sampler replicas", f"max({_AVAILABLE})", "Kubernetes deployment availability.")
+    result.summary(
+        2,
+        "Sampler exporters",
+        f"count(group by (instance) (target_info{{{_JOB}}})) or vector(0)",
+        "Distinct sampler instances reporting telemetry, including idle replicas. Old instances can linger after rollouts.",
+    )
+    result.summary(
+        3, "Events awaiting commit", f"sum({_PENDING})", "Complete SSE frames in memory across all reporting replicas."
+    )
+    result.summary(
+        4,
+        "Oldest uncommitted event",
+        f"max({_AGE})",
+        "Age since the read containing the frame delimiter. Excludes unread bytes and partial frames.",
+        unit="s",
+    )
 
-    def chart(number: int, title: str, unit: str, description: str, *queries: tuple[str, str]) -> None:
-        panel = (
-            line_panel()
-            .id(number + 5)
-            .title(title)
-            .description(description)
-            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (number % 2), y=4 + 8 * (number // 2)))
-            .unit(unit)
-            .min(0)
-            .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
-        )
-        for ref, (expr, legend) in zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", queries, strict=False):
-            panel.with_target(mimir_query(expr, legend, ref))
-        result.with_panel(panel)
-
-    chart(
+    result.chart(
         0,
         "Generation and completion lag · p95",
         "s",
@@ -93,7 +52,7 @@ def build_dashboard() -> dashboard.Dashboard:
         (_quantile("provider_generation"), "Provider generation"),
         (_quantile("provider_completion_lag"), "Completion lag"),
     )
-    chart(
+    result.chart(
         1,
         "Wire to durable projection",
         "s",
@@ -101,21 +60,21 @@ def build_dashboard() -> dashboard.Dashboard:
         (_quantile("wire_to_projection", 0.5), "Median"),
         (_quantile("wire_to_projection"), "p95"),
     )
-    chart(
+    result.chart(
         2,
         "Stream throughput",
         "suffix: events/s",
         "Five-minute rates. A failed stream can leave fewer committed than received events.",
         (f"sum by (stage) (rate(sampler_provider_events_total{{{_JOB}}}[5m]))", "{{stage}}"),
     )
-    chart(
+    result.chart(
         3,
         "Buffered events",
         "short",
         "Complete events still awaiting persistence. Short bursts between exports can be missed.",
         (f"sum({_PENDING})", "Pending"),
     )
-    chart(
+    result.chart(
         4,
         "Age of buffered events",
         "s",
@@ -123,7 +82,7 @@ def build_dashboard() -> dashboard.Dashboard:
         (f"max({_AGE})", "Age"),
     )
 
-    chart(
+    result.chart(
         5,
         "Evidence per transaction",
         "suffix: payloads",
@@ -133,7 +92,7 @@ def build_dashboard() -> dashboard.Dashboard:
             "Mean batch size",
         ),
     )
-    chart(
+    result.chart(
         6,
         "Evidence transaction time",
         "s",
@@ -143,14 +102,14 @@ def build_dashboard() -> dashboard.Dashboard:
             for q, name in [(0.5, "Median"), (0.95, "p95")]
         ],
     )
-    chart(
+    result.chart(
         7,
         "Persistence phases · p95",
         "s",
         "Five-minute percentiles. Journal sealing overlaps append and covers all journal writes. Do not add phase percentiles.",
         (_quantile("evidence_phase", group="phase"), "{{phase}}"),
     )
-    chart(
+    result.chart(
         8,
         "Journal result to dispatch · p95",
         "s",
@@ -160,14 +119,14 @@ def build_dashboard() -> dashboard.Dashboard:
         (_quantile("sampling_result_to_cell_dispatch"), "Model result → tool dispatch"),
         (_quantile("cell_result_to_sampling_dispatch"), "Tool result → model dispatch"),
     )
-    chart(
+    result.chart(
         9,
         "Sampler PostgreSQL sessions",
         "short",
         "Connections by state across staging database instances.",
         (f'sum by (state) (cnpg_backends_total{{{_NS},datname="central_sampler"}})', "{{state}}"),
     )
-    chart(
+    result.chart(
         10,
         "Available replicas",
         "short",
@@ -177,7 +136,7 @@ def build_dashboard() -> dashboard.Dashboard:
             "{{deployment}}",
         ),
     )
-    chart(
+    result.chart(
         11,
         "Container restarts · 15 min",
         "short",
@@ -187,7 +146,7 @@ def build_dashboard() -> dashboard.Dashboard:
             "{{container}}",
         ),
     )
-    chart(
+    result.chart(
         12,
         "CPU usage",
         "suffix: cores",
@@ -197,7 +156,7 @@ def build_dashboard() -> dashboard.Dashboard:
             "{{container}}",
         ),
     )
-    chart(
+    result.chart(
         13,
         "Memory working set",
         "bytes",
@@ -207,7 +166,7 @@ def build_dashboard() -> dashboard.Dashboard:
     for offset, (direction, label) in enumerate([("model_to_cell", "Model → tool"), ("cell_to_model", "Tool → model")]):
         selector = f'{_JOB},direction="{direction}"'
         count = f'sum(rate(sampler_handoff_phase_seconds_count{{{selector},phase="result_transaction_finish"}}[5m]))'
-        chart(
+        result.chart(
             14 + offset,
             f"{label} · mean time per handoff",
             "s",
@@ -218,7 +177,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "{{phase}}",
             ),
         )
-        chart(
+        result.chart(
             16 + offset,
             f"{label} · intervening transactions",
             "s",
@@ -235,7 +194,7 @@ def build_dashboard() -> dashboard.Dashboard:
             if direction == "model_to_cell"
             else "From the last tool result to the first model HTTP transport attempt."
         )
-        chart(
+        result.chart(
             18 + offset,
             f"{label} · result to request",
             "s",
@@ -247,7 +206,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 for q, legend in [(0.5, "{{commit_path}} p50"), (0.95, "{{commit_path}} p95")]
             ],
         )
-        chart(
+        result.chart(
             20 + offset,
             f"{label} · pairing coverage · 5 min",
             "short",
@@ -256,7 +215,7 @@ def build_dashboard() -> dashboard.Dashboard:
             "A process crash can lose an unfinished pair.",
             (f"sum by (outcome) (increase(sampler_handoff_pairs_total{{{selector}}}[5m]))", "{{outcome}}"),
         )
-    chart(
+    result.chart(
         22,
         "JavaScript SEND · journal transaction",
         "s",
@@ -269,7 +228,7 @@ def build_dashboard() -> dashboard.Dashboard:
     )
     for offset, operation in enumerate(("execute", "wait", "other")):
         selector = f'{_JOB},operation="{operation}"'
-        chart(
+        result.chart(
             23 + offset,
             f"JavaScript SEND · {operation} · mean time per phase",
             "s",
@@ -282,7 +241,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "{{phase}}",
             ),
         )
-    chart(
+    result.chart(
         26,
         "Turn checkpoint lookups · 5 min",
         "short",
@@ -294,7 +253,7 @@ def build_dashboard() -> dashboard.Dashboard:
         ),
     )
     completions = f"sum(increase(sampler_terminal_wire_reads_count{{{_JOB}}}[5m]))"
-    chart(
+    result.chart(
         27,
         "Committed Responses completions · 5 min",
         "short",
@@ -302,7 +261,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Failed writes are excluded.",
         (completions, "Completions"),
     )
-    chart(
+    result.chart(
         28,
         "Completions in one read",
         "percentunit",
@@ -310,7 +269,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "One read can contain several events. Gaps mean no completions were observed.",
         (f'sum(increase(sampler_terminal_wire_reads_bucket{{{_JOB},le="1"}}[5m])) / {completions}', "Single read"),
     )
-    chart(
+    result.chart(
         29,
         "Completion · first read to commit",
         "s",
@@ -319,6 +278,4 @@ def build_dashboard() -> dashboard.Dashboard:
         (_quantile("terminal_first_read_to_commit", 0.5), "Median"),
         (_quantile("terminal_first_read_to_commit"), "p95"),
     )
-    built = result.build()
-    built.schema_version = 39
-    return built
+    return result.build()
