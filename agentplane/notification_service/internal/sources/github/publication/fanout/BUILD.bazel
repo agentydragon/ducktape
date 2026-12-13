@@ -16,6 +16,7 @@ go_library(
         "page.go",
         "pr_entries.go",
         "receipt_metrics.go",
+        "retention.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout",
     deps = [
