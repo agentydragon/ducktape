@@ -1,15 +1,7 @@
 import { Stack, Text } from "@mantine/core";
 import { z } from "zod";
 
-import {
-  dispatch,
-  name,
-  target,
-  sessionId,
-  sessionCommand,
-  presentation,
-  compactSessionRead,
-} from "../session_action_presentation";
+import { dispatch, name, target, sessionId, presentation, compactSessionRead } from "../session_action_presentation";
 import { DispatchDetails, EnvironmentName, SessionLink, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import type { ActionPresentation } from "../presentation";
@@ -133,6 +125,9 @@ const sessionListArgs = definePreview(sessionReads.list_sessions, ({ args }) => 
     {args.page_token ? " · next page" : ""}
   </Text>
 ));
+const sessionCommand = sessionId.strict().extend({ command_id: name });
+const targetedCommand = sessionCommand.extend({ target: target.strict() });
+
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
   ["create", presentation("Create Session", createSession, createdSession)],
   ["get_session", compactSessionRead("Read Dispatcher Session", sessionLookup, sessionRecord)],
@@ -142,7 +137,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "submit_input",
     presentation(
       "Submit Session input",
-      definePreview(sessionCommand.strict().extend({ target: target.strict(), text: name }), ({ args }) => (
+      definePreview(targetedCommand.extend({ text: name }), ({ args }) => (
         <Stack gap="xs">
           <EnvironmentName value={args.target} />
           <SessionLink id={args.session_id} />
@@ -156,7 +151,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "cancel_input",
     presentation(
       "Cancel queued Session input",
-      definePreview(sessionCommand.strict(), ({ args }) => (
+      definePreview(sessionCommand, ({ args }) => (
         <Stack gap={4}>
           <SessionLink id={args.session_id} />
           <Text size="sm">Input {args.command_id.slice(0, 8)}</Text>
@@ -169,7 +164,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "interrupt_turn",
     presentation(
       "Interrupt Session turn",
-      definePreview(sessionCommand.strict().extend({ target: target.strict(), turn_id: name }), ({ args }) => (
+      definePreview(targetedCommand.extend({ turn_id: name }), ({ args }) => (
         <Stack gap={4}>
           <EnvironmentName value={args.target} />
           <SessionLink id={args.session_id} />
@@ -183,7 +178,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "change_model",
     presentation(
       "Change Session model",
-      definePreview(sessionCommand.strict().extend({ target: target.strict(), model: name }), ({ args }) => (
+      definePreview(targetedCommand.extend({ model: name }), ({ args }) => (
         <Stack gap={4}>
           <EnvironmentName value={args.target} />
           <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
@@ -200,7 +195,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     "change_reasoning_effort",
     presentation(
       "Change Session reasoning effort",
-      definePreview(sessionCommand.strict().extend({ target: target.strict(), effort: name }), ({ args }) => (
+      definePreview(targetedCommand.extend({ effort: name }), ({ args }) => (
         <Stack gap={4}>
           <EnvironmentName value={args.target} />
           <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>

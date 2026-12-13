@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 
-import { name, type target } from "./session_action_presentation";
+import { type dispatch, name, type target } from "./session_action_presentation";
 import { TextBlock } from "../../ui/text_block";
 
 export function sentence(value: string): string {
@@ -38,11 +38,7 @@ const deliveryLabels: Readonly<Record<string, string>> = {
   DELIVERY_STATE_UNKNOWN: "Delivery outcome unknown",
 };
 
-export function DispatchDetails({
-  value,
-}: {
-  value: { session_id: string; state?: string; reason?: string };
-}): ReactNode {
+export function DispatchDetails({ value }: { value: z.infer<typeof dispatch> }): ReactNode {
   return (
     <Stack gap={4}>
       <Text size="sm">{deliveryLabels[value.state ?? ""] ?? "Delivery state unavailable"}</Text>
@@ -70,7 +66,15 @@ type SessionTurn = {
 
 export const sessionTurn: z.ZodType<SessionTurn> = turn;
 
-export function TurnDetails({ item }: { item: SessionTurn }): ReactNode {
+export function TurnList({ turns }: { turns: SessionTurn[] | null }): ReactNode {
+  return turns?.length ? (
+    turns.map((item) => <TurnDetails key={item.turn_id} item={item} />)
+  ) : (
+    <Text size="sm">No turns returned.</Text>
+  );
+}
+
+function TurnDetails({ item }: { item: SessionTurn }): ReactNode {
   return (
     <Stack gap={4}>
       <Text size="sm" fw={600}>
