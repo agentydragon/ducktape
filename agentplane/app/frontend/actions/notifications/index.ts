@@ -1,5 +1,6 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
+import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
 import { fixedActionNotification } from "./common";
@@ -35,6 +36,12 @@ const resourceScaleNotification: ActionNotificationFormatter = (request) => {
   );
 };
 
+function fixedNotifications(
+  titles: Readonly<Record<string, string>>
+): ReadonlyMap<string, ActionNotificationFormatter> {
+  return new Map(Object.entries(titles).map(([name, title]) => [name, fixedActionNotification(title)]));
+}
+
 // This registry intentionally stays parallel to the React presentation registry. The service
 // worker imports this module, so notification formatters must remain React-free.
 export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
@@ -66,53 +73,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["configuration_view", fixedActionNotification("Read Kubernetes configuration")],
     ]),
   ],
-  [
-    "contract:grocy",
-    new Map([
-      ["products_list", fixedActionNotification("List Grocy products")],
-      ["quantity_units_list", fixedActionNotification("List quantity units")],
-      ["get_system_info", fixedActionNotification("Show Grocy system information")],
-      ["products_edit", fixedActionNotification("Edit Grocy products")],
-      ["stock_get", fixedActionNotification("View Grocy stock on hand")],
-      ["entities_create", fixedActionNotification("Create Grocy records")],
-      ["entities_get", fixedActionNotification("Fetch Grocy records by ID")],
-      ["entities_list", fixedActionNotification("List Grocy records by type")],
-      ["entity_delete", fixedActionNotification("Delete Grocy record")],
-      ["entity_update", fixedActionNotification("Update Grocy record")],
-      ["file_get", fixedActionNotification("Read Grocy file")],
-      ["file_upload", fixedActionNotification("Upload Grocy file")],
-      ["get_current_user", fixedActionNotification("View current Grocy user")],
-      ["get_db_changed_time", fixedActionNotification("View Grocy database last change")],
-      ["products_create", fixedActionNotification("Create Grocy products")],
-      ["product_delete", fixedActionNotification("Delete Grocy product")],
-      ["products_merge", fixedActionNotification("Merge Grocy products")],
-      ["locations_create", fixedActionNotification("Create Grocy locations")],
-      ["locations_list", fixedActionNotification("List Grocy storage locations")],
-      ["product_groups_create", fixedActionNotification("Create Grocy product groups")],
-      ["product_groups_list", fixedActionNotification("List Grocy product groups")],
-      ["quantity_units_create", fixedActionNotification("Create Grocy quantity units")],
-      ["shopping_list_get", fixedActionNotification("View Grocy shopping list")],
-      ["shopping_list_clear", fixedActionNotification("Empty Grocy shopping list")],
-      ["shopping_list_items_add", fixedActionNotification("Add Grocy shopping items")],
-      ["shopping_list_items_remove", fixedActionNotification("Remove Grocy shopping items")],
-      ["shopping_list_item_edit", fixedActionNotification("Edit Grocy shopping item")],
-      ["shopping_lists_list", fixedActionNotification("List Grocy shopping lists")],
-      ["shopping_lists_create", fixedActionNotification("Create Grocy shopping lists")],
-      ["stock_add", fixedActionNotification("Add Grocy stock")],
-      ["stock_consume", fixedActionNotification("Consume Grocy stock")],
-      ["stock_set", fixedActionNotification("Set Grocy stock totals")],
-      ["stock_transfer", fixedActionNotification("Transfer Grocy stock")],
-      ["stock_entries_list", fixedActionNotification("View Grocy stock entries")],
-      ["stock_entry_edit", fixedActionNotification("Edit Grocy stock entries")],
-      ["get_product_stock", fixedActionNotification("View stock for a Grocy product")],
-      ["get_expiring_stock", fixedActionNotification("View expiring Grocy stock")],
-      ["get_expired_stock", fixedActionNotification("View expired Grocy stock")],
-      ["get_below_minimum_stock", fixedActionNotification("View Grocy stock below minimum")],
-      ["list_volatile_stock", fixedActionNotification("View Grocy stock needing attention")],
-      ["open_product_stock", fixedActionNotification("Mark Grocy stock as opened")],
-      ["transaction_undo", fixedActionNotification("Undo Grocy stock transaction")],
-    ]),
-  ],
+  ["contract:grocy", fixedNotifications(grocyTitles)],
   [
     "contract:github",
     new Map([
@@ -194,10 +155,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   ["environments", environmentNotificationFormatters],
   ["sessions", sessionNotificationFormatters],
   ["history", historyNotificationFormatters],
-  [
-    "home_assistant",
-    new Map(Object.entries(homeAssistantTitles).map(([name, title]) => [name, fixedActionNotification(title)])),
-  ],
+  ["home_assistant", fixedNotifications(homeAssistantTitles)],
   [
     "contract:google_calendar",
     new Map([
