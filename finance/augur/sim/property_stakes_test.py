@@ -22,20 +22,13 @@ from finance.augur.sim.ids import CHECKING, AgentId, JurisdictionId, LiabilityId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
 from finance.augur.sim.money import USD
-from finance.augur.sim.property import (
-    CapitalImprovement,
-    Housing,
-    MortgageFinancing,
-    PrimaryResidence,
-    RentedFraction,
-    ScheduledPurchase,
-    ScheduledSale,
-)
+from finance.augur.sim.property import CapitalImprovement, Housing, PrimaryResidence, RentedFraction, ScheduledSale
 from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.testing.accounts import account
+from finance.augur.sim.testing.housing import financing, purchase
 from finance.augur.sim.testing.rollouts import book
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.session import each, finish
@@ -68,59 +61,6 @@ RENTAL_BUILDING_BASIS_AFTER = RENTAL_BUILDING_BASIS_BEFORE + RENTAL_CAPEX
 MONTHLY_DEP_BEFORE = RENTAL_BUILDING_BASIS_BEFORE / 27.5 / 12.0
 MONTHLY_DEP_AFTER_HALF_RENTED = RENTAL_BUILDING_BASIS_AFTER * 0.5 / 27.5 / 12.0
 MONTHLY_RENT = 2_000
-
-
-# Each market's parcels are taxed at one flat rate.
-PARCELS = {
-    LOCATION_ID: UNTAXED,
-    HOME_LOCATION_ID: flat_parcel(Decimal("0.012")),
-    RENTAL_LOCATION_ID: flat_parcel(Decimal("0.024")),
-}
-
-
-def financing(
-    liability_id: LiabilityId, lender: AgentId, *, principal: int, annual_rate: Decimal | int
-) -> MortgageFinancing:
-    return MortgageFinancing(
-        liability_id=liability_id,
-        lender_agent_id=lender,
-        lender_account_id=CHECKING,
-        principal=USD.quanta(principal),
-        annual_interest_rate_ppb=rate_to_ppb(annual_rate),
-        term_months=360,
-    )
-
-
-def purchase(
-    cause_id: str,
-    property_id: PropertyId,
-    market: LocationId,
-    *,
-    month: int = 0,
-    seller: AgentId = SELLER,
-    price: int,
-    down: int,
-    closing: int = 0,
-    rented_fraction: Decimal | int = 0,
-    mortgage: MortgageFinancing | None = None,
-) -> ScheduledPurchase:
-    return ScheduledPurchase(
-        month=month,
-        cause_id=cause_id,
-        property_id=property_id,
-        parcel=PARCELS[market],
-        market=market,
-        buyer_agent_id=ALICE,
-        buyer_account_id=CHECKING,
-        seller_agent_id=seller,
-        seller_account_id=CHECKING,
-        purchase_price=USD.quanta(price),
-        down_payment=USD.quanta(down),
-        buyer_closing_cost=USD.quanta(closing),
-        rented_fraction_ppb=rate_to_ppb(rented_fraction),
-        land_value_fraction_ppb=rate_to_ppb(Decimal("0.20")),
-        mortgage=mortgage,
-    )
 
 
 @dataclass(frozen=True)
@@ -191,21 +131,23 @@ def zero_stake_case() -> Situation:
                 purchase(
                     "buy-zero-stake",
                     PropertyId("zero-stake"),
-                    LOCATION_ID,
+                    market=LOCATION_ID,
+                    parcel=UNTAXED,
+                    buyer=ALICE,
+                    seller=SELLER,
                     month=1,
                     price=100_000,
-                    down=0,
-                    mortgage=financing(
-                        LiabilityId("zero-stake-mortgage"), LENDER, principal=100_000, annual_rate=Decimal("0.06")
-                    ),
+                    mortgage=financing(LiabilityId("zero-stake-mortgage"), LENDER, principal=100_000),
                 ),
                 purchase(
                     "buy-positive-stake",
                     PropertyId("positive-stake"),
-                    LOCATION_ID,
+                    market=LOCATION_ID,
+                    parcel=UNTAXED,
+                    buyer=ALICE,
+                    seller=SELLER,
                     month=2,
                     price=200_000,
-                    down=200_000,
                 ),
             )
         ),
@@ -233,21 +175,21 @@ def home_and_rental_case() -> Situation:
                 purchase(
                     "buy-home",
                     PropertyId("home"),
-                    HOME_LOCATION_ID,
+                    market=HOME_LOCATION_ID,
+                    parcel=flat_parcel(Decimal("0.012")),
+                    buyer=ALICE,
                     seller=AgentId("seller"),
                     price=500_000,
-                    down=100_000,
-                    mortgage=financing(
-                        LiabilityId("home-mortgage"), AgentId("bank"), principal=400_000, annual_rate=Decimal("0.06")
-                    ),
+                    mortgage=financing(LiabilityId("home-mortgage"), AgentId("bank"), principal=400_000),
                 ),
                 purchase(
                     "buy-rental",
                     PropertyId("rental"),
-                    RENTAL_LOCATION_ID,
+                    market=RENTAL_LOCATION_ID,
+                    parcel=flat_parcel(Decimal("0.024")),
+                    buyer=ALICE,
                     seller=AgentId("seller"),
                     price=RENTAL_PURCHASE_PRICE,
-                    down=RENTAL_PURCHASE_PRICE,
                     rented_fraction=1,
                 ),
             ),
