@@ -102,6 +102,35 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 	}
 }
 
+// The CI log is ahead of the PR log. Filling the CI page with creation
+// snapshots must neither hide the new review nor advance past the next check.
+func TestFullCheckRunPageStillDeliversReview(t *testing.T) {
+	g, seed, _ := snapshotSubscription(t, githubmodel.EventCheckRun, DeliveryPageSize)
+	source := g.source(githubmodel.PullRequestSubject{Number: 7},
+		githubmodel.EventFilter{Event: githubmodel.EventCheckRun},
+		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
+	sub := g.followIn(t, "mixed", source, "checks-and-reviews")
+	publishSnapshotObservations(t, g, seed, githubmodel.EventCheckRun, DeliveryPageSize, 1)
+	publishSnapshotObservations(t, g, seed, githubmodel.EventPullRequestReview, 0, 1)
+
+	claim := g.claimSubscription(t, sub.ID)
+	for pass, wantChecks := range []int{DeliveryPageSize, DeliveryPageSize + 1} {
+		if err := g.reconcile(t, claim, sub); err != nil {
+			t.Fatal(err)
+		}
+		entries := g.entries(t, sub.SessionID)
+		if got := len(commitObservationEntries(t, entries)); got != wantChecks {
+			t.Errorf("pass %d delivered %d checks in total, want %d", pass+1, got, wantChecks)
+		}
+		if got := len(prStateObservationEntries(t, entries)); got != 1 {
+			t.Errorf("pass %d delivered %d reviews in total, want one", pass+1, got)
+		}
+		if due := g.subscriptionState(t, sub.ID).nextAttempt.Valid; due != (pass == 0) {
+			t.Errorf("pass %d left subscription scheduled = %v", pass+1, due)
+		}
+	}
+}
+
 func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 	for _, event := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventPullRequestReview} {
 		t.Run(string(event), func(t *testing.T) {
