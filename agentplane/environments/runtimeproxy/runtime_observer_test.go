@@ -170,11 +170,7 @@ func testAnyReplicaObservesAndCallsOneRuntime(t *testing.T, uri string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directConn, err := grpc.NewClient(destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = directConn.Close() })
+	directConn := grpcserver.NewClient(t, destinationA.target, grpc.WithTransportCredentials(credentials), grpc.WithNoProxy())
 	directClient := environmentruntimepb.NewEnvironmentRuntimeClient(directConn)
 	staleWatch, err := directClient.WatchState(t.Context(), &environmentruntimepb.WatchStateRequest{
 		SandboxUid: string(f.sandbox.UID), IncarnationUid: "replaced-incarnation",
@@ -259,11 +255,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	if err != nil {
 		t.Fatal(err)
 	}
-	controllerConn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = controllerConn.Close() })
+	controllerConn := grpcserver.NewClient(t, destination.target, grpc.WithTransportCredentials(controllerCredentials), grpc.WithNoProxy())
 	controllerCtx, stopController := context.WithCancel(t.Context())
 	t.Cleanup(stopController)
 	controllerWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(controllerConn).WatchState(controllerCtx, &environmentruntimepb.WatchStateRequest{

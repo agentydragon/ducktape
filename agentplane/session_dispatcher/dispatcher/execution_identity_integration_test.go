@@ -110,11 +110,7 @@ func serveIdentitySVIDsWithPolicy(
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return dispatcherpb.NewSessionDispatcherClient(connection)
 	}
 	return queueStore, dial

@@ -82,11 +82,7 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 	server := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
 	go func() { _ = server.Serve(httpListener) }()
 	t.Cleanup(func() { server.Close() })
-	connection, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	p.push = web_push_servicepb.NewWebPushServiceClient(connection)
 	p.pushURL = "http://" + httpListener.Addr().String()
 	return p

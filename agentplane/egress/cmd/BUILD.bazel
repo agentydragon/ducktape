@@ -82,6 +82,7 @@ go_test(
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/testing/grpcmethods",
+        "//agentplane/testing/grpcserver",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/listenertest",
         "//agentplane/watchhealth",

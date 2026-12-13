@@ -173,11 +173,7 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	httpServer := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
 	go func() { _ = httpServer.Serve(httpListener) }()
 	t.Cleanup(func() { httpServer.Close() })
-	connection, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	s.client = pb.NewConnectionServiceClient(connection)
 	s.url = "http://" + httpListener.Addr().String()
 	return s

@@ -18,6 +18,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -100,11 +101,7 @@ func (s *served) connectCertificates(t *testing.T, address string) {
 	t.Helper()
 	s.certificateURLs = map[string]string{}
 	for selector, transport := range s.connections.transports {
-		connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(transport))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { connection.Close() })
+		connection := grpcserver.NewClient(t, address, grpc.WithTransportCredentials(transport))
 		s.connections.Connections[selector] = connection
 		// Each facade uses a fixed real mTLS connection. HTTP credentials remain untouched.
 		registration := func(register facade.Registration) facade.Registration {

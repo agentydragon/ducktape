@@ -151,16 +151,12 @@ func testRealGRPCFlowControlReleasesBlockedSend(t *testing.T, cancelClient bool,
 	server.RegisterService(&flowControlServiceDesc, service)
 	serverAddr := grpcserver.Serve(t, server)
 
-	conn, err := grpc.NewClient(
+	conn := grpcserver.NewClient(t,
 		serverAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithInitialWindowSize(64<<10),
 		grpc.WithInitialConnWindowSize(64<<10),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	requestCtx, cancelRequest := context.WithCancel(t.Context())
 	t.Cleanup(cancelRequest)
 	client, err := conn.NewStream(requestCtx, &grpc.StreamDesc{ServerStreams: true}, "/agentplane.grpc.streaming.FlowControl/Watch")

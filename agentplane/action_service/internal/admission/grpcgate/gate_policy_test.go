@@ -69,11 +69,7 @@ func TestGateDeniesUnlistedRegisteredMethodsBeforeTheirHandlers(t *testing.T) {
 	server := grpc.NewServer(grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))
 	grpc_testing.RegisterTestServiceServer(server, implementation)
 	serverAddr := grpcserver.Serve(t, server)
-	connection, err := grpc.NewClient(serverAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
