@@ -4,10 +4,6 @@ import Operations.GraphRetainedReply
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Run
-import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.ESTree.OutputCheck
-import EsmSplit.ESTree.Print
-import EsmSplit.ESTreeEmit
 import Lean.Data.Json
 import NativeJs.Input
 
@@ -369,33 +365,12 @@ private def checkFiniteReplyPrefix : IO Unit := do
       else throw (IO.userError "the finite-reply source did not link at its root")
     else throw (IO.userError "the strict finite-reply moves lost ordered links")
 
-private def emitFiniteReplyEvidence (outputDir : String) : IO Unit := do
+private def writeFiniteReplyEvidence (outputDir : String) : IO Unit := do
   checkFiniteReplyPrefix
-  let graph ← parseGraph finiteReplySource
-  let moved ← IO.ofExcept
-    ((applyAll (·.apply · []) graph (finiteReplyOperations graph.entry)).mapError (·.refusal.reason))
-  unless moved.layout.proof matches .ordered _ do
-    throw (IO.userError "the finite-reply graph did not retain its ordered check")
-  let checkedGraph := moved.checked
-  let [part] := checkedGraph.parts | throw (IO.userError "expected one checked source part")
-  let planned ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms checkedGraph.program checkedGraph.nodes
-    finiteReplySource (some graph.entry) part.renames.display)
-  let original ← IO.ofExcept (ESTree.OutputCheck.original finiteReplySource part.renames)
   let root := System.FilePath.mk outputDir
-  let originalEntry := root / "original" / graph.entry
+  let originalEntry := root / "original" / "entry.mjs"
   IO.FS.createDirAll (originalEntry.parent.getD root)
   IO.FS.writeFile originalEntry finiteReplySource
-  let mut files : ESTree.Files := ∅
-  for (name, ast) in planned.toList do
-    let text ← IO.ofExcept (ESTree.Print.program original ast)
-    let output := root / "emitted" / name
-    IO.FS.createDirAll (output.parent.getD (root / "emitted"))
-    IO.FS.writeFile output text
-    let read ← IO.ofExcept (NativeJs.resolveSource text)
-    let verified ← IO.ofExcept (ESTree.OutputCheck.compare original ast read.program)
-    files := files.insert name (restoreProgram part.renames.restore (fun _ => true) name verified)
-  discard <| IO.ofExcept
-    (CoreJS.ConstructedOutput.checkConstructedOutput files checkedGraph.program .openWorldReferences)
   IO.FS.writeFile (root / "observations.json") finiteReplyObservationJson.compress
 
 def test : IO Unit := do
@@ -445,5 +420,5 @@ end EsmSplit.Approaches.Operations
 public def main (args : List String) : IO Unit := do
   match args with
   | [] => EsmSplit.Approaches.Operations.test
-  | [outputDir] => EsmSplit.Approaches.Operations.emitFiniteReplyEvidence outputDir
+  | [outputDir] => EsmSplit.Approaches.Operations.writeFiniteReplyEvidence outputDir
   | _ => throw (IO.userError "expected no arguments or one evidence output directory")

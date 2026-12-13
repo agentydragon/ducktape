@@ -1828,43 +1828,38 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph_retained_reply",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:estree_output_check",
-        "//devinfra/js/debundle/lean:estree_print",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
 test_runner(
-    name = "operations_graph_retained_reply_emitter",
+    name = "operations_graph_retained_reply_evidence",
     src = "Operations/GraphRetainedReplyTest.lean",
     module_system = True,
     deps = [
         ":operations_graph_retained_reply",
-        "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
-        "//devinfra/js/debundle/lean:estree_emit",
-        "//devinfra/js/debundle/lean:estree_output_check",
-        "//devinfra/js/debundle/lean:estree_print",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
 js_test(
-    name = "operations_graph_retained_reply_emitted_test",
+    name = "operations_graph_retained_reply_publication_test",
     data = [
-        ":operations_graph_retained_reply_emitter",
+        "fixtures/reply_prefix_certified/entry.mjs",
+        "fixtures/reply_prefix_certified/interaction.mjs",
+        "fixtures/reply_prefix_certified/moves.json",
+        ":operations_graph_retained_reply_evidence",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "graph_retained_reply_emitted_test.mjs",
     env = {
-        "GRAPH_RETAINED_REPLY_EMITTER": "$(rootpath :operations_graph_retained_reply_emitter)",
+        "REPLY_PREFIX_EVIDENCE": "$(rootpath :operations_graph_retained_reply_evidence)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
 )

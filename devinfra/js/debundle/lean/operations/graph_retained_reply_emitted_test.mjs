@@ -1,41 +1,28 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const root = path.join(process.env.TEST_TMPDIR, "retained-reply-emitted");
-execFileSync(process.env.GRAPH_RETAINED_REPLY_EMITTER, [root], { stdio: "inherit" });
+const root = path.join(process.env.TEST_TMPDIR, "retained-reply-evidence");
+execFileSync(process.env.REPLY_PREFIX_EVIDENCE, [root], { stdio: "inherit" });
 const model = JSON.parse(readFileSync(path.join(root, "observations.json"), "utf8"));
 
-function collectModules(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const fullPath = path.join(directory, entry.name);
-    return entry.isDirectory() ? collectModules(fullPath) : [fullPath];
-  });
-}
-
-function corruptRecordedArgument(directory) {
-  const candidates = collectModules(directory).filter((file) => file.endsWith(".mjs"));
-  const changed = candidates.filter((file) => {
-    const source = readFileSync(file, "utf8");
-    if (!source.includes("record(argument)")) return false;
-    writeFileSync(file, source.replace("record(argument)", "record(false)"));
-    return true;
-  });
-  assert.equal(changed.length, 1, "negative control finds the single emitted record(argument) call");
-}
-
-async function observe(tree, throwMiddle, corrupt = false) {
-  const directory = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reply-realm-"));
-  const source = path.join(root, tree);
-  cpSync(source, directory, { recursive: true });
-  if (corrupt) corruptRecordedArgument(directory);
-  const history = [];
-  globalThis.record = (value) => {
-    history.push(`argument:${value}`);
+function openHostExports(namespace) {
+  return {
+    firstState: namespace.firstState,
+    argument: namespace.argument,
+    lastResult: namespace.lastResult,
+    finalArgument: namespace.finalArgument,
   };
+}
+
+async function observeOpenHost(throwMiddle) {
+  const directory = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reply-open-host-"));
+  cpSync(path.join(root, "original"), directory, { recursive: true });
+  const history = [];
+  globalThis.record = (value) => history.push(`argument:${value}`);
   globalThis.first = (callback) => {
     history.push("first");
     try {
@@ -74,63 +61,94 @@ async function observe(tree, throwMiddle, corrupt = false) {
     delete globalThis.last;
     rmSync(directory, { recursive: true, force: true });
   }
-  if (throwMiddle) {
-    assert.equal(error, "middle failed");
-  } else if (error) {
-    throw error;
-  }
   return { history, namespace, error };
 }
 
-function exportedValues(namespace) {
+async function observeCertified(entryPath) {
+  const namespace = await import(pathToFileURL(entryPath).href);
+  const interaction = await import(pathToFileURL(path.join(path.dirname(entryPath), "interaction.mjs")).href);
   return {
-    firstState: namespace.firstState,
-    argument: namespace.argument,
-    lastResult: namespace.lastResult,
-    finalArgument: namespace.finalArgument,
+    exports: { finalValue: namespace.finalValue, afterValue: namespace.afterValue },
+    history: interaction.history,
+    value: interaction.value,
   };
 }
 
-test("printed finite-reply graph matches checked source observations", async () => {
-  // Force graph planning on this import-free input. The CLI cannot supply
-  // the test's callback world; use its real readback gate, then run in Node.
-  const log = path.join(root, "moves.json");
+test("strict publication refuses open host replies before creating output", async () => {
+  const log = path.join(root, "open-host-moves.json");
+  const output = path.join(root, "open-host-published");
   const batch = (target, units) => ({ op: "batch", moves: [{ source: "entry.mjs", target, units }] });
   writeFileSync(log, JSON.stringify([batch("callback.mjs", [0, 1]), batch("saved.mjs", [2])]));
-  const verdict = JSON.parse(
-    execFileSync(
-      process.env.OPERATIONS,
-      ["--placement-only", path.join(root, "original", "entry.mjs"), log, path.join(root, "published")],
-      { encoding: "utf8" }
-    )
-  );
-  assert.equal(verdict.guarantee, "all-outcomes");
-  for (const tree of ["original", "emitted", "published"]) {
-    const normal = await observe(tree, false);
-    assert.deepEqual(normal.history, model.normalHistory, `${tree}: normal request history`);
-    assert.deepEqual(exportedValues(normal.namespace), model.normalExports, `${tree}: normal exports`);
+  const strict = spawnSync(process.env.OPERATIONS, [path.join(root, "original", "entry.mjs"), log, output], {
+    encoding: "utf8",
+  });
+  assert.ifError(strict.error);
+  assert.equal(strict.status, 1, strict.stdout + strict.stderr);
+  const refusal = JSON.parse(strict.stdout);
+  assert.equal(refusal.status, "rejected");
+  assert.equal(refusal.mode, "certified-startup");
+  assert.equal(refusal.guarantee, "all-outcomes");
+  assert.equal(refusal.reason, "reference startup stopped at schedule position 2: unsupported host reference first");
+  assert.deepEqual(refusal.reference.unansweredHostRef, { kind: "binding", name: "first" });
+  assert.equal(refusal.certificateStartup, undefined);
+  assert.equal(existsSync(output), false, "a refused strict run publishes no output directory");
 
-    const throwing = await observe(tree, true);
-    assert.deepEqual(throwing.history, model.throwHistory, `${tree}: throwing request history`);
-    assert.equal(model.throwArgumentMutation, true);
-    assert.ok(throwing.history.includes("argument:true"), `${tree}: mutation before the throw`);
-    assert.equal(model.throwLastResultInitialized, false);
-    assert.equal(model.throwReachedLastRequest, false);
-    assert.ok(!throwing.history.some((event) => event.startsWith("last:")), `${tree}: skipped suffix call`);
+  const normal = await observeOpenHost(false);
+  assert.deepEqual(normal.history, model.normalHistory);
+  assert.deepEqual(openHostExports(normal.namespace), model.normalExports);
+
+  const throwing = await observeOpenHost(true);
+  assert.equal(throwing.error, "middle failed");
+  assert.deepEqual(throwing.history, model.throwHistory);
+  assert.equal(model.throwArgumentMutation, true);
+  assert.equal(model.throwLastResultInitialized, false);
+  assert.equal(model.throwReachedLastRequest, false);
+  assert.ok(throwing.history.includes("argument:true"), "the callback mutation precedes the throw");
+  assert.ok(!throwing.history.some((event) => event.startsWith("last:")), "the throw skips the last request");
+});
+
+test("a local interaction publishes strictly and preserves ordered replies", async () => {
+  const fixture = path.join(import.meta.dirname, "fixtures", "reply_prefix_certified");
+  const entry = path.join(fixture, "entry.mjs");
+  const moves = path.join(fixture, "moves.json");
+  const output = path.join(root, "certified-published");
+  const publication = spawnSync(process.env.OPERATIONS, [entry, moves, output], { encoding: "utf8" });
+  assert.ifError(publication.error);
+  assert.equal(publication.status, 0, publication.stdout + publication.stderr);
+  const verdict = JSON.parse(publication.stdout);
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(verdict.certificateStartup, {
+    end: "normal",
+    world: "reference",
+    candidateCertifiedNormal: true,
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["callback.mjs", "entry.mjs", "interaction.mjs"]);
+  for (const file of ["entry.mjs", "callback.mjs", "interaction.mjs"]) {
+    assert.equal(existsSync(path.join(output, file)), true, `published ${file}`);
   }
 
-  const negative = await observe("emitted", false, true);
-  const expectedNegativeHistory = [...model.normalHistory];
-  expectedNegativeHistory[3] = "argument:false";
-  assert.deepEqual(
-    negative.history,
-    expectedNegativeHistory,
-    "negative control changes the observed reply history at record"
-  );
-  assert.deepEqual(
-    exportedValues(negative.namespace),
-    model.normalExports,
-    "negative control preserves the final values"
-  );
-  assert.notDeepEqual(negative.history, model.normalHistory, "ordered history comparison rejects the negative control");
+  const original = await observeCertified(entry);
+  const published = await observeCertified(path.join(output, "entry.mjs"));
+  const expected = {
+    exports: { finalValue: true, afterValue: true },
+    history: "first|writer|first-return|",
+    value: true,
+  };
+  assert.deepEqual(original, expected, "the local implementation records the modeled reply order and mutation");
+  assert.deepEqual(published, expected, "the strict installed output preserves the same reply and state");
+
+  const mutantDirectory = mkdtempSync(path.join(root, "reply-observation-mutant-"));
+  cpSync(output, mutantDirectory, { recursive: true });
+  const callbackPath = path.join(mutantDirectory, "callback.mjs");
+  const callbackSource = readFileSync(callbackPath, "utf8");
+  assert.ok(callbackSource.includes('record("writer")'));
+  writeFileSync(callbackPath, callbackSource.replace('record("writer")', 'record("writer-changed")'));
+  const mutant = await observeCertified(path.join(mutantDirectory, "entry.mjs"));
+  rmSync(mutantDirectory, { recursive: true, force: true });
+  assert.deepEqual(mutant.exports, published.exports, "the negative control preserves final exports");
+  assert.equal(mutant.value, published.value);
+  assert.equal(mutant.history, "first|writer-changed|first-return|");
+  assert.notEqual(mutant.history, published.history, "ordered interaction comparison detects the mutation");
 });
