@@ -27,8 +27,9 @@ function check(pattern, body, expected, { refusal, error } = {}) {
   if (refusal || error) {
     assert.equal(existsSync(out), false);
     assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(verdict.reference.end, refusal ? "stopped" : "threw", run.stdout);
+    assert.equal(verdict.reference.end, "stopped", run.stdout);
     if (refusal) assert.match(verdict.reference.reason, refusal);
+    else assert.equal(verdict.reference.cause, "engine-error", run.stdout);
     return;
   }
   assert.equal(verdict.mode, "certified-startup");
