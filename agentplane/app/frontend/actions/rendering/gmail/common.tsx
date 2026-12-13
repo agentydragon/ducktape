@@ -6,7 +6,11 @@ import { z } from "zod";
 import type { GetGmailResourceSummariesResponse } from "../../../../../action_service/api/contracts/operator_action_service_pb";
 import { GmailIcon } from "../../../ui/brand_icons";
 import { getGmailResourceSummaries } from "../../client";
+import type { gmailTitles } from "../../schemas/gmail_titles";
 import { useCompactPane } from "../entry";
+import type { ActionPresentation } from "../presentation";
+
+export type GmailRenderer = [keyof typeof gmailTitles, ActionPresentation];
 
 export const gmail = "https://mail.google.com/mail/u/0/";
 export const threadHref = (id: string) => `${gmail}#all/${encodeURIComponent(id)}`;

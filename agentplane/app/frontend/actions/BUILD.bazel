@@ -46,6 +46,12 @@ ts_library(
 )
 
 ts_library(
+    name = "gmail_titles",
+    srcs = ["schemas/gmail_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
     name = "grocy_titles",
     srcs = ["schemas/grocy_titles.ts"],
     tsconfig = TSCONFIG,
@@ -425,6 +431,7 @@ ts_library(
     deps = [
         ":environment_read_schemas",
         ":github_action_schemas",
+        ":gmail_titles",
         ":grocy_titles",
         ":home_assistant_titles",
         ":integration_preview_schemas",
