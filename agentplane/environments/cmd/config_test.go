@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -125,7 +124,6 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n", 1,
 		),
 		"unknown mode":       strings.Replace(validSettings, "  mode: disabled\n", "  mode: maybe\n", 1),
-		"unknown key":        validSettings + "unknown_setting: value\n",
 		"malformed YAML":     "namespace: [unclosed\n",
 		"multiple documents": validSettings + "---\n{}\n",
 		"empty metrics bind address": strings.Replace(
@@ -240,19 +238,7 @@ const environmentServiceSettings = `environment_service:
     methods: [/agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 
-func policyServiceBlock(target, clientURI, serverURI string) string {
-	return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /run/test/ca.crt
-    server_uri: %s
-    cert_file: /run/test/tls.crt
-    key_file: /run/test/tls.key
-    client_uri: %s
-`, target, serverURI, clientURI)
-}
-
-var policyServiceSettings = policyServiceBlock("policy-controller:8443", peertls.SandboxControllerURI, peertls.PolicyControllerURI)
+var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxControllerURI)
 
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:
@@ -276,7 +262,6 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	}
 	for name, invalid := range map[string]string{
 		"incomplete":            "environment_service: {}\n",
-		"unknown nested key":    environmentServiceSettings + "  unknown: true\n",
 		"unknown listener key":  strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
 		"wrong service role":    strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
 		"foreign method":        strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
@@ -324,7 +309,6 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	invalid := map[string]string{
 		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
 		"invalid security mode":   strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
-		"unknown nested key":      environmentRuntimeProxySettings + "    unknown: true\n",
 		"obsolete audience":       environmentRuntimeProxySettings + "    audience: obsolete\n",
 	}
 	for _, field := range []string{"readers", "session_callers", "controller_callers", "executor_callers"} {
@@ -341,32 +325,22 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 }
 
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T) {
-	controller, policy := peertls.SandboxControllerURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy), true},
-		{"without EnvironmentService", policyServiceBlock("policy-controller:8443", controller, policy), true},
-		{"absent", "", false},
-		{"EnvironmentService without it", environmentServiceSettings, false},
-		{"no target", environmentServiceSettings + policyServiceBlock("", controller, policy), false},
-		{"another caller identity", environmentServiceSettings + policyServiceBlock("policy-controller:8443", peertls.AppURI, policy), false},
-		{"another server", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, peertls.ActionsURI), false},
-		{"no client SVID", environmentServiceSettings + "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /run/test/ca.crt\n    server_uri: " + policy + "\n", false},
-		{"unknown key", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy) + "  unknown: true\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+tc.settings+recordStoreSettings))
-			c, err := loadConfig()
-			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
+	load := func(t *testing.T, block string) (string, error) {
+		t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+block+recordStoreSettings))
+		c, err := loadConfig()
+		return c.PolicyService.Target, err
+	}
+	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
+		return load(t, environmentServiceSettings+block)
+	})
+	if _, err := load(t, ""); err == nil {
+		t.Fatal("accepted missing policy_service with EnvironmentService disabled")
+	}
+	if target, err := load(t, policyServiceSettings); err != nil || target != "policy-controller:8443" {
+		t.Fatalf("without EnvironmentService: target=%q error=%v", target, err)
+	}
+	if target, err := load(t, environmentServiceSettings+policyServiceSettings+"  future: true\n"); err != nil || target != "policy-controller:8443" {
+		t.Fatalf("future policy_service setting: target=%q error=%v", target, err)
 	}
 }
 
@@ -417,11 +391,10 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	for name, settings := range map[string]struct {
 		content, url string
 	}{
-		"no block":                 {settingsWithoutRecordStore, url},
-		"block without the URL":    {settingsWithoutRecordStore + block, ""},
-		"no connections":           {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
-		"too many connections":     {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
-		"unknown record_store key": {settingsWithoutRecordStore + block + "  unknown_setting: 1\n", url},
+		"no block":              {settingsWithoutRecordStore, url},
+		"block without the URL": {settingsWithoutRecordStore + block, ""},
+		"no connections":        {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 0\n", 1), url},
+		"too many connections":  {settingsWithoutRecordStore + strings.Replace(block, ": 4\n", ": 101\n", 1), url},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))
@@ -430,5 +403,12 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 				t.Fatal("started with an inconsistent record_store")
 			}
 		})
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+"future_setting: {mode: future}\n"))
+	if _, err := loadConfig(); err != nil {
+		t.Fatal(err)
 	}
 }

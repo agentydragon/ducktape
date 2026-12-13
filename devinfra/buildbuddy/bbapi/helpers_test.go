@@ -149,22 +149,22 @@ func TestFilterToolLogs(t *testing.T) {
 }
 
 func TestReadToolLogInline(t *testing.T) {
-	got, err := readToolLog(nil, toolLog{&bbapipb.ToolLog{File: &bespb.File{Name: "elapsed time", File: &bespb.File_Contents{Contents: []byte("12.300000")}}}})
+	got, err := readOutput(nil, toolLog{&bbapipb.ToolLog{File: &bespb.File{Name: "elapsed time", File: &bespb.File_Contents{Contents: []byte("12.300000")}}}})
 	if err != nil {
-		t.Fatalf("readToolLog inline returned error: %v", err)
+		t.Fatalf("readOutput inline returned error: %v", err)
 	}
 	if string(got) != "12.300000" {
-		t.Fatalf("readToolLog inline = %q, want %q", got, "12.300000")
+		t.Fatalf("readOutput inline = %q, want %q", got, "12.300000")
 	}
 
-	empty, err := readToolLog(nil, toolLog{&bbapipb.ToolLog{File: &bespb.File{Name: "empty inline", File: &bespb.File_Contents{Contents: []byte{}}}}})
+	empty, err := readOutput(nil, toolLog{&bbapipb.ToolLog{File: &bespb.File{Name: "empty inline", File: &bespb.File_Contents{Contents: []byte{}}}}})
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty inline log = %q, %v", empty, err)
 	}
 
-	_, err = readToolLog(nil, toolLogForTest("", "empty"))
+	_, err = readOutput(nil, toolLogForTest("", "empty"))
 	if err == nil {
-		t.Fatal("readToolLog empty expected error")
+		t.Fatal("readOutput empty expected error")
 	}
 }
 

@@ -13,15 +13,7 @@ import "google/protobuf/timestamp.proto";
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch starts with a snapshot,
 // then reports resource changes; reconnecting starts a new snapshot.
 service PolicyService {
-  // Creates an operator grant for one exact live Sandbox incarnation. The controller owns the
-  // binding and verifies that the Sandbox still runs as its controller-owned ServiceAccount.
-  rpc GrantSandboxPolicyBinding(GrantSandboxPolicyBindingRequest) returns (GrantSandboxPolicyBindingResponse) {
-    option (google.api.http) = {
-      post: "/v1/sandboxes/{sandbox_namespace}/{sandbox_name}/policy-bindings"
-      body: "*"
-    };
-  }
-  // Deletes one operator grant after rechecking its binding and Sandbox identities.
+  // Revokes an existing Sandbox-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
   rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
     option (google.api.http) = {
       delete: "/v1/sandboxes/{sandbox_namespace}/{sandbox_name}/policy-bindings/{binding_name}"
@@ -77,24 +69,16 @@ service PolicyService {
   rpc WatchIdentities(WatchIdentitiesRequest) returns (stream WatchIdentitiesResponse) {
     option (google.api.http) = {get: "/v1/identities:watch"};
   }
-  // One Identity, read from the API server rather than a watch: a reader whose WatchIdentities view
-  // has not yet seen a just-created Identity asks here before refusing it. NotFound when absent.
-  // Reader services only.
+  // Read the live Identity directly when a watch has yet to see a create.
+  // Reader services only. Returns NotFound when absent.
   rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
     option (google.api.http) = {get: "/v1/identities/{name}"};
   }
-  // Deletes one Identity incarnation, and with it, by garbage collection, everything it owns. Refused
-  // for an Identity Flux manages, which Flux would recreate; while a PolicyBinding the Identity does
-  // not own names it, since such a binding would grant a later Identity of the same name; and while a
-  // WorkloadCredential acts as it. A refusal is FailedPrecondition with a PreconditionFailure naming
-  // each reference. The check is advisory: a reference created concurrently is not fenced.
-  //
-  // Once Identities live in PolicyService's database, it is also refused while any claim (see
-  // RegisterIdentityClaim) names the incarnation, in the same transaction as the delete, so unlike the
-  // checks above this one is fenced. Each claim is one PreconditionFailure violation: `type` is
-  // `SandboxClaim`, `SessionClaim` or `ConnectionClaim` by the claim's owner kind, `subject` the claim
-  // key. `validate_only` returns the same refusal and deletes nothing. Until then no claim exists and
-  // this paragraph does not apply.
+  // Checks the observed UID, removes owned grants and tombstones the Identity in one transaction.
+  // Claims, active workload registrations and bindings the Identity does not own can block deletion.
+  // FailedPrecondition carries PreconditionFailure violations for the first blocking group.
+  // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
+  // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
     option (google.api.http) = {delete: "/v1/identities/{namespace}/{name}"};
   }
@@ -102,9 +86,8 @@ service PolicyService {
   // DeleteIdentity. A launch creates the Identity, grants it PolicySets, then creates the
   // environment naming it, as three operations. `ALREADY_EXISTS` if the name is taken.
   //
-  // With an `idempotency_key`, an identical retry answers with the Identity incarnation the key
-  // created; the key reused for another request, a name taken by an Identity the key did not
-  // create, and the key's Identity once it is being deleted all fail `ALREADY_EXISTS`.
+  // An idempotency_key identifies a create across the catalog. Identical retries return the
+  // original live Identity. Changed requests and retries after deletion fail ALREADY_EXISTS.
   rpc CreateIdentity(CreateIdentityRequest) returns (CreateIdentityResponse) {
     option (google.api.http) = {
       post: "/v1/identities"
@@ -124,6 +107,10 @@ service PolicyService {
       body: "*"
     };
   }
+  // Revokes a grant owned by this exact Identity incarnation.
+  rpc RevokeIdentityPolicyBinding(RevokeIdentityPolicyBindingRequest) returns (RevokeIdentityPolicyBindingResponse) {
+    option (google.api.http) = {delete: "/v1/identities/{identity_name}/policy-bindings/{binding_name}"};
+  }
 
   // Claims one Identity incarnation for an object of the caller's kind, which makes DeleteIdentity
   // refuse while the claim exists. Owner services only (`claim_owners`): the owner kind (sandbox,
@@ -135,6 +122,8 @@ service PolicyService {
   // (identity_uid, owner kind, claim_key) and a repeat answers OK. Owners register before they commit
   // the object naming the Identity, and release if that commit fails.
   rpc RegisterIdentityClaim(RegisterIdentityClaimRequest) returns (RegisterIdentityClaimResponse);
+  // Reads a live Identity only if the caller's owner kind already claims it under this key.
+  rpc GetClaimedIdentity(GetClaimedIdentityRequest) returns (agentplane.proto.Identity);
   // Removes the caller's claim on one Identity incarnation. Idempotent: an unknown claim, and the
   // claim of a deleted Identity, answer OK. Owners release after the object naming the Identity is gone.
   rpc ReleaseIdentityClaim(ReleaseIdentityClaimRequest) returns (ReleaseIdentityClaimResponse);
@@ -170,6 +159,10 @@ message RegisterIdentityClaimRequest {
 message RegisterIdentityClaimResponse {
   // The record-set revision at which the claim is stored.
   int64 revision = 1;
+}
+message GetClaimedIdentityRequest {
+  string identity_name = 1;
+  string claim_key = 2;
 }
 message ReleaseIdentityClaimRequest {
   string identity_uid = 1;
@@ -210,14 +203,14 @@ message GrantIdentityPolicyBindingRequest {
   string idempotency_key = 5;
 }
 message GrantIdentityPolicyBindingResponse { PolicyBinding binding = 1; }
-
-message GrantSandboxPolicyBindingRequest {
-  string sandbox_namespace = 1;
-  string sandbox_name = 2;
-  string sandbox_uid = 3;
-  repeated string policy_sets = 4;
-  google.protobuf.Timestamp expires_at = 5;
+message RevokeIdentityPolicyBindingRequest {
+  string identity_name = 1;
+  string identity_uid = 2;
+  string binding_name = 3;
+  string binding_uid = 4;
 }
+message RevokeIdentityPolicyBindingResponse {}
+
 message RevokeSandboxPolicyBindingRequest {
   string sandbox_namespace = 1;
   string sandbox_name = 2;
@@ -225,21 +218,21 @@ message RevokeSandboxPolicyBindingRequest {
   string sandbox_uid = 4;
   string binding_uid = 5;
 }
-message GrantSandboxPolicyBindingResponse { PolicyBinding binding = 1; }
 message RevokeSandboxPolicyBindingResponse {}
 
 message WatchPolicyBindingsRequest {
   // Required: a service caller has no implicit ServiceAccount subject.
+  reserved 2;
+  reserved "identity";
   oneof selector {
     // The bindings naming this ServiceAccount.
     agentplane.proto.ServiceAccount subject = 1;
-    // The bindings whose subject is the Identity of this name in the policy namespace, of whichever
-    // incarnation.
-    string identity = 2;
     // Every binding whose subject is an Identity; only true is valid.
     bool every_identity = 3;
     // All bindings, including ServiceAccount subjects; only true is valid.
     bool every_binding = 4;
+    // The bindings whose subject is the exact Identity incarnation with this UID.
+    string identity_uid = 6;
   }
   // Include catalog resolution for each binding. Set changes can produce binding upserts
   // without changing the binding itself. This is not a proxy observation.
@@ -285,6 +278,8 @@ message PutSandboxLauncherGrantRequest {
   agentplane.policy.resource.v1.Subject subject = 3;
   string identity_uid = 4;
   repeated string grants = 5;
+  // Required for session_access grants. Verified against the live Environment Identity.
+  string execution_identity_uid = 6;
 }
 message PutSandboxLauncherGrantResponse {}
 
@@ -360,6 +355,9 @@ message PolicyBinding {
   string resource_version = 7;
   // Present only in binding watches that request egress diagnostics.
   EgressBindingDiagnostics egress_diagnostics = 8;
+  // Canonical Identity UID resolved for the subject when this binding was stored. Empty for
+  // ServiceAccount subjects or records without a resolved Identity foreign key.
+  string subject_identity_uid = 9;
 }
 
 // PolicyService resolves the referenced sets as an egress reader does. A set with any
@@ -389,17 +387,17 @@ message PolicySet {
   agentplane.policy.resource.v1.PolicySetSpec spec = 3;
   string resource_version = 4;
 }
-// An Identity's labels carry its provenance, such as Flux's.
+// PolicyService returns live Identities with their record UID, description and revision.
 message Identity {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
   map<string, string> labels = 3;
   agentplane.policy.resource.v1.IdentitySpec spec = 4;
-  // Set once deletion is requested; credential verifiers treat such an Identity as gone.
+  // Legacy senders may mark a pending deletion. Credential verifiers treat it as gone.
   google.protobuf.Timestamp deletion_timestamp = 5;
   reserved 6;
   reserved "declared";
-  // The record-set revision of this Identity's last change. Absent while Kubernetes holds the record.
+  // The record-set revision of this Identity's last change.
   optional int64 revision = 7;
 }
 message WatchIdentitiesRequest {}
@@ -417,8 +415,7 @@ message WatchIdentitiesResponse {
     PolicyResourceIdentity removed = 4;
   }
   // The record-set revision a `snapshot_complete`, `upsert` or `removed` frame reflects (an `upsert`'s is
-  // its Identity's `revision`; a `removed`'s is the revision of the deletion). Absent on `snapshot` chunks
-  // and while Kubernetes holds the record. Clients that do not know it ignore it.
+  // its Identity's `revision`; a `removed`'s is the revision of the deletion). Absent on `snapshot` chunks.
   optional int64 revision = 5;
 }
 message DeleteIdentityRequest {
@@ -429,7 +426,7 @@ message DeleteIdentityRequest {
   bool validate_only = 4;
 }
 message DeleteIdentityResponse {
-  // The record-set revision of the delete; absent while Kubernetes holds the record, and on validate_only.
+  // The record-set revision of the delete. Absent on validate_only.
   optional int64 revision = 1;
 }
 
@@ -682,9 +679,14 @@ message StandingWorkloadRegistration {
 message EnsureStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
   string identity_name = 2;
+  // Older providers omit this. PolicyService resolves the live UID before creating a record.
+  string identity_uid = 3;
+  // Required to pin a legacy registration in place. Never create a missing update target.
+  string record_uid = 4;
 }
 message EnsureStandingWorkloadRegistrationResponse {
   PolicyResourceIdentity registration = 1;
+  string identity_uid = 2;
 }
 message RevokeStandingWorkloadRegistrationRequest {
   StandingWorkloadRegistration owner = 1;
@@ -696,4 +698,5 @@ message StandingWorkloadRegistrationView {
   PolicyResourceIdentity registration = 1;
   string identity_name = 2;
   bool ready = 3;
+  string identity_uid = 4;
 }

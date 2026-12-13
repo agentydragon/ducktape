@@ -8,3 +8,10 @@ source_matches:
     bindings:
       - local: selected
         name: deconstructRectanguloidElement
+
+  - match: |
+      function deconstructDiamondElement(element, offset = 0) {
+        let [topX, topY, rightX, rightY, bottomX, bottomY, leftX, leftY] = getDiamondPoints(element), DECLARATORS_AFTER;
+        STMT_LIST;
+      }
+    bindings: [deconstructDiamondElement]

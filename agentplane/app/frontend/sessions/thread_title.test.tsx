@@ -129,6 +129,22 @@ it("sends nothing when the committed name is the stored one", async () => {
   expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(false);
 });
 
+it("keeps historical Thread names read only", async () => {
+  const historical = threadView({
+    metadata: { ...THREAD.metadata, name: "Historical name" },
+    summary: { sandbox: undefined },
+    historical: true,
+    session: undefined,
+  });
+  const { input } = await render(historical);
+
+  expect(input.disabled).toBe(true);
+  await type(input, "Changed name");
+  await press(input, "Enter");
+
+  expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(false);
+});
+
 it("clears the name when a blank one is committed by moving away", async () => {
   const { input, onRenamed } = await render(THREAD);
 

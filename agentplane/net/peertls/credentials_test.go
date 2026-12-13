@@ -59,6 +59,18 @@ func TestGatewayClientAuthenticatesEnvironmentRuntimeServer(t *testing.T) {
 	}
 }
 
+func TestWorkloadTLSConfigAcceptsGuideServer(t *testing.T) {
+	ca := environmentruntimetransporttesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
+	if _, err := client.ClientTLSConfig(peertls.DocsURI); err != nil {
+		t.Fatalf("guide TLS config: %v", err)
+	}
+}
+
 func TestWorkloadTLSConfigPinsEgressAndRequiresRuntimeClientAuth(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
 	runtimeURI, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
@@ -231,8 +243,7 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	rotatedClient := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	copyFile(t, rotatedClient.CertFile, client.CertFile)
-	copyFile(t, rotatedClient.KeyFile, client.KeyFile)
+	rotateLeaf(t, client, rotatedClient)
 	afterClientState, afterServerState, err := tlsHandshake(t, clientTLS, proxyTLS)
 	if err != nil {
 		t.Fatalf("same-identity rotated handshake: %v", err)
@@ -255,8 +266,7 @@ func TestClientTLSConfigReloadsSameIdentityAndRejectsChangedIdentity(t *testing.
 	}
 
 	changedIdentity := ca.IssueWithUsage(t, otherRuntimeURI, x509.ExtKeyUsageClientAuth)
-	copyFile(t, changedIdentity.CertFile, client.CertFile)
-	copyFile(t, changedIdentity.KeyFile, client.KeyFile)
+	rotateLeaf(t, client, changedIdentity)
 	if _, _, err := tlsHandshake(t, clientTLS, proxyTLS); err == nil {
 		t.Fatal("rotated handshake accepted a changed local SPIFFE identity")
 	}
@@ -562,8 +572,7 @@ func TestCredentialsReloadRotatedCertificateAndRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	replaceFile(t, oldCA.RootFile, append(oldRoots, newRoots...))
-	copyFile(t, rotatedRunner.CertFile, runner.CertFile)
-	copyFile(t, rotatedRunner.KeyFile, runner.KeyFile)
+	rotateLeaf(t, runner, rotatedRunner)
 
 	afterInfo, _, err := handshake(t, clientCredentials, serverCredentials)
 	if err != nil {
@@ -598,8 +607,7 @@ func TestGRPCClientConnReconnectsAfterFileSVIDExpiryAndRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertGRPCClientReconnectsAfterExpiry(t, clientCredentials, serverCredentials, shortLeaf.NotAfter, func() {
-		copyFile(t, rotated.CertFile, short.CertFile)
-		copyFile(t, rotated.KeyFile, short.KeyFile)
+		rotateLeaf(t, short, rotated)
 	})
 }
 
@@ -845,6 +853,14 @@ func replaceFile(t *testing.T, path string, contents []byte) {
 	if err := os.Rename(temporary, path); err != nil {
 		t.Fatalf("replace file: %v", err)
 	}
+}
+
+// rotateLeaf replaces each file by rename, as a projected volume changes
+// inodes. The trust bundle can rotate independently.
+func rotateLeaf(t *testing.T, current, replacement peertls.Config) {
+	t.Helper()
+	copyFile(t, replacement.CertFile, current.CertFile)
+	copyFile(t, replacement.KeyFile, current.KeyFile)
 }
 
 func copyFile(t *testing.T, source, destination string) {

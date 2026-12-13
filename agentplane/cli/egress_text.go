@@ -27,7 +27,22 @@ func rulesText(rules *egressrulespb.GetRulesResponse) (string, error) {
 	lines := []string{caller}
 	for _, policy := range rules.GetPolicies() {
 		for _, rule := range policy.GetRules() {
-			line := invocation.Fields(policy.GetName(), strings.Join(rule.GetHosts(), ","), orAny(rule.GetMethods()), orAny(rule.GetPaths()))
+			var line string
+			if postgres := rule.GetPostgres(); postgres != nil {
+				databases := make([]string, len(postgres.GetDatabases()))
+				for i, database := range postgres.GetDatabases() {
+					databases[i] = fmt.Sprintf("%q", database)
+				}
+				line = invocation.Fields(
+					policy.GetName(), fmt.Sprintf("postgres %s:%d", postgres.GetHost(), postgres.GetPort()),
+					"databases "+strings.Join(databases, ","), fmt.Sprintf("username %q", postgres.GetUsername()),
+				)
+				if postgres.GetClusterInternal() {
+					line += "  cluster-internal"
+				}
+			} else {
+				line = invocation.Fields(policy.GetName(), strings.Join(rule.GetHosts(), ","), orAny(rule.GetMethods()), orAny(rule.GetPaths()))
+			}
 			if credential := rule.GetCredential(); credential != nil {
 				presented := make([]string, len(credential.GetTargets()))
 				for i, place := range credential.GetTargets() {
@@ -60,6 +75,8 @@ func credentialPresentation(target *egressrulespb.Target, placeholder string) st
 		return fmt.Sprintf("%s: Basic with the whole user:password %s", target.GetHeader(), placeholder)
 	case egressrulespb.Target_METHOD_JSON_FIELD:
 		return fmt.Sprintf("the top-level JSON field %q as %s", target.GetField(), placeholder)
+	case egressrulespb.Target_METHOD_POSTGRES_PASSWORD:
+		return fmt.Sprintf("PostgreSQL password %s", placeholder)
 	default:
 		return fmt.Sprintf("%s %s (see --json)", target.GetMethod(), placeholder)
 	}

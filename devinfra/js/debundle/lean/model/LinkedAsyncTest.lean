@@ -1,8 +1,12 @@
-import EsmSplit.ESTree.Decode
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedInput
-import CoreJSResearch.PropertyTurn
-import Lean.Data.Json
+module
+
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Scope
+public import Lean.Data.Json
+
+public section
 
 open CoreJS Lean
 
@@ -15,9 +19,9 @@ private def observe (program : Program) : M World.probe Json := do
   let .obj second ← read "second" | unknown "expected second promise"
   let .obj rejected ← read "rejected" | unknown "the caller did not continue after the rejection"
   let .obj payload ← read "payload" | unknown "expected the thrown object"
-  let one ← getObj first
-  let two ← getObj second
-  let rejection ← getObj rejected
+  let one ← getNonProxyObj first
+  let two ← getNonProxyObj second
+  let rejection ← getNonProxyObj rejected
   let some (.fulfilled (.num v1)) := one.promise | unknown "expected first fulfillment"
   let some (.fulfilled (.num v2)) := two.promise | unknown "expected second fulfillment"
   let some (.rejected (.obj reason)) := rejection.promise | unknown "expected an object rejection"
@@ -39,10 +43,10 @@ private def observeArrows (program : Program) : M World.probe Json := do
   runUnits 120 (unitsOf linked)
   let read := readVar env (W := World.probe)
   let .obj fn ← read "run" | unknown "expected arrow closure"
-  let callee ← getObj fn
+  let callee ← getNonProxyObj fn
   let values ← ["first", "second"].mapM fun name => do
     let .obj result ← read name | unknown "expected promise"
-    let promise ← getObj result
+    let promise ← getNonProxyObj result
     let some (.fulfilled (.str value)) := promise.promise | unknown "expected fulfilled string"
     return value
   return Json.mkObj [("values", toJson values),
@@ -54,13 +58,12 @@ private def observeArrows (program : Program) : M World.probe Json := do
 The second scope retains just its checked free bindings. The replacement
 getter makes the call boundary visible without adding Promise operations. -/
 private def observeMemoCall (program : Program) : Except String Json := do
-  let marker : Job := ⟨⟨1, 0⟩, 1, ⟨[], .undef, none⟩, []⟩
   let fuel := 120
-  let setup : M World.probe (Expr × Expr × List Expr × Env × Nat) := do
+  let setup : M World.probe (Stmt × Env × Nat) := do
     let linked ← link program
     let units := unitsOf linked
     let some unit := units.getLast? | unknown "missing saved call"
-    let .expr (.callMethod receiver key args) := unit.stmt | unknown "expected saved member call"
+    let .expr (.callMethod ..) := unit.stmt | unknown "expected saved member call"
     runUnits fuel (units.take (units.length - 1))
     let closed : Env := ⟨[], .undef, none⟩
     let logText (text : String) := Stmt.expr (.prim .log [.str text])
@@ -74,33 +77,25 @@ private def observeMemoCall (program : Program) : Except String Json := do
     modifyObj promiseProto fun obj =>
       { obj with props := (.str "then", .accessor getter .undef true true) ::
         obj.props.filter (·.1 != .str "then") }
-    return (receiver, key, args, unit.env, unit.id)
-  let .ok (receiver, key, args, env, ordinal) state :=
+    return (unit.stmt, unit.env, unit.id)
+  let .ok (stmt, env, ordinal) state :=
     setup (initialState World.probe program.regions []) | throw "could not prepare the saved call"
-  let needed := receiver.free ++ key.free ++ freeExprs args
-  let captured := env.capture needed
-  let op (scope : Env) := memberCallTurn (fuel - 2) scope receiver key args (callFnTurn (fuel - 2))
-  have bound : Agree needed env captured := by
-    refine ⟨rfl, rfl, fun x hx => ?_⟩
-    symm
-    show (needed.eraseDups.filterMap fun y => (env.vars.lookup y).map (y, ·)).lookup x = _
-    simp only [lookup_filterMap, List.mem_eraseDups, hx, ite_true]
-  have sameTurn : op env = op captured := memberCallTurn_agree _ _ _ _ bound
-  let start : Turn World.probe := ⟨{ state with region := ordinal + 1 }, [marker]⟩
-  let .throw (.str "stop") after := op env start | throw "replacement did not throw"
-  unless (op captured start).erase matches .throw (.str "stop") _ do
+  let captured := env.capture stmt.free
+  have _sameCall : (execStmt fuel captured stmt : M World.probe Flow) = execStmt fuel env stmt :=
+    capture_faithful fuel env stmt stmt.free (fun _ h => h)
+  let start := { state with region := ordinal + 1 }
+  let .throw (.str "stop") after := execStmt fuel env stmt start | throw "replacement did not throw"
+  unless execStmt fuel captured stmt start matches .throw (.str "stop") _ do
     throw "captured scope changed the outcome"
-  let _ := sameTurn
-  let heap := (after.state.heap[ordinal + 1]?).getD #[]
+  let heap := (after.heap[ordinal + 1]?).getD #[]
   let some promise := heap.find? (fun obj => obj.promise.isSome) | throw "missing actual memo promise"
   let some (.fulfilled (.str value)) := promise.promise | throw "memo did not settle to a string"
   let receiverSeen := promise.props.lookup (.str "seen") matches some (.data (.bool true) ..)
   let callbackSeen := match promise.props.lookup (.str "callback") with
-    | some (.data (.obj fn) ..) => ((after.state.objAt fn).bind (·.code)).isSome
+    | some (.data (.obj fn) ..) => ((after.objAt fn).bind (·.code)).isSome
     | _ => false
-  return Json.mkObj [("value", toJson value), ("trace", toJson after.state.out),
-    ("receiverSeen", toJson receiverSeen), ("callbackSeen", toJson callbackSeen),
-    ("queue", toJson (after.jobs.map (·.promise.region)))]
+  return Json.mkObj [("value", toJson value), ("trace", toJson after.out),
+    ("receiverSeen", toJson receiverSeen), ("callbackSeen", toJson callbackSeen)]
 
 private def probe (input : Json) : Except String Json := do
   let program ← LinkedInput.decodeSingletonSource (← input.getObjVal? "source" >>= ESTree.Decode.program) "fixture.mjs"

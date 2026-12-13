@@ -1,6 +1,11 @@
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTree.Encode
-import EsmSplit.ESTree.Node
+module
+
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTree.Encode
+public import EsmSplit.ESTree.Node
+public import Lean.Data.Json
+
+public section
 
 /-! Decode each annotated Program and print the result: `same` when encoding the tree gives back the input JSON and
 `Node.children` lists the nodes of each JSON object in its field order, `differs` otherwise, or the decoder's error. -/
@@ -50,3 +55,5 @@ def main (args : List String) : IO Unit := do
         (units.zip program.body).all fun (j, t) => agree j (Node.ofModuleItem t.item)
       IO.println (if encoded && walked then "same" else s!"differs encoded={encoded} walked={walked}")
     | .error e => IO.println s!"error {e}"
+
+end

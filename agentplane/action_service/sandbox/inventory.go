@@ -323,17 +323,13 @@ func (i *Inventory) issue(ctx context.Context, caller Identity, request requeste
 	return issued, !appeared, err
 }
 
-func (i *Inventory) inspect(ctx context.Context, owner requester.Owner) (*requester.Snapshot, error) {
-	return i.credentials.Inspect(ctx, owner)
-}
-
 func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateName string, template *corev1.PodTemplateSpec) error {
 	request := credentialOwner(i.binding.Namespace, caller, name)
 	issued, fresh, err := i.issue(ctx, caller, request, name)
 	if err != nil || !fresh {
 		return err
 	}
-	record, err := i.inspect(ctx, request.Owner)
+	record, err := i.credentials.Inspect(ctx, request.Owner)
 	if err != nil {
 		return err
 	}
@@ -420,7 +416,7 @@ func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) 
 		return nil
 	}
 	request.Owner.ExpectedUID = pin
-	record, err := i.inspect(ctx, request.Owner)
+	record, err := i.credentials.Inspect(ctx, request.Owner)
 	if err != nil {
 		return err
 	}
@@ -517,7 +513,7 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 		ExpectedPodUID: pod.UID, ExpectedCredentialID: pod.Labels[credentialLabel],
 		Holder: requester.Unowned{Labels: callerLabels(caller)},
 	}
-	record, err := i.inspect(ctx, owner)
+	record, err := i.credentials.Inspect(ctx, owner)
 	if err != nil {
 		return err
 	}
@@ -540,7 +536,7 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	// A failed conditional delete can mean either a concurrent write on this registration or a
 	// replacement. Never retry against a newly observed registration, and do not delete this Pod
 	// while its still-current registration has moved to another credential or binding.
-	record, err = i.inspect(ctx, owner)
+	record, err = i.credentials.Inspect(ctx, owner)
 	if err != nil {
 		return err
 	}

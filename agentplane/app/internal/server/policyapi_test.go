@@ -19,7 +19,7 @@ func TestPolicyRoutesArePublishedAndCallerProtected(t *testing.T) {
 	handler := server.Handler(authentication)
 
 	for _, request := range []struct{ method, path string }{
-		{http.MethodPost, "/upstream/policy/v1/sandboxes/policies/demo/policy-bindings"},
+		{http.MethodPost, "/upstream/policy/v1/identities/demo/policy-bindings"},
 		{http.MethodDelete, "/upstream/policy/v1/sandboxes/policies/demo/policy-bindings/grant?sandboxUid=sandbox-uid&bindingUid=binding-uid"},
 	} {
 		recorder := httptest.NewRecorder()

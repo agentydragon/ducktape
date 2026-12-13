@@ -1,4 +1,8 @@
+module
+
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -91,3 +95,5 @@ def main : IO Unit := do
   | .throw _ _ => throw (IO.userError "Array.sort replay unexpectedly threw")
   | .fuel => throw (IO.userError "Array.sort replay exhausted fuel")
   | .violated promise => throw (IO.userError s!"Array.sort replay violated {promise}")
+
+end

@@ -28,6 +28,8 @@ const identityClaimsOffSettings = `identity_claims:
 `
 
 const settingsWithoutPolicyService = `actions_target: actions:8080
+docs_url: http://docs:8080
+docs_timeout_seconds: 10
 actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
   listen: 0.0.0.0:8443
@@ -91,6 +93,8 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 
 func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
+docs_url: http://docs:8080
+docs_timeout_seconds: 10
 actions_token_file: /run/agentplane/action-token/token
 operator_oidc:
   issuer: https://operator.example
@@ -203,17 +207,11 @@ func TestLoadConfigRequiresSettingsFileAndDatabaseURL(t *testing.T) {
 	})
 }
 
-func TestConfigFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
+func TestConfigFileIgnoresAdditionsAndRejectsAdditionalDocuments(t *testing.T) {
 	t.Run("unknown key", func(t *testing.T) {
 		settingsFile(t, testSettings+"unexpected_setting: true\n")
-		if _, err := loadConfig(); err == nil {
-			t.Fatal("accepted an unknown settings key")
-		}
-	})
-	t.Run("removed plaintext gRPC port", func(t *testing.T) {
-		settingsFile(t, testSettings+"port: 8080\n")
-		if _, err := loadConfig(); err == nil {
-			t.Fatal("accepted the removed plaintext gRPC port setting")
+		if _, err := loadConfig(); err != nil {
+			t.Fatal(err)
 		}
 	})
 
@@ -331,39 +329,9 @@ func TestOAuthRequiresExactlyOneActionCallerCredential(t *testing.T) {
 }
 
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheEdge(t *testing.T) {
-	block := func(target, clientURI, serverURI string) string {
-		return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /etc/agentplane/tls/ca.crt
-    server_uri: %s
-    cert_file: /etc/agentplane/tls/tls.crt
-    key_file: /etc/agentplane/tls/tls.key
-    client_uri: %s
-`, target, serverURI, clientURI)
-	}
-	edge, policy := peertls.MCPEdgeURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"complete", block("policy-controller:8443", edge, policy), true},
-		{"absent", "", false},
-		{"no target", block("", edge, policy), false},
-		{"another caller identity", block("policy-controller:8443", peertls.AppURI, policy), false},
-		{"another server", block("policy-controller:8443", edge, peertls.ActionsURI), false},
-		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /etc/agentplane/tls/ca.crt\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			settingsFile(t, settingsWithoutPolicyService+tc.settings)
-			c, err := loadConfig()
-			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
-	}
+	configtest.CheckPolicyService(t, peertls.MCPEdgeURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
+		settingsFile(t, settingsWithoutPolicyService+block)
+		c, err := loadConfig()
+		return c.PolicyService.Target, err
+	})
 }

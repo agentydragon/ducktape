@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ArrayPush
+module
+
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -98,3 +102,5 @@ def main : IO Unit := do
   IO.println "true"
   IO.println "true"
   IO.println "true"
+
+end

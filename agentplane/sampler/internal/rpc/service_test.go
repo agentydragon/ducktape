@@ -7,6 +7,7 @@ import (
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -41,8 +42,8 @@ func TestAdmissionRequiresAllowedServiceSVID(t *testing.T) {
 			}
 			settings := fixtureSettings()
 			settings.ServiceCallers = []string{peertls.SessionsURI}
-			sampler := Sampler{Settings: settings}
-			admitted, cancel, owner, err := sampler.admitted(ctx)
+			host := HarnessHost{Sampler: Sampler{Settings: settings}}
+			admitted, cancel, owner, err := host.admitted(ctx)
 			defer cancel()
 			if status.Code(err) != tc.want {
 				t.Fatalf("admission=%v,want=%s", err, tc.want)
@@ -63,7 +64,9 @@ func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 	settings := fixtureSettings()
 	settings.ServiceCallers = []string{peertls.SessionsURI}
 	settings.AdminServiceCallers = []string{peertls.ActionsURI}
-	admin := &SamplerAdmin{Sampler: Sampler{Settings: settings}}
+	sampler := Sampler{Settings: settings}
+	host := HarnessHost{Sampler: sampler}
+	admin := SamplerAdmin{Sampler: sampler}
 	for _, tc := range []struct {
 		actor string
 		want  codes.Code
@@ -80,6 +83,13 @@ func TestSamplerAdminUsesSeparateServiceGrant(t *testing.T) {
 		if tc.want == codes.OK && principal != tc.actor {
 			t.Fatalf("admin principal=%q, want %q", principal, tc.actor)
 		}
+	}
+	// Compact and SubmitInput share command handling. Neither grant authorizes the other RPC.
+	if _, err := admin.Compact(serviceContext(t, peertls.SessionsURI), &sampleradminpb.CompactRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("Compact with host grant: %v, want PermissionDenied", err)
+	}
+	if _, err := host.SubmitInput(serviceContext(t, peertls.ActionsURI), &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("SubmitInput with admin grant: %v, want PermissionDenied", err)
 	}
 }
 
@@ -105,6 +115,8 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		want   codes.Code
 	}{
 		{name: "placement", want: codes.OK},
+		{name: "explicitly empty setup", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("") }, want: codes.OK},
+		{name: "setup script", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("echo setup") }, want: codes.OK},
 		{name: "missing placement", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.Spec.Placement = nil }, want: codes.InvalidArgument},
 		{name: "missing executor", mutate: func(r *harnesshostpb.CreateSessionRequest) {
 			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment = nil
@@ -117,7 +129,7 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		}, want: codes.InvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sampler := Sampler{Settings: fixtureSettings()}
+			host := HarnessHost{Sampler: Sampler{Settings: fixtureSettings()}}
 			request := &harnesshostpb.CreateSessionRequest{
 				SessionId: "test-session", Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "executor", Uid: "sandbox-uid"}}}}},
 			}
@@ -125,7 +137,7 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 				tc.mutate(request)
 			}
 			original := proto.Clone(request)
-			configuration, err := sampler.sessionConfiguration(request)
+			configuration, err := host.sessionConfiguration(request)
 			if status.Code(err) != tc.want {
 				t.Fatalf("configuration=%v err=%v, want %s", configuration, err, tc.want)
 			}
@@ -133,6 +145,9 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 				t.Fatal("caller request mutated")
 			}
 			if tc.want == codes.OK {
+				if (configuration.SetupScript == nil) != (request.SetupScript == nil) || configuration.GetSetupScript() != request.GetSetupScript() {
+					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
+				}
 				destination := configuration.GetExecutor()
 				if destination.GetTarget().GetNamespace() != "fixture" || destination.GetTarget().GetName() != "executor" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner().GetNamespace() != "fixture" || destination.GetOwner().GetName() != "executor" || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)
@@ -150,7 +165,7 @@ func TestCreateSessionReportsUnsupportedModelAndEffort(t *testing.T) {
 		{name: "unsupported effort", model: "test-model", effort: "medium", field: "reasoning effort"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sampler := Sampler{Settings: fixtureSettings()}
+			host := HarnessHost{Sampler: Sampler{Settings: fixtureSettings()}}
 			request := &harnesshostpb.CreateSessionRequest{
 				SessionId: "b59b1e1b-f98e-4eef-88c4-c98bb458163a",
 				Spec: &sessionpb.SessionSpec{
@@ -158,7 +173,7 @@ func TestCreateSessionReportsUnsupportedModelAndEffort(t *testing.T) {
 					Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "executor", Uid: "sandbox-uid"}}}},
 				},
 			}
-			_, err := sampler.CreateSession(serviceContext(t, peertls.SessionsURI), request)
+			_, err := host.CreateSession(serviceContext(t, peertls.SessionsURI), request)
 			if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), tc.field) {
 				t.Fatalf("CreateSession error = %v, want InvalidArgument identifying %s", err, tc.field)
 			}

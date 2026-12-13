@@ -16,7 +16,7 @@ function split(source, units, flags, status) {
   const out = path.join(dir, "out");
   writeFileSync(entry, source);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "options.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stderr + run.stdout);
   const verdict = JSON.parse(run.stdout);
@@ -50,7 +50,7 @@ test("move a call of the native freeze method on a fresh record", () => {
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 });
 
-for (const flags of [[], ["--host-promise", "standard-globals"]]) {
+for (const flags of [[], ["--host-promise", "ecmascript"]]) {
   test(`a replaced freeze method can report the reordered call (${flags.at(-1) || "no promise"})`, () => {
     const { dir, entry } = split([prologue, initializer].join("\n"), [1], flags, 1);
     const host = path.join(dir, "host.mjs");

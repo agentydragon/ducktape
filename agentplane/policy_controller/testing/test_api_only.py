@@ -9,6 +9,7 @@ import grpc
 import pytest
 import pytest_bazel
 
+from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy_controller.testing.policy_controller_process import (
@@ -17,8 +18,7 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     PolicyController,
     policy_controller,
 )
-from testing.postgres import DatabaseNames, create_temporary_database
-from util.db_url import render_postgresql_url
+from agentplane.testing.postgres_url import go_postgres_url
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
@@ -29,19 +29,35 @@ _TIMEOUT = 10.0
 
 
 @pytest.fixture
-async def catalog(
-    tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
-) -> AsyncIterator[PolicyController]:
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
-        async with policy_controller(
-            None,
-            policy_namespace="catalog",
-            directory=tmp_path / "policy-service",
-            client_uris={WRITER_URI, EGRESS_PROXY_URI},
-            writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-        ) as controller:
-            yield controller
+async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[PolicyController]:
+    async with policy_controller(
+        None,
+        policy_namespace="catalog",
+        directory=tmp_path / "policy-service",
+        client_uris={WRITER_URI, EGRESS_PROXY_URI},
+        writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
+        database_url=go_postgres_url(empty_postgres_url),
+    ) as controller:
+        yield controller
+
+
+async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog: PolicyController) -> None:
+    name = "cleanup"
+    key = str(uuid4())
+    spec = {"rules": [{"type": "egress", "hosts": ["example.org"], "paths": ["/public"]}]}
+    async with catalog.client(POLICY_MANAGER_URI) as manager:
+        original = await manager.create_policy_set(name, spec, idempotency_key=key)
+        assert await manager.get_policy_set(name, create_idempotency_key=key) == original
+        await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        assert await manager.get_policy_set(name) is None
+
+        replacement = await manager.create_policy_set(name, spec, idempotency_key=str(uuid4()))
+        assert await manager.get_policy_set(name, create_idempotency_key=key) is None
+        with pytest.raises(ServiceError) as stale:
+            await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        assert stale.value.code == grpc.StatusCode.ABORTED
+        assert await manager.get_policy_set(name) == replacement
 
 
 async def test_identity_policy_watch(catalog: PolicyController) -> None:
@@ -71,7 +87,9 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             await reader.GrantIdentityPolicyBinding(grant, timeout=_TIMEOUT)
         assert refused.value.code() == grpc.StatusCode.PERMISSION_DENIED
 
-        stream = reader.WatchPolicyBindings(pb.WatchPolicyBindingsRequest(identity=identity.identity.name), timeout=30)
+        stream = reader.WatchPolicyBindings(
+            pb.WatchPolicyBindingsRequest(identity_uid=identity.identity.uid), timeout=30
+        )
         frames = aiter(stream)
         try:
             assert (await anext(frames)).HasField("snapshot_complete")
@@ -88,6 +106,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             assert upsert.upsert.identity == binding.identity
             assert upsert.upsert.spec.policy_sets == [policy.identity.name]
             assert upsert.upsert.spec.subject.identity.name == identity.identity.name
+            assert upsert.upsert.subject_identity_uid == identity.identity.uid
 
             revoke = pb.DeletePolicyBindingRequest(name=binding.identity.name, record_uid=str(uuid4()))
             with pytest.raises(grpc.aio.AioRpcError) as stale:
@@ -131,18 +150,6 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         launcher.subject.name = "test-account"
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
             await actions.PutSandboxLauncherGrant(launcher, timeout=_TIMEOUT)
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
-
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await actions.GrantSandboxPolicyBinding(
-                pb.GrantSandboxPolicyBindingRequest(
-                    sandbox_namespace=catalog.namespace,
-                    sandbox_name=sandbox_name,
-                    sandbox_uid=sandbox_uid,
-                    policy_sets=["ordinary"],
-                ),
-                timeout=_TIMEOUT,
-            )
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
 
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:

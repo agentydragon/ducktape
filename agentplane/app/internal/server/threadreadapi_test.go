@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,12 +42,9 @@ func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threa
 	return nil, nil
 }
 
-func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor, includeArchived bool) (threads.Page, error) {
+func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor) (threads.Page, error) {
 	page := threads.Page{Threads: make([]threads.Thread, 0, limit)}
 	for _, row := range f.rows {
-		if !includeArchived && row.Archived {
-			continue
-		}
 		if after != nil && !(row.CreatedAt.Before(after.CreatedAt) || (row.CreatedAt.Equal(after.CreatedAt) && row.ID.String() < after.ID.String())) {
 			continue
 		}
@@ -62,16 +58,6 @@ func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *thre
 	return page, nil
 }
 
-func (f *threadReadStoreFake) ArchivedCount(context.Context) (int, error) {
-	count := 0
-	for _, row := range f.rows {
-		if row.Archived {
-			count++
-		}
-	}
-	return count, nil
-}
-
 func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.Thread, error) {
 	for index, row := range f.rows {
 		if row.ID == id {
@@ -80,30 +66,6 @@ func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *stri
 		}
 	}
 	row := threads.Thread{ID: id, CreatedAt: time.Now(), Name: name}
-	f.rows = append(f.rows, row)
-	return row, nil
-}
-
-func (f *threadReadStoreFake) Archive(_ context.Context, id uuid.UUID) (threads.Thread, error) {
-	for index, row := range f.rows {
-		if row.ID == id {
-			f.rows[index].Archived = true
-			return f.rows[index], nil
-		}
-	}
-	row := threads.Thread{ID: id, CreatedAt: time.Now(), Archived: true}
-	f.rows = append(f.rows, row)
-	return row, nil
-}
-
-func (f *threadReadStoreFake) Unarchive(_ context.Context, id uuid.UUID) (threads.Thread, error) {
-	for index, row := range f.rows {
-		if row.ID == id {
-			f.rows[index].Archived = false
-			return f.rows[index], nil
-		}
-	}
-	row := threads.Thread{ID: id, CreatedAt: time.Now()}
 	f.rows = append(f.rows, row)
 	return row, nil
 }
@@ -132,36 +94,31 @@ func threadReadIdleSession(id uuid.UUID) *dispatcherpb.Session {
 func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	store := &threadReadStoreFake{rows: []threads.Thread{
-		{ID: ids[0], CreatedAt: time.Unix(3, 0), Archived: true},
+		{ID: ids[0], CreatedAt: time.Unix(3, 0)},
 		{ID: ids[1], CreatedAt: time.Unix(2, 0), Name: proto.String("test-title")},
 		{ID: ids[2], CreatedAt: time.Unix(1, 0)},
 	}}
 	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
 	token := ""
 	for index, id := range ids {
-		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: 1, IncludeArchived: true, PageToken: token})
+		page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{Limit: 1, PageToken: token})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Threads) != 1 || page.Threads[0].GetThreadId() != id.String() || page.ArchivedCount != 1 {
+		if len(page.Threads) != 1 || page.Threads[0].GetThreadId() != id.String() {
 			t.Fatalf("page %d = %v", index, page)
 		}
 		if (page.NextPageToken != "") != (index < len(ids)-1) {
 			t.Fatalf("page %d token = %q", index, page.NextPageToken)
 		}
-		if index == 0 {
-			_, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{PageToken: page.NextPageToken})
-			if status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("token with changed archive filter = %v", err)
-			}
-		}
+
 		token = page.NextPageToken
 	}
 	page, err := handler.ListThreadMetadata(t.Context(), &apppb.ListThreadMetadataRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Threads) != 2 || page.Threads[0].GetThreadId() != ids[1].String() || page.Threads[0].GetName() != "test-title" || page.ArchivedCount != 1 {
+	if len(page.Threads) != 3 || page.Threads[1].GetThreadId() != ids[1].String() || page.Threads[1].GetName() != "test-title" {
 		t.Fatalf("default page = %v", page)
 	}
 }
@@ -246,60 +203,26 @@ func TestThreadMetadataWatchStreamsUpdatesAndCloses(t *testing.T) {
 	}
 }
 
-func TestThreadMutationsWithoutHistorySession(t *testing.T) {
-	for _, operation := range []string{"rename", "archive", "unarchive"} {
-		for _, existing := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/existing=%t", operation, existing), func(t *testing.T) {
-				id := uuid.New()
-				name := "test-title"
-				createdAt := time.Unix(100, 0)
-				store := &threadReadStoreFake{}
-				if existing {
-					store.rows = []threads.Thread{{ID: id, CreatedAt: createdAt, Name: &name, Archived: true}}
-				}
-				handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store, Dispatcher: &threadReadDispatcherFake{session: threadReadIdleSession(id)}})
-				var err error
-				switch operation {
-				case "rename":
-					_, err = handler.RenameThread(context.Background(), &apppb.RenameThreadRequest{ThreadId: id.String(), Name: proto.String("test-renamed")})
-				case "archive":
-					_, err = handler.ArchiveThread(context.Background(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
-				case "unarchive":
-					_, err = handler.UnarchiveThread(context.Background(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				metadata, err := handler.GetThreadMetadata(context.Background(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
-				if err != nil {
-					t.Fatal(err)
-				}
-				wantName := ""
-				if operation == "rename" {
-					wantName = "test-renamed"
-				} else if existing {
-					wantName = name
-				}
-				wantArchived := operation == "archive" || (existing && operation == "rename")
-				if metadata.GetThreadId() != id.String() || metadata.GetName() != wantName || metadata.GetArchived() != wantArchived {
-					t.Fatalf("metadata = %v, want name %q, archived %t", metadata, wantName, wantArchived)
-				}
-				if existing && !metadata.GetCreatedAt().AsTime().Equal(createdAt) {
-					t.Fatalf("mutation changed creation time: %v", metadata.GetCreatedAt())
-				}
-			})
-		}
+func TestThreadRenameWithoutHistorySession(t *testing.T) {
+	id := uuid.New()
+	store := &threadReadStoreFake{}
+	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
+	if _, err := handler.RenameThread(t.Context(), &apppb.RenameThreadRequest{ThreadId: id.String(), Name: proto.String("test-renamed")}); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
+	if err != nil || metadata.GetName() != "test-renamed" {
+		t.Fatalf("metadata %v, %v", metadata, err)
 	}
 }
 
 func TestThreadMutationGateway(t *testing.T) {
 	id := uuid.New()
 	store := &threadReadStoreFake{rows: []threads.Thread{{ID: id, CreatedAt: time.Now()}}}
-	dispatcher := &threadReadDispatcherFake{session: threadReadIdleSession(id)}
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
-	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store, Dispatcher: dispatcher})
+	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
 	if err := threadMetadata.RegisterRoutes(server); err != nil {
 		t.Fatal(err)
 	}
@@ -338,48 +261,6 @@ func TestThreadMutationGateway(t *testing.T) {
 	response = call(http.MethodPatch, path, `{"name":"`+strings.Repeat("x", 201)+`"}`, true)
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("overlong rename: %d %s", response.Code, response.Body.String())
-	}
-	// The browser's earlier idle observation cannot authorize a later archive.
-	dispatcher.session.Status.Activity.GetObserved().ActiveTurnId = "test-active-turn"
-	response = call(http.MethodPost, path+"/archive", `{}`, true)
-	if response.Code != http.StatusConflict || store.rows[0].Archived || dispatcher.calls != 1 {
-		t.Fatalf("active archive: %d %s; archived=%t, reads=%d", response.Code, response.Body.String(), store.rows[0].Archived, dispatcher.calls)
-	}
-	dispatcher.session.Status.Activity.GetObserved().ActiveTurnId = ""
-	response = call(http.MethodPost, path+"/archive", `{}`, true)
-	if response.Code != http.StatusOK || !store.rows[0].Archived || dispatcher.requestedID != id.String() || dispatcher.calls != 2 {
-		t.Fatalf("archive: %d %s, session %q", response.Code, response.Body.String(), dispatcher.requestedID)
-	}
-	response = call(http.MethodPost, path+"/unarchive", `{}`, true)
-	if response.Code != http.StatusOK || store.rows[0].Archived {
-		t.Fatalf("unarchive: %d %s", response.Code, response.Body.String())
-	}
-}
-
-func TestArchiveThreadWithoutHistoryCannotBypassDispatcher(t *testing.T) {
-	id := uuid.New()
-	for _, test := range []struct {
-		name    string
-		session *dispatcherpb.Session
-		err     error
-		want    codes.Code
-	}{
-		{name: "no Dispatcher Session", err: status.Error(codes.NotFound, "test missing Session"), want: codes.NotFound},
-		{name: "unavailable", err: status.Error(codes.Unavailable, "test Dispatcher unavailable"), want: codes.Unavailable},
-		{name: "refused", err: status.Error(codes.FailedPrecondition, "test activity unavailable"), want: codes.FailedPrecondition},
-		{name: "missing response", want: codes.Unavailable},
-		{name: "wrong Session", session: threadReadIdleSession(uuid.New()), want: codes.Unavailable},
-		{name: "missing activity", session: &dispatcherpb.Session{SessionId: id.String()}, want: codes.FailedPrecondition},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			store := &threadReadStoreFake{}
-			dispatcher := &threadReadDispatcherFake{session: test.session, err: test.err}
-			handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store, Dispatcher: dispatcher})
-			_, err := handler.ArchiveThread(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
-			if status.Code(err) != test.want || len(store.rows) != 0 || dispatcher.calls != 1 || dispatcher.requestedID != id.String() {
-				t.Fatalf("archive = %v, rows=%v, reads=%d, requested=%s", err, store.rows, dispatcher.calls, dispatcher.requestedID)
-			}
-		})
 	}
 }
 

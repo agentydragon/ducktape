@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedUnitsAgree
+module
+
+public import EsmSplit.CoreJS.IndexedUnitsAgree
+
+@[expose] public section
 
 /-! Finite checks for the original sparse CoreJS body and its actual planner bundle. -/
 
@@ -49,3 +53,5 @@ theorem checked_definitions {body : List (Nat × Stmt)} {B : EsmSplit.Bundle}
   exact Option.isSome_iff_exists.1 someRow
 
 end CoreJS.IndexedInputChecks
+
+end

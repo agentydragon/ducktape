@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.HostPromise
+module
+
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.HostPromise
+
+@[expose] public section
 
 namespace CoreJS
 
@@ -13,21 +17,22 @@ private theorem inert_mapM {f : α → M w β} (hf : ∀ x, Inert (f x)) (xs : L
     exact inert_bind (hf x) (fun y => ih (y :: acc))
 
 private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries input : M w _) := by
-  unfold primitiveSetEntries
+  unfold primitiveSetEntries guardCollectionInput
   split
   · exact inert_pure _
-  · apply inert_bind (inert_getObj _) fun prototype => ?_
+  · apply inert_bind (inert_getNonProxyObj _) fun prototype => ?_
+    split <;> dsimp only <;> try exact inert_unknown _
     split
     · apply inert_bind ?_ fun _ => inert_pure _
       unfold readDenseArray readDenseArrayWith
       split <;> try exact inert_unknown _
-      apply inert_bind (inert_bind inert_getState fun _ => inert_pure _) fun _ => ?_
+      apply inert_bind (inert_lookupProp _ _) fun _ => ?_
       split <;> try exact inert_unknown _
       apply inert_bind ?_ fun _ => ?_
       · unfold checkArrayIteratorNext
-        apply inert_bind (inert_getObj _) fun _ => ?_
+        apply inert_bind (inert_getNonProxyObj _) fun _ => ?_
         split <;> first | exact inert_pure _ | exact inert_unknown _
-      · apply inert_bind (inert_getObj _) fun obj => ?_
+      · apply inert_bind (inert_getNonProxyObj _) fun obj => ?_
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM
         intro index
@@ -49,7 +54,7 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
     change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
       fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
     change w.StableRead (.binding "Set") (.identity "%Set%") at stable
-    rw [stable.readObservedRef_eq_pure (by decide), M.pure_bind] at run
+    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
     obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
     have before := inputs _ _ _ arguments
     have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :
@@ -67,3 +72,5 @@ theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr
       exact allocated _ allocates
 
 end CoreJS
+
+end

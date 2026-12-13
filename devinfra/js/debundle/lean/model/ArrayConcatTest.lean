@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ArrayConcat
+module
+
+import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -23,7 +27,7 @@ private def concatWorld : World where
 private def concatWorldWithArrayIsArrayReadFailure : World :=
   { concatWorld with
     hostRef := fun
-      | .property "intrinsic.Array" "isArray", _ => none
+      | .property "%Array%" "isArray", _ => none
       | ref, state => concatWorld.hostRef ref state }
 
 private def concatScenario : M concatWorld (List Bool) := do
@@ -173,3 +177,5 @@ def main : IO Unit := do
   IO.println "true"
   IO.println "true"
   IO.println "true"
+
+end

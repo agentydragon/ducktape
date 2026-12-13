@@ -1,5 +1,9 @@
+module
+
 import Selector.Globals
 import Selector.Resolution
+
+public section
 
 open Selector.Resolution
 
@@ -81,3 +85,5 @@ def main : IO Unit := do
   match (settle #[invalid])[0]! with
   | .error (.invalid _) => pure ()
   | _ => throw (IO.userError "out-of-range reference was not rejected")
+
+end

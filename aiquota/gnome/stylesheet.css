@@ -162,7 +162,10 @@
   font-weight: bold;
 }
 
-.quota-popup-window-heading,
+.quota-popup-window-heading {
+  spacing: 5px;
+}
+
 .quota-popup-grant-columns {
   spacing: 8px;
 }

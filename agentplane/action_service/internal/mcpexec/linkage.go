@@ -16,33 +16,33 @@ type Linkages interface {
 	Token(ctx context.Context, serverID string) (*linkage.Token, error)
 }
 
-// linkageProblem is why the server's linkage cannot authorize a session now, for an operator; empty when it can.
-func linkageProblem(ctx context.Context, linkages Linkages, serverID string) (string, error) {
+// linkageToken returns the usable bearer or an operator-facing reason the linkage is unavailable.
+func linkageToken(ctx context.Context, linkages Linkages, serverID string) (tokenValue, problem string, err error) {
 	token, err := linkages.Token(ctx, serverID)
 	switch {
 	case err != nil:
-		return "", err
-	case token == nil:
-		return "no account is linked", nil
+		return "", "", err
+	case token == nil || token.AccessToken == "":
+		return "", "no account is linked", nil
 	case token.RefreshFailure != nil && *token.RefreshFailure == linkage.RefreshReconnect:
-		return "refreshing the token failed in a way retrying cannot fix; link the account again", nil
+		return "", "refreshing the token failed in a way retrying cannot fix; link the account again", nil
 	case expired(token):
-		return fmt.Sprintf("the access token expired at %s and has not been refreshed",
+		return "", fmt.Sprintf("the access token expired at %s and has not been refreshed",
 			token.ExpiresAt.UTC().Format("2006-01-02 15:04:05 MST")), nil
 	}
-	return "", nil
+	return token.AccessToken, "", nil
 }
 
 // requestToken is the token the server's linkage holds for a request sent now.
 func requestToken(ctx context.Context, linkages Linkages, serverID string) (string, error) {
-	token, err := linkages.Token(ctx, serverID)
+	token, problem, err := linkageToken(ctx, linkages, serverID)
 	if err != nil {
 		return "", err
 	}
-	if token == nil || expired(token) {
-		return "", errors.New("MCP server is not linked or its token has expired")
+	if problem != "" {
+		return "", errors.New(problem)
 	}
-	return token.AccessToken, nil
+	return token, nil
 }
 
 func expired(token *linkage.Token) bool {

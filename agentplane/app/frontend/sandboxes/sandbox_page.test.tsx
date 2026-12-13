@@ -28,7 +28,6 @@ import {
 } from "../../../policy/v1/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import type { ThreadView } from "../sessions/client";
 import {
   TEST_REASONING_EFFORTS,
@@ -36,11 +35,12 @@ import {
   testModelCatalogProtoJSON,
   testSandboxPresetsProtoJSON,
 } from "../sessions/testing/model_catalog";
-import { serveEventStreams } from "../testing/watch";
+import { serveEventStreams, type ServedWatch } from "../testing/watch";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
+import { cleanupMounted } from "../../../../util/frontend/testing/react";
+import { mountWithTopbar } from "../testing/topbar";
 
 import * as sandboxClient from "./client";
 import {
@@ -53,7 +53,6 @@ import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from
 import type { Live } from "../transport/live";
 import { SandboxRoute } from "../shell/app";
 import { SandboxPage } from "./sandbox_page";
-import { TopbarContext } from "../shell/topbar";
 import type * as SandboxLiveModule from "./live";
 import {
   EnvironmentRuntimeLifecycleMode,
@@ -142,6 +141,7 @@ const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-0
 readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
+readySandbox.identityUid = "test-identity-uid";
 const policyIdentity = create(IdentitySchema, {
   identity: { namespace: "policies", name: "test-identity", uid: "test-identity-uid" },
 });
@@ -163,9 +163,11 @@ const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
 const readyStatus = readySandbox.kubernetesDiagnostics!.sandboxStatus;
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
+const ACTION_POLICY_WATCH = "/upstream/actions/v1/action-policy:watch";
+const EGRESS_WATCH = "/upstream/egress/v1/decisions:watch";
+let watches: ServedWatch[] = [];
 type SessionDefaultsInit = MessageInitShape<typeof SessionDefaultsSchema>;
 const DEFAULT_PRESET_DEFAULTS: SessionDefaultsInit = {
   harness: Harness.CLAUDE,
@@ -184,8 +186,7 @@ const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSch
 let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.restoreAllMocks();
   live.snapshot.threads = [];
@@ -196,6 +197,7 @@ afterEach(async () => {
   readySandbox.kubernetesDiagnostics!.sandboxStatus = readyStatus;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
+  readySandbox.identityUid = "test-identity-uid";
   readySandbox.executionAccount = undefined;
   readySandbox.target!.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.target!.uid;
@@ -251,8 +253,14 @@ async function render(
     )
 ): Promise<ReturnType<typeof vi.fn>> {
   if (routeNavigation) inventory.snapshot.push(makeReadySandbox("other-test", "00000000-0000-4000-8000-000000000002"));
-  // The Egress log panel stays mounted behind its tab and follows a stream that these tests never feed.
-  serveEventStreams(() => undefined);
+  // The Egress log panel stays mounted behind its tab.
+  watches = serveEventStreams(
+    (stream) => {
+      if (stream.url.pathname === EGRESS_WATCH) stream.send({ snapshot: { decisions: [] } });
+    },
+    fetchMock,
+    new Set([EGRESS_WATCH, ACTION_POLICY_WATCH])
+  );
   fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestFromFetchInput(input, init);
     const path = new URL(request.url).pathname;
@@ -319,6 +327,7 @@ async function render(
     if (/^\/upstream\/history\/v1\/sessions\/[^/]+\/summary$/.test(path)) {
       return Promise.resolve(Response.json({ detail: "not found" }, { status: 404 }));
     }
+    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(path)) return threadActions(request);
     if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+$/.test(path)) return sessions(request);
     const threadPath = /^\/threads\/([^/]+)$/.exec(path);
     if (threadPath && request.method === "GET") {
@@ -334,38 +343,26 @@ async function render(
       );
     }
     if (/^\/sandboxes\/(startup-test|other-test)\/sessions/.test(path)) return sessions(request);
-    if (/^\/upstream\/app\/v1\/threads\/[^/]+\/(un)?archive$/.test(path)) return threadActions(request);
     throw new Error(`Unexpected request: ${request.method} ${path}`);
   });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   const onOpenThread = vi.fn();
-  // The shell's topbar slots, which the page portals its title and actions into.
-  const topbarTitle = document.createElement("div");
-  const topbarActions = document.createElement("div");
   const app = () => (
-    <MantineProvider env="test">
-      <TopbarContext.Provider value={{ title: topbarTitle, actions: topbarActions }}>
-        <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
-          {routeNavigation ? (
-            <>
-              <Link to="/sandboxes/other-test">Other sandbox</Link>
-              <Routes>
-                <Route path="/sandboxes/:name" element={<SandboxRoute />} />
-              </Routes>
-            </>
-          ) : (
-            <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
-          )}
-        </MemoryRouter>
-      </TopbarContext.Provider>
-    </MantineProvider>
+    <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
+      {routeNavigation ? (
+        <>
+          <Link to="/sandboxes/other-test">Other sandbox</Link>
+          <Routes>
+            <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+          </Routes>
+        </>
+      ) : (
+        <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
+      )}
+    </MemoryRouter>
   );
-  await act(async () => root.render(app()));
-  // After the first render, which clears whatever the container held.
-  container.append(topbarTitle, topbarActions);
-  rerender = async () => act(async () => root.render(app()));
+  const view = await mountWithTopbar(app());
+  container = view.container;
+  rerender = () => view.rerender(app());
   return onOpenThread;
 }
 
@@ -448,19 +445,22 @@ it("does not use an incomplete target as an environment identity", async () => {
 
 it("watches and labels policy bindings for the selected Identity", async () => {
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
-  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("identity.name")).toBe("test-identity");
+  expect(actionPolicy.url.searchParams.get("identity.uid")).toBe("test-identity-uid");
+  expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0${policyIdentity.identity!.uid}`);
-  expect(container.textContent).toContain("No grants from this Sandbox.");
+  expect(container.textContent).toContain("No binding names this identity.");
   expect(container.querySelector('a[href="/identities/test-identity?tab=bindings"]')?.textContent).toBe(
-    "View full bindings"
+    "Manage Identity bindings"
   );
-  expect(container.textContent).toContain("Grant policy sets");
+  expect(container.textContent).not.toContain("Grant policy sets");
   expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
 });
 
-it("offers revocation only for grants tied to this Sandbox incarnation", async () => {
+it("shows all Identity grants without Sandbox revocation controls", async () => {
   const policySet = create(PolicySetSchema, {
     identity: { name: "pypi", uid: "pypi-uid" },
     generation: 1n,
@@ -483,11 +483,11 @@ it("offers revocation only for grants tied to this Sandbox incarnation", async (
     })
   );
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
-  expect(container.querySelector('[aria-label="Revoke local-grant"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Revoke local-grant"]')).toBeNull();
   expect(container.querySelector('[aria-label="Revoke other-grant"]')).toBeNull();
-  expect(container.textContent).not.toContain("other-grant");
+  expect(container.textContent).toContain("other-grant");
   const policySetButton = Array.from(container.querySelectorAll("button")).find(
     (button) => button.textContent === "pypi"
   );
@@ -497,37 +497,6 @@ it("offers revocation only for grants tied to this Sandbox incarnation", async (
   expect(container.textContent).toContain("resolves for egress");
 });
 
-it("clears an unfinished grant when the bound Identity is recreated", async () => {
-  availablePolicySets = ["pypi"];
-  await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
-  const grantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "Grant policy sets"
-  );
-  if (!grantButton) throw new Error("Missing Grant policy sets button");
-  await act(async () => grantButton.click());
-  await vi.waitFor(() =>
-    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
-  );
-  await choose("Policy sets", "pypi");
-  expect(container.textContent).toContain("pypi");
-
-  policyWatch.identities = [
-    create(IdentitySchema, {
-      identity: { namespace: "policies", name: "test-identity", uid: "test-identity-recreated" },
-    }),
-  ];
-  await rerender();
-
-  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
-  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0test-identity-recreated`);
-  const resetGrantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "Grant policy sets"
-  );
-  expect(resetGrantButton?.getAttribute("aria-expanded")).toBe("false");
-  expect([...container.querySelectorAll(".mantine-Pill-root")].some((pill) => pill.textContent === "pypi")).toBe(false);
-});
-
 it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
   policyWatch.identities = [];
   readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
@@ -535,12 +504,46 @@ it("does not fall back to a ServiceAccount when the bound Identity is missing", 
     uid: "stale-fallback-uid",
   });
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
   expect(container.textContent).not.toContain("stale-fallback");
   expect(container.textContent).not.toContain("Grant policy sets");
+});
+
+it("does not show a same-name replacement's bindings or Action rules", async () => {
+  policyWatch.identities = [
+    create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: "successor" } }),
+  ];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Identity").click());
+  expect(policyWatch.selector).toBeUndefined();
+  expect(watches.some((stream) => stream.url.pathname === ACTION_POLICY_WATCH)).toBe(false);
+  expect(container.textContent).not.toContain("Manage Identity bindings");
+});
+
+it("uses the Sandbox's exact Identity UID for egress, even if its name has been reused", async () => {
+  const replacedUid = "replacement-uid";
+  policyWatch.identities = [
+    create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: replacedUid } }),
+  ];
+  readySandbox.identityUid = undefined;
+  await render(async () => Response.json([]));
+  await act(async () => tab("Egress log").click());
+  const egressWatches = () => watches.filter((stream) => stream.url.pathname === EGRESS_WATCH);
+  expect(container.textContent).toContain("The egress log requires a verified Sandbox Identity binding.");
+  expect(egressWatches()).toHaveLength(0);
+
+  readySandbox.identityUid = "test-identity-uid";
+  await rerender();
+  expect(egressWatches()).toHaveLength(1);
+  expect(egressWatches()[0]?.url.searchParams.get("filter.exactIdentity.uid")).toBe("test-identity-uid");
+
+  readySandbox.identityUid = replacedUid;
+  await rerender();
+  expect(egressWatches()[0]?.signal?.aborted).toBe(true);
+  expect(egressWatches()[1]?.url.searchParams.get("filter.exactIdentity.uid")).toBe(replacedUid);
 });
 
 it("keeps the legacy ServiceAccount selector when no Identity is bound", async () => {
@@ -550,13 +553,15 @@ it("keeps the legacy ServiceAccount selector when no Identity is bound", async (
     uid: "legacy-account-uid",
   });
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toMatchObject({
     case: "subject",
     value: { namespace: "agentplane", name: "legacy-sandbox" },
   });
   expect(policyWatch.fence).toContain(readySandbox.target!.uid!);
+  const actionPolicy = watches.find((stream) => stream.url.pathname === ACTION_POLICY_WATCH)!;
+  expect(actionPolicy.url.searchParams.get("subject.name")).toBe("legacy-sandbox");
   expect(container.textContent).toContain("No binding names this ServiceAccount.");
 });
 
@@ -565,7 +570,7 @@ it("explains when the Sandbox has neither an Identity nor a legacy execution acc
   readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
   await render(async () => Response.json([]));
-  await act(async () => tab("Policies").click());
+  await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain(
@@ -1229,8 +1234,7 @@ it("reload retains only the Session ID, never the Create spec or bootstrap", asy
   expect(original.spec).toBeDefined();
   expect(sessionStorage.length).toBe(1);
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(original.session_id);
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render(sessions);
   expect(container.textContent).toContain(original.session_id);
   expect(createThreadButton().disabled).toBe(true);
@@ -1289,7 +1293,7 @@ it("hides an archived Thread by default, reveals it via Show archived, and unarc
   await act(async () => menuItem("Unarchive").click());
 
   expect(archiveRequests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
-    ["POST", "/upstream/app/v1/threads/existing-session/unarchive"],
+    ["POST", "/upstream/dispatcher/v1/sessions/existing-session:unarchive"],
   ]);
 });
 
@@ -1318,7 +1322,7 @@ it("allows archiving an idle Thread while its harness is running", async () => {
   expect((archiveItem as HTMLButtonElement).disabled).toBe(false);
   await act(async () => archiveItem.click());
   expect(archiveRequests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
-    ["POST", "/upstream/app/v1/threads/existing-session/archive"],
+    ["POST", "/upstream/dispatcher/v1/sessions/existing-session:archive"],
   ]);
 });
 
@@ -1479,11 +1483,11 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   const sandboxLink = menuItem("Find Sandbox traces in Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
-  const langfuseLink = menuItem("Find Sandbox LLM traces in Langfuse");
+  const langfuseLink = menuItem("Find Identity LLM traces in Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((langfuseLink as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
-    "metadata;stringObject;attributes.agentplane.namespace;=;agentplane-test," +
-      "metadata;stringObject;attributes.agentplane.service_account;=;startup-test"
+    "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;test-identity," +
+      "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid;=;test-identity-uid"
   );
   await act(async () => sandboxMenuButton.click());
 
@@ -1492,6 +1496,17 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
+});
+
+it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
+  readySandbox.identityUid = undefined;
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
+      node.textContent?.includes("Find Identity LLM traces in Langfuse")
+    )
+  ).toBe(false);
+  await act(async () => sandboxMenuButton.click());
 });
 
 it("hides trace links when the app leaves trace search unconfigured", async () => {
@@ -1517,7 +1532,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Sandbox LLM traces in Langfuse")
+      node.textContent?.includes("LLM traces in Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());

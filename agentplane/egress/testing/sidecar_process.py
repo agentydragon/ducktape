@@ -14,7 +14,14 @@ import yaml
 from python.runfiles import Runfiles
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS, PlatformRoutes
-from agentplane.egress.sidecar_config import READINESS_PATH, Proxy, Settings, WorkloadRoute
+from agentplane.egress.sidecar_config import (
+    READINESS_PATH,
+    Proxy,
+    Settings,
+    SpiffeProxyAuth,
+    TLSProxyTransport,
+    WorkloadRoute,
+)
 from agentplane.testing.go_process import HttpReadiness, go_process
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener, listen_tcp
@@ -28,8 +35,20 @@ class SidecarProcess:
     """Addresses of a running sidecar's listeners; they stay readable after it stops."""
 
     proxy_listener: Listener
+    postgres_listener: Listener
     readiness_listener: Listener
     platform_route_listener: Listener
+
+
+def sidecar_proxy(address: str, *, ca_file: Path, certificate: tuple[Path, Path]) -> Proxy:
+    """Configure the sidecar's mTLS hop to a test proxy with the caller's workload SVID."""
+    cert_file, key_file = certificate
+    return Proxy(
+        address=address,
+        transport=TLSProxyTransport(ca_file=ca_file, auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)),
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=64 * 1024,
+    )
 
 
 def _fd_address(listener: Listener) -> str:
@@ -42,11 +61,14 @@ async def sidecar_process(
     proxy: Proxy,
     workload_routes: Mapping[str, WorkloadRoute] = MappingProxyType({}),
     platform_routes: PlatformRoutes | None = None,
+    postgres_listener_host: str = "127.0.0.1",
+    extra_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> AsyncIterator[SidecarProcess]:
     routes = platform_routes or PlatformRoutes(listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS)
     with ExitStack() as listeners, TemporaryDirectory(prefix="egress-sidecar-") as directory:
         sidecar = SidecarProcess(
             proxy_listener=listeners.enter_context(listen_tcp()),
+            postgres_listener=listeners.enter_context(listen_tcp(postgres_listener_host)),
             readiness_listener=listeners.enter_context(listen_tcp()),
             platform_route_listener=listeners.enter_context(listen_tcp()),
         )
@@ -59,10 +81,13 @@ async def sidecar_process(
                 listen_address=_fd_address(sidecar.platform_route_listener), routes=routes.routes
             ),
             listen_address=_fd_address(sidecar.proxy_listener),
+            postgres_listen_address=_fd_address(sidecar.postgres_listener),
             readiness_listen_address=_fd_address(sidecar.readiness_listener),
         )
         settings_path = Path(directory) / "settings.yaml"
-        settings_path.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        settings_values = settings.model_dump(mode="json", exclude_none=True)
+        settings_values.update(extra_settings)
+        settings_path.write_text(yaml.safe_dump(settings_values))
         readiness = sidecar.readiness_listener
         async with go_process(
             _BINARY,
@@ -72,7 +97,12 @@ async def sidecar_process(
             grace_s=_GRACE_SECONDS,
             pass_fds=[
                 listener.socket.fileno()
-                for listener in (sidecar.proxy_listener, sidecar.readiness_listener, sidecar.platform_route_listener)
+                for listener in (
+                    sidecar.proxy_listener,
+                    sidecar.postgres_listener,
+                    sidecar.readiness_listener,
+                    sidecar.platform_route_listener,
+                )
             ],
         ):
             # The child owns the inherited descriptors. Release the parent's copies so the

@@ -1,4 +1,10 @@
+module
+
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
@@ -39,6 +45,9 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
 
 private def realm : World := errorWorld (.some .chromium) (.identity "%Error%") (.identity "%DOMException%")
 
+private abbrev errorInstanceWorld : World :=
+  HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
+
 private def binding (name : String) : Expr := .prim (.globalRef name) []
 
 private def windowMember (name : String) : Expr := .get (binding "window") (.str name)
@@ -47,6 +56,10 @@ private def derived (base : Expr) : Expr := .derived (.fixed "Derived") false ba
 
 private def runExpr (world : World) (expr : Expr) : Res world Val :=
   evalExpr 50 ⟨[], .undef, none⟩ expr { initialState world 1 [] with region := 1 }
+
+private def hostIdentityName : Val → String
+  | .host name => name
+  | _ => "non-host error"
 
 private def heritage (expr : Expr) : M realm Bool := do
   let eval := evalExpr 50 ⟨[], .undef, none⟩
@@ -142,6 +155,134 @@ private def checkBoundaries : IO Unit := do
   | .unknown (.unansweredHostRef (.binding "Error")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error binding became an intrinsic")
 
+private def checkECMAScriptPrototype : IO Unit := do
+  let world := HostPremises.ecmascript.specialize World.probe
+  let error := binding "Error"
+  let proto := Expr.get error (.str "prototype")
+  let create := Expr.get (binding "Object") (.str "create")
+  let program : M world Bool := do
+    let eval := evalExpr 50 ⟨[], .undef, none⟩
+    let call := callFn 50
+    let p ← eval proto
+    let parent ← prim call .getPrototypeOf [p]
+    let child ← eval (.callMethod (binding "Object") (.str "create") [proto])
+    let alias ← eval create
+    let empty ← call alias .undef [.null, .undef]
+    let childParent ← prim call .getPrototypeOf [child]
+    let emptyParent ← prim call .getPrototypeOf [empty]
+    let constructor ← getProp call p (.str "constructor")
+    let original ← eval error
+    let subclass ← eval (derived error)
+    let subclassProto ← getProp call subclass (.str "prototype")
+    let subclassParent ← prim call .getPrototypeOf [subclass]
+    let subclassProtoParent ← prim call .getPrototypeOf [subclassProto]
+    pure (p == .obj errorProto && parent == .obj objectProto && childParent == p &&
+      child != p && emptyParent == .null && constructor == original &&
+      subclassParent == original && subclassProtoParent == p)
+  match program { initialState world 1 [] with region := 1 } with
+  | .ok true _ => pure ()
+  | _ => throw (IO.userError "the observed Error prototype did not preserve identity or inheritance")
+  let inheritedStatic := Expr.get (derived error) (.str "captureStackTrace")
+  match runExpr world inheritedStatic with
+  | .unknown (.model "property lookup reaches a host constructor") _ => pure ()
+  | _ => throw (IO.userError "the model decided an unobserved static Error property")
+  match runExpr world (.call create [.num 0]) with
+  | .throw (.error .type _) _ => pure ()
+  | _ => throw (IO.userError "Object.create accepted a non-object prototype")
+  match runExpr world (.call create [.null, .obj []]) with
+  | .unknown (.model "Object.create with properties") _ => pure ()
+  | _ => throw (IO.userError "Object.create did not stop at the descriptor overload")
+  let unobserved := errorWorld none (.identity "%Error%") .undef
+  match runExpr unobserved proto with
+  | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
+  | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
+
+private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
+  let call := callFn 100
+  let owns ← call (← getProp call error (.str "hasOwnProperty")) error [.str "message"]
+  let descriptor ← getOwnPropertyDescriptor error (.str "message")
+  if owns != .bool expected.isSome then return false
+  match expected, descriptor with
+  | none, .undef => return true
+  | some text, .obj addr =>
+    let obj := (← getState).objAt addr
+    return dataIs obj "value" (.str text) true true true &&
+      dataIs obj "writable" (.bool true) true true true &&
+      dataIs obj "enumerable" (.bool false) true true true &&
+      dataIs obj "configurable" (.bool true) true true true
+  | _, _ => return false
+
+private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
+  let env : Env := ⟨[], .undef, none⟩
+  let eval := evalExpr 100 env
+  let call := callFn 100
+  let original ← eval (.new (binding "Error") [.str "same payload"])
+  let called ← eval (.call (binding "Error") [.str "same payload"])
+  let samePayload ← eval (.new (binding "Error") [.str "same payload"])
+  let rethrow : Expr := .func (.mk (.fixed "rethrow") .normal false ["value"] [
+    .tryCatch (.throw (.var "value")) (some "caught") (.throw (.var "caught"))])
+  let rethrowFn ← eval rethrow
+  let escaped ← attempt (call rethrowFn .undef [original])
+  let .error escaped := escaped | unknown "rethrow helper returned instead of throwing"
+  let sameIdentity ← lift (strictEq escaped original errorInstanceWorld.hostObject)
+  let distinctIdentity ← lift (strictEq escaped samePayload errorInstanceWorld.hostObject)
+  let sameAsCall ← lift (strictEq original called errorInstanceWorld.hostObject)
+  let distinctFromCall := !sameAsCall
+  unless distinctFromCall do
+    unknown s!"new Error and Error call reused {hostIdentityName original} / {hostIdentityName called}"
+  let escapedMessage ← getProp call escaped (.str "message")
+  let calledMessage ← getProp call called (.str "message")
+  let otherMessage ← getProp call samePayload (.str "message")
+  let empty ← eval (.new (binding "Error") [])
+  let undefined ← eval (.new (binding "Error") [.undef])
+  let emptyMessage ← getProp call empty (.str "message")
+  let undefinedMessage ← getProp call undefined (.str "message")
+  let distinctDefaults ← lift (strictEq empty undefined errorInstanceWorld.hostObject)
+  let explicit ← eval (.call (binding "Error") [.str ""])
+  let checks ← [empty, undefined, explicit, escaped].zip [none, none, some "", some "same payload"]
+    |>.mapM fun (err, expected) => checkMessage err expected
+  setProp call (.obj errorProto) (.str "message") (.str "inherited")
+  let inherited ← getProp call empty (.str "message")
+  let own ← getProp call explicit (.str "message")
+  pure [sameIdentity, !distinctIdentity, distinctFromCall,
+    escapedMessage == .str "same payload", calledMessage == .str "same payload",
+    otherMessage == .str "same payload", emptyMessage == .str "", undefinedMessage == .str "",
+    !distinctDefaults, checks.all id, inherited == .str "inherited", own == .str ""]
+
+private def checkConstructionBoundaries : IO Unit := do
+  let state := initialState errorInstanceWorld 1 []
+  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") state |
+    throw (IO.userError "unallocated Error handle supplied an own property answer")
+  let .ok error next := evalExpr 100 ⟨[], .undef, none⟩ (.new (binding "Error") []) state |
+    throw (IO.userError "Error allocation failed")
+  let .unknown .. := getOwnPropertyDescriptor error (.str "stack") next |
+    throw (IO.userError "unmodeled stack descriptor was decided")
+  match strictEq (.host "Error instance 0") (.host "Error instance 1") errorInstanceWorld.hostObject with
+  | .ok false => pure ()
+  | _ => throw (IO.userError "fresh Error host identities compared equal")
+  for expr in [
+      .new (binding "Error") [.num 1],
+      .call (binding "Error") [.num 1],
+      .new (binding "Error") [.obj []],
+      .new (binding "Error") [.str "same payload", .obj []]] do
+    match runExpr errorInstanceWorld expr with
+    | .unknown _ _ => pure ()
+    | _ => throw (IO.userError "unsupported Error coercion or options crossed its boundary")
+
+private def checkEngineErrorBoundary : IO Unit := do
+  let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
+  let engineError := Val.error .type "same payload"
+  match strictEq engineError engineError errorInstanceWorld.hostObject with
+  | .error (.unknown detail) =>
+    unless detail == "two engine errors are compared" do
+      throw (IO.userError "engine error equality stopped for the wrong reason")
+  | _ => throw (IO.userError "engine error equality inferred identity from its payload")
+  match getProp (callFn 100) engineError (.str "message") state with
+  | .unknown (.model detail) _ =>
+    unless detail == "a property of an engine error" do
+      throw (IO.userError "engine error inspection stopped for the wrong reason")
+  | _ => throw (IO.userError "engine error property inspection crossed its boundary")
+
 def main : IO Unit := do
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
@@ -155,7 +296,7 @@ def main : IO Unit := do
       dataIs ctor "name" (.str "Error") false false true,
       dataIs ctor "length" (.num 1) false false true,
       dataIs ctor "prototype" (.obj errorProto) false false false,
-      dataIs proto "constructor" (.obj errorConstructor) true false true,
+      dataIs proto "constructor" (.host "%Error%") true false true,
       dataIs proto "name" (.str "Error") true false true,
       dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
   unless
@@ -169,3 +310,13 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "error heritage failed")
   checkBoundaries
+  checkECMAScriptPrototype
+  checkEngineErrorBoundary
+  checkConstructionBoundaries
+  match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
+  | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))
+  | .unknown why _ => throw (IO.userError s!"Error identity scenario stopped: {why.message}")
+  | .throw _ _ => throw (IO.userError "Error identity scenario threw")
+  | _ => throw (IO.userError "Error identity scenario did not complete")
+
+end

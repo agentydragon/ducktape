@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "duplex",
+    srcs = ["duplex.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/duplex",
+    visibility = ["//agentplane/egress:__subpackages__"],
+)
+
+go_test(
+    name = "duplex_test",
+    srcs = ["duplex_test.go"],
+    embed = [":duplex"],
+)

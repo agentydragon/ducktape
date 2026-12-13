@@ -1,0 +1,7 @@
+members:
+  - name: arrayMap
+    selector:
+      binding: { name: arrayMap, kind: function_declaration }
+  - name: baseSlice
+    selector:
+      binding: { name: baseSlice, kind: function_declaration }

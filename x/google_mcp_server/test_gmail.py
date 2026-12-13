@@ -54,9 +54,7 @@ async def test_tool_surface(client):
     }
 
 
-# --- generated reads: one representative round-trip proves the wiring (spec -> FastMCP -> executor
-# -> service call with userId pinned -> verbatim result). Per-tool schema/overlay behavior
-# is covered once in test_google_discovery.py; the surface test above guards the full name set. ---
+# Exercise the generated tool through FastMCP and verify the account constraint at the API boundary.
 async def test_generated_read_round_trip(gmail: Mock, client):
     threads = gmail.service.users.return_value.threads.return_value
     threads.list.return_value.execute.return_value = {"threads": [{"id": "t1"}], "nextPageToken": "N"}
@@ -67,6 +65,15 @@ async def test_generated_read_round_trip(gmail: Mock, client):
     # googleapiclient's nested-resource accessors take no arguments; only the leaf method does.
     gmail.service.users.assert_called_once_with()
     gmail.service.users.return_value.threads.assert_called_once_with()
+
+
+async def test_generated_label_lookup_for_action_previews(gmail: Mock, client):
+    labels = gmail.service.users.return_value.labels.return_value
+    label = {"id": "Label_1", "name": "receipts", "type": "user", "threadsTotal": 3}
+    labels.get.return_value.execute.return_value = label
+    result = await client.call_tool("labels_get", {"id": "Label_1"})
+    labels.get.assert_called_once_with(userId="me", id="Label_1")
+    assert result.structured_content == label
 
 
 @pytest.mark.parametrize(

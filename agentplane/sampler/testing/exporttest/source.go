@@ -10,9 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -41,11 +39,10 @@ func LostOwnership(err error) bool {
 	return errors.As(err, &lost)
 }
 
-func (s *Source) CreateSession(ctx context.Context, request *samplerpb.CreateSessionRequest, namespace string, api protocol.APIStyle, platformInstructions *string) (string, error) {
-	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	configuration := &sessionconfig.Configuration{
-		SessionId: request.GetSessionId(), Spec: request.GetSpec(), SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
-		Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()}, Owner: &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()}},
+func (s *Source) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, namespace string, api protocol.APIStyle, platformInstructions *string) (string, error) {
+	configuration, err := sessionstore.NewConfiguration(request, namespace)
+	if err != nil {
+		return "", err
 	}
 	session, err := s.store.CreateSession(ctx, configuration, ownerUID, api, platformInstructions)
 	if err != nil {
@@ -159,8 +156,7 @@ func (s *RecoveryScenario) FinishToolCall(ctx context.Context, call protocol.Too
 	if err != nil {
 		return err
 	}
-	return s.source.store.FinishTool(ctx, s.owner, intentID,
-		map[string]any{"call_id": call.CallID, "output": output, "success": true}, call, output)
+	return s.source.store.FinishTool(ctx, s.owner, intentID, call, sessionstore.ToolResult{Output: output, Success: new(true)})
 }
 
 func (s *RecoveryScenario) TranscriptRecords(ctx context.Context) ([]json.RawMessage, error) {

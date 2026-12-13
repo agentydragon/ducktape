@@ -1,6 +1,10 @@
+module
+
 import NativeJs.Parser
 import Selector.Match
 import Selector.Project
+
+public section
 
 open ESTree
 open Selector.Match
@@ -236,3 +240,5 @@ def main : IO Unit := do
     "unsupported candidate did not retain its local error"
   check (!failed (partialCandidates[1]?.getD default |>.result))
     "unsupported candidate hid its projectable sibling"
+
+end

@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ObjectAssign
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTreeUnits
+
+public section
 
 open CoreJS Lean
 
@@ -15,7 +19,7 @@ private def world : World where
   init := []
   step := fun _ _ _ pending => (.ret .undef, pending)
   hostRef := fun
-    | .binding "Symbol", pending => some (.identity "intrinsic.Symbol", pending)
+    | .binding "Symbol", pending => some (.identity "%Symbol%", pending)
     | .property "Object" "assign", pending => some (.identity "Object.assign", pending)
     | _, _ => none
   talk := fun

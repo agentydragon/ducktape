@@ -18,6 +18,9 @@ The parent `github` package processes due subscriptions and normalizes webhook d
 verifies signatures and handles HTTP ingress. `github/testing` provides the shared fake API used by
 client and provider tests. The `sources` package dispatches durable source jobs by provider.
 
+Future sharing of GitHub ingestion and reads is tracked under
+[`GITHUB_OBSERVATION_SERVICE`](../../plans/task_dag.md#github_observation_service--shared-github-observations).
+
 Access, subject, check-run, commit-status and review reads have distinct source-state completion methods.
 The GitHub-owned `state` package validates each lease and access fence in the same transaction as its
 observations and wakeups. It receives the database and explicit same-transaction effects at service
@@ -29,22 +32,24 @@ A source appends to the Session's mailbox, then advances its checkpoint in a fen
 
 The service owns a PostgreSQL database and role on the shared cluster. The serving process applies
 Goose migrations before it opens listeners or starts workers. Its migration-only mode uses the same
-binary and migration code. [The baseline](../migrations/notifications/00013_baseline.sql) creates
-a fresh schema or adopts a completed v12 schema and its migration history, without copying rows. A partial predecessor
-must finish migration under its previous image. See [deployment](../README.md#running-and-deployment).
+binary and migration code. [The baseline](../migrations/notifications/00036_baseline.sql) creates
+a fresh schema or adds branch observations to version 35 without copying rows. The upgrade checks
+for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
-Migration `00030` dropped the tables the Notification Service kept before Session mailboxes moved to the Dispatcher.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
-Migration 00033 marks older receipts without one as JSON null; they remain retained but are skipped by matching.
+Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
 Workers drain durable state at startup and after reconnect. Source claims, generations and
 fenced commits prevent stale workers from overwriting newer work. Listener loss fails readiness.
 Actions history is read through its API, not its database. Pending GitHub retries and page continuations, provider backoff and delivery retries survive process
-restarts. Quiet GitHub subscriptions have no deadline: cache freshness is checked only when another
-event or explicit catch-up job needs the cached answer. Retention does not call GitHub.
+restarts. A successful PR reconciliation persists the earliest jittered subject or selected-resource repair
+deadline and any settling or retry deadlines. A bounded maintenance pass schedules idle followers left by
+older replicas. Each refresh uses the existing subject or resource lease. Request pacing and GitHub backoff
+for PR reconciliations share a durable budget per App and installation. Maintenance itself makes no GitHub API
+requests.
 See [`sources`](../internal/sources/worker.go), [`subscriptionstore`](../internal/subscriptionstore/store.go) and
 [`wakeups`](../../postgres/wakeups).
 
@@ -61,9 +66,8 @@ source cursors and retry state.
 The November 30, 2026 staging rollout transferred mailbox reads, writes, acknowledgement and
 notice scheduling to the Dispatcher. It created mailboxes for all 155 existing Sessions
 ([#20993](https://github.com/agentydragon/ducktape/pull/20993)). The operator had retired the
-pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Staging
-ran the switch as image revision `3693d1a`. A separate rollout at revision `75708e0` reached
-migration `00030`. Read-only checks confirmed the old inbox, entry and notice tables were gone
+pre-cutover Sessions, so the release discarded their old inbox entries and subscriptions. Read-only
+checks after the follow-up rollout confirmed the old inbox, entry and notice tables were gone
 ([#21059](https://github.com/agentydragon/ducktape/pull/21059)).
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
@@ -98,7 +102,7 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/notifications/00013_baseline.sql).
+[schema](../migrations/notifications/00036_baseline.sql).
 
 ### Mergeability freshness
 

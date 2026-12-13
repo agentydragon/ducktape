@@ -2,7 +2,7 @@
 //! holds no intrinsic under `predefined_globals: standard`, so unknown-key
 //! writes through its value reach no native slot.
 
-use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
 use debundle_e2e_support::*;
 
 /// `mutations` are anonymous statements and `members` the declarations of
@@ -242,8 +242,7 @@ fn a_premise_on_the_calling_function_keeps_the_slot() {
         assert_all_emitted_js_checks(&fixture);
         // `new Map()` consumes the census the premise kept intact.
         let graph = fixture.dependency_graph();
-        let node_id = source_unit_for_binding(&graph, "collection");
-        let node = graph.nodes.iter().find(|node| node.id == node_id).unwrap();
+        let node = node_declaring(&graph, "collection");
         let report = serde_json::to_value(node).unwrap();
         assert_eq!(
             report["synchronous_execution"]["native_integrity_uses"][0]["no_accessor_install_refs"],

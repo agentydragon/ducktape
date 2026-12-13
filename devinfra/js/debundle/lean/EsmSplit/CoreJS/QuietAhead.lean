@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ReadyInitializer
+module
+
+public import EsmSplit.CoreJS.ReadyInitializer
+
+@[expose] public section
 
 /-! Statements that cannot throw from any state, so running one ahead of the
 units it follows in the source cannot suppress their effects. The operations
@@ -17,37 +21,10 @@ theorem neverThrows_makeOpaque (code part : Nat) (cells : List (Option Addr)) (n
   · exact neverThrows_addPrototype _ _
   · exact neverThrows_pure _
 
-/-- Lexical opaque closures initialize their bindings without reading them. -/
-theorem neverThrows_initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
-    ∀ (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat),
-      decls.all (·.2 != .var) = true →
-        NeverThrows (initClosures code cells env decls fns part : M W Unit)
-  | [], [], _, _ => by unfold initClosures; exact neverThrows_pure _
-  | (x, kind) :: decls, (name, length, constructor) :: fns, part, h => by
-    simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
-    unfold initClosures
-    refine (neverThrows_makeOpaque _ _ _ _ _ _ _).bind fun v => NeverThrows.bind ?_ fun _ =>
-      neverThrows_initClosures code cells env decls fns (part + 1) h.2
-    have hk : (kind == .var) = false := by simpa using h.1
-    simp only [hk, Bool.false_eq_true, ↓reduceIte]
-    exact neverThrows_initVar _ _ _
-  | [], _ :: _, _, _ | _ :: _, [], _, _ => by
-    unfold initClosures
-    intro s
-    trivial
-
-/-- An initialized, mutable binding: a `var` write to it succeeds. -/
-def Writable (s : State W) (a : Addr) : Prop :=
-  ∃ old, s.cellAt a = some { value := some old, mutable := true }
-
 theorem setCell_writable {s t : State W} {a c : Addr} {v : Val} (h : Writable s a)
     (run : setCell c v s = .ok () t) : Writable t a := by
-  obtain ⟨old, hc⟩ := h
-  by_cases same : a = c
-  · subst same
-    exact ⟨v, setCell_self hc run⟩
-  · cases run
-    exact ⟨old, (cellAt_modify s c _ a same).trans hc⟩
+  cases run
+  exact State.assign_writable s c v a h
 
 theorem makeOpaque_cells {code part : Nat} {cells : List (Option Addr)} {name : DisplayName}
     {length : Nat} {constructor : Bool} {proto : Addr} {s t : State W} {v : Val}
@@ -109,6 +86,18 @@ theorem initClosures_noThrow (code : Nat) (cells : List (Option Addr)) (env : En
     unfold initClosures
     trivial
 
+/-- Lexical opaque closures cannot throw, by the general writable-binding
+argument: there are no `var` bindings to check. -/
+theorem neverThrows_initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
+    ∀ (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat),
+      decls.all (·.2 != .var) = true →
+        NeverThrows (initClosures code cells env decls fns part : M W Unit) := by
+  intro decls fns part lexical s
+  apply initClosures_noThrow
+  intro x hx
+  have noVar := List.all_eq_true.mp lexical (x, DeclKind.var) hx
+  simp at noVar
+
 /-- An inert statement, a lexical declaration of a ready initializer that
 reads no binding, or an opaque statement that only makes lexical closures. -/
 def Stmt.quietAhead : Stmt → Bool
@@ -134,3 +123,5 @@ theorem quietAhead_noThrow {st : Stmt} (h : st.quietAhead = true) (n : Nat) (env
         exact noThrow_bind (neverThrows_initClosures _ _ _ _ _ _ h s) fun _ _ _ => noThrow_pure _ _
 
 end CoreJS
+
+end

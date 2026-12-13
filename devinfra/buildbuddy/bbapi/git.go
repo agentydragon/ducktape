@@ -6,6 +6,17 @@ import (
 	git "github.com/go-git/go-git/v5"
 )
 
+func resolveRepoURL(override string) (string, error) {
+	if override != "" {
+		return override, nil
+	}
+	repo, err := detectRepoURL()
+	if err != nil {
+		return "", fmt.Errorf("auto-detect repo (use --repo to override): %w", err)
+	}
+	return repo, nil
+}
+
 // detectRepoURL reads the git remote URL from the current directory.
 // Prefers "origin", falls back to the first remote found.
 func detectRepoURL() (string, error) {

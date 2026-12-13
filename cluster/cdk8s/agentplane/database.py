@@ -14,6 +14,8 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManagedRolesEnsure,
     ClusterSpecManagedRolesPasswordSecret,
     ClusterSpecPostgresql,
+    ClusterSpecPrimaryUpdateMethod,
+    ClusterSpecResources,
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
@@ -27,23 +29,18 @@ from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule
-
-_CLUSTER_NAME = "postgres"
 
 _ELECTRIC_ROLE = "electric"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
     """The environment's shared Cluster."""
-    return cnpg.PostgresRef.generated(name=_CLUSTER_NAME, namespace=env.namespace)
+    return cnpg.PostgresRef.generated(name="postgres", namespace=env.namespace)
 
 
-def egress(namespace: str) -> CiliumNetworkPolicySpecEgress:
+def egress(env: Environment) -> CiliumNetworkPolicySpecEgress:
     """A client's rule reaching the environment's shared Cluster."""
-    return EgressRule.to_endpoints(
-        {"k8s:io.kubernetes.pod.namespace": namespace, "k8s:cnpg.io/cluster": _CLUSTER_NAME}, cnpg.PORT.number
-    )
+    return postgres(env).rw.k8s_egress()
 
 
 def _role_credentials(
@@ -73,7 +70,11 @@ class DbProps:
     # Node selector, storage class, and control-plane tolerance are selected together.
     profile: ClusterPlacement
     size: str = "5Gi"
+    resources: ClusterSpecResources | None = None
+    primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None
     resize_in_use_volumes: bool | None = None
+    # Log completed statements slower than this environment's configured threshold.
+    log_min_duration_statement: str | None = None
 
 
 class Db(Construct):
@@ -95,6 +96,24 @@ class Db(Construct):
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
+        postgresql_parameters = {
+            "max_slot_wal_keep_size": "512MB",
+            "max_connections": "300",
+            # Capture the blocker before the sampler's journal deadline. Keep bind values out
+            # of both successful statement logs and error reports.
+            "deadlock_timeout": "1s",
+            "log_lock_waits": "on",
+            "log_parameter_max_length": "0",
+            "log_parameter_max_length_on_error": "0",
+            # Setting a pg_stat_statements.* parameter makes CNPG preload the library
+            # (a restart); each Database below creates the extension. Per-statement WAL
+            # and row counts attribute write load to the query that causes it.
+            "pg_stat_statements.max": "5000",
+            "pg_stat_statements.track": "top",
+        }
+        if props.log_min_duration_statement is not None:
+            postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
+
         postgres_cluster = cnpg.cluster(
             self,
             "cluster",
@@ -102,6 +121,8 @@ class Db(Construct):
             instances=props.instances,
             profile=props.profile,
             size=props.size,
+            resources=props.resources,
+            primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
             # Electric's WAL-loss recovery purges every shape, then stays unready while
             # rebuilding its replication pipeline. Keep a bounded outage budget below the
@@ -109,23 +130,7 @@ class Db(Construct):
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(
-                parameters={
-                    "max_slot_wal_keep_size": "512MB",
-                    "max_connections": "300",
-                    # Capture the blocker before the sampler's journal deadline. Keep bind values out
-                    # of both successful statement logs and error reports.
-                    "deadlock_timeout": "1s",
-                    "log_lock_waits": "on",
-                    "log_parameter_max_length": "0",
-                    "log_parameter_max_length_on_error": "0",
-                    # Setting a pg_stat_statements.* parameter makes CNPG preload the library
-                    # (a restart); each Database below creates the extension. Per-statement WAL
-                    # and row counts attribute write load to the query that causes it.
-                    "pg_stat_statements.max": "5000",
-                    "pg_stat_statements.track": "top",
-                }
-            ),
+            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
             managed=ClusterSpecManaged(

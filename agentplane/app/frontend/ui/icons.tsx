@@ -1,5 +1,3 @@
-// Keep Tabler's untyped per-icon imports behind one shared frontend target; their ambient types
-// are declared in tabler_icons.d.ts.
 // Import individual subpaths here; importing the package barrel OOMs esbuild on RBE.
 import IconAlertTriangle from "@tabler/icons-react/dist/esm/icons/IconAlertTriangle.mjs";
 import IconArchive from "@tabler/icons-react/dist/esm/icons/IconArchive.mjs";
@@ -24,6 +22,7 @@ import IconFingerprint from "@tabler/icons-react/dist/esm/icons/IconFingerprint.
 import IconListCheck from "@tabler/icons-react/dist/esm/icons/IconListCheck.mjs";
 import IconMemory from "@tabler/icons-react/dist/esm/icons/IconMemory.mjs";
 import IconMenu2 from "@tabler/icons-react/dist/esm/icons/IconMenu2.mjs";
+import IconPencil from "@tabler/icons-react/dist/esm/icons/IconPencil.mjs";
 import IconPlayerPause from "@tabler/icons-react/dist/esm/icons/IconPlayerPause.mjs";
 import IconPlayerPlay from "@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mjs";
 import IconPlayerStop from "@tabler/icons-react/dist/esm/icons/IconPlayerStop.mjs";
@@ -35,6 +34,38 @@ import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
 import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
+
+// Matching closed and open boxes for Session admission, distinct from the archive tray.
+export function SessionBox({
+  open = false,
+  size = 24,
+  ...props
+}: SVGProps<SVGSVGElement> & { open?: boolean; size?: number }): JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      {open ? (
+        <>
+          <path d="M4 10v8l8 4 8-4v-8M4 10l8 4 8-4M12 14v8" />
+          <path d="M4 10 1 7l7-4 4 3 4-3 7 4-3 3M12 6v8" />
+        </>
+      ) : (
+        <>
+          <path d="M4 7 12 3l8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 // A drive enclosure with a front panel and activity lights.
 export function IconHardDrive({ size = 24, ...props }: SVGProps<SVGSVGElement> & { size?: number }): JSX.Element {
@@ -81,6 +112,7 @@ export {
   IconListCheck,
   IconMemory,
   IconMenu2,
+  IconPencil,
   IconPlayerPause,
   IconPlayerPlay,
   IconPlayerStop,

@@ -318,6 +318,16 @@ func Exec(t testing.TB, db *sql.DB, query string, args ...any) {
 	}
 }
 
+// RejectWrite checks that PostgreSQL rejects a write for violating data integrity.
+func RejectWrite(t testing.TB, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), query, args...)
+	var refused *pq.Error
+	if !errors.As(err, &refused) || refused.Code.Class() != "23" {
+		t.Fatalf("%s: got %v, want an integrity constraint violation", query, err)
+	}
+}
+
 // Count runs a query that selects one integer, and returns it.
 func Count(t testing.TB, db *sql.DB, query string, args ...any) int {
 	t.Helper()

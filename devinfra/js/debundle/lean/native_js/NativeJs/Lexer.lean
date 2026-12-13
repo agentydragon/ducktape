@@ -1,7 +1,14 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+import EsmSplit.CoreJS.JSString
 import EsmSplit.CoreJS.Number
+import Lean.Data.Lsp.Utf16
 import NativeJs.Unicode
 import NativeJs.RegExp
+
+public section
 
 namespace NativeJs
 
@@ -39,7 +46,7 @@ private def Cursor.peek (c : Cursor) : Option Char := c.pos.get? c.source
 private def Cursor.advance (c : Cursor) (ch : Char) : Cursor :=
   { c with
     pos := ⟨c.byteOffset + ch.utf8Size⟩
-    utf16Offset := c.utf16Offset + (if ch.toNat > 0xffff then 2 else 1) }
+    utf16Offset := c.utf16Offset + (Lean.Char.utf16Size ch).toNat }
 
 private def Cursor.skipAscii (c : Cursor) (size : Nat := 1) : Cursor :=
   { c with pos := ⟨c.byteOffset + size⟩, utf16Offset := c.utf16Offset + size }
@@ -173,7 +180,7 @@ private def pushCodePoint (cp : Nat) (codePoints : List Nat) : List Nat :=
   match codePoints with
   | hi :: rest =>
     if 0xd800 ≤ hi && hi ≤ 0xdbff && 0xdc00 ≤ cp && cp ≤ 0xdfff then
-      (0x10000 + (hi - 0xd800) * 0x400 + (cp - 0xdc00)) :: rest
+      CoreJS.JSString.surrogatePair hi cp :: rest
     else cp :: codePoints
   | [] => [cp]
 
@@ -395,3 +402,5 @@ def scan (c : Cursor) (allowRegExp : Bool) : Except String (Token × Cursor) := 
     return finish (.punct punct) (start.skipAscii punct.utf8ByteSize)
 
 end NativeJs
+
+end

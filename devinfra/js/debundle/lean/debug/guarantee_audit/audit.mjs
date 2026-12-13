@@ -19,7 +19,7 @@ for (const name of readdirSync(fixtures).toSorted()) {
   const dir = path.join(fixtures, name);
   const entry = path.join(dir, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, `${name}-`)), "out");
-  const cli = run(process.env.OPERATIONS, [entry, path.join(dir, "operations.json"), out]);
+  const cli = run(process.env.OPERATIONS, ["--placement-only", entry, path.join(dir, "operations.json"), out]);
   const verdict = JSON.parse(cli.stdout);
   const report = { fixture: name, exit: cli.status, verdict, original: { node: node(entry), probe: probe(entry) } };
   if (cli.status !== 0) report.stderr = cli.stderr.slice(0, 2000);

@@ -146,6 +146,9 @@ the current multiplier ends. The default keeps usage, reset countdowns,
 forecasts and concise error summaries. `--verbose` remains provider-response debugging.
 The tmux segment shows one compact subscription summary per provider and omits API balances.
 GNOME's panel also reserves API balances for its popup.
+The GNOME preferences can show an exhaustion forecast as `📉 ~2d 17h` and omit
+`in` from reset countdowns. The Nix home configuration selects both compact forms
+and hides the panel's `pp` suffix.
 
 All surfaces use local 24-hour time with minute precision. Expiries within 14 days before or after now include
 the time without a zone label; more distant expiries show a date, with the year when different.
@@ -227,7 +230,8 @@ The current Codex usage response also carries
 `rate_limit_reset_credits.available_count`. AIQuota displays this authoritative
 live count as banked resets in the CLI, GNOME popup and browser; it never
 redeems a credit. When the companion detail endpoint names an expiry for a
-currently available credit, those surfaces display it as a _known_ expiry. The
+currently available credit, those surfaces display the next expiry, labeling it
+as _known_ when the lookup is incomplete. The
 historical credit rows above remain available for analytics, but their detail
 list may be capped or omitted and is not used as the live count or assumed to
 be a complete expiry list. If fetching or parsing that supplemental detail fails,

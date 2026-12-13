@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Request.Allocation
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Request.Allocation
+
+@[expose] public section
 
 namespace CoreJS.AsyncPrefix
 
@@ -26,9 +30,6 @@ theorem allocate_reachFrame {r R cells A} (prototype : Addr) (root : A (.obj pro
   subst node
   exact root
 
-private theorem pureResult (value : Val) (s : State W) : (pure value : M W Val) s = .ok value s :=
-  rfl
-
 /-- Settlement only replaces the one internal slot. It keeps all other objects,
 the bindings, the current allocation region, and the world and output of the body. -/
 theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v : Val}
@@ -37,17 +38,20 @@ theorem settle_frame {s t : State W} {promise : Addr} {result : PromiseSlot} {v 
       (∀ a, a ≠ promise → t.objAt a = s.objAt a) ∧
       t.cells = s.cells ∧ t.region = s.region ∧ t.world = s.world ∧ t.out = s.out := by
   cases found : s.objAt promise with
-  | none => simp [settle, getObj, found, M.bind_apply] at done
+  | none => simp [settle, getNonProxyObj, found, M.bind_apply] at done
   | some obj =>
-    cases slot : obj.promise with
-    | none => simp [settle, getObj, found, M.bind_apply, slot, unknown] at done
-    | some
-      current =>
-      cases current <;> cases result <;>
-        simp [settle, getObj, found, M.bind_apply, slot, modifyObj, unknown, pureResult] at done
-      all_goals
-        rcases done with ⟨rfl, rfl⟩
-        exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
+    cases ordinary : obj.proxy with
+    | some _ => simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, unknown] at done
+    | none =>
+      cases slot : obj.promise with
+      | none => simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, slot, unknown] at done
+      | some
+        current =>
+        cases current <;> cases result <;>
+          simp [settle, getNonProxyObj, found, M.bind_apply, ordinary, slot, unknown] at done
+        all_goals
+          rcases done with ⟨rfl, rfl⟩
+          exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
 
 /-- A rejection reason can itself be an object; the promise's internal edge
 keeps that object in the same reachability envelope as the caller. -/
@@ -59,23 +63,24 @@ theorem settlement_edges {A : HeapNode → Prop} {obj : Obj} {value : Val} (safe
       node ∈ obj.nodes ∨ A node := by
   intro node h
   cases reject <;>
-    simp only [Bool.false_eq_true, ite_false, ite_true, Obj.nodes, List.mem_append,
+    simp only [Bool.false_eq_true, ite_false, ite_true, Obj.nodes, Obj.internalNodes, List.mem_append,
       Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil,
       PromiseSlot.nodes] at h
   all_goals
-    rcases h with old | payload
-    · exact
-        Or.inl
-          (by
-            simp only [Obj.nodes, List.mem_append]; exact Or.inl old)
+    simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+    rcases h with old | (((map | payload) | cursor) | proxy)
+    · exact Or.inl (Or.inl old)
+    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl map))))
     · exact Or.inr (safe _ payload)
+    · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
+    · exact Or.inl (Or.inr (Or.inr proxy))
 
 private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) {value : Val} (safe : SafeVal A value) (reject : Bool) :
     ReachFrame G r R cells A (SafeVal A)
       (settle promise (if reject then .rejected value else .fulfilled value) : M W Val) := by
   unfold settle
-  apply (reachFrame_getObj away hp).bind
+  apply (reachFrame_getNonProxyObj away hp).bind
   intro obj _
   cases obj.promise with
   | none => cases reject <;> exact reachFrame_unknown r R cells A _ _
@@ -86,13 +91,13 @@ private theorem settle_reachFrame {r R cells A} (away : Away r R A) {promise : A
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.fulfilled value) })
-              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
+              (fun o => settlement_edges (obj := o) safe false) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
       · apply
           (reachFrame_modifyObj away promise hp
               (fun o => { o with promise := some (.rejected value) })
-              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩)).bind
+              (fun o => settlement_edges (obj := o) safe true) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
         intro _ _
         exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
     | fulfilled
@@ -125,3 +130,5 @@ theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Add
   cases outcome <;> exact complete_reachFrame (cells := cells) away promise hp _ safe
 
 end CoreJS.AsyncPrefix
+
+end

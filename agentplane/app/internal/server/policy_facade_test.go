@@ -65,9 +65,8 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
 	return appFacadesForTest(t, address, settings.Config{
-		PolicyServiceTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI, CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI},
+		PolicyServiceTLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.PolicyControllerURI),
 	}).PolicyHTTP
 }
 
@@ -95,10 +94,12 @@ func TestGeneratedPolicyFacadeSelectsIdentityBindings(t *testing.T) {
 		query string
 		check func(*policypb.WatchPolicyBindingsRequest) bool
 	}{
-		{"identity=fake-agent", func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetIdentity() == "fake-agent" }},
+		{"identityUid=00000000-0000-4000-8000-000000000001", func(r *policypb.WatchPolicyBindingsRequest) bool {
+			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001"
+		}},
 		{"everyIdentity=true", func(r *policypb.WatchPolicyBindingsRequest) bool { return r.GetEveryIdentity() }},
-		{"identity=fake-agent&includeEgressDiagnostics=true", func(r *policypb.WatchPolicyBindingsRequest) bool {
-			return r.GetIdentity() == "fake-agent" && r.GetIncludeEgressDiagnostics()
+		{"identityUid=00000000-0000-4000-8000-000000000001&includeEgressDiagnostics=true", func(r *policypb.WatchPolicyBindingsRequest) bool {
+			return r.GetIdentityUid() == "00000000-0000-4000-8000-000000000001" && r.GetIncludeEgressDiagnostics()
 		}},
 	} {
 		t.Run(tc.query, func(t *testing.T) {

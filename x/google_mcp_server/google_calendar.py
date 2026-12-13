@@ -1,10 +1,5 @@
 """Google Calendar tool definitions for the bearer-protected Google MCP server.
 
-The standalone service in `server.py` exposes these tools at `/calendar/mcp` using the
-Airlock-minted access token it reads at startup. Haku's schema exporter also builds this server
-with an inert credential to validate and render stored tool calls; Haku no longer mounts it for
-execution.
-
 The tools provide shaped event reads and mutations against the Google Calendar API.
 """
 
@@ -28,7 +23,6 @@ from x.google_mcp_server.google_calendar_client import (
     ListCalendarEventsArgs,
     UpdateCalendarEventArgs,
 )
-from x.google_mcp_server.google_service import build_google_api_service
 
 # Wire-frozen server id used by caller policy and persisted tool-call rows; renaming requires
 # coordinated configuration and data handling.
@@ -88,8 +82,7 @@ _UpdateRecurrenceAnn = Annotated[
 def build_mcp(calendar: CalendarToolsClient) -> FastMCP:
     mcp: FastMCP = FastMCP(
         name=GOOGLE_CALENDAR_SERVER_ID,
-        instructions="Privileged Google Calendar tools. Reads follow haku-console's reviewed standing "
-        "policy; writes require the ordinary operator-approval queue.",
+        instructions="Privileged Google Calendar tools. Agentplane evaluates approval policy before calling these tools.",
     )
 
     @mcp.tool
@@ -246,8 +239,3 @@ def build_mcp(calendar: CalendarToolsClient) -> FastMCP:
         )
 
     return mcp
-
-
-def build_calendar_client_from_token(access_token: str | None) -> CalendarToolsClient:
-    """Build the Calendar client from the server's access token or an inert schema-only credential."""
-    return CalendarToolsClient(build_google_api_service("calendar", "v3", access_token))

@@ -9,7 +9,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.ids import AccountId, AgentId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId
 from finance.augur.sim.results import (
     Executed,
     Finished,
@@ -57,7 +57,7 @@ def test_bill_and_later_tax_are_paid_from_actual_sale_proceeds(example: Finished
     assert [
         row.balance
         for row in closing.balances
-        if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=AccountId("checking"))
+        if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=CHECKING)
     ] == [3_800]
     assert [(lot.units_remaining, lot.basis_remaining) for lot in closing.lots] == [(0, 0)]
     for entry in financial.journal:
@@ -82,7 +82,7 @@ def test_unfunded_bill_preserves_sale_and_stops_without_later_actions(example: F
     assert [
         row.balance
         for row in stopped_book.balances
-        if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=AccountId("checking"))
+        if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=CHECKING)
     ] == [10_000]
     assert [(lot.units_remaining, lot.basis_remaining) for lot in stopped_book.lots] == [(0, 0)]
 
@@ -158,7 +158,7 @@ def test_cash_only_cli_buys_unheld_asset_then_sells_and_pays_tax(run_bin: Path, 
         ending_cash = next(
             row.balance
             for row in financial.books[-1].balances
-            if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=AccountId("checking"))
+            if row.account == AccountRef(agent_id=AgentId("example-household"), account_id=CHECKING)
         )
         assert ending_cash == 8_200
 

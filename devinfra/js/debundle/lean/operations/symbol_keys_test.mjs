@@ -12,7 +12,9 @@ function split(operations, entry = path.join(fixture, "entry.mjs"), hostArgs = [
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, [...hostArgs, entry, log, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...hostArgs, entry, log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   return { out, run };
 }
@@ -53,7 +55,7 @@ test("refuse moving the class ahead of the constants its definition reads", () =
   assert.equal(existsSync(out), false);
 });
 
-const standard = ["--host-promise", "standard-globals"];
+const standard = ["--host-promise", "ecmascript"];
 
 test("an intrinsic iterator method key can run ahead of a logging prologue", () => {
   const entry = path.join(fixture, "advance.mjs");

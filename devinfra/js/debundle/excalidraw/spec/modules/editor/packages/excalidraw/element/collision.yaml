@@ -29,6 +29,7 @@ source_matches:
     bindings:
       - local: selected
         name: hitElementBoundingBoxOnly
+      - hitElementItself
 
   - match: |
       var hitElementBoundText = (x, y, textShape) =>
@@ -49,3 +50,32 @@ source_matches:
       };
     bindings:
       - intersectRectanguloidWithLineSegment
+
+  - match: |
+      var intersectEllipseWithLineSegment = (element, segment, offset = 0) => {
+        STMT_LIST;
+        return ellipseLineIntersectionPoints(
+          ellipse(center, element.width / 2 + offset, element.height / 2 + offset),
+          line(rotatedA, rotatedB),
+        ).map(point => pointRotateRads(point, center, element.angle));
+      };
+    bindings: [intersectEllipseWithLineSegment]
+
+# Traverse the overlap helper dependencies at their original point in the cycle.
+
+imports:
+  - module: packages/utils/collision
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/utils/withinbounds
+  - module: packages/excalidraw/element/bounds
+  - module: packages/utils/withinbounds/overlap
+  - module: packages/math/point
+  - module: packages/math/line
+  - module: packages/math/segment
+  - module: packages/math/curve
+  - module: packages/math/ellipse
+  - module: packages/utils/geometry/shape
+  - module: packages/excalidraw/element/utils
+  - module: packages/excalidraw/shapes
+  - chunk: editor

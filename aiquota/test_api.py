@@ -2,7 +2,7 @@ import asyncio
 import base64
 import json
 from collections import Counter
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -37,6 +37,7 @@ from aiquota.models import (
     RawUpstreamResponse,
 )
 from aiquota.providers.claude import PROFILE_URL, USAGE_URL
+from aiquota.providers.codex import USAGE_URL as CODEX_USAGE_URL
 from aiquota.render.view_model import AllQuotasView, refresh_view
 from aiquota.server_main import _frontend_dir
 from aiquota.settings import Settings
@@ -229,6 +230,12 @@ async def test_prepaid_balance_raw_capture_does_not_replace_claude_usage_raw(cli
     assert prepaid_response.json()["upstream"]["body"]["balance"]["credits"] == {"amount_minor": 12345, "exponent": 2}
 
 
+def _mock_provider_http(monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]) -> None:
+    monkeypatch.setattr(
+        api, "_CapturingClientFactory", lambda: _CapturingClientFactory(transport=httpx.MockTransport(handler))
+    )
+
+
 async def test_real_claude_provider_keeps_usage_and_prepaid_captures_separate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -251,7 +258,7 @@ async def test_real_claude_provider_keeps_usage_and_prepaid_captures_separate(
 
     requested_urls: list[str] = []
 
-    async def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
         requested_urls.append(str(request.url))
         bodies = {
             USAGE_URL: usage_body,
@@ -260,12 +267,7 @@ async def test_real_claude_provider_keeps_usage_and_prepaid_captures_separate(
         }
         return httpx.Response(200, json=bodies[str(request.url)], request=request)
 
-    original_factory = api._CapturingClientFactory
-
-    def factory_with_mock_transport() -> _CapturingClientFactory:
-        return original_factory(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setattr(api, "_CapturingClientFactory", factory_with_mock_transport)
+    _mock_provider_http(monkeypatch, handler)
     credentials = tmp_path / "credentials.json"
     credentials.write_text('{"claudeAiOauth": {"accessToken": "placeholder", "expiresAt": 4102444800000}}')
     service = QuotaAPIService(
@@ -319,9 +321,7 @@ async def test_managed_claude_reuses_each_profiles_organization_for_prepaid_bala
         }
         return httpx.Response(200, json={"status_code": 200, "body": json.dumps(bodies[url])})
 
-    monkeypatch.setattr(
-        api, "_CapturingClientFactory", lambda: _CapturingClientFactory(transport=httpx.MockTransport(handler))
-    )
+    _mock_provider_http(monkeypatch, handler)
     service = QuotaAPIService(
         Config.model_validate(
             {
@@ -725,44 +725,94 @@ async def test_event_stream_updates_without_polling_and_disconnect_cleans_up(mon
         await feed.wait_for_subscribers(0)
 
 
-async def test_multiple_accounts_keep_separate_last_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Account:
-        name = "codex"
-        account_label = None
-        plan_type = None
-        account_tier = None
+async def test_managed_codex_refresh_keeps_last_success_with_its_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    inventory = [
+        {
+            "provider": "codex",
+            "auth_index": f"selector-{account}",
+            "email": f"{account}@example.test",
+            "id_token": {"chatgpt_account_id": account, "plan_type": plan},
+        }
+        for account, plan in [("a", "promax"), ("b", "plus")]
+    ]
+    usage = {"a": 10, "b": 80}
+    calls: list[tuple[str, str]] = []
 
-        def __init__(self, account_id: str, used: float) -> None:
-            self.account_id = account_id
-            self.used = used
-            self.fail = False
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v0/management/auth-files":
+            return httpx.Response(200, json={"files": inventory})
+        assert request.url.path == "/v0/management/api-call"
+        payload = json.loads(request.content)
+        assert payload["url"] == CODEX_USAGE_URL
+        account = payload["header"]["ChatGPT-Account-Id"]
+        calls.append((payload["auth_index"], account))
+        if account not in usage:
+            return httpx.Response(200, json={"status_code": 503, "body": "offline"})
+        window = {"used_percent": usage[account], "limit_window_seconds": 18000}
+        body = json.dumps({"rate_limit": {"primary_window": window}})
+        return httpx.Response(200, json={"status_code": 200, "body": body})
 
-        async def fetch(self) -> ProviderFetch:
-            result = (
-                FetchError(error="unavailable")
-                if self.fail
-                else FetchSuccess(
-                    windows=[QuotaWindow(used_percent=self.used, reset_seconds=300, window_seconds=18000)]
-                )
-            )
-            return ProviderFetch(fetched_at=datetime.now(UTC), result=result)
+    _mock_provider_http(monkeypatch, handler)
+    service = QuotaAPIService(
+        Config.model_validate(
+            {
+                "cli_proxy_api": {"url": "http://cliproxy.test/v0/management"},
+                "claude": {"enabled": False},
+                "zai": {"enabled": False},
+                "accounts": {"codex:a": {"label": "main", "tier": "Pro"}},
+            }
+        ),
+        cli_proxy_api_key="management-key",
+    )
+    first = await service.fetch(force_refresh=True)
+    assert sorted(calls) == [("selector-a", "a"), ("selector-b", "b")]
+    a, b = first.quotas.providers
+    assert (a.account_id, a.account_label, a.account_tier, a.plan_type) == ("a", "main", "Pro", "promax")
+    assert (b.account_id, b.account_label, b.account_tier, b.plan_type) == ("b", "b@example.test", None, "plus")
+    assert a.last_success is not None
+    assert a.last_success.result.windows[0].used_percent == 10
+    assert b.last_success is not None
+    assert b.last_success.result.windows[0].used_percent == 80
 
-    a, b = Account("account-a", 10), Account("account-b", 80)
-    accounts = [a, b]
+    # A usage failure follows the account when the inventory order changes.
+    inventory.reverse()
+    del usage["a"]
+    usage["b"] = 90
+    failed = await service.fetch(force_refresh=True)
+    refreshed, unavailable = failed.quotas.providers
+    assert refreshed.account_id == "b"
+    assert refreshed.last_success is not None
+    assert refreshed.last_success.result.windows[0].used_percent == 90
+    assert unavailable.account_id == "a"
+    assert isinstance(unavailable.last_output.result, FetchError)
+    assert unavailable.last_success == a.last_success
+    assert failed.raw_responses["codex:a"].status_code == 503
 
-    async def instantiate_accounts(*_args: object, **_kwargs: object) -> list[Account]:
-        return accounts
+    # A failure before identification has no reading of its own. The missing
+    # account stays visible, but its old raw response must not be republished.
+    calls.clear()
+    del inventory[1]["id_token"]
+    usage["b"] = 95
+    partial = await service.fetch(force_refresh=True)
+    assert calls == [("selector-b", "b")]
+    assert set(partial.raw_responses) == {"codex:b"}
+    current, unknown, retained = partial.quotas.providers
+    assert current.account_id == "b"
+    assert current.last_success is not None
+    assert current.last_success.result.windows[0].used_percent == 95
+    assert unknown.account_id is None
+    assert unknown.last_success is None
+    assert isinstance(unknown.last_output.result, FetchError)
+    assert retained.last_output == unknown.last_output
+    assert retained.last_success == a.last_success
+    assert (retained.account_id, retained.account_label, retained.account_tier, retained.plan_type) == (
+        "a",
+        "main",
+        "Pro",
+        "promax",
+    )
 
-    monkeypatch.setattr(api, "_instantiate_accounts", instantiate_accounts)
-    service = QuotaAPIService(Config())
-    await service.fetch(force_refresh=True)
-    a.fail = True
-    b.used = 90
-    accounts.reverse()
-    snapshot = await service.fetch(force_refresh=True)
-    by_id = {q.account_id: q for q in snapshot.quotas.providers}
-    assert isinstance(by_id["account-a"].last_output.result, FetchError)
-    assert by_id["account-a"].last_success is not None
-    assert by_id["account-a"].last_success.result.windows[0].used_percent == 10
-    assert by_id["account-b"].last_success is not None
-    assert by_id["account-b"].last_success.result.windows[0].used_percent == 90
+    # A complete inventory with just B retires both the stale and unidentified rows.
+    inventory.pop()
+    recovered = await service.fetch(force_refresh=True)
+    assert [q.account_id for q in recovered.quotas.providers] == ["b"]

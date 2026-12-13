@@ -1,18 +1,23 @@
-import EsmSplit.CoreJS.DeploymentPlacement
-import EsmSplit.CoreJS.EntryExports
+module
+
+public import EsmSplit.CoreJS.DeploymentPlacement
+public import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.FromESTree
-import EsmSplit.CoreJS.LinkedDeployment
-import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.OpaqueContext
+public import EsmSplit.CoreJS.LinkedDeployment
+public import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.OpaqueInput
+public import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.ESTree.Map
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.LocalExportUnit
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+public import EsmSplit.ESTree.Map
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.LocalExportUnit
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+public section
 
 /-! Lower the original and emitted module trees, with shared, unchanged
 providers. The parser's AST, scope annotations and literals are frontend premises.
@@ -69,19 +74,23 @@ inductive SourceItem where
   | localExport (row : EsmSplit.LocalExportUnit)
   | omitted (ordinal : Nat)
 
+@[expose]
 def SourceItem.ordinal : SourceItem → Nat
   | .executable ordinal _ => ordinal
   | .localExport row => row.ordinal
   | .omitted ordinal => ordinal
 
+@[expose]
 def SourceItem.executable? : SourceItem → Option (Nat × Stmt)
   | .executable ordinal statement => some (ordinal, statement)
   | .localExport _ | .omitted _ => none
 
+@[expose]
 def SourceItem.localExport? : SourceItem → Option EsmSplit.LocalExportUnit
   | .executable _ _ | .omitted _ => none
   | .localExport row => some row
 
+@[expose]
 def SourceItem.omitted? : SourceItem → Option Nat
   | .omitted ordinal => some ordinal
   | .executable _ _ | .localExport _ => none
@@ -255,7 +264,6 @@ private inductive BodyFormat where
   keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`); their reads are no
   location use (`FromESTree`'s `Lowering.absent`). -/
   | operations (location : ModuleInput.Location) (pinned : Bool) (absent : List String)
-  | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
   | recorded (scripts : Std.HashSet (Nat × Nat))
 
@@ -292,7 +300,7 @@ private def checkOperationsDeclarationContext (n : ESTree.Node) (kind : String)
   -- object-literal methods receive at creation. Deferred bodies refuse invocation, and a moved
   -- definition keeps its exact syntax, so each method keeps its home object. Each function entry
   -- binds the `new.target` it was invoked with; deferred bodies refuse it.
-  if FromESTree.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location)
+  if OpaqueContext.needsOpaqueContext n (wholeUnit := true) (superMembers := true) (newTarget := true) (location := location)
       (absent := absent) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
@@ -391,11 +399,14 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.absent then
           return (stmt, [], [])
       return ← retain none
-    -- An if, try or for without a module-scoped var uses the module block scope.
-    -- Other compound units retain their module-scoped var declarations.
-    let simpleControl := located.isNone &&
-      (match j with | .if_ .. | .try_ .. | .for_ .. => true | _ => false) &&
-      (Lower.topDefs (.statement j)).isEmpty
+    -- For a var header, linkedBlockDeclarations uses module bindings and
+    -- Stmt.bindings hoists the initializer's vars. Keep compound body vars
+    -- on the existing retained path.
+    let simpleControl := located.isNone && (match j with
+      | .for_ (some (.variable { kind := .var, .. })) _ _ body =>
+        (Lower.topDefs (.statement body)).isEmpty
+      | .if_ .. | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
       if let .error refusal := contextCheck then
@@ -431,15 +442,8 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     -- direct `eval` reaches.
     checkOperationsDeclarationContext (.stmt j) ((checkedDeclarationSyntax j).getD (ESTree.Node.stmt j).type)
       located format.absent
-  | .linked | .deferredClass _ =>
+  | .linked =>
     pure ()
-  let (ast, sites) := numberSites origin format.scripts j
-  if let .deferredClass ordinal := format then
-    if origin == ordinal then
-      unless !exported && sites.templates.isEmpty do
-        throw (.unclassified "expected a local class declaration without template sites")
-      let stmt ← (FromESTree.linkedDeferredInstanceClass imports declaring ast).mapError StructuralRefusal.unclassified
-      return (stmt, [], [])
   lowerConcrete' located
 
 /-- A named default declaration exports its module binding. A retained named
@@ -655,6 +659,23 @@ structure OriginalUnits where
 /-- Every unit of one original module at `path`. -/
 def OriginalUnits.single (path : String) (nodes : Array ESTree.TopLevel) : OriginalUnits :=
   { nodes, paths := nodes.map fun _ => path }
+
+/-- Ordered executable slots used by the Operations readback. Import and export
+metadata do not consume a position in the constructed module's body. -/
+def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
+  let mut slots := #[]
+  for (node, i) in nodes.zipIdx do
+    match node.item with
+    | .import_ _ | .exportNamed { declaration := none, .. } => continue
+    | _ => slots := slots.push i
+  return slots
+
+/-- Equal ordered expression trees (including nested constructors) after spelling
+restoration. Relative dynamic imports are compared by their resolved targets.
+Use this before pairing lexical constructor occurrences. -/
+def sameSiteSyntax (source emitted : ESTree.ModuleItem) (sourcePath emittedPath : String) : Bool :=
+  unitSyntax (unwrapExportedDeclaration source) true (importer := sourcePath) ==
+    unitSyntax (unwrapExportedDeclaration emitted) true (importer := emittedPath)
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
@@ -922,27 +943,6 @@ private def decodeFragment (format : BodyFormat) (profile : HostProfile) (source
   return ⟨original.numbered P.entry base, split.map Prod.fst, nodes.size, original.templates,
       split.flatMap Prod.snd⟩
 
-/-- Importer modules decoded from source and emitted files, before provider linking.
-The caller must supply and check the provider modules and their behavior. -/
-structure StructuralImporterFragment where
-  source : Module
-  emitted : List Module
-  assignment : List UnitPlacement
-  nextIdentity : Nat
-
-/-- Proof-facing access to the same structural fragment decoder used by the
-production path. Template sites need the deployment's shared registry and are
-therefore refused by this standalone wrapper. No provider body is synthesized. -/
-def decodeStructuralImporterFragment (source : ESTree.Program) (files : ESTree.Files) (P : EsmSplit.Plan)
-    (providerNames : List String) (pivots : List Nat) (profile : HostProfile := .empty) :
-    Except StructuralRefusal StructuralImporterFragment := do
-  let format : BodyFormat := .structural (Std.HashSet.ofList pivots) {} {}
-  let fragment ← decodeFragment format profile source files P "bundle.mjs" providerNames 0
-  unless fragment.sourceTemplates.isEmpty && fragment.emittedTemplates.isEmpty do
-    throw (.unclassified "standalone importer fragment does not install template sites")
-  return ⟨fragment.sourceModule, fragment.emitted, plannedPlacements P fragment.sourceModule 0,
-      fragment.unitCount⟩
-
 private def decode (format : BodyFormat) (source : ESTree.Program) (providers files : ESTree.Files)
     (P : EsmSplit.Plan)
     (profile : HostProfile) : Except StructuralRefusal DecodedDeployment := do
@@ -959,7 +959,7 @@ private def decode (format : BodyFormat) (source : ESTree.Program) (providers fi
         StructuralRefusal.unclassified
   let (before, after) ←
     match format with
-    | .linked | .operations .. | .deferredClass _ | .recorded _ =>
+    | .linked | .operations .. | .recorded _ =>
       pure (before, after)
     | .structural _ location _ =>
       pure
@@ -982,14 +982,6 @@ def decodeSingleton (source : ESTree.Program) (providers files : ESTree.Files) (
 def decodePair (source : ESTree.Program) (providers files : ESTree.Files) (P : EsmSplit.Plan)
     (profile : HostProfile := .empty) : Except String (Program × Program) :=
   DecodedDeployment.programs <$> decodeSingleton source providers files P profile
-
-/-- Only this explicitly selected local class may retain unresolved field
-references. Source and reread syntax, ownership and real linked cells are still
-checked by the normal decoder. This is not a publication route. -/
-def decodeDeferredClassPair (source : ESTree.Program) (files : ESTree.Files) (P : EsmSplit.Plan) (ordinal : Nat) :
-    Except String (Program × Program) :=
-  (decode (.deferredClass ordinal) source {} files P .empty).map
-    DecodedDeployment.programs |>.mapError StructuralRefusal.reason
 
 /-! The one-pass decoded source shape is available before construction-specific
 coverage is enforced. Callers that need to distinguish an unsupported source

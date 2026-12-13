@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
@@ -83,7 +85,7 @@ func TestDirectAndLegacyWritersReadWithoutAttribution(t *testing.T) {
 	}
 
 	legacyID := uuid.New()
-	f.exec(t, `INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
+	postgres.Exec(t, f.db, `INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
 		caller_namespace, caller_name, caller_uid, state, version, created_at, updated_at)
 		VALUES ($1, 'legacy-writer', 'test-group', 'test-action', '{}', 'legacy receipt',
 			'test-namespace', 'legacy-caller', 'legacy-caller-uid', 'decision_pending', 1, now(), now())`, legacyID)
@@ -115,7 +117,7 @@ func TestInvalidDelegationAttributionStoresNothing(t *testing.T) {
 			}
 		})
 	}
-	if got := f.count(t, `SELECT count(*) FROM action_request`); got != 0 {
+	if got := postgres.Count(t, f.db, `SELECT count(*) FROM action_request`); got != 0 {
 		t.Fatalf("invalid attributions left %d requests", got)
 	}
 }

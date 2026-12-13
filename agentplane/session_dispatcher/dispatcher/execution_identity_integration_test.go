@@ -178,9 +178,9 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-owner")
-	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-other")
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-owner")
+	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
@@ -207,7 +207,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	ownerAttribution := &store.IdentityAttribution{Identity: ownerIdentity, Pod: &store.PodIdentity{Name: owner.Principal.PodName, UID: owner.Principal.PodUID}}
 	if _, err := ownerClient.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-		CommandId: "identity-owned-input", SessionId: owned, ExpectedSandboxUid: ownerSandbox.UID, Text: "owned",
+		CommandId: "identity-owned-input", SessionId: owned, Text: "owned",
 	}); err != nil {
 		t.Fatalf("Identity caller SubmitInput: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 			t.Fatalf("Identity caller read a Session it does not own: %v", err)
 		}
 		if _, err := ownerClient.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: uuid.NewString(), SessionId: foreign, ExpectedSandboxUid: ownerSandbox.UID, Text: "foreign",
+			CommandId: uuid.NewString(), SessionId: foreign, Text: "foreign",
 		}); status.Code(err) != codes.NotFound {
 			t.Fatalf("Identity caller wrote to a Session it does not own: %v", err)
 		}
@@ -269,8 +269,8 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-run")
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	queueStore, client := serveIdentitySVIDs(t, policy, &authorityInventory{sandbox: sandbox, identity: named})
@@ -285,7 +285,7 @@ func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	}
 	for _, commandID := range []string{"identity-run-input", "identity-run-stranded"} {
 		if _, err := ownerClient.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: commandID, SessionId: sessionID, ExpectedSandboxUid: sandbox.UID, Text: "input",
+			CommandId: commandID, SessionId: sessionID, Text: "input",
 		}); err != nil {
 			t.Fatalf("SubmitInput to an Identity-run Session: %v", err)
 		}

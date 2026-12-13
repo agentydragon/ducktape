@@ -1,5 +1,9 @@
-import EsmSplit.ESTree.Node
-import Std.Data.HashSet
+module
+
+public import EsmSplit.ESTree.Node
+public import Std.Data.HashSet
+
+@[expose] public section
 
 /-!
 # A class declaration's references to itself
@@ -15,7 +19,7 @@ binders are those of the name's references there, less those of its declarations
 
 namespace ESTree.ClassSelf
 
-private partial def patternIds : Pattern → Array Identifier
+partial def patternIds : Pattern → Array Identifier
   | .identifier id => #[id]
   | .object properties => properties.flatMap fun
     | .property _ value _ => patternIds value
@@ -26,7 +30,7 @@ private partial def patternIds : Pattern → Array Identifier
   | .member _ => #[]
 
 /-- The identifiers that declare a binding at `node` itself. -/
-private def declaredAt : Node → Array Identifier
+def declaredAt : Node → Array Identifier
   | .declarator d => patternIds d.id
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) =>
     f.id.toArray ++ f.params.flatMap patternIds
@@ -35,7 +39,7 @@ private def declaredAt : Node → Array Identifier
   | _ => #[]
 
 /-- Add the nested binders that references and declarations of `name` below `node` use. -/
-private partial def binders (name : String) (node : Node) (found : Std.HashSet Nat × Std.HashSet Nat) :
+partial def binders (name : String) (node : Node) (found : Std.HashSet Nat × Std.HashSet Nat) :
     Std.HashSet Nat × Std.HashSet Nat :=
   let (refs, decls) := found
   let decls := (declaredAt node).foldl (init := decls) fun decls id =>
@@ -46,16 +50,16 @@ private partial def binders (name : String) (node : Node) (found : Std.HashSet N
     | _ => refs
   node.children.foldl (init := (refs, decls)) fun found child => binders name child found
 
-private def declaredClass : ModuleItem → Option Class
+def declaredClass : ModuleItem → Option Class
   | .statement (.declaration (.class_ c)) | .exportNamed { declaration := some (.class_ c), .. }
   | .exportDefault (.class_ c) => some c
   | _ => none
 
 /-- References to the inner binding of the class a top-level unit declares. -/
 structure Binding where
-  private name : String
-  private refs : Std.HashSet Nat
-  private decls : Std.HashSet Nat
+  name : String
+  refs : Std.HashSet Nat
+  decls : Std.HashSet Nat
 
 /-- Materialize the binder sets once per unit. Returning an identifier predicate here would let
 Lean defer the class walk until each predicate application. -/
@@ -74,3 +78,5 @@ def references (binding : Option Binding) (id : Identifier) : Bool :=
       id.binder.any fun b => self.refs.contains b && !self.decls.contains b
 
 end ESTree.ClassSelf
+
+end

@@ -1,4 +1,4 @@
-// Package listenertest provides a held TCP address and an inherited descriptor for startup tests.
+// Package listenertest reserves loopback TCP endpoints for startup and failure tests.
 package listenertest
 
 import (

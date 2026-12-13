@@ -1,6 +1,10 @@
 import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
-import { actionArguments, actionIdentity } from "../presentation";
+import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { tanaTitles } from "../schemas/tana_titles";
+import { fixedActionNotification } from "./common";
+import { environmentNotificationFormatters } from "./environments";
+import { historyNotificationFormatters } from "./history";
+import { sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -18,29 +22,9 @@ import { resourcesListNotification } from "./kubernetes_admin/resources_list";
 import { sandboxExecNotification } from "./sandbox/exec";
 import { sshExecNotification } from "./ssh/exec";
 import { gmailThreadLabelsNotification, tanaMoveNodeNotification } from "./integration_previews";
-import type { ActionNotificationContent, ActionNotificationParts } from "./types";
+import type { ActionNotificationContent, ActionNotificationFormatter, ActionNotificationParts } from "./types";
 
 export { notificationPreviewKind } from "./integration_previews";
-
-type ActionNotificationFormatter = (
-  request: ActionRequest,
-  names?: ReadonlyMap<string, string>
-) => ActionNotificationParts | null;
-
-function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => ({
-    actionTitle,
-    text: request.description ?? "Action requires approval",
-  });
-}
-
-function environmentTargetNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => {
-    const target = actionArguments(request).target;
-    const name = target !== null && typeof target === "object" && !Array.isArray(target) ? target.name : undefined;
-    return fixedActionNotification(typeof name === "string" && name ? `${actionTitle} ${name}` : actionTitle)(request);
-  };
-}
 
 const resourceScaleNotification: ActionNotificationFormatter = (request) => {
   const args = actionArguments(request);
@@ -82,7 +66,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "grocy_sf",
+    "contract:grocy",
     new Map([
       ["products_list", fixedActionNotification("List Grocy products")],
       ["quantity_units_list", fixedActionNotification("List quantity units")],
@@ -129,7 +113,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "github",
+    "contract:github",
     new Map([
       ["push_files", pushFilesNotification],
       ["update_pull_request", updatePullRequestNotification],
@@ -184,7 +168,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "gmail",
+    "contract:gmail",
     new Map([
       ["drafts_create", fixedActionNotification("Gmail: Draft email")],
       ["drafts_delete", fixedActionNotification("Delete Gmail draft")],
@@ -206,26 +190,9 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
       ["threads_modify_labels", gmailThreadLabelsNotification],
     ]),
   ],
-  [
-    "environments",
-    new Map([
-      ["list", fixedActionNotification("List environments")],
-      ["get", environmentTargetNotification("Inspect environment")],
-      ["resume", environmentTargetNotification("Resume environment")],
-    ]),
-  ],
-  [
-    "sessions",
-    new Map([
-      ["create", fixedActionNotification("Create Session")],
-      ["get", fixedActionNotification("Inspect Session")],
-      ["submit_input", fixedActionNotification("Submit Session input")],
-      ["observe_input", fixedActionNotification("Observe Session input")],
-      ["cancel_input", fixedActionNotification("Cancel Session input")],
-      ["interrupt_turn", fixedActionNotification("Interrupt Session turn")],
-      ["read_turns", fixedActionNotification("Read Session turns")],
-    ]),
-  ],
+  ["environments", environmentNotificationFormatters],
+  ["sessions", sessionNotificationFormatters],
+  ["history", historyNotificationFormatters],
   [
     "home_assistant",
     new Map([
@@ -310,7 +277,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "google_calendar",
+    "contract:google_calendar",
     new Map([
       ["create_event", fixedActionNotification("Create Google Calendar event")],
       ["delete_event", fixedActionNotification("Delete Google Calendar event")],
@@ -355,7 +322,7 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "tana",
+    "contract:tana",
     new Map([
       ["get_or_create_calendar_node", fixedActionNotification("Get or create calendar node")],
       ["move_node", tanaMoveNodeNotification],
@@ -371,8 +338,7 @@ export function formatActionNotification(
   names?: ReadonlyMap<string, string>
 ): ActionNotificationContent {
   const action = actionIdentity(request);
-  const parts =
-    ACTION_NOTIFICATION_FORMATTERS.get(action.group)?.get(action.name)?.(request, names) ?? fallbackParts(request);
+  const parts = actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action)?.(request, names) ?? fallbackParts(request);
   return {
     title: combineNotificationTitle(request.title, parts.actionTitle),
     text: parts.text,

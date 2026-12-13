@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.Frame
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Frame
+
+@[expose] public section
 
 /-! An initializer built from primitives, binding reads, functions, regular
 expressions, local operators, arrays and object literals with string keys
@@ -302,7 +306,7 @@ private theorem applyDesc_configurable {cur : Option Property}
 /-- An ordinary extensible object whose properties are all configurable,
 except properties named in `K`. -/
 def Open (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧
+  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
     ∀ q ∈ o.props, q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k
 
 theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
@@ -340,31 +344,31 @@ theorem defineOwn_open {a : Addr} {K : List String} {k : PropertyKey} {d : Desc}
     (defineOwn a k d s).NoThrow ∧
       ∀ s', defineOwn a k d s = .ok () s' →
         Open s' a K ∧ s'.cells = s.cells ∧ ∀ b, b ≠ a → s'.objAt b = s.objAt b := by
-  obtain ⟨o, ho, frozen, array, conf⟩ := h
-  have index : ownIndexWrite o k = some none := by simp [ownIndexWrite, array]
+  obtain ⟨o, ho, frozen, array, noView, ordinary, conf⟩ := h
+  have index : ownIndexWrite o k = some none := by simp [ownIndexWrite, array, noView]
   have current : ∀ p, o.props.lookup k = some p → p.configurable = true := by
     intro p hp
     rcases conf (k, p) (props_lookup_mem hp) with c | ⟨k', hk', eq⟩
     · exact c
     · exact (hk k' hk' eq).elim
-  have getObj_eq : (getObj a : M W Obj) s = .ok o s := by simp [getObj, ho]
+  have getNonProxyObj_eq : (getNonProxyObj a : M W Obj) s = .ok o s := by simp [getNonProxyObj, ho, ordinary]
   rcases applyDesc_configurable current hd with ⟨p, hp, pconf⟩ | ⟨why, hp⟩
   · have run :
         (defineOwn a k d : M W Unit) s =
           writeObj a (fun o' => { o' with props := defineOwnProps none o' k p }) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, pure] <;> rfl
     rw [run]
     refine ⟨by unfold writeObj; split <;> trivial, fun s' hs' => ?_⟩
     replace hs' := (writeObj_ok hs').2
     refine ⟨?_, ?_, fun b hb => ?_⟩
-    · refine ⟨_, modifyObj_self ho hs', by simpa using frozen, by simpa using array, fun q hq => ?_⟩
+    · refine ⟨_, modifyObj_self ho hs', by simpa using frozen, by simpa using array, by simpa using noView, by simpa using ordinary, fun q hq => ?_⟩
       rcases mem_setOwn (by simpa [defineOwnProps] using hq) with hq | hq
       · exact conf q hq
       · rw [hq]; exact Or.inl pconf
     · cases hs'; rfl
     · cases hs'; exact objAt_modify s a _ b hb
   · have run : (defineOwn a k d : M W Unit) s = .unknown (.model why) s := by
-      simp [defineOwn, M.bind_apply, getObj_eq, frozen, array, index, hp, lift, unknown]
+      simp [defineOwn, M.bind_apply, getNonProxyObj_eq, frozen, array, index, hp, lift, unknown]
     rw [run]
     exact ⟨trivial, fun s' hs' => by cases hs'⟩
 
@@ -451,15 +455,6 @@ theorem safeOn_defineOwn {proto c : Addr} (static : Bool) (name : String)
     refine ⟨safe, fun _ s' h => ?_⟩
     obtain ⟨openP', _, others⟩ := after s' h
     exact ⟨distinct, openP', openC.of_eq (others c (fun h => distinct h.symm))⟩
-
-theorem toKey_str_cases (k : JSString) (s : State W) :
-    (∃ why, toKey (.str k) s = .unknown why s) ∨
-      ∃ name, k.toString? = some name ∧ toKey (.str k) s = .ok (.str name) s := by
-  unfold toKey
-  simp only [toStr, bind, Except.bind, pure, Except.pure]
-  cases h : k.toString? with
-  | none => exact Or.inl ⟨_, rfl⟩
-  | some name => exact Or.inr ⟨name, rfl, rfl⟩
 
 /-- A literal key evaluates to its string, then a property key, or gives up. -/
 theorem safeOn_literalKey {α : Type} {P : State W → Prop} (n : Nat) (env : Env) (k : JSString)
@@ -703,15 +698,15 @@ theorem ready_noThrow (n : Nat) :
             cases h4; exact objAt_modify s3 proto _ c (fun h => distinct h.symm)
           rw [cAt] at hc4
           exact ⟨distinct,
-            ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl,
+            ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl, rfl, rfl,
               by simp [Property.configurable]⟩,
-            ⟨_, hc4, rfl, rfl, by cases name <;> simp [Property.configurable, DisplayName.property]⟩⟩
+            ⟨_, hc4, rfl, rfl, rfl, by cases name <;> simp [Property.configurable, DisplayName.property]⟩⟩
         obtain ⟨membersSafe, membersKeep⟩ := evalMembers_noThrow env1 proto c n members hr s4 opened
         refine noThrow_bind membersSafe fun keys s5 h5 => ?_
         have keysOk := evalMembers_keys env1 proto c n members s4 s5 keys hr h5
-        obtain ⟨-, -, o, ho, frozen, array, conf⟩ := membersKeep keys s5 h5
+        obtain ⟨-, -, o, ho, frozen, array, noView, ordinary, conf⟩ := membersKeep keys s5 h5
         refine noThrow_bind (neverThrows_modifyObj _ _ s5) fun _ s6 h6 => ?_
-        have opened6 : Open s6 c ["prototype"] := ⟨_, modifyObj_self ho h6, frozen, array, conf⟩
+        have opened6 : Open s6 c ["prototype"] := ⟨_, modifyObj_self ho h6, frozen, array, noView, ordinary, conf⟩
         refine noThrow_bind (neverThrows_initSelf _ _ _ _ s6) fun _ s7 h7 => ?_
         have opened7 : Open s7 c ["prototype"] := opened6.of_eq (initSelf_objAt h7 c)
         refine noThrow_bind ?_ fun _ _ _ => noThrow_pure _ _
@@ -735,7 +730,7 @@ theorem ready_noThrow (n : Nat) :
         exact noThrow_bind (noThrow_alloc _ s1) fun _ _ _ => noThrow_pure _ _
       case obj props =>
         refine noThrow_bind (noThrow_alloc _ s) fun a s1 h1 => ?_
-        have opened : Open s1 a [] := ⟨_, alloc_objAt h1, rfl, rfl, by simp⟩
+        have opened : Open s1 a [] := ⟨_, alloc_objAt h1, rfl, rfl, rfl, rfl, by simp⟩
         refine
           noThrow_bind
             (ihP env a props s1 hr he
@@ -793,9 +788,9 @@ theorem ready_noThrow (n : Nat) :
             have k := (allocOnly_keeps n).1 env v s2 s2 he.1.2 (Extends.refl s2)
             rw [h3] at k
             exact k
-          obtain ⟨o, hobj, frozen, array, conf⟩ := ho
+          obtain ⟨o, hobj, frozen, array, noView, ordinary, conf⟩ := ho
           have opened : Open s3 a [] :=
-            ⟨o, keep.objs a o (keep1.objs a o hobj), frozen, array, conf⟩
+            ⟨o, keep.objs a o (keep1.objs a o hobj), frozen, array, noView, ordinary, conf⟩
           obtain ⟨safe, after⟩ := createData_open (k := name) (v := vv) opened
           refine noThrow_bind safe fun _ s4 h4 => ?_
           obtain ⟨opened4, cells4⟩ := after s4 h4
@@ -828,8 +823,8 @@ theorem ready_noThrow (n : Nat) :
             have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)
             rw [h3] at k
             exact k
-          obtain ⟨o, hobj, frozen, array, conf⟩ := ho
-          have opened : Open s3 a [] := ⟨o, keep.objs a o hobj, frozen, array, conf⟩
+          obtain ⟨o, hobj, frozen, array, noView, ordinary, conf⟩ := ho
+          have opened : Open s3 a [] := ⟨o, keep.objs a o hobj, frozen, array, noView, ordinary, conf⟩
           obtain ⟨safe, after⟩ := createData_open (k := name) (v := vv) opened
           refine noThrow_bind safe fun _ s4 h4 => ?_
           obtain ⟨opened4, cells4⟩ := after s4 h4
@@ -932,3 +927,5 @@ theorem varDecl_noThrow {x : Name} {e : Expr} {a : Addr} (hr : e.ready = true)
     exact noThrow_bind (writeVar_noThrow hl ⟨old, keep.cells _ _ hc⟩) fun _ _ _ => noThrow_pure _ _
 
 end CoreJS
+
+end

@@ -13,6 +13,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
+        "//agentplane/configfile",
         "//agentplane/eventblock",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",

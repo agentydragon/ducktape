@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -52,7 +52,7 @@ func suspend(t *testing.T, r *Reconciler, c client.Client) {
 }
 
 // A running workload is never replaced, stopped or stripped of its credential for the view being stale
-// or the Identity being gone; only a successor of the same name replaces it.
+// or the exact Identity being gone, including when its name is reused.
 func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 	for _, change := range viewChanges {
 		t.Run(change.name, func(t *testing.T) {
@@ -70,15 +70,6 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			}
 
 			current := getPod(t, c)
-			if change.name == "same-name successor" {
-				if current == nil || current.UID == pod.UID {
-					t.Fatalf("Pod = %v, want the incarnation acting as the earlier Identity replaced", current)
-				}
-				if subject := recordSubject(t, r); subject.Identity == nil || string(subject.Identity.UID) != view.identities[defaultTestIdentity] {
-					t.Errorf("WorkloadCredential subject = %+v, want the successor", subject)
-				}
-				return
-			}
 			if current == nil || current.UID != pod.UID || !current.DeletionTimestamp.IsZero() {
 				t.Fatalf("Pod = %v, want the running incarnation %s kept", current, pod.UID)
 			}
@@ -108,15 +99,13 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 				}
 				change.apply(t, r, view)
 				setRunning(t, r, true)
-				// A successor takes a further pass: the old subject's unbound record is revoked first.
 				for range 3 {
 					reconcileOnce(t, r)
 				}
 
 				pod := getPod(t, c)
 				switch change.name {
-				case "Identity live", "same-name successor":
-					// The successor change leaves the view holding the successor's UID.
+				case "Identity live":
 					want := view.identities[defaultTestIdentity]
 					if pod == nil {
 						t.Fatalf("no Pod: %s", runningReason(t, r))
@@ -124,7 +113,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if subject := recordSubject(t, r); subject.Identity == nil || string(subject.Identity.UID) != want {
 						t.Errorf("WorkloadCredential subject = %+v, want UID %s", subject, want)
 					}
-				case "Identity deleted", "view stale":
+				case "Identity deleted", "same-name successor", "view stale":
 					want := "IdentityMissing"
 					if change.name == "view stale" {
 						want = "IdentityUnknown"
@@ -138,11 +127,15 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if registered(t, r, sandboxKey) {
 						t.Error("a WorkloadCredential was requested for a start that is refused")
 					}
-					if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+					if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 						t.Errorf("stopStage = %q, want Stopped: nothing runs", stage)
 					}
-					view.setStale(false)
-					view.setIdentity(defaultTestIdentity, defaultIdentityOf(t, r).UID)
+					if change.name == "same-name successor" {
+						setIdentity(t, r, defaultTestIdentity)
+					} else {
+						view.setStale(false)
+						view.setIdentity(defaultTestIdentity, defaultIdentityOf(t, r).UID)
+					}
 					reconcileOnce(t, r)
 					if getPod(t, c) == nil {
 						t.Fatalf("no Pod once the Identity is live: %s", runningReason(t, r))
@@ -199,7 +192,7 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	if quiescer.calls != 1 {
 		t.Fatalf("quiesce calls = %d, want the idle Sandbox suspended through a stale view", quiescer.calls)
 	}
-	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != sandboxapi.SuspendedByIdle {
+	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", suspended.Status.SuspendedBy)
 	}
 	if getPod(t, c) == nil {

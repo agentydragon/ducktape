@@ -9,7 +9,7 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_EXEC_PROPERTIES", "K3S_TAGS", "k3s_pki_image_manifest")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_EXEC_PROPERTIES", "K3S_TAGS", "fixture_runfiles", "k3s_fixture", "k3s_pki_image_manifest")
 
 package(
     default_testonly = True,
@@ -136,40 +136,30 @@ oci_image(
     user = "1000:1000",
 )
 
+RENDER_MANIFESTS = fixture_runfiles({
+    "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:recovery_manifests.json",
+    "K3S_CENTRAL_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:history_manifests.json",
+    "K3S_DEFAULT_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:probe_manifests.json",
+    "K3S_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:mcp_manifests.json",
+    "K3S_FIRECRACKER_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:firecracker_manifests.json",
+    "K3S_POD_NATIVE_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:pod_native_manifests.json",
+    "K3S_POD_PLATFORM_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:pod_platform_manifests.json",
+    "K3S_POD_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:pod_manifests.json",
+    "K3S_VM_NATIVE_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:vm_native_manifests.json",
+    "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:vm_native_host_root_manifests.json",
+    "K3S_VM_FIXTURE_RLOCATION": "//agentplane/system_tests/suites:vm_manifests.json",
+})
+
 py_test(
     name = "test_render",
     # cdk8s/jsii startup dominates the one-case test on RBE; keep medium.
     size = "medium",
     srcs = ["test_render.py"],
-    data = [
-        "//agentplane/system_tests/suites:firecracker_manifests.json",
-        "//agentplane/system_tests/suites:history_manifests.json",
-        "//agentplane/system_tests/suites:mcp_manifests.json",
-        "//agentplane/system_tests/suites:mcp_services_manifests.json",
-        "//agentplane/system_tests/suites:pod_manifests.json",
-        "//agentplane/system_tests/suites:pod_native_manifests.json",
-        "//agentplane/system_tests/suites:pod_platform_manifests.json",
-        "//agentplane/system_tests/suites:probe_manifests.json",
-        "//agentplane/system_tests/suites:recovery_manifests.json",
-        "//agentplane/system_tests/suites:vm_manifests.json",
-        "//agentplane/system_tests/suites:vm_native_host_root_manifests.json",
-        "//agentplane/system_tests/suites:vm_native_manifests.json",
+    data = RENDER_MANIFESTS.data + [
         "@nodejs_linux_amd64//:bin/node",
     ],
-    env = {
+    env = RENDER_MANIFESTS.env | {
         "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
-        "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:recovery_manifests.json)",
-        "K3S_CENTRAL_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:history_manifests.json)",
-        "K3S_DEFAULT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_manifests.json)",
-        "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
-        "K3S_POD_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_native_manifests.json)",
-        "K3S_MCP_SERVICES_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_services_manifests.json)",
-        "K3S_POD_PLATFORM_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_platform_manifests.json)",
-        "K3S_POD_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:pod_manifests.json)",
-        "K3S_VM_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_manifests.json)",
-        "K3S_VM_NATIVE_HOST_ROOT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_native_host_root_manifests.json)",
-        "K3S_VM_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:vm_manifests.json)",
     },
     deps = [
         ":fixture_chart",
@@ -184,6 +174,7 @@ py_test(
         "//agentplane/sampler:settings",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
         "//agentplane/system_tests/vm:configuration",
@@ -197,8 +188,10 @@ py_test(
         "//cluster/cdk8s/agentplane:history_service",
         "//cluster/cdk8s/agentplane:llm_ingress",
         "//cluster/cdk8s/agentplane:mcp_edge",
+        "//cluster/cdk8s/agentplane:mounted_settings",
         "//cluster/cdk8s/agentplane:runner_gateway",
         "//cluster/cdk8s/agentplane:workload_tls",
+        "//cluster/cdk8s/testing:manifests",
         "//util:settings_contract",
         "@pypi//bcrypt",
         "@pypi//more_itertools",
@@ -223,6 +216,7 @@ py_library(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/k3s:baseline",
+        "//agentplane/system_tests/k3s:image_manifest",
         "//util:net",
         "@pypi//pytest",
         "@rules_python//python/runfiles",
@@ -299,6 +293,7 @@ py_library(
         "//cluster/cdk8s/agentplane:central_sampler_workload",
         "//cluster/cdk8s/agentplane:chart",
         "//cluster/cdk8s/agentplane:command_sandbox",
+        "//cluster/cdk8s/agentplane:docs",
         "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:egress_credentials",
         "//cluster/cdk8s/agentplane:environment",
@@ -307,6 +302,7 @@ py_library(
         "//cluster/cdk8s/agentplane:environment_sandbox",
         "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:environment_vm",
+        "//cluster/cdk8s/agentplane:guest_contract",
         "//cluster/cdk8s/agentplane:history_service",
         "//cluster/cdk8s/agentplane:kubernetes_accounts",
         "//cluster/cdk8s/agentplane:launcher_relay",
@@ -410,6 +406,7 @@ py_library(
     srcs = ["fixture_database.py"],
     data = ["postgres_entrypoint.sh"],
     deps = [
+        "//agentplane/system_tests/driver:fixture_database",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/agentplane:service_database",
         "@pypi//cdk8s",
@@ -546,24 +543,17 @@ py_test(
 
 k3s_pki_image_manifest(name = "pki_lifecycle_images")
 
+PKI_LIFECYCLE_FIXTURE = k3s_fixture(
+    images = ":pki_lifecycle_images",
+    manifests = "//agentplane/system_tests/suites:probe_manifests.json",
+)
+
 py_test(
     name = "test_pki_lifecycle",
     size = "medium",
     srcs = ["test_pki_lifecycle.py"],
-    data = [
-        ":pki_lifecycle_images",
-        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
-        "//agentplane/system_tests/suites:probe_manifests.json",
-        K3S_BINARY,
-        "@cert_manager_v1_21_3_release//file",
-    ],
-    env = {
-        "K3S_BINARY_RLOCATION": "$(rlocationpath " + K3S_BINARY + ")",
-        "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
-        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :pki_lifecycle_images)",
-        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
-        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
-    },
+    data = PKI_LIFECYCLE_FIXTURE.data,
+    env = PKI_LIFECYCLE_FIXTURE.env,
     exec_properties = K3S_EXEC_PROPERTIES,
     requires_docker = True,
     tags = K3S_TAGS,
@@ -574,6 +564,7 @@ py_test(
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/k3s:baseline",
+        "//agentplane/system_tests/k3s:image_manifest",
         "//agentplane/system_tests/k3s:pki_infrastructure",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//cryptography",

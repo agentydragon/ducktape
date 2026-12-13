@@ -8,6 +8,8 @@
 # images in our bucket and its text in a bot comment. Keep the owner below in sync with
 # the trusted authors there.
 name: Publish PR visuals
+run-name: >-
+  PR visuals for CI run ${{ github.event.workflow_run.id }} attempt ${{ github.event.workflow_run.run_attempt }} · ${{ github.event.action }}
 
 on:
   workflow_run:

@@ -19,18 +19,6 @@ type storeBindings struct {
 	workspacePrepared *atomic.Bool
 }
 
-func nestedOutcome(outcome transport.Outcome) sessionstore.NestedOutcome {
-	return sessionstore.NestedOutcome(outcome)
-}
-
-func nestedOutcomePointer(outcome *transport.Outcome) *sessionstore.NestedOutcome {
-	if outcome == nil {
-		return nil
-	}
-	value := nestedOutcome(*outcome)
-	return &value
-}
-
 func (b *storeBindings) BeginExecutorIntent(ctx context.Context, request map[string]any) (string, error) {
 	return b.store.RecordNested(ctx, b.owner, sessionstore.IntentExecutor, request)
 }

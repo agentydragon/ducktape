@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -23,7 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -47,7 +50,7 @@ const (
 type sandboxRows struct {
 	store *recordstore.Store
 	db    *sql.DB
-	// objects serves every other kind, and PolicyService's fixture.
+	// objects serves the other Kubernetes resources.
 	objects client.WithWatch
 }
 
@@ -137,7 +140,7 @@ func newAccess(t *testing.T, sandboxes ...*sandboxapi.Sandbox) (*Access, sandbox
 // accessOver is Access through records, as actor, with the Identity "agent" live.
 func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *Access {
 	t.Helper()
-	access, err := New(namespace, records, agentView(t, rows.objects), sandboxclaims.Disabled(), actor)
+	access, err := New(namespace, records, agentView(t), sandboxclaims.Disabled(), actor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +160,10 @@ func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sa
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
+	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &templatespec.SandboxTemplateSpec{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
@@ -179,9 +186,18 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] == "" {
 		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
 	}
+	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rows.store.CreateTemplate(t.Context(), template.Name, &templatespec.SandboxTemplateSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	retry, err := access.Create(context.Background(), request)
 	if err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("same Create retry = %#v, %v", retry, err)
+	}
+	if got := rows.read(t, request.Name).Spec.TemplateUID; got != template.UID.String() {
+		t.Fatalf("retry's template UID = %q, want %s", got, template.UID)
 	}
 	otherCaller := accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"})
 	if _, err := otherCaller.Create(context.Background(), request); !isConflict(err) {
@@ -192,14 +208,14 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent"}
 	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
-	receipt, err := encodeCreateIntent(request, actor)
+	receipt, err := encodeCreateIntent(request, actor, "expected-uid")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameIntent(receipt, request, actor) {
+	if !sameIntent(receipt, request, actor, nil) {
 		t.Fatal("service could not retry its create")
 	}
-	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}) {
+	if sameIntent(receipt, request, Actor{ServiceSPIFFEID: "spiffe://agentplane/notifications"}, nil) {
 		t.Fatal("another service adopted receipt")
 	}
 	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(request)
@@ -210,8 +226,24 @@ func TestCreateIntentKeepsServiceActorsAndRefusesLegacyAccountReceiptAdoption(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sameIntent(string(legacy), request, actor) {
+	if sameIntent(string(legacy), request, actor, nil) {
 		t.Fatal("service adopted legacy account receipt")
+	}
+}
+
+func TestCreateReceiptFencesAnExactIdentityRetry(t *testing.T) {
+	request := &environmentpb.CreateEnvironmentRequest{Name: "created-sandbox", Template: "pod", Identity: "agent", IdentityUid: "former"}
+	actor := Actor{ServiceSPIFFEID: "spiffe://agentplane/actions"}
+	receipt, err := encodeCreateIntent(request, actor, "former")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameIntent(receipt, request, actor, nil) {
+		t.Fatal("the original UID could not recover its create receipt")
+	}
+	request.IdentityUid = "successor"
+	if sameIntent(receipt, request, actor, nil) {
+		t.Fatal("a create using the successor UID recovered the predecessor's receipt")
 	}
 }
 
@@ -352,9 +384,9 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 
 func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	resource := testSandbox("rebind", sandboxUID, sandboxapi.OperatingModeSuspended)
-	resource.Status.StopStage = sandboxapi.StopStageStopped
+	resource.Status.StopStage = observedstate.StopStageStopped
 	rows := newSandboxRows(t, resource)
-	policy := policyservicetesting.New(t, rows.objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	writes := 0
 	records := faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
@@ -403,7 +435,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := access.Create(context.Background(), proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)); err != nil || retry.GetUid() != created.GetUid() {
+	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
 		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
 	}
 
@@ -423,7 +455,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatalf("retry against reformatted receipt = %#v, %v", retry, err)
 	}
 
-	changed := proto.Clone(request).(*environmentpb.CreateEnvironmentRequest)
+	changed := proto.CloneOf(request)
 	changed.WakeOnSend = true
 	if _, err := access.Create(context.Background(), changed); !isConflict(err) {
 		t.Fatalf("different request adopted name: %v", err)
@@ -444,10 +476,18 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
 		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
-	request := &environmentpb.CreateEnvironmentRequest{Name: "uncertain", Template: "pod", Identity: "agent"}
-	created, err := access.Create(context.Background(), request)
-	if err != nil || created.GetUid() != string(rows.read(t, request.Name).UID) {
-		t.Fatalf("Create after a lost response = %#v, %v", created, err)
+	request := &environmentpb.CreateEnvironmentRequest{
+		Name: "uncertain", Template: "pod", Identity: "agent",
+		Bootstrap: "echo test\x00script", InboxTags: []string{"test\x00tag"},
+	}
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := rows.read(t, request.Name)
+	if created.GetUid() != string(stored.UID) || stored.Spec.Bootstrap != request.Bootstrap ||
+		!slices.Equal(stored.Spec.InboxTags, request.InboxTags) {
+		t.Fatalf("Create after a lost response = %#v, stored spec = %#v", created, stored.Spec)
 	}
 }
 
@@ -504,10 +544,10 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	}
 }
 
-// agentView is an Identity view of PolicyService over objects, which serves the Identity "agent" that created Sandboxes act as.
-func agentView(t *testing.T, objects client.WithWatch) *identitycache.Cache {
+// agentView serves the Identity "agent" that created Sandboxes act as.
+func agentView(t *testing.T) *identitycache.Cache {
 	t.Helper()
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	policy.CreateIdentityAndWait(t, "agent")
 	return policy.View()
 }

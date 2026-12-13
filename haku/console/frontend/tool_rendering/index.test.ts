@@ -13,7 +13,9 @@ describe("toolPreview", () => {
 
   it("falls back to raw data for malformed routine arguments", () => {
     expect(toolPreview("haku_routine", "launch_routine", { text: 123 }, "detailed")).toBeNull();
-    expect(toolPreview("haku_routine", "launch_routine", { extra: true }, "detailed")).toBeNull();
+    expect(
+      toolPreview("haku_routine", "launch_routine", { text: "Known instructions", extra: true }, "detailed")
+    ).toBeNull();
   });
 
   it("uses raw data for other tools", () => {

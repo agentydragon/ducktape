@@ -8,11 +8,10 @@ import {
   interruptTurn,
   getDispatch,
   submitInput,
-  type CommandSubmission,
 } from "./client";
 import { displayableError } from "../transport/client";
 import { watchDispatches } from "./dispatch_watch";
-import { DeliveryState } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { DeliveryState, type Dispatch } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type { LocalCommands, LocalCommand, LocalCommandSnapshot, PendingCommand } from "./local_commands";
 import type { ThreadDeliveryState } from "./thread_delivery";
 import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
@@ -111,7 +110,7 @@ export function useThreadCommands(
         if (!store.markAttempted(id, value.attempted ? value.command : undefined)) return;
         const operation = value.command.operation;
         const commandId = value.command.commandId;
-        let result: CommandSubmission;
+        let result: Dispatch;
         switch (operation.case) {
           case "submitInput":
             result = await submitInput(threadId, commandId, operation.value.text);
@@ -128,7 +127,7 @@ export function useThreadCommands(
           default:
             throw new Error("Unknown retained operation");
         }
-        store.acknowledgeDispatch(value.command, result.dispatch);
+        store.acknowledgeDispatch(value.command, result);
         settle(null);
       } catch (reason) {
         if (!signal.aborted)

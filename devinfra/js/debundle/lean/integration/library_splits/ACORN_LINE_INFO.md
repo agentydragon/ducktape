@@ -25,8 +25,7 @@ not change the full bundle's existing halves request.
 The test runs the source projection and three manually assembled module
 layouts in Node. Each layout publishes the original functions and gives
 the same direct and location results. A wrong-cell control retains the
-public namespace and changes the scanner's position calculation. The
-source-classification probe checks the projected source independently.
+public namespace and changes the scanner's position calculation.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/library_splits:acorn_line_info --test_output=all

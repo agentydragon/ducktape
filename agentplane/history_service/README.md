@@ -373,10 +373,10 @@ A cleanup that deletes entries from `session_event` records their cursors in
 `session_event_removed_range` and keeps nothing of their content, so a reader can tell a removed
 cursor from a missing one. Read pages report the ranges (`removed`) that intersect them, and
 observation pages fold them into `settled`; readers treat both as covered, and the fold treats
-them as cursors with no entry. Deviation from a settlement: a removed range may end the committed
-prefix, so a page that returns fewer entries than its limit reports the ranges up to
-`last_cursor`, and the fold advances its checkpoint over such a suffix. A runner replaying a
-journal that still holds a removed entry is accepted without storing it again.
+them as cursors with no entry. A short page covers gaps all the way to the end it sought, even
+when no entries remain. Forward reads include removals through `last_cursor`, and the fold advances
+its checkpoint over such a suffix. A short backward observation page includes gaps back to cursor 1.
+A runner replaying a journal that still holds a removed entry is accepted without storing it again.
 
 ## Thread fold
 
@@ -430,8 +430,11 @@ A reconnect starts with a new snapshot and fresh authorization.
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
 plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
-event, sends nothing. A frame carries the current value of every requested field and the reader replaces
-those fields. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
+event, sends nothing. By default, an update carries every requested field. With `field_updates` enabled,
+changes to existing rows instead carry a summary and a list of changed top-level fields. Replace each
+named field, clearing it if absent in the summary; nested selections are grouped under their top-level
+field. New rows still arrive as full summaries. Older servers can send full summaries even with the
+option set. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
 
 `WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
 database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens
@@ -459,7 +462,10 @@ share a repeatable-read snapshot and committed-history watermark.
 Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentplane/history_service:service_image`. All non-secret settings come from the required YAML file named
 by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` ([`cmd/config.go`](cmd/config.go), `settings.py`). Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
-`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`.
+`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
+`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).
+Successful migration startup alone does not establish runtime rollback support.
+
 The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the
 PolicyService Identity view has completed its first snapshot, and SERVING after that: a workload authenticated earlier
 would be refused as UNAVAILABLE. A later PolicyService outage does not change it; the view answers through its grace and
@@ -479,19 +485,6 @@ Central outboxes retain evidence in sampler PostgreSQL while History is unavaila
 and execution-progress observations remain retained evidence; source-linked normalized Events drive
 the ordinary Thread fold. History does not own the provider continuation. See the
 [sampler contract](../sampler/SPEC.md).
-
-Migration 18 is the selected Goose baseline. It creates the current schema on a fresh database and
-adopts a completed version-17 database after validating its schema. Adoption preserves existing rows,
-schema object identities, and Goose history. A deployed database below version 17 must first complete
-the previous image's audit rewrite (migration 17, run with writers stopped;
-[details](../postgres/migrate/README.md#sampler-and-history-audit-rewrite)); version 18 fails closed
-for older or partial predecessors.
-
-Use a version-18-compatible image for fresh databases. Their ledger starts at version 18, so a
-version-17 image would reject it as missing out-of-order migrations. On a database adopted from
-version 17, the prior migration rows remain present and the version-17 Goose provider sees no
-pending migrations after the baseline. That check covers migration startup; runtime rollback to an
-older image is unsupported.
 
 ### Versioned event blocks
 

@@ -16,10 +16,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	notificationdocs "github.com/agentydragon/ducktape/agentplane/notification_service/docs"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const notificationsHelp = `Subscriptions call the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer). Inbox, send and message commands call
@@ -44,27 +44,6 @@ var pullRequestPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+
 
 func (a *commands) notificationsCommand() *cobra.Command {
 	return invocation.Group("notifications", "Follow events, subscriptions and inboxes", notificationsHelp,
-		&cobra.Command{
-			Use:   "guide [subscriptions|inbox|github|messages]",
-			Short: "Read a Notification workflow guide",
-			Args:  cobra.MaximumNArgs(1),
-			RunE: func(_ *cobra.Command, args []string) error {
-				name := "llms.txt"
-				if len(args) == 1 {
-					guides := map[string]string{"subscriptions": "subscriptions.md", "inbox": "inbox_handling.md", "github": "github.md", "messages": "messages.md"}
-					var ok bool
-					if name, ok = guides[args[0]]; !ok {
-						return invocation.UsageFailure("unknown notifications guide %q", args[0])
-					}
-				}
-				content, err := notificationdocs.Agents.ReadFile("agents/" + name)
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprint(a.Stdout(), string(content))
-				return err
-			},
-		},
 		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
 			a.subscribeRequestCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Only pull requests (`pr`) have a dedicated command.", a.subscribePullRequestCommand())),
@@ -375,14 +354,50 @@ func subscriptionLine(subscription *notificationspb.Subscription) (string, error
 		line += "  error " + invocation.EnumSuffix(subscription.ErrorKind.String(), failureKindPrefix)
 	}
 	if github := subscription.GetGithub(); github != nil {
-		status, err := invocation.ProtoJSON(github)
-		if err != nil {
-			return "", err
+		for _, grant := range github.GetAccess() {
+			line = invocation.Fields(line, githubHealth(fmt.Sprintf("access[%d]", grant.GetInstallationId()), grant))
 		}
-		line = invocation.Fields(line, "github status "+string(status))
+		if v := github.GetSubject(); v != nil {
+			line = invocation.Fields(line, githubHealth("subject", v))
+		}
+		for _, component := range []struct {
+			name   string
+			status *notificationspb.GitHubRefreshStatus
+		}{
+			{"checks", github.GetCheckRuns()}, {"statuses", github.GetCommitStatuses()}, {"reviews", github.GetReviews()},
+		} {
+			if component.status != nil {
+				line = invocation.Fields(line, githubHealth(component.name, component.status))
+			}
+		}
 	}
 
 	return line, nil
+}
+
+// Each GitHub observation is refreshed independently; a successful read is timestamped,
+// not a claim that no later event was missed. --json retains the full service response.
+func githubHealth(name string, s interface {
+	GetLastSuccessAt() *timestamppb.Timestamp
+	GetErrorKind() notificationspb.SourceFailureKind
+	GetError() string
+	GetRetryAt() *timestamppb.Timestamp
+},
+) string {
+	state := "not yet checked"
+	if at := s.GetLastSuccessAt(); at != nil {
+		state = "ok at " + at.AsTime().UTC().Format(time.RFC3339)
+	}
+	if kind := s.GetErrorKind(); kind != 0 {
+		state = invocation.EnumSuffix(kind.String(), failureKindPrefix)
+	}
+	if msg := s.GetError(); msg != "" {
+		state += ": " + msg
+	}
+	if at := s.GetRetryAt(); at != nil {
+		state += "; retry " + at.AsTime().UTC().Format(time.RFC3339)
+	}
+	return name + ": " + state
 }
 
 func sourceLabel(source *notificationspb.Source) string {

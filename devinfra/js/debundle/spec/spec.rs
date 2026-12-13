@@ -70,6 +70,14 @@ pub struct TransformSpec {
     /// An empty list is valid when the chunk emits no non-entry owners.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    /// Explicit static imports of each chunk entry, in source evaluation
+    /// order. An absent chunk derives its imports. An empty list is explicit.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_chunk_imports",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
     /// Per-chunk in-place renames for bindings staying in entry's
     /// body (i.e. *not* assigned to a logical module and not pulled
     /// into the explicit residual). The materializer collects these
@@ -141,6 +149,7 @@ pub struct PlacementSpec {
     pub inputs: LoadJsChunksArgs,
     pub logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
     pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    pub chunk_imports: BTreeMap<String, Vec<ModuleImport>>,
     pub unassigned_mode: BTreeMap<String, UnassignedMode>,
     pub chunks: BTreeSet<String>,
     pub file: Option<String>,
@@ -166,6 +175,7 @@ impl From<TransformSpec> for PlacementSpec {
             inputs: spec.inputs,
             logical_modules: spec.logical_modules,
             import_order: spec.import_order,
+            chunk_imports: spec.chunk_imports,
             unassigned_mode: spec.unassigned_mode,
             chunks,
             file: spec.materialize_logical_modules.file,
@@ -1174,8 +1184,7 @@ pub struct LogicalModule {
     pub imports: Option<Vec<ModuleImport>>,
 }
 
-/// One entry of a [`LogicalModule::imports`] list.
-/// Authored as a one-key map, `{module: …}` or `{chunk: …}`, in YAML and JSON alike.
+/// One entry of a logical module or chunk entry's static import list.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum ModuleImport {
@@ -1184,30 +1193,77 @@ pub enum ModuleImport {
     /// A chunk's own module, by chunk ID: an original provider, or the
     /// module's own chunk.
     Chunk { chunk: String },
+    /// A logical module in the explicitly named chunk.
+    Qualified { chunk: String, module: ModulePath },
 }
 
-/// Every `module:` entry of a declared import list names another logical
-/// module of the same chunk.
+pub fn deserialize_chunk_imports<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, Vec<ModuleImport>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let lists = BTreeMap::<String, Vec<ModuleImport>>::deserialize(deserializer)?;
+    for (chunk, entries) in &lists {
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            if !seen.insert(entry) {
+                return Err(serde::de::Error::custom(format_args!(
+                    "chunk_imports.{chunk}: {entry:?} is listed more than once"
+                )));
+            }
+        }
+    }
+    Ok(lists)
+}
+
+/// Every logical owner named in a module's imports exists and differs from
+/// the importing module.
 pub fn validate_module_imports(
     logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
 ) -> std::result::Result<(), String> {
-    for (chunk, modules) in logical_modules {
-        let paths = modules
-            .keys()
-            .map(|raw| ModulePath::parse(raw, "").map_err(|e| e.to_string()))
-            .collect::<std::result::Result<BTreeSet<_>, _>>()?;
-        for (raw, module) in modules {
-            let path = ModulePath::parse(raw, "").map_err(|e| e.to_string())?;
+    let modules = logical_modules
+        .iter()
+        .map(|(chunk, modules)| {
+            let modules = modules
+                .iter()
+                .map(|(raw, module)| {
+                    Ok((
+                        ModulePath::parse(raw, "").map_err(|e| e.to_string())?,
+                        module,
+                    ))
+                })
+                .collect::<std::result::Result<Vec<_>, String>>()?;
+            Ok((chunk, modules))
+        })
+        .collect::<std::result::Result<BTreeMap<_, _>, String>>()?;
+    let paths: BTreeMap<_, BTreeSet<_>> = modules
+        .iter()
+        .map(|(&chunk, modules)| (chunk, modules.iter().map(|(path, _)| path).collect()))
+        .collect();
+    for (chunk, modules) in &modules {
+        for (path, module) in modules {
             for entry in module.imports.iter().flatten() {
-                if let ModuleImport::Module { module: target } = entry {
-                    if *target == path {
-                        return Err(format!("{chunk}::{path}: imports: lists the module itself"));
-                    }
-                    if !paths.contains(target) {
-                        return Err(format!(
-                            "{chunk}::{path}: imports: unknown module `{target}` (not a logical module of chunk `{chunk}`)"
-                        ));
-                    }
+                let (target_chunk, target) = match entry {
+                    ModuleImport::Module { module } => (*chunk, module),
+                    ModuleImport::Qualified { chunk, module } => (chunk, module),
+                    ModuleImport::Chunk { .. } => continue,
+                };
+                if target_chunk == *chunk && target == path {
+                    return Err(format!("{chunk}::{path}: imports: lists the module itself"));
+                }
+                if !paths
+                    .get(target_chunk)
+                    .is_some_and(|paths| paths.contains(target))
+                {
+                    let why = if target_chunk == *chunk {
+                        format!(
+                            "unknown module `{target}` (not a logical module of chunk `{chunk}`)"
+                        )
+                    } else {
+                        format!("unknown qualified module `{target_chunk}::{target}`")
+                    };
+                    return Err(format!("{chunk}::{path}: imports: {why}"));
                 }
             }
         }

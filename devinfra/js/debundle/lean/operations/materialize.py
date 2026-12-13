@@ -27,14 +27,23 @@ def main() -> None:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--chunk", nargs=2, action="append", metavar=("ID", "PATH"), required=True)
     parser.add_argument("--source-aliases", type=Path)
+    parser.add_argument("--deployment", type=Path)
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
+    parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--placement-only", action="store_true")
     args = parser.parse_args()
 
     command = [str(args.operations), f"--renames={args.renames}"]
+    if args.frame_map:
+        command.append("--frame-map")
+    if args.placement_only:
+        command.append("--placement-only")
     if args.keep_going:
         command.append("--keep-going")
+    if args.deployment is not None:
+        command.extend(["--deployment", str(args.deployment)])
     for promise in args.host_promise:
         command.extend(["--host-promise", promise])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])

@@ -3,7 +3,7 @@ import { type JSX, type ReactNode, useEffect } from "react";
 
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import { Body, UserInputBubble, pendingSentMessage } from "./thread_cards";
-import { CommandProgress, unknownDeliveryStage, type CommandStage, type CommandSubject } from "./command_progress";
+import { CommandProgress, receiptProgressStage, type CommandStage, type CommandSubject } from "./command_progress";
 import { EvidencePanel, EvidenceToggle, revealEvidenceOnTap } from "./thread_evidence";
 import { type CommandIssue } from "./command_delivery";
 import type { LocalCommands, LocalCommand, PendingCommand } from "./local_commands";
@@ -73,25 +73,10 @@ function progressStage(
   if (outcome === ThreadCommandOutcome.FAILED) return "failed";
   if (outcome === ThreadCommandOutcome.NOOP) return "noop";
   const state = receipt ? normalizeDeliveryState(receipt.state) : undefined;
-  if (state === DeliveryState.UNKNOWN) {
-    if (!admitted && receipt && missingLocalReceipt(receipt)) return "unconfirmed";
-    return unknownDeliveryStage(receipt?.reason, admitted);
-  }
-  if (admitted) return "admitted";
-  switch (state) {
-    case DeliveryState.QUEUED_IN_DISPATCHER:
-      return "queued";
-    case DeliveryState.DELIVERING_TO_RUNNER:
-      return "delivering";
-    case DeliveryState.RUNNER_ADMITTED:
-      return "admitted";
-    case DeliveryState.FAILED:
-      return "dispatch_failed";
-    case DeliveryState.CANCELLED_IN_DISPATCHER:
-      return "cancelled";
-    default:
-      return receipt ? "unknown" : (issue?.kind ?? "local");
-  }
+  if (admitted && state !== DeliveryState.UNKNOWN) return "admitted";
+  if (!receipt) return issue?.kind ?? "local";
+  if (state === DeliveryState.UNKNOWN && !admitted && missingLocalReceipt(receipt)) return "unconfirmed";
+  return receiptProgressStage(state, receipt?.reason, admitted);
 }
 
 function CommandOutcome({

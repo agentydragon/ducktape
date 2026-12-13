@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DispatchWorksetItem } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { MAX_DISPATCH_BATCH } from "./client";
-import { isDeliveryIssue, NO_ISSUES, noticeKey } from "./command_notice_attention";
+import { isDeliveryIssue, NO_ISSUES, noticeKey, refreshNoticeReads } from "./command_notice_attention";
 import {
   readSelectedDispatchReceipts,
   worksetItemFromReceipt,
@@ -55,19 +55,13 @@ export function useLocalIssueReceipts(
     const { canRead, localIds, readReceipts } = generation;
     const ids = JSON.parse(localIds) as string[];
     if (!canRead || ids.length === 0) return;
-    let request: AbortController | undefined;
-    const refresh = () => {
-      request?.abort();
-      const controller = new AbortController();
-      request = controller;
+    return refreshNoticeReads((signal) => {
       const requests = [];
       for (let from = 0; from < ids.length; from += MAX_DISPATCH_BATCH) {
-        requests.push(
-          readSelectedDispatchReceipts(readReceipts, ids.slice(from, from + MAX_DISPATCH_BATCH), controller.signal)
-        );
+        requests.push(readSelectedDispatchReceipts(readReceipts, ids.slice(from, from + MAX_DISPATCH_BATCH), signal));
       }
       void Promise.allSettled(requests).then((reads) => {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         const failure = reads.find((read) => read.status === "rejected");
         setResult({
           generation,
@@ -81,16 +75,7 @@ export function useLocalIssueReceipts(
           },
         });
       });
-    };
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    refresh();
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => {
-      request?.abort();
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
+    });
   }, [generation]);
   return result?.generation === generation ? result.evidence : NO_EVIDENCE;
 }

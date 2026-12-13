@@ -140,7 +140,8 @@ exceeds the observed run noise.
 
 Focused checks passed in
 [BuildBuddy invocation a87ac3b1](https://app.buildbuddy.io/invocation/a87ac3b1-3644-4970-87c7-e218eacc8acb):
-`static_graph_test` and `placement_input_test`.
+`static_graph_test` and the then-current `placement_input_test` (retired with
+the external placement-input path).
 
 **Pending profile follow-up:** the candidate has not been stack-profiled. This
 checkout has no local `gdb`, so `pmp.py` could not run here. Re-run the opt-in

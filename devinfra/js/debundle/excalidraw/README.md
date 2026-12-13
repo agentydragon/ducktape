@@ -26,9 +26,14 @@ module it bundles. Every other chunk is `inline_in_entry`.
 ## Spec
 
 [`spec/`](spec) is the Lean spec. `:operations_split` resolves it and checks
-moves against the production bundle. `:spec_placements` and
+moves against the production bundle. It requires exact CoreJS equivalence and
+a complete modeled startup. The current full layout still falls short of that
+gate. Build `:operations_split` explicitly while it has the `manual` tag.
+`operations_publication_test` checks the gate on the complete authored spec in
+CI. Remove the tag when the spec passes with a normal startup certificate.
+`:operations_placement_preview` supplies the test-only layout for browser replay. `:spec_placements` and
 `:selected_deployment_placements` expose Rust resolver output for the explicit
-selector oracle and ordered-plan comparisons.
+selector oracle and its placement-subset test.
 
 The [module specs](spec/modules) use structural source selectors and mirror
 original paths in the pinned
@@ -38,7 +43,7 @@ source homes.
 
 The [Lean integration](../lean/integration/excalidraw/README.md) explains the
 placement and browser checks. Its `excalidraw_operations_split_browser_smoke`
-loads the emitted editor and checks startup and browser behavior.
+compares the test-only preview with the original editor in Chromium.
 
 For the 970 executable units still in editor and main, see the
 [blocker report and proposed checker features](remaining_startup_blockers.md).

@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -100,6 +101,47 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("central did not see CONNECT")
+	}
+}
+
+func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverLeaf := ca.IssueWithUsage(t, peertls.DocsURI, x509.ExtKeyUsageServerAuth)
+	pair, err := tls.LoadX509KeyPair(serverLeaf.CertFile, serverLeaf.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.TLS.PeerCertificates) != 0 {
+			t.Error("public server received a client certificate")
+		}
+		_, _ = io.WriteString(w, "docs")
+	}))
+	destination.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+	destination.StartTLS()
+	defer destination.Close()
+	credential := ca.Issue(t, uri)
+	upstream := strings.TrimPrefix(destination.URL, "https://")
+	central, _ := workloadCentral(t, ca, uri, upstream)
+	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: upstream, ServerURI: peertls.DocsURI, ServerOnly: true})
+	proxyURL, err := url.Parse("http://" + address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	defer transport.CloseIdleConnections()
+	response, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second}).Get("http://rules.test.invalid:80/index.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || string(body) != "docs" {
+		t.Fatalf("response status=%d body=%q err=%v", response.StatusCode, body, err)
 	}
 }
 
@@ -276,7 +318,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- sidecar.serve(ctx, listener, readiness, nil) }()
+	go func() { done <- sidecar.serve(ctx, listener, readiness, nil, nil) }()
 	t.Cleanup(func() {
 		cancel()
 		sidecar.closeWorkloadRoutes()
@@ -295,7 +337,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 type workloadRouteHealth struct {
 	healthpb.UnimplementedHealthServer
 	expectedURI string
-	seenToken   string
+	checked     atomic.Bool
 }
 
 func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) {
@@ -312,9 +354,10 @@ func (h *workloadRouteHealth) Check(ctx context.Context, _ *healthpb.HealthCheck
 		return nil, fmt.Errorf("SVID=%q, want %q: %w", identity, h.expectedURI, err)
 	}
 	values, _ := metadata.FromIncomingContext(ctx)
-	if tokens := values.Get("authorization"); len(tokens) > 0 {
-		h.seenToken = tokens[0]
+	if tokens := values.Get("authorization"); len(tokens) != 1 || tokens[0] != "Bearer inert-placeholder" {
+		return nil, fmt.Errorf("native gRPC authorization = %q, want only inert CLI placeholder", tokens)
 	}
+	h.checked.Store(true)
 	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
 }
 
@@ -332,17 +375,10 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	}
 	serverTLS.NextProtos = []string{"h2"}
 	clientCredential := ca.Issue(t, uri)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	probe := &workloadRouteHealth{expectedURI: uri}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	healthpb.RegisterHealthServer(server, probe)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-
-	destination := listener.Addr().String()
+	destination := grpcserver.Serve(t, server)
 	central, observed := workloadCentral(t, ca, uri, destination)
 	target := "session-dispatcher.test.invalid:8080"
 	proxyAddress := workloadSidecarFor(t, central, clientCredential, target, workloadRouteConfig{
@@ -369,8 +405,8 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	if _, err := healthpb.NewHealthClient(connection).Check(callCtx, &healthpb.HealthCheckRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if probe.seenToken != "Bearer inert-placeholder" {
-		t.Fatalf("native gRPC metadata = %q, want inert CLI placeholder", probe.seenToken)
+	if !probe.checked.Load() {
+		t.Fatal("workload destination did not receive the health check")
 	}
 	select {
 	case hop := <-observed:

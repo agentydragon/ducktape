@@ -156,7 +156,7 @@ fn dynamic_scope_keeps_destructuring_order() {
     // the analysis running.
     let source = declarations("function factory() { eval(''); return { selected: () => 1 }; }");
     assert!(
-        first_reasons_of(split(&source).with_admission_overrides(&["a1_eval"]))
+        first_reasons_of(split(&source).with_admission_overrides(&[AdmissionCheck::A1Eval]))
             .contains(&analysis_vocabulary::purity::PurityRule::DestructuringPattern)
     );
 }

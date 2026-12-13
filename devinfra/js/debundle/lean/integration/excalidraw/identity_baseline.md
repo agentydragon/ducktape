@@ -17,7 +17,7 @@ bbr test "$p:identity_baseline" --test_output=all --remote_build_event_upload=al
 The test compares every selected original file with the copy as raw bytes and compares
 the complete relative file set and the designated entry. The test output archive
 contains `identity-baseline.json` with each file's path, size, source-unit count and
-SHA-256, and the CLI verdicts. Source units use `topLevelStatements`: count imports
+SHA-256. Source units use `topLevelStatements`: count imports
 and export rows and give each top-level variable declarator its own ordinal. These
 are not CoreJS executable-unit counts.
 
@@ -38,23 +38,6 @@ dynamic import of `@excalidraw/mermaid-to-excalidraw`. The eight library bundles
 come from [the pinned preparation target](../library_splits/prepare.mjs); the
 published Zod case uses the raw files and both package manifests. Neither the
 Excalidraw app nor the pinned library workloads run in this test.
-
-## Ordinary CLI
-
-The checker receives a plan for each request. Tests repeat the same plan
-against a fresh destination, an existing byte-for-byte copy, and
-`--check-output` on that copy. The pinned multi-chunk graphs, fixed singleton
-chunks, and unsupported authored inputs return `certificate_rejected`. The
-fresh destination remains absent and the existing copy remains intact.
-The requested guarantee defaults to `normal-completion`. The authored
-Excalidraw main request asks for `all-outcomes`.
-
-Two synthetic controls distinguish acceptance from transformation. A supported
-authored inline `export const` certifies and passes readback with the same route
-and owner but different whitespace bytes after printing. A separate two-unit
-request actually moves one unit to `worker.mjs`, changes the entry bytes,
-certifies at `all-outcomes`, passes disk readback, and returns the expected
-export in Node. Only the second control counts as a split.
 
 ## Proposed rule: verify an unchanged artifact map
 

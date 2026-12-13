@@ -17,8 +17,7 @@ import pytest_bazel
 from props.backend.auth import AgentRole, AuthenticatedIdentity, get_caller_db
 from props.core.agent_types import CriticTypeConfig
 from props.db.database import Database
-from props.db.examples import Example
-from props.db.models import AgentRun
+from props.db.models import AgentRun, Example
 from props.orchestration.agent_credentials import AgentCredentials
 from props.testing.examples import TRAIN_EXAMPLE
 from props.testing.fixtures.credentials import make_agent_credentials

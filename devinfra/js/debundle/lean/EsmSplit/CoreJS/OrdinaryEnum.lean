@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.FreshEnum
-import EsmSplit.CoreJS.GuardedPropertyWrite
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.FreshEnum
+public import EsmSplit.CoreJS.GuardedPropertyWrite
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.ReadyCompletion
+
+public section
 
 namespace CoreJS.OrdinaryEnum
 
@@ -12,33 +17,33 @@ inductive Body where
   | numeric (key : String) (value : Float)
   | seq (left right : Body)
 
-def Body.expr (param : Name) : Body → Expr
+@[expose] def Body.expr (param : Name) : Body → Expr
   | .receiver => .var param
   | .field key value => .assign (.member (.var param) (.str (.text key))) (.str value)
   | .numeric key value => .assign (.member (.var param)
       (.assign (.member (.var param) (.str (.text key))) (.num value))) (.str (.text key))
   | .seq left right => .seq (left.expr param) (right.expr param)
 
-def Body.keys : Body → List String
+@[expose] def Body.keys : Body → List String
   | .receiver => []
   | .field key _ => [key]
   | .numeric key value => [key, Num.toString value]
   | .seq left right => left.keys ++ right.keys
 
-def Body.depth : Body → Nat
+@[expose] def Body.depth : Body → Nat
   | .receiver => 1
   | .field .. => 3
   | .numeric .. => 5
   | .seq left right => max left.depth right.depth + 1
 
-def Body.result (a : Addr) : Body → Val
+@[expose] def Body.result (a : Addr) : Body → Val
   | .receiver => .obj a
   | .field _ value => .str value
   | .numeric key _ => .str (.text key)
   | .seq _ right => right.result a
 
 /-- The exact writes in source order, including CoreJS's enumeration revision. -/
-def Body.update (a : Addr) : Body → State w → State w
+@[expose] def Body.update (a : Addr) : Body → State w → State w
   | .receiver, s => s
   | .field key value, s => s.withOwnData a key (.str value)
   | .numeric key value, s => (s.withOwnData a key (.num value)).withOwnData a (Num.toString value) (.str key)
@@ -50,29 +55,36 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
   cell : s.cellAt c = some ⟨some (.obj a), true⟩
   region : a.region ≠ 0
   receiver : ∃ o, s.objAt a = some o ∧ o.proto = some objectProto ∧
-    o.frozen = false ∧ o.array = false ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
-  prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
+  prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
 private theorem write {s : State w} {a c : Addr} {key : String} {rest : List String}
     (h : OpenKeys s a c (key :: rest)) (distinct : key ∉ rest) (v : Val) (call : Call w) :
     setProp call (.obj a) (.str (.text key)) v s = .ok () (s.withOwnData a key v) ∧
       OpenKeys (s.withOwnData a key v) a c rest := by
-  obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, own⟩, ⟨p, proto, root, inherited⟩⟩ := h
+  obtain ⟨cell, region, ⟨o, obj, parent, frozen, array, noView, ordinary, own⟩, ⟨p, proto, root, rootView, rootOrdinary, inherited⟩⟩ := h
   have absent : hasProp (.str key) (.obj a) s = .ok (.bool false) s := by
-    change Res.ok (Val.bool (findProp s s.objectCount a (.str key)).isSome) s = _
-    match s.objectCount with
-    | 0 => rfl
-    | 1 => simp [findProp, obj, own _ List.mem_cons_self, parent]
-    | n + 2 => simp [findProp, obj, own _ List.mem_cons_self, parent, proto, inherited _ List.mem_cons_self, root]
-  refine ⟨setProp_after_absent obj array frozen (World.sealedBy_of_region region) absent call v
+    have footprint : AbsentProperty s a objectProto key :=
+      ⟨⟨o, obj, parent, noView, ordinary, own _ List.mem_cons_self⟩,
+        ⟨p, proto, root, rootView, rootOrdinary, inherited _ List.mem_cons_self⟩⟩
+    exact (footprint.observe (by decide) call).2
+  have ordinaryMiss : missingIntegerIndexOwner s a (.str key) = none := by
+    unfold missingIntegerIndexOwner
+    split
+    · cases s.objectCount with
+      | zero => rfl
+      | succ n =>
+        cases n <;> simp [findOnPrototype, obj, noView, parent, proto, rootView, root]
+    · rfl
+  refine ⟨setProp_after_absent obj array noView frozen (World.sealedBy_of_region region) absent ordinaryMiss call v
     (State.rootWriteViolation_of_region region _), ?_⟩
   let insert := fun o : Obj => { o with props := setOwn o.props (.str key) (.data v true true true) }
   have modified : modifyObj a (Obj.withWrite insert) s = .ok () (s.withOwnData a key v) := rfl
   have self := modifyObj_self obj modified
   have other : objectProto ≠ a := fun eq => region (eq ▸ rfl)
-  refine ⟨cell, region, ⟨_, self, ?_, by simpa [insert] using frozen, by simpa [insert] using array, ?_⟩,
-    ⟨p, (objAt_modify s a (Obj.withWrite insert) objectProto other).trans proto, root,
+  refine ⟨cell, region, ⟨_, self, ?_, by simpa [insert] using frozen, by simpa [insert] using array, by simpa [insert] using noView, by unfold Obj.withWrite; split <;> exact ordinary, ?_⟩,
+    ⟨p, (objAt_modify s a (Obj.withWrite insert) objectProto other).trans proto, root, rootView, rootOrdinary,
       fun name mem => inherited _ (List.mem_cons_of_mem _ mem)⟩⟩
   · unfold Obj.withWrite; split <;> exact parent
   · intro name mem
@@ -133,7 +145,7 @@ theorem evalBody (b : Body) (env : Env) (param : Name) {c a : Addr}
         .ok (.prop (.obj a) (.num value)) (s.withOwnData a key (.num value)) := by
       rw [evalTarget]; simp only [M.bind_apply, base, inner]; rfl
     rw [Body.expr, evalExpr]
-    simp only [M.bind_apply, target, evalExpr, M.pure_bind, putRef]
+    simp only [M.bind_apply, target, evalExpr, pure_bind, putRef]
     change ((setProp (callFn (k + 4)) (.obj a) (.str (Num.toString value)) (.str key) >>= fun _ =>
       pure (Val.str key)) (s.withOwnData a key (.num value))) = _
     simp only [M.bind_apply, reverse]; rfl
@@ -197,7 +209,7 @@ def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr para
     return ⟨.seq l r, by rw [le, re]; rfl⟩
   | _ => none
 
-def Body.returnsReceiver : Body → Bool
+@[expose] def Body.returnsReceiver : Body → Bool
   | .receiver => true
   | .field .. | .numeric .. => false
   | .seq _ right => right.returnsReceiver
@@ -209,7 +221,7 @@ theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : A
   | field | numeric => cases h
   | seq _ _ _ ih => exact ih h
 
-def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
+@[expose] def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
   .mk display .arrow false [param] [.ret (b.expr param)]
 
 private def closure (env : Env) (f : Func) : Obj :=
@@ -234,7 +246,7 @@ private theorem enterFactory (closed : Env) (display : DisplayName) (param : Nam
       (newCell ⟨some (.obj a), true⟩ >>= fun c => pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames, lexDecls,
-    funDecls, newCells, M.pure_bind, M.bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 /-- The actual empty ordinary literal and self-read call reduce to the exact
 local replay once the linked self cell and the named prototype descriptors
@@ -242,7 +254,7 @@ are known at this position. The threshold follows the lowered comma tree. -/
 theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b : Body)
     (s : State w) {cell : Addr} (bound : env.vars.lookup self = some cell)
     (undef : s.cellAt cell = some ⟨some .undef, true⟩) (region : s.region ≠ 0)
-    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
       ∀ k ∈ b.keys, p.props.lookup (.str k) = none)
     (distinct : b.keys.Nodup) (n : Nat) :
     evalExpr (n + 5) env (.call (.func (factory display param b)) [.logical .or (.var self) (.obj [])]) s =
@@ -252,11 +264,11 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
   have makes : makeFunc (W := w) env f = (alloc (closure env f) >>= fun a => pure (.obj a)) := rfl
   have args : evalArgs (W := w) (n + 4) env [.seq .undef (.obj [])] =
       (alloc ordinary >>= fun a => pure [.obj a]) := by
-    simp only [evalArgs, Expr.argument, evalExpr, evalProps, M.pure_bind, M.bind_assoc,
+    simp only [evalArgs, Expr.argument, evalExpr, evalProps, pure_bind, bind_assoc,
       Bool.false_eq_true, ↓reduceIte]
     rfl
   change evalExpr (n + 5) env (.call (.func f) [_]) s = _
-  simp only [evalExpr, directExprCall, makes, args, M.bind_assoc, M.pure_bind, replay]
+  simp only [evalExpr, directExprCall, makes, args, bind_assoc, pure_bind, replay]
   simp only [M.bind_apply]
   cases fnAlloc : alloc (closure env f) s with
   | ok fn s1 =>
@@ -268,7 +280,8 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       have fnAt := (alloc_ok objAlloc).2.objs _ _ (alloc_objAt fnAlloc)
       have dispatch : callFn (n + 4) (.obj fn) .undef [.obj a] s2 =
           runLocalCall (execStmts (n + 3)) f closed .undef [.obj a] s2 := by
-        simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, getObj, fnAt]
+        simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
+          M.bind_apply, getNonProxyObj, fnAt, Option.bind_some, closure, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
         rfl
       rw [dispatch]
       change ((enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -276,13 +289,13 @@ theorem evalFactory (env : Env) (display : DisplayName) (self param : Name) (b :
       rw [enterFactory]; simp only [M.bind_apply]
       cases cellAlloc : newCell (W := w) ⟨some (.obj a), true⟩ s2 with
       | ok c s3 =>
-        obtain ⟨p, hp, nullProto, absent⟩ := root
+        obtain ⟨p, hp, nullProto, rootView, rootOrdinary, absent⟩ := root
         let inner := {closed with vars := (param, c) :: closed.vars}
         have extends2 := (alloc_ok fnAlloc).2.trans (alloc_ok objAlloc).2
         have fresh : OpenKeys s3 a c (b.keys ++ []) :=
           ⟨newCell_value cellAlloc, by rw [alloc_region objAlloc, (alloc_ok fnAlloc).2.region]; exact region,
-            ⟨ordinary, (newCell_ok cellAlloc).2.objs _ _ (alloc_objAt objAlloc), rfl, rfl, rfl, by simp [ordinary]⟩,
-            ⟨p, ((extends2.trans (newCell_ok cellAlloc).2).objs _ _ hp), nullProto, by simpa using absent⟩⟩
+            ⟨ordinary, (newCell_ok cellAlloc).2.objs _ _ (alloc_objAt objAlloc), rfl, rfl, rfl, rfl, rfl, by simp [ordinary]⟩,
+            ⟨p, ((extends2.trans (newCell_ok cellAlloc).2).objs _ _ hp), nullProto, rootView, rootOrdinary, by simpa using absent⟩⟩
         change (((evalExpr (n + 1) inner (b.expr param) >>= fun v => pure (Flow.ret v)) >>=
           fun flow => (match flow with | .normal => execStmts (n + 2) inner [] | other => pure other)) >>=
           Flow.functionResult) s3 = _
@@ -310,7 +323,7 @@ private theorem replay_exhausts {s t : State w} {v : Val} (env : Env) (display :
 theorem factory_short (env : Env) (display : DisplayName) (self param : Name) (b : Body)
     {s t : State w} {v : Val} {cell : Addr} (bound : env.vars.lookup self = some cell)
     (undef : s.cellAt cell = some ⟨some .undef, true⟩) (region : s.region ≠ 0)
-    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧
+    (root : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
       ∀ k ∈ b.keys, p.props.lookup (.str k) = none)
     (distinct : b.keys.Nodup) (depth : 2 ≤ b.depth) (fuel : Nat) (short : fuel < b.depth + 4) :
     evalExpr fuel env (.call (.func (factory display param b)) [.logical .or (.var self) (.obj [])]) s ≠ .ok v t := by

@@ -1,11 +1,17 @@
-import EsmSplit.CoreJS.LinkedPivot
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Request.Allocation
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.IntrinsicInitializer
-import EsmSplit.CoreJS.StringInitializer
-import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.CoreJS.SyntaxMatch
+module
+
+public import EsmSplit.CoreJS.LinkedPivot
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.IntrinsicInitializer
+public import EsmSplit.CoreJS.StringInitializer
+public import EsmSplit.CoreJS.StructuralRefusal
+public import EsmSplit.CoreJS.SyntaxMatch
+public import Std.Data.HashSet
+
+public section
 
 /-! Compare linked units and check the frame conditions
 for moving one allocating unit earlier. The evaluator supplies the generic
@@ -13,7 +19,7 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
-def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
+@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
   (env.vars.lookup name).all fun a => a.region == region
 
 theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
@@ -23,7 +29,7 @@ theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
 closure declaration has the same property when its written cells are local. -/
-def localPivotOk (pivot : LinkedUnit) : Bool :=
+@[expose] def localPivotOk (pivot : LinkedUnit) : Bool :=
   let owns := inRegion (pivot.id + 1) pivot.env
   match pivot.stmt with
   | .decl _ name e => e.allocOnly && owns name && e.readsNow.all owns
@@ -55,7 +61,7 @@ theorem localPivotOk_sound {W : World} {pivot : LinkedUnit} (ok : localPivotOk p
 abbrev Outside (q : Nat) :=
   Unprotected q (fun _ => False)
 
-def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
+@[expose] def IsolatedUnit (q : Nat) (u : LinkedUnit) : Prop :=
   u.id + 1 ≠ q ∧ ∀ node ∈ (u.env.capture u.stmt.free).nodes, Outside q node
 
 abbrev PivotLocal (w : World) (n : Nat) (u : LinkedUnit) :=
@@ -147,7 +153,7 @@ def checkedLocal? (promises : List HostPromise) (pivot : LinkedUnit) :
   | _ =>
     none
 
-def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
+@[expose] def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
   node.addr.region != r
 
 theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
@@ -162,10 +168,10 @@ structure PreparedUnit where
   nodes : Thunk (List HeapNode)
   exactNodes : ∀ n, n ∈ nodes.get ↔ n ∈ (unit.env.capture unit.stmt.free).nodes
 
-def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
+@[expose] def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
   ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), fun _ => Iff.rfl⟩
 
-def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
+@[expose] def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)
 
 theorem isolatedUnits_of_check {r} {units : List PreparedUnit}

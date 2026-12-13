@@ -1,39 +1,50 @@
 # Setup-time initializers that "may throw ahead"
 
-Goal: move common setup-time initializers that the operations CLI refuses with `unit N may throw ahead of units it follows in the source`. Owner-approved design. Parked 2026-12-05.
+The operations CLI can refuse a move with `unit N may throw ahead of units it follows in the source`.
+The [proven function facts plan](proven_function_facts.md) now owns G (React factories), B, C and the front end of F.
+Use it for implementation status. The measurements and proposal letters below record the original trials.
 
 Paths relative to `devinfra/js/debundle/lean/`.
 
 ## Status (parked 2026-12-05)
 
-Pivot checks already take host promises; `standard-globals` already covers `Math` methods, `Symbol.for` and no-argument `new WeakMap/Map/Set/WeakSet()`; the evaluator already has a `violated` outcome and a `World.sealed` write guard that no promise sets yet; `const` call/member initializers already lower concretely.
+The owner approved the setup-time design. The exceptions and open questions are recorded below.
 
-**Remaining, in order:**
+Pivot checks already take host promises; `ecmascript` already covers `Math.PI`, `Symbol.for` and no-argument `new WeakMap/Map/Set/WeakSet()`; the evaluator already has a `violated` outcome and a `World.sealed` write guard that no promise sets yet; `const` call/member initializers already lower concretely.
 
-1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `standard-globals`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
+**Proposed sequence at the time**
+
+1. (2) second layer: declarable `unmodified-{Object,Function,Array}-prototype` promises plus bundle `unmodified-builtin-prototypes` (separate from `ecmascript`), each setting `World.sealed`; syntactic refusal of visible bundle writes to a built-in prototype while declared; fixtures (no promise; visible write). Known gap: a write replacing a host-valued prototype member (`Object.prototype.toString = 1`) ends `unknown` before the guard.
 2. C on (2): TS enum IIFEs, `new LocalClass()`, side-effect-free bundle calls, closed IIFEs, `var`-record field reads (Tana `infra/config/env` + 5 readers), `Object.defineProperty` alias read. Callee shape for later reuse by vendor summaries: inline `.func` or a cell holding a known closure.
 3. E on (2): `__publicField` fresh-key branch (`key in C`, then `C[k] = v`); `boundsCache` chain (getElementBounds, scroll, collision, sizeHelpers, resizeElements, snapping, linearElementEditor).
-4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `standard-globals`.
-5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `standard-globals`; `navigator`/`devicePixelRatio` in a separate browser-host bundle.
+4. D2 (approved): `new Set/Map([…])`, needs array-iteration and `add`/`set` facts under `ecmascript`.
+5. H (approved): `String.prototype` purity (`toLocaleUpperCase`, `DUMMY_TEXT`) under `ecmascript`; `navigator`/`devicePixelRatio` in a separate browser-host bundle.
 
-**Waiting on the owner:**
+**Decisions and open questions at the time**
 
 - F (cached `__toESM`, Card/PickerHeading/HotkeyLabel/ExcalidrawLogo and every React component owner) and G (React factories): not approved. Proving them from bundle code instead of promising: G ~1,500–2,500 lines on top of B and C (needs a fact table on React's exports object); F needs a stable `Object` binding and property facts plus the same function facts, ~2,000–3,000 lines on top of B.
 - B (pinned esbuild runtime exports): deferred; unblocks 1 owner (es6-promise-pool). Kept as infrastructure for G; `vendor-proofs-design`'s "lowered stand-in exports" would subsume it.
 - `utils` / `scene/Scene`: decided, stays in the chunk for now. Their blocker is a first call of a vendor require thunk (`ns=ra(i1())`, `is=ra(t1())`), which reorders the vendor body if moved; the modeling of that is imperfect.
 - Not planned: `new Random(Date.now())`, `Y(...)` registrations (shared-array order), DOM construction.
 
-## Where it stops
+## Diagnosing the refusal
 
-- Pre-filter `throwingAdvance?` ([`Hoisted.lean`](../Operations/Hoisted.lean)) admits a run-ahead unit only if it is `quietAhead`, `allocs.isSome`, `pureInitializer?`, `o.k`, Number arithmetic or `PrefixProjection.nestedReads`.
+When the exact check fails and initializer swaps are allowed,
+[`throwingAdvance?`](../Operations/Schedule.lean) looks for a possible pivot.
+The advancing unit can qualify itself, or the checker can consider moving
+each crossed unit in the reverse direction. [`runsAhead`](../../EsmSplit/CoreJS/RunAhead.lean)
+defines which units qualify. Passing this filter still leaves the proof obligations below.
+
 - Proof: `checkLinkedSchedules` → `checkRuns` → `checkMove` ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean)). A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.
-- Setup-time host and runtime calls:
+- Setup-time host and runtime calls in the original trials:
   - `new X()` of other host values under `open-world-references`: world talk (`Told.host` with `construct`).
   - The `__commonJS` and `__toESM` exports in `chunk-BLPUKQJE.js` still come from an opaque stand-in. The `__publicField` export in `chunk-DIC2VAWC.js` now links to the actual wrapper and writer (E).
   - `Object.*`, `navigator`, `toLocaleUpperCase`: `hostMember` reads the member from the world, and the call is world talk (`Told.host`) or a world step, with no purity premise. `Symbol.for(<string literal>)` is pure under `unreplaced-Symbol`.
 
 ## Measurements
+
+These results describe the parked experiments on the then-current bundles and checker.
 
 Scratch harness, never committed: a `js_test` moving each sampled unit (plus the top-level declarations it references, ≤ 20 units, in source order) into a fresh module of its own chunk, so it runs ahead of everything before it. One `operations --host-profile browser-page` process per probe, 93 probes (2 per census class), on devel `0a7edc4795`.
 
@@ -45,7 +56,7 @@ Scratch harness, never committed: a `js_test` moving each sampled unit (plus the
 
 - Filter fired on 77/93 probes. The proof refused all 77, each `unit N is not a local allocating declaration`. 0 false refusals; same verdict on every probe in both variants.
 - Bypass cost per filtered move: median +105 ms on `main.js` (946 → 1061 ms, 38 probes), +1 ms on `editor` (`chunk-PN7KOLDJ.js`, 39 probes). Unfiltered probes: no difference.
-- Full spec on devel: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [historical refusal buckets](../../integration/excalidraw/README.md#refusal-buckets-before-pruning)).
+- Full spec at the time: the filter never fires (70 linked checks, all `flagged=none`). The 49 refusals are back edges onto unclaimed units, e.g. Card's `E8=T(N())`. The may-throw classes surface once a spec claims those units (README [historical refusal buckets](../../integration/excalidraw/README.md#refusal-buckets-before-pruning)).
 - Tana web: bounded runs only (below); full-spec list pending from `tana-lean-run` (gaffer-private #1548). [Production inventory](../debug/production_app_inventory/README.md) shows `may throw ahead` as the per-run blocker of the entry peel (292 s/run), so per-move savings there are untested.
 
 ## Census
@@ -57,7 +68,7 @@ Top-level units by outermost setup-time construct (acorn over the bbr bundle, `-
 | `__commonJS` wrapper creation `X=Ve(cb)`                                                               |                 12 |                   14 | `utils` (65 units, es6-promise-pool; readers `change`, `store`, `newelement`, `restore`, `fonts`, `blob`), `scene/Scene` (lodash.throttle) | proof-internal + pinned-helper front end                     | B     |
 | closed IIFE `(()=>{let e={};return{…}})()`, identity IIFE, memo factories `function(){let e=null,…}()` | 0 (1 host-reading) |  4 (+1 host-reading) | `textMeasurements` `charWidth` (after recut), `textWrapping` behind it                                                                     | proof-internal                                               | C     |
 | TS enum IIFE `X=(e=>(e.A="a",…,e))(X\|\|{})`                                                           |                  0 |                    1 | Tana `app/feature_flags/catalog`                                                                                                           | proof-internal                                               | C     |
-| `Math.min`-style member identity, `Object.prototype.toString`                                          |                  4 |                  2+2 | `{min,PI}=Math` readers                                                                                                                    | proof-internal on `unreplaced-{Math,Object}`                 | D0    |
+| `Math.min`-style member identity, `Object.prototype.toString`                                          |                  4 |                  2+2 | `{min,PI}=Math` readers                                                                                                                    | binding and property evidence                                | D0    |
 | `new Set/Map/WeakMap(array literal)`                                                                   |                  3 |                5+1+1 | analytics `ALLOWED_CATEGORIES_TO_TRACK`                                                                                                    | host promise + iteration promise                             | D2    |
 | `__publicField(C,"k",v)` static fields                                                                 |                  2 | 10 (2 `new WeakMap`) | `ElementBounds.boundsCache` → getElementBounds, scroll, collision, sizeHelpers, resizeElements, snapping, linearElementEditor              | proof-internal (window writes) + B; D for the value          | E     |
 | `X=T(R())` `__toESM` of a cached require thunk                                                         |                320 |                    5 | every React component owner; only blocker of Card, PickerHeading, HotkeyLabel, ExcalidrawLogo                                              | host promise `settled-cjs-exports` + B + `unreplaced-Object` | F     |
@@ -129,7 +140,7 @@ Check the inline callee, argument and writes at both positions in the linked sch
 
 The checker proves the primitive string assignment `({ __proto__: null }).key = "value"` in a declaration. The literal allocates in the pivot region and explicitly removes its prototype before the first write. The checker also accepts a one-field string enum IIFE `(e => (e.key = "value", e))({ __proto__: null })`. The returned object is the one stored in the arrow's freshly allocated parameter cell. For `Kind || { __proto__: null }`, the checker also verifies the linked `var` cell was initially undefined and the prefixes leading to both pivot positions keep its value. A padded argument preserves the original call at every fuel. A plain `Kind || {}` still requires descriptor evidence for every first-written key on the ordinary prototype chain.
 
-The [initializer effects test](../initializer_effects_test.mjs) observes reordered output with an inherited setter installed by the host or the bundle, an inherited read-only property, and a truthy enum binding whose own setter runs. These cases satisfy `standard-globals`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
+The [initializer effects test](../initializer_effects_test.mjs) observes reordered output with an inherited setter installed by the host or the bundle, an inherited read-only property, and a truthy enum binding whose own setter runs. These cases satisfy `ecmascript`. The same test exercises a computed class key, a heritage call, array iteration, inherited enumerable keys and a replaced `Map.prototype.set`.
 
 Plug into `localPivotOk`/`completionChecked` (enum reads its own `var`: `varPivot` path). Fuel: per-unit fuel is unchanged by moves (`runUnits` gives each unit the same `n`); below `bound` the result is `.fuel` in both orders. Size: ~400 lines, 4 files. Excalidraw editor: `Dn` (`charWidth`), `O8`, enum `H8`, memoizers `DM`, `K_`; `nn` (`self`/`top`) and main `hw` (React version) read the host and stay out.
 
@@ -146,7 +157,7 @@ represent the proof-only array with its original per-element fuel budget.
 
 ### D2. Intrinsic collections with an array-literal argument (host promises)
 
-No-argument `new X()` runs ahead under `standard-globals` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
+No-argument `new X()` runs ahead under `ecmascript` (`unreplaced-{WeakMap,Map,Set,WeakSet}`, [`IntrinsicInitializer.lean`](../../EsmSplit/CoreJS/IntrinsicInitializer.lean)). `new X([…])` iterates its argument: promises on `Array.prototype[Symbol.iterator]`, `%ArrayIteratorPrototype%.next`, `Set.prototype.add`, `Map.prototype.set` (all writable), and a model of the entries. ~250 lines. Owner decision.
 
 ### E. `__publicField` static fields
 
@@ -156,9 +167,9 @@ The operations graph links the real export to its wrapper, the wrapper to the co
 
 Remaining obligations for the linked move:
 
-- Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `standard-globals`. The [pinned cache test](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
+- Prove the branch taken in each reachable prefix, or prove both branches for the admitted worlds. An inherited `boundsCache` selects the captured `Object.defineProperty`. Even the native function reads inherited `get` and `set` on the ordinary descriptor object. A getter can throw under `ecmascript`. The [field helper regression](../../integration/excalidraw/bounds_cache_write_test.mjs) observes this throw and a successful installation of the actual `WeakMap`.
 - Protect the class cell, its reachable receiver and the new value while the class, field write and alias move past the crossed units. A reader of the receiver can observe its own keys before the write. The current `PivotLocal` proof protects a single allocation region. This initialization writes the class owner's region and allocates the value in the field statement's region.
-- Keeping the field call in place avoids advancing its effects. For a reached state, [ReadArgumentFrame.lean](../../EsmSplit/CoreJS/ReadArgumentFrame.lean) checks the live callee, the value read from the first argument, and the bindings captured by the remaining arguments. If their reachable heap excludes the alias region and the outer class cell, the call preserves both and ignores replacements of the alias region, including on a throw. The pinned class, field and alias pass in a linked slice. A method writing a property through the class's inner name also passes. A method reassigning the outer class binding fails, and running that callback in Node changes the advanced alias.
+- Keeping the field call in place avoids advancing its effects. For a reached state, [ReadArgumentFrame.lean](../../EsmSplit/CoreJS/ReadArgumentFrame.lean) checks the live callee, the value read from the first argument, and the bindings captured by the remaining arguments. If their reachable heap excludes the alias region and the outer class cell, the call preserves both and ignores replacements of the alias region, including on a throw. The regression links a small class, field call and alias that pass this check. A method writing a property through the class's inner name also passes. A method reassigning the outer class binding fails, and running that callback in Node changes the advanced alias.
 - The linked checker now carries that condition from instantiation through the prefix. It certifies a named base class with literal method keys when the methods' free bindings stay inside the closed heap. The class owner allocates the inner self cell after instantiation, so its address differs from the occupied outer cell. The checker then keeps the stored class value and its reachable methods available to the field call while protecting the outer binding. The same window proof covers normal completion, uncaught throws and stops. [Class construction](../../EsmSplit/CoreJS/ClassBindingAccess.lean) · [Prefix and call checks](../../EsmSplit/CoreJS/ClassAliasWindow.lean)
 - With the cache write retained, the full owner trial reaches a later dependency. Editor unit 1130 (`getSelectionBoxShape`) already captures `Q`, the binding of `getElementAbsoluteCoords` (1250), when the candidate tries to advance 1250. [Strict trial](https://app.buildbuddy.io/invocation/63877e5b-ff85-4d5f-91e0-af5662208359)
 

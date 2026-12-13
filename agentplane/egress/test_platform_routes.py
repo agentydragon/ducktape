@@ -17,8 +17,8 @@ from agentplane.egress.platform_routes import (
     PlatformRoute,
     PlatformRoutes,
 )
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.sidecar_config import Proxy
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.testing.tls import issue_workload_leaf, make_ca, workload_uri, write_ca
 
 UNARY = "/test.Echo/Unary"
@@ -98,15 +98,8 @@ def token_file(tmp_path: Path) -> Path:
 def unused_proxy(tmp_path: Path) -> Proxy:
     """A proxy hop the sidecar requires at startup and the plaintext route never dials."""
     ca = make_ca("agentplane-egress-sidecar-test")
-    cert_file, key_file = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
-    return Proxy(
-        connect_handshake_timeout_seconds=10,
-        max_connect_refusal_body_bytes=64 * 1024,
-        address="127.0.0.1:1",
-        transport=TLSProxyTransport(
-            ca_file=write_ca(ca, tmp_path, "root")[0], auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)
-        ),
-    )
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
+    return sidecar_proxy("127.0.0.1:1", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate)
 
 
 @pytest.fixture

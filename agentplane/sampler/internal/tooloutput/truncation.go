@@ -57,3 +57,25 @@ func TruncateExecOutput(output []byte, omittedBytes int, originalTokenCount int,
 func ApproxTokenCountBytes(byteCount int) int {
 	return (byteCount + approxBytesPerToken - 1) / approxBytesPerToken
 }
+
+// BufferedEvidence records retained process bytes. Its zero value omits an unobserved buffer.
+type BufferedEvidence struct {
+	BufferedOutput       *string `json:"buffered_output,omitempty"`
+	BufferedOutputBase64 *[]byte `json:"buffered_output_base64,omitempty"`
+	BufferedBytes        *int    `json:"buffered_bytes,omitempty"`
+	OmittedBytes         *int    `json:"omitted_bytes,omitempty"`
+}
+
+func CaptureBuffer(output *outputbuffer.Buffer) BufferedEvidence {
+	if output == nil {
+		return BufferedEvidence{}
+	}
+	buffered := output.RetainedBytes()
+	if buffered == nil {
+		buffered = []byte{} // JSON encodes observed empty bytes as "", not null.
+	}
+	return BufferedEvidence{
+		BufferedOutput: new(LossyUTF8(buffered)), BufferedOutputBase64: &buffered,
+		BufferedBytes: new(len(buffered)), OmittedBytes: new(output.OmittedBytes()),
+	}
+}

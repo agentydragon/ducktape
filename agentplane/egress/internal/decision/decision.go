@@ -48,8 +48,9 @@ const (
 type Phase string
 
 const (
-	Connect     Phase = "connect"
-	HTTPRequest Phase = "http_request"
+	Connect         Phase = "connect"
+	HTTPRequest     Phase = "http_request"
+	PostgresStartup Phase = "postgres_startup"
 )
 
 // Subject is who a request authenticated as: a ServiceAccount or an Identity.
@@ -62,10 +63,11 @@ type ServiceAccount struct {
 	Name      string
 }
 
-// Identity is an Identity in the proxy's policy namespace, by name. Like a ServiceAccount, a name
-// spans every incarnation that has held it.
+// Identity records the authenticated incarnation. An empty UID denotes a legacy
+// record or a filter requesting every incarnation of the name.
 type Identity struct {
 	Name string
+	UID  string
 }
 
 func (ServiceAccount) isSubject() {}
@@ -119,7 +121,7 @@ func (r Record) LogValue() slog.Value {
 		attrs = append(attrs, slog.String("subject_kind", "ServiceAccount"),
 			slog.String("subject_namespace", subject.Namespace), slog.String("subject_name", subject.Name))
 	case Identity:
-		attrs = append(attrs, slog.String("subject_kind", "Identity"), slog.String("subject_name", subject.Name))
+		attrs = append(attrs, slog.String("subject_kind", "Identity"), slog.String("subject_name", subject.Name), slog.String("subject_uid", subject.UID))
 	}
 	if r.Impersonated != nil {
 		attrs = append(attrs, slog.String("impersonated", r.Impersonated.Namespace+"/"+r.Impersonated.Name))

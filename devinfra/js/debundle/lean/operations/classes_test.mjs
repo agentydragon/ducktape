@@ -8,7 +8,7 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "classes");
 
 function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", source, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   return JSON.parse(run.stdout);

@@ -7,9 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 )
 
@@ -29,11 +30,19 @@ var (
 type Template struct {
 	Name string
 	UID  uuid.UUID
-	Spec sandboxapi.SandboxTemplateSpec
+	Spec templatespec.SandboxTemplateSpec
 }
 
 // TemplateCreateKey is one caller's idempotency key for a create.
 type TemplateCreateKey struct{ Caller, Key string }
+
+// databaseValues leaves text keys readable by older Environments replicas during a roll.
+func (k TemplateCreateKey) databaseValues() (text, binary any) {
+	if strings.ContainsRune(k.Key, 0) {
+		return nil, []byte(k.Key)
+	}
+	return k.Key, nil
+}
 
 type templateQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -61,6 +70,11 @@ func (s *Store) Template(ctx context.Context, name string) (Template, error) {
 	return readTemplate(ctx, s.db, name)
 }
 
+// TemplateByUID reads the live template of the referenced incarnation.
+func (s *Store) TemplateByUID(ctx context.Context, uid string) (Template, error) {
+	return scanTemplate(s.db.QueryRowContext(ctx, `SELECT name, uid, spec FROM environment_template WHERE uid = $1`, uid))
+}
+
 // TemplateNames returns the names of all templates, sorted.
 func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT name FROM environment_template ORDER BY name`)
@@ -81,33 +95,25 @@ func (s *Store) TemplateNames(ctx context.Context) ([]string, error) {
 
 // SubscribeTemplateNames calls changed, synchronously and without dropping any, with the name of every template
 // created, updated or deleted; changed must return promptly. A connection gap loses names: reconnected is signalled
-// after each notice and each change of the LISTEN connection, and Generation tells a connection change apart.
+// after a change of the LISTEN connection.
 func (s *Store) SubscribeTemplateNames(changed func(name string)) (reconnected <-chan struct{}, stop func(), err error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("Sandbox record store is not listening")
 	}
-	stopNames, err := s.changes.SubscribePayload(TemplateChannel, changed)
-	if err != nil {
-		return nil, nil, err
-	}
-	signal, stopSignal, err := s.changes.Subscribe(TemplateChannel)
-	if err != nil {
-		stopNames()
-		return nil, nil, err
-	}
-	return signal, func() { stopNames(); stopSignal() }, nil
+	return s.changes.SubscribePayload(TemplateChannel, changed)
 }
 
 // TemplateCreatedBy returns the template of this name that the keyed create made, while it still exists.
 func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key TemplateCreateKey) (Template, error) {
+	textKey, bytesKey := key.databaseValues()
 	return scanTemplate(s.db.QueryRowContext(ctx, `SELECT t.name, t.uid, t.spec FROM environment_template t
 		JOIN environment_template_create_key k ON k.template_uid = t.uid
-		WHERE k.name = $1 AND k.caller = $2 AND k.key = $3`, name, key.Caller, key.Key))
+		WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4)`, name, key.Caller, textKey, bytesKey))
 }
 
 // CreateTemplate stores a new template under a fresh UID. With a key, a retry of the same create returns the
 // template it made; a different spec under the key, or a key whose template is gone, is ErrTemplateExists.
-func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxapi.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
+func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
 	encoded, err := json.Marshal(spec)
 	if err != nil {
 		return created, err
@@ -139,8 +145,9 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxap
 			if key == nil {
 				return nil
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO environment_template_create_key (name, caller, key, digest, template_uid)
-				VALUES ($1, $2, $3, $4, $5)`, name, key.Caller, key.Key, digest, created.UID)
+			textKey, bytesKey := key.databaseValues()
+			_, err = tx.ExecContext(ctx, `INSERT INTO environment_template_create_key (name, caller, key, key_bytes, digest, template_uid)
+				VALUES ($1, $2, $3, $4, $5, $6)`, name, key.Caller, textKey, bytesKey, digest, created.UID)
 			return err
 		}
 		// The name is taken. A concurrent retry of this create may have taken it: the insert waited for its commit,
@@ -160,8 +167,9 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, spec *sandboxap
 func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCreateKey, digest string) (Template, bool, error) {
 	var past string
 	var uid uuid.UUID
+	textKey, bytesKey := key.databaseValues()
 	err := tx.QueryRowContext(ctx, `SELECT digest, template_uid FROM environment_template_create_key
-		WHERE name = $1 AND caller = $2 AND key = $3`, name, key.Caller, key.Key).Scan(&past, &uid)
+		WHERE name = $1 AND caller = $2 AND (key = $3 OR key_bytes = $4)`, name, key.Caller, textKey, bytesKey).Scan(&past, &uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Template{}, false, nil
 	}
@@ -179,7 +187,7 @@ func createdByKey(ctx context.Context, tx *sql.Tx, name string, key TemplateCrea
 }
 
 // UpdateTemplate replaces the spec of the template of this name and UID.
-func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *sandboxapi.SandboxTemplateSpec) (Template, error) {
+func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (Template, error) {
 	encoded, err := json.Marshal(spec)
 	if err != nil {
 		return Template{}, err

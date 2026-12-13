@@ -45,11 +45,13 @@ configurable separately from the rolling-average period. The menu rounds larger 
 
 ## Wire contract
 
-The client calls `GET /api/v2/view` and `GET /api/v2/events` on the configured HTTPS API base. Both use
-`Authorization: Bearer <access-token>`. The event endpoint must use `text/event-stream`; its initial snapshot and
-subsequent notifications are full JSON views under the `view` event name. Each view is expected to be an object with
-`generated_at` and `cards` fields. A card has a discriminated `statement_period` (`statement`, `provisional`, or
-`unavailable`) and server-computed spend, pending, limit, percentage, alert, and sync fields.
+The daemon opens `GET /api/v2/events` on the configured HTTPS API base with
+`Authorization: Bearer <access-token>`. The `text/event-stream` response supplies both the initial snapshot
+and subsequent updates as full JSON `view` events. The daemon also accepts the default `message` event.
+The daemon aims to reconnect 30 seconds before token expiry even while updates arrive. A 401 forces a
+token refresh before reconnecting. Each view carries `generated_at`, `cards` and `spending`. A card has a
+discriminated `statement_period` (`statement`, `provisional`, or `unavailable`) and server-computed spend,
+pending, limit, percentage, alert, and sync fields.
 
 When present, the `allowance` object supplies the available balance, monthly credit, daily reference rate, period-keyed
 spend and recorded pace, unmatched charge totals, a separate forecast, next credit and sync time; unavailable allowance

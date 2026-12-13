@@ -60,8 +60,43 @@ const node = Array.from(
     alias.extraProperty = 42;
     const objectPrototype = [objectProto === Object.getPrototypeOf(instance), alias === objectProto,
       objectProto.extraProperty === 42, instance.extraProperty === 42];
+    const native = Array;
+    globalThis.Array = 0;
+    const array = [];
+    const saved = array.constructor;
+    const inheritedLength = [].constructor(2).length;
+    native.prototype.constructor = 7;
+    const constructors = [saved === native, Array === 0, inheritedLength === 2, array.constructor === 7, saved(3).length === 3];
+    function PrimitiveBase() { return 7; }
+    const primitiveBase = new PrimitiveBase();
+    const constructorReplacement = {};
+    function ObjectBase() { return constructorReplacement; }
+    function HostBase() { return native; }
+    const baseConstructors = [
+      Object.getPrototypeOf(primitiveBase) === PrimitiveBase.prototype,
+      new ObjectBase() === constructorReplacement,
+      new HostBase() === native,
+    ];
+    function OpaquePrimitive() { return 7; }
+    function OpaqueHost() { return native; }
+    const returnedError = new TypeError("returned error");
+    function OpaqueError() { return returnedError; }
+    const opaqueConstructors = [
+      Object.getPrototypeOf(new OpaquePrimitive()) === OpaquePrimitive.prototype,
+      new OpaqueHost() === native,
+      new OpaqueError() === returnedError,
+    ];
+    function ClosureProto() {}
+    ClosureProto.prototype = native;
+    function OpaqueProto() {}
+    OpaqueProto.prototype = native;
+    const opaquePrototypes = [
+      Object.getPrototypeOf(new ClosureProto()) === native,
+      Object.getPrototypeOf(new OpaqueProto()) === native,
+    ];
     [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype];
+      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype, ...constructors,
+      ...baseConstructors, ...opaqueConstructors, ...opaquePrototypes];
   `)
 ).map(String);
 const model = execFileSync(process.env.ARRAY_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");

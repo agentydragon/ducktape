@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.OpaqueFrame
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! A plain argument `receiver` passes its current value, without giving the
 callee its binding cell. Other argument expressions and callbacks may run
@@ -25,7 +29,7 @@ private theorem readArgumentCall_eq {s : State W} (env : Env) (fn x : Name) (tai
       finishArgumentCall n (env.capture (freeExprs tail)) tail f v s := by
   unfold finishArgumentCall
   rw [capturedArgs]
-  simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, M.bind_assoc, M.pure_bind,
+  simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, bind_assoc, pure_bind,
     M.bind_apply, callee, receiver, List.cons_append, List.nil_append]
   simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
   cases evalArgs (W := W) (n + 1) env tail s <;> rfl
@@ -110,7 +114,7 @@ theorem ArgumentEnvelope.fresh (r : Nat) (src : Addr) (a : Addr) (runs : Runs (�
 theorem ArgumentEnvelope.intrinsic {r : Nat} (src : Addr) (nz : r ≠ 0) (i : Nat) : ArgumentEnvelope r src (.obj ⟨0, i⟩) := by
   simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, Ne.symm nz]
 
-private def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
+def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
     Option ((v : Val) ×' PLift (ArgumentRead r s env x v)) := do
   match found : env.vars.lookup x with
   | some a =>
@@ -177,3 +181,5 @@ def checkCallAliasAt? (s : State W) (call : LinkedUnit) : (alias : LinkedUnit) �
   | _ => none
 
 end CoreJS
+
+end

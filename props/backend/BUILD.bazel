@@ -196,7 +196,6 @@ py_test(
         "//props:conftest",
         "//props/core:agent_types",
         "//props/db:database",
-        "//props/db:examples",
         "//props/db:models",
         "//props/orchestration:agent_credentials",
         "//props/testing:examples",

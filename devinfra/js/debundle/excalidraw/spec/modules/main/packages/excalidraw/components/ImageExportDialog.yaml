@@ -4,3 +4,7 @@ source_matches:
         ErrorCanvasPreview = AST_CONTAINS_STRING("canvasError.cannotShowPreview"),
         DECLARATORS_AFTER = null;
     bindings: [ErrorCanvasPreview]
+
+  - match: |
+      var ExportSetting = AST_CONTAINS_STRING("ImageExportModal__settings__setting__content");
+    bindings: [ExportSetting]

@@ -54,7 +54,7 @@ export async function disconnectMcpLinkage(
 
 export function followMcpLinkages(handlers: {
   onOpen: () => void;
-  onFrame: (frame: WatchMcpServersResponse) => void;
+  onFrame: (frame: WatchMcpServersResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
   return followWatch(`${ACTION_FACADE}/v1/operator/mcp-servers:watch`, {
@@ -63,7 +63,7 @@ export function followMcpLinkages(handlers: {
       const response = fromJson(WatchMcpServersResponseSchema, result);
       if (response.frame.case === undefined)
         throw new Error("The Action Service returned an empty MCP linkage watch frame.");
-      handlers.onFrame(response);
+      handlers.onFrame(response.frame);
     },
   });
 }

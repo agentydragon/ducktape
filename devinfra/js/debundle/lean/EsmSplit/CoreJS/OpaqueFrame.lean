@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.MoveLocal
+
+@[expose] public section
 
 /-!
 # Framing a conversation with opaque code
@@ -21,6 +25,25 @@ def Res.put (result : Res W α) (r : Nat) (H : Array Obj) (C : Array Binding) : 
   | .fuel => .fuel
   | .violated promise => .violated promise
 
+/-- An initialized, mutable binding: a `var` write to it succeeds. -/
+def Writable (s : State W) (a : Addr) : Prop :=
+  ∃ old, s.cellAt a = some { value := some old, mutable := true }
+
+/-- The binding at `a` is initialized and mutable in `s`. -/
+def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
+  (s.cellAt a).any fun b => b.value.isSome && b.mutable
+
+theorem writable_of_writableAt {w : World} {s : State w} {a : Addr} (h : writableAt s a = true) :
+    Writable s a := by
+  unfold writableAt at h
+  cases hc : s.cellAt a with
+  | none => simp [hc] at h
+  | some b =>
+    obtain ⟨value, mutable⟩ := b
+    simp only [hc, Option.any_some, Bool.and_eq_true] at h
+    obtain ⟨⟨old, rfl⟩, rfl⟩ := And.intro (Option.isSome_iff_exists.mp h.1) h.2
+    exact ⟨old, hc⟩
+
 /-- The protected region and read bindings are unchanged; allocation stays in the current region. -/
 structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   heap : t.heap[r]? = s.heap[r]?
@@ -29,9 +52,11 @@ structure Preserves (r : Nat) (R : Addr → Prop) (s t : State W) : Prop where
   region : t.region = s.region
   live : ∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome
   sealedProps : ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
-    (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
+    (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
   rootOwnAbsent : s.region ≠ 0 → ∀ key promise, (key, promise) ∈ W.absentRootKeys →
     s.RootOwnAbsent key → t.RootOwnAbsent key
+  writable : ∀ a, Writable s a → Writable t a
+  regions : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size
 
 /-- Preservation includes exceptions: a conversation can catch them and continue. -/
 def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W) : Prop :=
@@ -47,15 +72,18 @@ structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
   preserves : ∀ s, s.region ≠ r → (m s).Preserves r R s
 
 theorem Preserves.refl (r : Nat) (R : Addr → Prop) (s : State W) : Preserves r R s s :=
-  ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+  ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩
 
 theorem Preserves.trans {r : Nat} {R : Addr → Prop} {s t u : State W} (h : Preserves r R s t)
     (h' : Preserves r R t u) : Preserves r R s u :=
   ⟨h'.heap.trans h.heap, h'.cells.trans h.cells, fun c hc => (h'.reads c hc).trans (h.reads c hc),
     h'.region.trans h.region, (fun a ha => h'.live a (h.live a ha)),
     (fun a outside isSealed => (h'.sealedProps a (h.region.symm ▸ outside) isSealed).trans (h.sealedProps a outside isSealed)),
-    fun active key promise offered absent => h'.rootOwnAbsent (h.region.symm ▸ active) key promise offered
-      (h.rootOwnAbsent active key promise offered absent)⟩
+    (fun active key promise offered absent => h'.rootOwnAbsent (h.region.symm ▸ active) key promise offered
+      (h.rootOwnAbsent active key promise offered absent)),
+    (fun a ha => h'.writable a (h.writable a ha)),
+    ⟨h'.regions.1.trans h.regions.1, h'.regions.2.trans h.regions.2⟩⟩
 
 theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {result : Res W α}
     (h : CoreJS.Preserves r R s t) (h' : result.Preserves r R t) : result.Preserves r R s := by
@@ -64,6 +92,37 @@ theorem Res.Preserves.trans {r : Nat} {R : Addr → Prop} {s t : State W} {resul
     first
     | exact h.trans h'
     | trivial
+
+/-- A property of every stateful result, with no requirement for outcomes without a state. -/
+def Res.StateOutcome {α : Type} (P : State W → Prop) : Res W α → Prop
+  | .ok _ t | .throw _ t | .unknown _ t => P t
+  | .fuel | .violated _ => True
+
+/-- Project a state property from every stateful outcome recorded by `Res.Preserves`. -/
+theorem Res.Preserves.mapState {r : Nat} {R : Addr → Prop} {s : State W} {result : Res W α}
+    {P : State W → Prop} (preserves : result.Preserves r R s)
+    (property : ∀ t, CoreJS.Preserves r R s t → P t) : result.StateOutcome P := by
+  revert preserves
+  cases result with
+  | ok _ t => intro preserves; exact property t preserves
+  | throw _ t => intro preserves; exact property t preserves
+  | unknown _ t => intro preserves; exact property t preserves
+  | fuel => intro _; trivial
+  | violated _ => intro _; trivial
+
+/-- A bind preserves `s` if its first result preserves from `s` and each successful continuation
+preserves from its result state. -/
+theorem Res.Preserves.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} {s : State W}
+    (hm : (m s).Preserves r R s)
+    (hf : ∀ a t, m s = .ok a t → CoreJS.Preserves r R s t → (f a t).Preserves r R t) :
+    ((m >>= f) s).Preserves r R s := by
+  rw [M.bind_apply]
+  cases h : m s with
+  | ok a t =>
+    simp only [h, Res.Preserves] at hm
+    exact Res.Preserves.trans hm (hf a t h hm)
+  | throw _ _ | unknown _ _ => simpa only [h, Res.Preserves] using hm
+  | fuel | violated _ => trivial
 
 theorem frames_pure (r : Nat) (R : Addr → Prop) (a : α) : Frames r R (pure a : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.refl r R s⟩
@@ -98,16 +157,8 @@ theorem Frames.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W �
     | fuel => rfl
     | violated _ => rfl
   · intro s hr
-    rw [M.bind_apply]
-    have hp := hm.preserves s hr
-    cases h : m s with
-    | ok a t =>
-      simp only [h, Res.Preserves] at hp
-      exact Res.Preserves.trans hp ((hf a ⟨s, t, hr, h⟩).preserves t (hp.region ▸ hr))
-    | throw v t => simpa only [h, Res.Preserves] using hp
-    | unknown why t => simpa only [h, Res.Preserves] using hp
-    | fuel => trivial
-    | violated _ => trivial
+    exact Res.Preserves.bind (hm.preserves s hr) (fun a t h hp =>
+      (hf a ⟨s, t, hr, h⟩).preserves t (hp.region ▸ hr))
 
 theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} (hm : Frames r R m)
     (hf : ∀ a, Frames r R (f a)) : Frames r R (m >>= f) :=
@@ -132,7 +183,8 @@ theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
-  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩⟩
+  ⟨fun _ _ _ _ => rfl, fun _ _ => ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩⟩
 
 theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v : M W WVal) := by
   cases v <;>
@@ -147,7 +199,8 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       split <;> rfl
     · intro s hr
       simp only [toW]
-      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+      split <;> exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+      fun _ h => h, ⟨rfl, rfl⟩⟩
 
 theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (fromW v : M W Val) := by
   cases v with
@@ -161,7 +214,7 @@ theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (from
       simp only [fromW]
       split <;> exact Preserves.refl r R s
   | error => exact frames_pure r R _
-  | host => exact frames_pure r R _
+  | host | wellKnownSymbol => exact frames_pure r R _
 
 theorem frames_toldOf (r : Nat) (R : Addr → Prop) (result : Except Val Told) :
     Frames r R (toldOf result : M W Told) := by
@@ -429,7 +482,7 @@ theorem readOnceWorld_frames (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.re
   converse_frames r R 0 [some a] n
     (fun k _ req hp => readOnceWorld_request_frames r R a ha k req hp) told
 
-private def readOnceEnv : Env :=
+def readOnceEnv : Env :=
   { vars := [("x", ⟨1, 0⟩), ("y", ⟨2, 0⟩)], this := .undef }
 
 /-- The final commutation theorem has a concrete instance: initialize `x`, and let opaque code read `y`.
@@ -448,7 +501,7 @@ theorem readOnceWorld_commutes (n : Nat) :
   · intro k hk req hp
     exact readOnceWorld_request_frames 1 (fun _ => False) ⟨2, 0⟩ (by decide) k req hp
 
-private def readOnceState (value : Option Val) : State readOnceWorld where
+def readOnceState (value : Option Val) : State readOnceWorld where
   heap := #[#[], #[], #[]]
   cells := #[#[], #[{ value, mutable := true }], #[]]
   region := 2
@@ -470,3 +523,5 @@ theorem readOnceWorld_caught :
   rfl
 
 end CoreJS
+
+end

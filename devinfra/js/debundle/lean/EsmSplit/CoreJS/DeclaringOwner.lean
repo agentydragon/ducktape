@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.Split
+
+@[expose] public section
 
 /-! Connect an original declaring unit and its authored owner to the name
 resolution used by the plan. The source bundle may include non-executable
@@ -40,3 +44,5 @@ theorem declared_in_original_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P 
     simp [names]
 
 end CoreJS.DeclaringOwner
+
+end

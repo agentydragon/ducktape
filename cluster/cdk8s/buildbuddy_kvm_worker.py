@@ -101,18 +101,15 @@ _QUEUE = f"buildbuddy_remote_execution_queue_length{{{_METRICS_TARGET}}} and on 
 _POOL_REPLICAS = f'kube_customresource_kubevirt_vmpool_desired_replicas{{namespace="{NAMESPACE}",name="{NAME}"}}'
 _DESIRED_REPLICAS = f"max({_POOL_REPLICAS} and (time() - timestamp({_POOL_REPLICAS}) < 180))"
 _REPORTING_WORKERS = f"(count(({_ASSIGNED_CPU})) or vector(0))"
-# Hold at the desired size while a requested VM is still booting or its scrape
-# is missing. Missing/stale pool state returns an empty vector, so KEDA holds.
+# Missing workers veto scale-down, but a stuck VM must not block scale-up.
+# Without fresh pool state, return no recommendation so KEDA holds.
+_OBSERVED_DEMAND = f"sum(clamp_max(({_ASSIGNED_CPU}), 1)) + (sum(({_QUEUE})) or vector(0))"
+_DEMAND_FLOOR = f"({_DESIRED_REPLICAS} unless ({_REPORTING_WORKERS} == {_DESIRED_REPLICAS})) or vector(0)"
 _DEMAND_QUERY = (
-    f"((sum(clamp_max(({_ASSIGNED_CPU}), 1)) + "
-    f"(sum(({_QUEUE})) or 0 * sum(({_ASSIGNED_CPU})))) "
-    f"and on () ({_REPORTING_WORKERS} == {_DESIRED_REPLICAS})) or ({_DESIRED_REPLICAS})"
+    f"(clamp_min(({_OBSERVED_DEMAND}), scalar({_DEMAND_FLOOR})) and {_DESIRED_REPLICAS}) or {_DESIRED_REPLICAS}"
 )
-# Eight GiB suffices for the one test CI gates on this pool. During test_firecracker (commit
-# 0b00b93f0bc0a8043fb2afee0b59d653f35812b8, BuildBuddy invocation f6ad2fda-409c-446f-8ade-8ac18f5da377, 2026-11-10)
-# guest memory in use, MemTotal less MemAvailable, peaked at 2.8 GiB on both workers, sampled over the VM console
-# and not retained; that Ubuntu worker used 0.75 GiB when idle. test_firecracker reserves 6 GiB (its EstimatedMemory),
-# and the executor advertises 7 GiB (devinfra/buildbuddy/kvm/worker/executor.yaml), which leaves 1 GiB for the guest.
+# Both hardware suites request 5 GiB. The executor advertises 7 GiB and
+# limits paused runners to 2 GiB, leaving 1 GiB for the guest OS.
 _MEMORY = Size.gibibytes(8)
 _NESTED_VIRT_FEATURES = ("svm", "vmx")
 # Fresh-boot and workload evidence for this manual pin: devinfra/buildbuddy/kvm/x/nixos_worker_qualification/results.md.
@@ -146,7 +143,7 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     # BuildBuddy parses the suite's EstimatedFreeDiskBytes=30GB as 30 GiB.
     fit = (
         f"({free('milli_cpu')} >= bool 4000)\n"
-        f"* ({free('ram_bytes')} >= bool {7 * 1024**3})\n"
+        f"* ({free('ram_bytes')} >= bool {5 * 1024**3})\n"
         f"* (min {per_pod} ({_fresh(fs)}) >= bool {30 * 1024**3})\n"
         f"* min {per_pod} ({per_check})\n"
         f"and (count {per_pod} ({per_check}) == 4)\n"
@@ -408,7 +405,7 @@ def chart(app: App) -> Chart:
                             for_="15m",
                             labels={"severity": "warning"},
                             summary="KVM worker has not registered or is not scrapable",
-                            description="The autoscaler holds its current size until every requested worker reports metrics.",
+                            description="The autoscaler blocks scale-down while workers are missing. Healthy workers can still request more capacity.",
                         ),
                     ],
                 ),

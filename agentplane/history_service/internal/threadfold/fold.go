@@ -427,7 +427,7 @@ func (f *folder) recordLifecycle(entry *eventlogpb.EventEntry, observation strin
 		ProjectionEpoch: f.state.Position.ProjectionEpoch,
 		Cursor:          cursor,
 		RevisionCursor:  cursor,
-		Event:           proto.Clone(event).(*eventpb.Event),
+		Event:           proto.CloneOf(event),
 	})
 	controls := f.state.Controls
 	switch observation {
@@ -672,7 +672,7 @@ func Advance(state ViewState, batch EventBatch, prior PriorEntities) (Projection
 	}
 	f := &folder{state: state, initialThrough: position.ThroughCursor, prior: prior}
 	for _, supplied := range batch.Entries {
-		entry := proto.Clone(supplied).(*eventlogpb.EventEntry)
+		entry := proto.CloneOf(supplied)
 		if err := f.advanceTo(entry, batch); err != nil {
 			var notUnderstood *ObservationNotUnderstoodError
 			if errors.As(err, &notUnderstood) {

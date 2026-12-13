@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -26,19 +28,19 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	second := h.follow(source, "second")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if entries := h.page(first.SessionID).Entries; len(entries) != 0 {
+	if entries := h.entries(first.SessionID); len(entries) != 0 {
 		t.Fatalf("initial entries = %d, want no reviews", len(entries))
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("APPROVED"))
-	h.exec(`UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.page(first.SessionID).Entries
+	entries := h.entries(first.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want one recovered review", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubObservationEvent)
+	event, ok := entries[0].Event.(githubmodel.ObservationEvent)
 	if !ok || event.Event != githubmodel.EventPullRequestReview || event.Sequence <= 0 {
 		t.Fatalf("identity = %#v, want review observation", entries[0].Event)
 	}
@@ -54,10 +56,10 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 		t.Fatalf("review reads = %d, want initial plus one shared refresh", got)
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("DISMISSED"))
-	h.exec(`UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.reconcileAll(claim)
-	if entries := h.page(first.SessionID).Entries; len(entries) != 2 {
+	if entries := h.entries(first.SessionID); len(entries) != 2 {
 		t.Fatalf("entries = %d, want review plus dismissal", len(entries))
 	}
 }
@@ -69,7 +71,7 @@ func TestReviewPermissionFailureDoesNotBlockCommentsOrCommitResources(t *testing
 	h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(h.claim())
-	if got := len(h.page(subscription.SessionID).Entries); got != 2 {
+	if got := len(h.entries(subscription.SessionID)); got != 2 {
 		t.Fatalf("entries = %d, want comment and CI despite review failure", got)
 	}
 	view := h.subscription(subscription.ID)
@@ -86,20 +88,20 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"}}), "lifecycle")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if got := len(h.page(subscription.SessionID).Entries); got != 0 {
+	if got := len(h.entries(subscription.SessionID)); got != 0 {
 		t.Fatalf("initial OPEN emitted %d entries, want quiet baseline", got)
 	}
 	for i, state := range []string{"closed", "open"} {
 		h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil, fmt.Sprintf(`{"number":7,"state":%q,"merged":false,"base":{"ref":"main","sha":%q},"mergeable":null,"head":{"sha":%q,"repo":{"id":100,"full_name":"owner/repo"}}}`, state, fixture.BaseSHA, fixture.SHA))
-		h.exec(`UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
-		h.exec(`UPDATE subscription SET next_attempt = now()`)
+		postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
+		postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 		h.restart()
 		h.reconcileAll(claim)
-		entries := h.page(subscription.SessionID).Entries
+		entries := h.entries(subscription.SessionID)
 		if len(entries) != i+1 {
 			t.Fatalf("after %s: entries = %d, want %d", state, len(entries), i+1)
 		}
-		if event, ok := entries[i].Event.(sourceadapter.GitHubObservationEvent); !ok || event.Event != githubmodel.EventPullRequest {
+		if event, ok := entries[i].Event.(githubmodel.ObservationEvent); !ok || event.Event != githubmodel.EventPullRequest {
 			t.Fatalf("lifecycle identity = %#v", entries[i].Event)
 		}
 	}
@@ -111,11 +113,11 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	claim := h.claim()
 	h.reconcileAll(claim)
 	h.fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil, fmt.Sprintf(`{"number":7,"state":"closed","merged":true,"base":{"ref":"main","sha":%q},"mergeable":null,"head":{"sha":%q,"repo":{"id":100,"full_name":"owner/repo"}}}`, fixture.BaseSHA, fixture.SHA))
-	h.exec(`UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
-	h.exec(`UPDATE subscription SET next_attempt = now()`)
+	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '20 minutes', next_attempt = NULL`)
+	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.page(subscription.SessionID).Entries
+	entries := h.entries(subscription.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want recovered merge", len(entries))
 	}
@@ -135,7 +137,7 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 		},
 	})
 	h.reconcileAll(claim)
-	if got := len(h.page(subscription.SessionID).Entries); got != 1 {
+	if got := len(h.entries(subscription.SessionID)); got != 1 {
 		t.Fatalf("entries = %d after late webhook, want the same recovered merge only", got)
 	}
 }

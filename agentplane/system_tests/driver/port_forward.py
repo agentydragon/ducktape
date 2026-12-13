@@ -10,6 +10,8 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from typing import Self
 
+from util.async_cleanup import finish_before_cancellation
+
 logger = logging.getLogger(__name__)
 
 
@@ -163,21 +165,6 @@ class PortForward:
                 process.terminate()
 
 
-async def _wait_for_task[T](task: asyncio.Task[T]) -> None:
-    """Join cleanup despite cancellation, then preserve any cancellation received meanwhile."""
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            if task.cancelled():
-                raise
-            cancelled = True
-    task.result()
-    if cancelled:
-        raise asyncio.CancelledError
-
-
 @asynccontextmanager
 async def async_port_forward(forward: PortForward) -> AsyncIterator[str]:
     """Async wrapper around the same process, output-drain and termination lifecycle."""
@@ -187,12 +174,11 @@ async def async_port_forward(forward: PortForward) -> AsyncIterator[str]:
     except asyncio.CancelledError:
         forward._cancel_startup()
         try:
-            await _wait_for_task(startup)
+            await finish_before_cancellation(startup)
         except BaseException:
             logger.warning("port-forward startup failed while cancellation was pending", exc_info=True)
-        cleanup = asyncio.create_task(asyncio.to_thread(forward._close))
         try:
-            await _wait_for_task(cleanup)
+            await finish_before_cancellation(asyncio.to_thread(forward._close))
         except BaseException:
             logger.warning("port-forward cleanup failed while cancellation was pending", exc_info=True)
         raise
@@ -200,5 +186,4 @@ async def async_port_forward(forward: PortForward) -> AsyncIterator[str]:
     try:
         yield forward.endpoint
     finally:
-        cleanup = asyncio.create_task(asyncio.to_thread(forward._close))
-        await _wait_for_task(cleanup)
+        await finish_before_cancellation(asyncio.to_thread(forward._close))

@@ -48,7 +48,7 @@ const cases = [
   ],
 ];
 
-function checkReordering({ source, candidate, setup, units, promises = ["standard-globals"] }) {
+function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-effects-"));
   const entry = path.join(dir, "entry.mjs");
   const reordered = path.join(dir, "reordered.mjs");
@@ -96,6 +96,188 @@ for (const [name, setup, init] of cases) {
     assert.match(result.verdict.reason, /cannot exchange units 0 and 1/);
   });
 }
+
+test("a Map adder can observe an initializer advanced over its constructor", () => {
+  const expose = "globalThis.readPredicate = () => predicate;";
+  const map = 'var shortcuts = new Map([["shortcut", "KeyS"]]);';
+  const predicate = "var predicate = (value) => value > 0;";
+  const result = checkReordering({
+    source: [expose, map, predicate].join("\n"),
+    candidate: [expose, predicate, map].join("\n"),
+    setup: `const set = Map.prototype.set;
+      Map.prototype.set = function (key, value) {
+        if (key === "shortcut" && value === "KeyS") {
+          console.log(typeof globalThis.readPredicate());
+          throw new RangeError("Map initializer");
+        }
+        return set.call(this, key, value);
+      };`,
+    units: [0, 2],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
+test("a Worker type probe can observe an initializer advanced before it", () => {
+  const expose = "globalThis.readCache = () => cache;";
+  const probe = 'var hasWorker = typeof Worker < "u";';
+  const initialize = "var cache = null;";
+  const result = checkReordering({
+    source: [expose, probe, initialize].join("\n"),
+    candidate: [expose, initialize, probe].join("\n"),
+    setup: `Object.defineProperty(globalThis, "Worker", {
+      configurable: true,
+      get() {
+        console.log(globalThis.readCache() === null ? "null" : "undefined");
+        throw new RangeError("Worker probe");
+      },
+    });`,
+    units: [0, 2],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "null\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
+test("public-field installation must precede an observable record initializer", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "public-field-order-"));
+  const entry = path.join(dir, "entry.mjs");
+  const reordered = path.join(dir, "reordered.mjs");
+  const host = path.join(dir, "host.mjs");
+
+  // Esbuild's public-field helper performs the presence test before writing.
+  // A proxy in the constructor's prototype chain can observe it.
+  const prefix = [
+    `function publicField(target, key, value) {
+      if (key in target) {
+        Object.defineProperty(target, key, { enumerable: true, configurable: true, writable: true, value });
+      } else {
+        target[key] = value;
+      }
+      return value;
+    }`,
+    "class Fonts {}",
+    "globalThis.readCodes = () => codes;",
+  ];
+  const install = 'publicField(Fonts, "_initialized", false);';
+  const record = 'var codes = { A: "KeyA" };';
+  writeFileSync(entry, [...prefix, install, record].join("\n"));
+  writeFileSync(reordered, [...prefix, record, install].join("\n"));
+  writeFileSync(
+    host,
+    `Object.setPrototypeOf(Function.prototype, new Proxy(Object.prototype, {
+      has(target, key) {
+        if (key !== "_initialized") return Reflect.has(target, key);
+        console.log(globalThis.readCodes()?.A ?? "unset");
+        throw new RangeError("static field probe");
+      },
+    }));`
+  );
+
+  function split(name, units, status) {
+    const log = path.join(dir, name + ".json");
+    const out = path.join(dir, name);
+    writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--placement-only", "--host-promise", "ecmascript", entry, log, out],
+      {
+        encoding: "utf8",
+      }
+    );
+    assert.ifError(run.error);
+    assert.equal(run.status, status, run.stdout + run.stderr);
+    return { out, verdict: JSON.parse(run.stdout) };
+  }
+
+  const before = { output: "unset\n", error: "RangeError" };
+  assert.deepEqual(observeModule(entry, host), before);
+  assert.deepEqual(observeModule(reordered, host), { output: "KeyA\n", error: "RangeError" });
+
+  // Moving the declarations together keeps the actual field installation
+  // and the record initializer in source order.
+  const ordered = split("ordered", [0, 1, 2, 3, 4], 0);
+  assert.equal(ordered.verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
+
+  const early = split("early", [0, 1, 2, 4], 1);
+  assert.match(early.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  assert.equal(existsSync(early.out), false);
+});
+
+test("clipboard probing can observe a later numeric initializer", () => {
+  const observer = "globalThis.readEpsilon = () => epsilon;";
+  const probe = 'var clipboardWrites = "clipboard" in navigator && "write" in navigator.clipboard;';
+  const initializer = "var epsilon = 0.000001;";
+  const result = checkReordering({
+    source: [observer, probe, initializer].join("\n"),
+    candidate: [observer, initializer, probe].join("\n"),
+    setup: `Object.defineProperty(navigator, "clipboard", {
+      get() {
+        console.log(globalThis.readEpsilon() ?? "unset");
+        throw new RangeError("clipboard probe");
+      },
+    });`,
+    units: [0, 2],
+    promises: ["ecmascript", "window-startup"],
+  });
+  assert.deepEqual(result.before, { output: "unset\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "0.000001\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
+test("an empty WeakMap iterable still reads the adder before the following initializer", () => {
+  const expose = "globalThis.readSize = () => getSize;";
+  const cache = "var paths = new WeakMap([]);";
+  const size = "var getSize = (points) => points.length;";
+  const result = checkReordering({
+    source: [expose, cache, size].join("\n"),
+    candidate: [expose, size, cache].join("\n"),
+    setup: `const set = WeakMap.prototype.set;
+      Object.defineProperty(WeakMap.prototype, "set", {
+        configurable: true,
+        get() {
+          if (typeof globalThis.readSize === "function") {
+            console.log(typeof globalThis.readSize());
+            throw new RangeError("WeakMap adder");
+          }
+          return set;
+        },
+      });`,
+    units: [0, 2],
+    promises: ["ecmascript", "native-array-iteration"],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
+});
+
+test("assigning a method to a fresh function can observe a later initializer", () => {
+  const expose = "globalThis.readFormatter = () => format;";
+  const make = `function throttle(callback) {
+    const wrapped = () => callback();
+    wrapped.flush = () => callback();
+    return wrapped;
+  }`;
+  const initialize = "var render = throttle(() => 1);";
+  const formatter = "var format = (value) => value;";
+  const result = checkReordering({
+    source: [expose, make, initialize, formatter].join("\n"),
+    candidate: [expose, make, formatter, initialize].join("\n"),
+    setup: `Object.defineProperty(Function.prototype, "flush", {
+      configurable: true,
+      set() {
+        console.log(typeof globalThis.readFormatter());
+        throw new RangeError("flush setter");
+      },
+    });`,
+    units: [0, 3],
+  });
+  assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
+  assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
+  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
+});
 
 test("each fresh enum key can encounter its own inherited descriptor", () => {
   const init = 'var Kind = (e => (e.first = "own", e.second = "hook", e))(Kind || {});';
@@ -164,7 +346,13 @@ function checkAcceptedEnum(name, promises, expected) {
     const out = path.join(dir, name);
     const run = spawnSync(
       process.env.OPERATIONS,
-      [...promises.flatMap((p) => ["--host-promise", p]), entry, path.join(fixture, "operations.json"), out],
+      [
+        "--placement-only",
+        ...promises.flatMap((p) => ["--host-promise", p]),
+        entry,
+        path.join(fixture, "operations.json"),
+        out,
+      ],
       { encoding: "utf8" }
     );
     assert.ifError(run.error);
@@ -288,9 +476,13 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, log, out], {
-      encoding: "utf8",
-    });
+    const run = spawnSync(
+      process.env.OPERATIONS,
+      ["--placement-only", "--host-promise", "ecmascript", entry, log, out],
+      {
+        encoding: "utf8",
+      }
+    );
     assert.ifError(run.error);
     return { run, out, verdict: JSON.parse(run.stdout) };
   }
@@ -329,7 +521,9 @@ test("an inert function declaration preserves facts for a later own member read"
     ].join("\n")
   );
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
-  const accepted = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+  const accepted = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(accepted.error);
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
@@ -341,7 +535,7 @@ test("advance two dense string-array spread initializers under native array iter
   const operations = path.join(fixture, "advance.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
   const out = path.join(dir, "split");
-  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "standard-globals", entry, operations, out], {
+  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(refused.error);
@@ -351,7 +545,7 @@ test("advance two dense string-array spread initializers under native array iter
 
   const accepted = spawnSync(
     process.env.OPERATIONS,
-    ["--host-promise", "native-array-iteration", entry, operations, out],
+    ["--placement-only", "--host-promise", "native-array-iteration", entry, operations, out],
     { encoding: "utf8" }
   );
   assert.ifError(accepted.error);
@@ -377,13 +571,17 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
   const out = path.join(dir, "split");
   const invoke = (promise) => {
-    const result = spawnSync(process.env.OPERATIONS, ["--host-promise", promise, entry, operations, out], {
-      encoding: "utf8",
-    });
+    const result = spawnSync(
+      process.env.OPERATIONS,
+      ["--placement-only", "--host-promise", promise, entry, operations, out],
+      {
+        encoding: "utf8",
+      }
+    );
     assert.ifError(result.error);
     return result;
   };
-  const refusal = invoke("standard-globals");
+  const refusal = invoke("ecmascript");
   assert.equal(refusal.status, 1, refusal.stdout + refusal.stderr);
   assert.ok(JSON.parse(refusal.stdout).refusal.scheduleFailure);
   assert.equal(existsSync(out), false);
@@ -392,6 +590,26 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
+});
+
+test("advance an empty spread above the depth needed to allocate the copy", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "empty-spread-"));
+  const entry = path.join(dir, "entry.mjs");
+  const operations = path.join(dir, "moves.json");
+  const out = path.join(dir, "out");
+  writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
+  const invoke = (...flags) =>
+    spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], { encoding: "utf8" });
+  const refused = invoke();
+  assert.ifError(refused.error);
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.equal(existsSync(out), false);
+  const accepted = invoke("--host-promise", "native-array-iteration");
+  assert.ifError(accepted.error);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  assert.ok(["up-to-stop", "all-outcomes"].includes(JSON.parse(accepted.stdout).guarantee));
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { copy: [] } });
 });
 
 test("advance two native spreads that finish before their flattened literal", () => {
@@ -406,9 +624,13 @@ test("advance two native spreads that finish before their flattened literal", ()
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "native-array-iteration", entry, operations, out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.env.OPERATIONS,
+    ["--placement-only", "--host-promise", "native-array-iteration", entry, operations, out],
+    {
+      encoding: "utf8",
+    }
+  );
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const expected = { output: "", exports: { combined: [...first, ...second] } };

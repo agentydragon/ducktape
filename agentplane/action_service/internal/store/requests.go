@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -28,7 +29,7 @@ type rowScanner interface{ Scan(...any) error }
 
 const requestColumns = `id, idempotency_key, action_group, action_name, arguments, title, description, caller_namespace, caller_name, caller_uid,
 	caller_identity_name, caller_identity_uid, state, version, created_at, updated_at, history_at,
-	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id`
+	delegation_actor_proto, provenance_session_id, provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id`
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
@@ -36,7 +37,7 @@ type requestRow struct {
 	HistoryAt *time.Time
 }
 
-// jsonValue is a JSONB column's document, nil when the column holds none. A JSON null is none: the stored
+// jsonValue is a JSON column's document, nil when the column holds none. A JSON null is none: the stored
 // models read it as absent too.
 func jsonValue(column []byte) json.RawMessage {
 	if column == nil || string(column) == "null" {
@@ -45,7 +46,7 @@ func jsonValue(column []byte) json.RawMessage {
 	return column
 }
 
-// jsonParam is a JSONB column's parameter: NULL when there is no document.
+// jsonParam is a JSON column's parameter: NULL when there is no document.
 func jsonParam(document json.RawMessage) any {
 	if document == nil {
 		return nil
@@ -138,12 +139,12 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	var r requestRow
 	var arguments []byte
 	var callerNamespace, callerName, callerUID, identityName, identityUID sql.NullString
-	var delegationActor []byte
+	var delegationActor, executionProfileJSON []byte
 	var sessionID, connectionID, connectionGrantID uuid.NullUUID
 	var state string
 	if err := row.Scan(&r.ID, &r.IdempotencyKey, &r.Action.Group, &r.Action.Name, &arguments, &r.Title, &r.Description, &callerNamespace,
 		&callerName, &callerUID, &identityName, &identityUID, &state, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.HistoryAt,
-		&delegationActor, &sessionID, &connectionID, &connectionGrantID); err != nil {
+		&delegationActor, &sessionID, &connectionID, &connectionGrantID, &executionProfileJSON, &r.PresentationContract, &r.PresentationBindingID); err != nil {
 		return requestRow{}, err
 	}
 	switch {
@@ -162,6 +163,19 @@ func scanRequest(row rowScanner) (requestRow, error) {
 	var err error
 	if r.Attribution, err = decodeAttribution(delegationActor, sessionID, connectionID, connectionGrantID); err != nil {
 		return requestRow{}, fmt.Errorf("request %s attribution: %w", r.ID, err)
+	}
+	if profileJSON := jsonValue(executionProfileJSON); profileJSON != nil {
+		var profile executionprofile.Profile
+		if err := json.Unmarshal(profileJSON, &profile); err != nil {
+			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
+		}
+		if err := validateExecutionProfile(profile, false); err != nil {
+			return requestRow{}, fmt.Errorf("request %s execution profile: %w", r.ID, err)
+		}
+		if !profile.Mode.Known() {
+			profile.Mode = executionprofile.Unknown
+		}
+		r.ExecutionProfile = &profile
 	}
 	if err := r.Action.Validate(); err != nil {
 		return requestRow{}, fmt.Errorf("request %s typed Action identity: %w", r.ID, err)
@@ -232,9 +246,9 @@ func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest,
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	ids := make(pq.StringArray, len(rows))
+	ids := make([]uuid.UUID, len(rows))
 	for i, row := range rows {
-		ids[i] = row.ID.String()
+		ids[i] = row.ID
 	}
 	decisions, err := loadDecisions(ctx, q, ids)
 	if err != nil {
@@ -252,11 +266,11 @@ func attach(ctx context.Context, q querier, rows []requestRow) ([]ActionRequest,
 	return requests, nil
 }
 
-func loadDecisions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid.UUID]*Decision, error) {
+func loadDecisions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Decision, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT request_id, id, verdict, provider, operator_issuer, operator_subject, decision_note, reason_code,
 			reason_description, policy_evidence_proto, idempotency_key, decided_at
-		FROM action_decision WHERE request_id = ANY($1::uuid[])`, ids)
+		FROM action_decision WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -306,10 +320,10 @@ func loadDecisions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid
 	return decisions, rows.Err()
 }
 
-func loadExecutions(ctx context.Context, q querier, ids pq.StringArray) (map[uuid.UUID]*Execution, error) {
+func loadExecutions(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*Execution, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT request_id, id, state, result, error, created_at, started_at, completed_at, reconciled_at
-		FROM action_execution WHERE request_id = ANY($1::uuid[])`, ids)
+		FROM action_execution WHERE request_id = ANY($1::uuid[])`, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -451,6 +465,14 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 	if err != nil {
 		return ActionRequest{}, err
 	}
+	var executionProfileJSON any
+	if input.ExecutionProfile != nil {
+		document, err := json.Marshal(input.ExecutionProfile)
+		if err != nil {
+			return ActionRequest{}, fmt.Errorf("encode execution profile: %w", err)
+		}
+		executionProfileJSON = string(document)
+	}
 	var view ActionRequest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
@@ -458,14 +480,14 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title,
 				description, caller_namespace, caller_name, caller_uid, caller_identity_name, caller_identity_uid,
 				state, version, created_at, updated_at, delegation_actor_proto, provenance_session_id,
-				provenance_connection_id, provenance_connection_grant_id)
-			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
-				$14, $15, $16, $17)
+				provenance_connection_id, provenance_connection_grant_id, execution_profile, presentation_contract, presentation_binding_id)
+			VALUES ($1, $2, $3, $4, $5::json, $6, $7, $8, $9, $10, $11, $12, 'decision_pending', 1, $13, $13,
+				$14, $15, $16, $17, $18::json, $19, $20)
 			ON CONFLICT (`+conflict+`) DO NOTHING
 			RETURNING `+requestColumns,
 			admission.RequestID, input.IdempotencyKey, input.Action.Group, input.Action.Name, string(input.Arguments),
 			input.Title, input.Description, namespace, name, uid, identityName, identityUID, at,
-			delegationActor, sessionID, connectionID, connectionGrantID))
+			delegationActor, sessionID, connectionID, connectionGrantID, executionProfileJSON, admission.PresentationContract, admission.PresentationBindingID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return &ConflictError{
 				Reason:  ConflictIdempotencyKeyUsed,
@@ -511,25 +533,16 @@ type ListFilter struct {
 // List returns the requests the reader may see, newest first. A caller sees its own; an operator and a service
 // reader see every owner's.
 func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, error) {
-	for _, state := range filter.States {
-		if _, known := actionstate.Stored(state); !known {
-			return nil, invalid("unknown state %q", state)
-		}
+	var q query
+	conditions, err := q.visibleRequests(principal, filter.States)
+	if err != nil {
+		return nil, err
 	}
 	if filter.Limit != nil && *filter.Limit < 1 {
 		return nil, invalid("limit must be at least 1")
 	}
 	var requests []ActionRequest
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		var q query
-		conditions := q.readableBy(principal)
-		if len(filter.States) > 0 {
-			states := make(pq.StringArray, len(filter.States))
-			for i, state := range filter.States {
-				states[i] = storedState(state)
-			}
-			conditions = append(conditions, "state = ANY("+q.arg(states)+")")
-		}
+	err = s.read(ctx, func(tx *sql.Tx) error {
 		if filter.IdempotencyKey != nil {
 			conditions = append(conditions, "idempotency_key = "+q.arg(*filter.IdempotencyKey))
 		}
@@ -558,32 +571,11 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 // empty. Every visible change to a request advances its version, so a watch compares them to find what changed.
 func (s *Store) Versions(ctx context.Context, principal ReadPrincipal, states []action_servicepb.ActionState) (map[uuid.UUID]int64, error) {
 	var q query
-	conditions := q.readableBy(principal)
-	if len(states) > 0 {
-		values := make(pq.StringArray, len(states))
-		for i, state := range states {
-			if _, known := actionstate.Stored(state); !known {
-				return nil, invalid("unknown state %q", state)
-			}
-			values[i] = storedState(state)
-		}
-		conditions = append(conditions, "state = ANY("+q.arg(values)+")")
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, version FROM action_request`+where(conditions), q.args...)
+	conditions, err := q.visibleRequests(principal, states)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	versions := map[uuid.UUID]int64{}
-	for rows.Next() {
-		var id uuid.UUID
-		var version int64
-		if err := rows.Scan(&id, &version); err != nil {
-			return nil, err
-		}
-		versions[id] = version
-	}
-	return versions, rows.Err()
+	return postgres.QueryVersions(ctx, s.db, `SELECT id, version FROM action_request`+where(conditions), q.args...)
 }
 
 // Find returns the requests among ids that the reader may see, in no particular order; the others are left out.
@@ -591,11 +583,7 @@ func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UU
 	var requests []ActionRequest
 	err := s.read(ctx, func(tx *sql.Tx) error {
 		var q query
-		values := make(pq.StringArray, len(ids))
-		for i, id := range ids {
-			values[i] = id.String()
-		}
-		conditions := append(q.readableBy(principal), "id = ANY("+q.arg(values)+"::uuid[])")
+		conditions := append(q.readableBy(principal), "id = ANY("+q.arg(pq.Array(ids))+"::uuid[])")
 		rows, err := scanRequests(ctx, tx, `SELECT `+requestColumns+` FROM action_request`+where(conditions), q.args...)
 		if err != nil {
 			return err
@@ -613,6 +601,23 @@ type query struct{ args []any }
 func (q *query) arg(value any) string {
 	q.args = append(q.args, value)
 	return fmt.Sprintf("$%d", len(q.args))
+}
+
+// visibleRequests keeps the list and the watch's version scan on the same set of requests.
+func (q *query) visibleRequests(principal ReadPrincipal, states []action_servicepb.ActionState) ([]string, error) {
+	conditions := q.readableBy(principal)
+	if len(states) == 0 {
+		return conditions, nil
+	}
+	values := make(pq.StringArray, len(states))
+	for i, state := range states {
+		text, known := actionstate.Stored(state)
+		if !known {
+			return nil, invalid("unknown state %q", state)
+		}
+		values[i] = text
+	}
+	return append(conditions, "state = ANY("+q.arg(values)+")"), nil
 }
 
 // readableBy is the condition mayBeReadBy applies: a ServiceAccount reads requests by namespace/name, an Identity by

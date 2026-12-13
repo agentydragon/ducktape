@@ -14,10 +14,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const sessionWatchHeartbeat = 15 * time.Second
+const sessionWatchRevalidationInterval = 15 * time.Second
 
 // sessionOwner admits the configured app reader to the namespace, returned as a nil owner, and other
 // callers only when the Session authority recorded their exact Identity for that Session.
@@ -63,8 +62,8 @@ func nextSessionChange(subscriptions []subscriptionstore.Subscription, observed 
 }
 
 // followSession subscribes before reading. A dropped listener fails the stream so a client reconnects
-// and receives a fresh snapshot. A quiet stream revalidates its credential and sends bounded heartbeats.
-func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *subscriptionstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error), heartbeat *T) error {
+// and receives a fresh snapshot. A quiet stream revalidates its credential and Session ownership.
+func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *subscriptionstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error)) error {
 	if s.wakeups == nil {
 		return status.Error(codes.Unavailable, "notification change feed unavailable")
 	}
@@ -76,7 +75,7 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 	if !s.wakeups.Connected() {
 		return status.Error(codes.Unavailable, "notification change feed unavailable")
 	}
-	ticker := time.NewTicker(sessionWatchHeartbeat)
+	ticker := time.NewTicker(sessionWatchRevalidationInterval)
 	defer ticker.Stop()
 	needRead := true
 	var due time.Time
@@ -133,12 +132,6 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 			needRead = true
 		case <-ticker.C:
 			if err := auth.RevalidateStream(ctx); err != nil {
-				if timer != nil {
-					timer.Stop()
-				}
-				return err
-			}
-			if err := sendWithin(ctx, stream, s.timeout, heartbeat); err != nil {
 				if timer != nil {
 					timer.Stop()
 				}
@@ -208,5 +201,5 @@ func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest
 		}
 		return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Delta{Delta: delta}}, nextSessionChange(current, observed), nil
 	}
-	return followSession(ctx, s, request.GetSessionId(), caller, stream, read, &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Heartbeat{Heartbeat: &emptypb.Empty{}}})
+	return followSession(ctx, s, request.GetSessionId(), caller, stream, read)
 }

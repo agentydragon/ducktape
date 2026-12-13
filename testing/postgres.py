@@ -30,8 +30,9 @@ fixture name. For setup that also needs role creation,
 a source template, or extensions, compose `migrated_database_template` inside an explicit fixture.
 For application-specific initialization that is not a `MigrationRunner`, use
 `PostgresDatabaseTemplate` directly and perform that initialization once on `template.url`. It also
-supports `template=` when one test schema must extend another. Use the `empty_postgres_url` fixture
-for tests that start from an empty database and apply their own migration state.
+supports `template=` when one test schema must extend another. For tests that apply their own migrations to an empty database,
+request `empty_postgres_url` or its sync SQLAlchemy engine `empty_postgres_engine`. Both fixtures
+share the same per-test database.
 
 PostgreSQL refuses to clone a template while it has open connections. Let migration engines and
 pools close before the first clone, and keep the template connection-free afterwards. Schema-level

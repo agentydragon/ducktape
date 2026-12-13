@@ -3,7 +3,7 @@ import { DurationSchema } from "@bufbuild/protobuf/wkt";
 
 import { fetchJson, HttpError } from "../transport/client";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
+import { EnvironmentTargetSchema, type EnvironmentTarget, type Identity } from "../../../proto/identity_pb";
 import {
   BatchGetEnvironmentResourceSummariesRequestSchema,
   BatchGetEnvironmentResourceSummariesResponseSchema,
@@ -108,6 +108,7 @@ export async function listEnvironmentTemplates(): Promise<string[]> {
 }
 
 export async function createEnvironment(request: CreateEnvironmentRequest): Promise<EnvironmentTarget> {
+  if (!request.identity || !request.identityUid) throw new Error("An exact Identity is required to create a Sandbox");
   const body = toJsonString(CreateEnvironmentRequestSchema, request);
   const target = fromJson(
     EnvironmentTargetSchema,
@@ -130,7 +131,7 @@ export async function launchEnvironment(
   const identity = await createIdentity(request.identity, `Agent of Sandbox ${request.name}, launched from the app.`);
   try {
     if (policySets.length > 0) await grantIdentityPolicyBinding(identity, policySets);
-    return await createEnvironment(request);
+    return await createEnvironment({ ...request, identityUid: identity.identity?.uid ?? "" });
   } catch (failure) {
     if (
       failure instanceof HttpError &&
@@ -189,8 +190,16 @@ export async function getEnvironmentIdentityRecord(target: EnvironmentTarget): P
   return record.identity?.name || null;
 }
 
-export async function setEnvironmentIdentity(target: EnvironmentTarget, identityName: string | null): Promise<void> {
-  const request = create(SetEnvironmentIdentityRequestSchema, { target, identityName: identityName ?? "" });
+export async function setEnvironmentIdentity(
+  target: EnvironmentTarget,
+  identity: Pick<Identity, "name" | "uid"> | null
+): Promise<void> {
+  if (identity && (!identity.name || !identity.uid)) throw new Error("An exact Identity is required to bind a Sandbox");
+  const request = create(SetEnvironmentIdentityRequestSchema, {
+    target,
+    identityName: identity?.name ?? "",
+    identityUid: identity?.uid ?? "",
+  });
   await environmentJSON(
     `${environmentPath(target)}:identity`,
     environmentPost("PATCH", toJsonString(SetEnvironmentIdentityRequestSchema, request))

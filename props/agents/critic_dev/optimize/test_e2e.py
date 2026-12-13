@@ -8,8 +8,7 @@ import pytest_bazel
 
 from openai_utils.testing.responses import PlayGen
 from props.agents.critic.testing.mocks import CriticMock
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import ClusterMemberSpec
+from props.agents.grader.testing.mocks import unmatched_grader
 from props.core.agent_types import AgentType
 from props.db.models import AgentRun, AgentRunStatus
 
@@ -20,43 +19,24 @@ pytest_plugins = ("props.agents.testing.e2e_pytest_plugins", "props.agents.criti
 logger = logging.getLogger(__name__)
 
 
-async def test_optimizer_orchestrates_critic(synced_db, run_optimizer_critic):
+async def test_optimizer_orchestrates_critic(synced_db, test_snapshot, run_optimizer_critic):
+    issue = "orchestration-test-001"
+    file = "test.py"
+
     @CriticMock.mock()
     def critic_mock(m: CriticMock) -> PlayGen:
         yield None  # First request (system message)
 
         # Insert an issue and occurrence
-        yield m.insert_issue("orchestration-test-001", "Test issue from orchestration")
-        yield m.insert_occurrence("orchestration-test-001", "test.py", 1, 10)
+        yield m.insert_issue(issue, "Test issue from orchestration")
+        yield m.insert_occurrence(issue, file, 1, 10)
 
         # Submit the critique
         yield m.submit(issues_count=1, summary="Found 1 orchestration test issue")
 
-    # Grader mock for "orchestration-test-001" on test.py
-    # test.py matches: tp-003/occ-1, tp-004/occ-1, tp-005/occ-1, fp-001/fp-occ-1 = 4 edges
-    @GraderMock.mock()
-    def grader_mock(m: GraderMock) -> PlayGen:
-        yield None  # First request
-
-        # Get pending edges for orchestration-test-001
-        drift = yield from m.get_drift_roundtrip()
-        run_id = drift.grading[0].critique_run_id
-
-        # Fill all 4 edges with credit=0
-        yield from m.fill_remaining_roundtrip(run_id, "orchestration-test-001", 4, "Mock: no GT matches")
-
-        # Issue has credit=0, appears in clustering
-        drift = yield from m.get_drift_roundtrip()
-        assert len(drift.clustering) == 1
-
-        # Cluster the issue
-        yield from m.create_cluster_roundtrip(
-            "novel-issues",
-            "Unmatched issues from orchestration",
-            [ClusterMemberSpec(run=run_id, issue_id="orchestration-test-001", rationale="Novel issue")],
-        )
-
-        yield from m.sleep_forever("All edges graded and clustered")
+    grader_mock = unmatched_grader(
+        synced_db, test_snapshot, file=file, issue_ids={issue}, rationale="Unmatched issues from orchestration"
+    )
 
     async with run_optimizer_critic(critic_mock, grader_mock) as run_id:
         logger.info(f"Orchestration test: critic-dev optimizer completed with run_id={run_id}")

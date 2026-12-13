@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
@@ -17,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -111,20 +111,13 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	recordDatabases[rows] = db
 	t.Cleanup(func() { delete(recordDatabases, rows) })
 	var others []client.Object
+	var sandboxes []*sandboxapi.Sandbox
 	for _, object := range objects {
-		sandbox, ok := object.(*sandboxapi.Sandbox)
-		if !ok {
+		if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
+			sandboxes = append(sandboxes, sandbox)
+		} else {
 			others = append(others, object)
-			continue
 		}
-		recorded := sandbox.DeepCopy()
-		recorded.Generation, recorded.ResourceVersion = 1, "1"
-		recordstoretesting.Record(t, db, recorded)
-		row, err := rows.Get(t.Context(), client.ObjectKeyFromObject(sandbox))
-		if err != nil {
-			t.Fatal(err)
-		}
-		*sandbox = *row
 	}
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
@@ -132,8 +125,17 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
 		WithObjects(others...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	policy := policyservicetesting.New(t, c, credentialTestNamespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
+	for _, sandbox := range sandboxes {
+		recorded := sandbox.DeepCopy()
+		recorded.Generation, recorded.ResourceVersion = 1, "1"
+		if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
+			ref.UID = identity.UID
+		}
+		recordstoretesting.Record(t, db, recorded)
+		*sandbox = *recorded
+	}
 	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c

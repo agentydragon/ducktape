@@ -91,35 +91,6 @@ _EXPECTED_DIRECTION: dict[BucketKind, TransferDirection] = {
 }
 
 
-class _RuleBase(FrozenModel):
-    bucket_id: str = Field(pattern=_ID_PATTERN)
-
-
-class MerchantSubstringRule(_RuleBase):
-    """Case-insensitive substring match against `transactions.merchant_name`."""
-
-    kind: Literal["merchant_substring"] = "merchant_substring"
-    pattern: str = Field(min_length=1)
-
-
-class NameSubstringRule(_RuleBase):
-    """Case-insensitive substring match against `transactions.name` (the raw descriptor).
-
-    Use this for ACH descriptors where Plaid hasn't promoted a clean merchant name
-    (e.g. "EXAMPLE HEALTH PLAN DES:CLAIMPMT" reimbursements, "DD *DOORDASH ..." pass-through)."""
-
-    kind: Literal["name_substring"] = "name_substring"
-    pattern: str = Field(min_length=1)
-
-
-class PfcRule(_RuleBase):
-    """Plaid `personal_finance_category` match. `detailed` is optional; if omitted, primary suffices."""
-
-    kind: Literal["pfc"] = "pfc"
-    primary: str
-    detailed: str | None = None
-
-
 # Condition DSL: composable predicates for the `match` rule kind. Leaf conditions mirror
 # the flat rule kinds plus regex / amount / account; composites (all_of / any_of / not)
 # nest arbitrarily. A `MatchRule` pairs a condition with a bucket.
@@ -248,6 +219,23 @@ Condition = Annotated[
     | NotCondition,
     Field(discriminator="kind"),
 ]
+
+
+class _RuleBase(FrozenModel):
+    bucket_id: str = Field(pattern=_ID_PATTERN)
+
+
+# The flat YAML shorthands are leaf conditions with a destination bucket.
+class MerchantSubstringRule(MerchantSubstringCondition, _RuleBase):
+    pass
+
+
+class NameSubstringRule(NameSubstringCondition, _RuleBase):
+    pass
+
+
+class PfcRule(PfcCondition, _RuleBase):
+    pass
 
 
 class MatchRule(_RuleBase):

@@ -39,7 +39,7 @@ func Load() (Settings, error) {
 		return Settings{}, fmt.Errorf("%s is required", ConfigFileEnv)
 	}
 	var s Settings
-	if err := configfile.DecodeKnownFieldsFile(path, &s); err != nil {
+	if err := configfile.DecodeFile(path, &s); err != nil {
 		return Settings{}, fmt.Errorf("read %s: %w", ConfigFileEnv, err)
 	}
 	if err := s.PolicyService.validate("policy_service", peertls.PolicyControllerURI); err != nil {

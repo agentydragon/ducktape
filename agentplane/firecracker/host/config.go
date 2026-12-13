@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/configfile"
 )
 
 type WorkspaceKind string
@@ -43,30 +46,32 @@ func defaultConfig() Config {
 	}
 }
 
-// LoadConfig reads the launcher's strict JSON settings, then applies the
+// LoadConfig reads the launcher's YAML or legacy JSON settings, then applies the
 // Pod-owned identity and image environment overrides.
 func LoadConfig(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
 	}
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return Config{}, fmt.Errorf("launcher configuration must be a JSON object")
-	}
-	var values map[string]json.RawMessage
-	if err := json.Unmarshal(data, &values); err != nil {
+	object, err := configfile.JSONCompatibleObject(data)
+	if err != nil {
 		return Config{}, fmt.Errorf("decode launcher configuration: %w", err)
 	}
-	for name, value := range values {
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return Config{}, fmt.Errorf("launcher configuration field %q cannot be null", name)
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(object, &values); err != nil {
+		return Config{}, fmt.Errorf("decode launcher configuration: %w", err)
+	}
+	// Keep rejecting null for known fields. Unknown fields can carry any YAML value.
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[Config]()) {
+		key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		for name, value := range values {
+			if strings.EqualFold(key, name) && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return Config{}, fmt.Errorf("launcher configuration field %q cannot be null", name)
+			}
 		}
 	}
 	config := defaultConfig()
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
+	if err := json.Unmarshal(object, &config); err != nil {
 		return Config{}, fmt.Errorf("decode launcher configuration: %w", err)
 	}
 	if err := applyConfigEnvironment(&config); err != nil {

@@ -174,10 +174,10 @@ func (r *FoldRunner) Cycle(ctx context.Context) (Backlog, error) {
 func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 	r.mu.Lock()
 	held := make(map[uuid.UUID]Lease, len(r.leases))
-	tokens := make([]string, 0, len(r.leases))
+	tokens := make([]uuid.UUID, 0, len(r.leases))
 	for sessionID, lease := range r.leases {
 		held[sessionID] = lease
-		tokens = append(tokens, lease.held.Holder.String())
+		tokens = append(tokens, lease.held.Holder)
 	}
 	r.mu.Unlock()
 	var claims []claim
@@ -201,7 +201,7 @@ func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 			return err
 		}
 		claims = nil
-		sessionIDs := make([]string, 0, len(pending))
+		sessionIDs := make([]uuid.UUID, 0, len(pending))
 		for _, c := range pending {
 			lease, err := renewOrAcquire(ctx, tx, held, c.lease.SessionID)
 			if err != nil {
@@ -210,7 +210,7 @@ func (r *FoldRunner) claim(ctx context.Context) ([]claim, error) {
 			if lease != nil {
 				c.lease = *lease
 				claims = append(claims, c)
-				sessionIDs = append(sessionIDs, lease.SessionID.String())
+				sessionIDs = append(sessionIDs, lease.SessionID)
 			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO thread_history_summary (thread_id) SELECT unnest($1::uuid[])

@@ -452,7 +452,7 @@ func (s admissionContextHealth) Check(ctx context.Context, _ *healthpb.HealthChe
 func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Sandbox) {
 	t.Helper()
 	policy := newTestPolicy(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
+	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.HistoryIngressURI)
 	serverTLS, err := serverFiles.WorkloadServerTLSConfigWithServices(peertls.HistoryIngressURI, true)

@@ -4,7 +4,8 @@ every polling leg of the haku-ui deploy chain:
 registry scan -> ImageUpdateAutomation tag-bump commit -> GitRepository fetch -> workloads
 apply (kustomize-controller reconciles on the new source artifact by itself, so it needs no
 entry here). The receiver is `generic` (payload ignored), so either event pokes all listed
-resources; the cross-pokes are harmless no-op reconciles.
+resources; the cross-pokes are harmless no-op reconciles. A second, `gitlab` Receiver takes
+pushes to the GitLab copy of haku-state and fetches both haku-state sources.
 
 Operator-owned (NOT in Haku's haku-state): a Receiver lists resources to force-reconcile,
 which the notification-controller patches cluster-wide, a cross-namespace primitive we
@@ -60,6 +61,22 @@ def chart(app: App) -> Chart:
                 ReceiverResource.git_repository("haku-state", namespace="flux-system"),
                 # ImageUpdateAutomation's own git source. It clones directly when reconciling,
                 # but a fresh artifact keeps anything else consuming this source current too.
+                ReceiverResource.git_repository("haku-state-write", namespace=NAMESPACE),
+            ],
+        ),
+    )
+    # GitLab main pushes, verified by GitLab's token header. tf/gitops/gitlab owns the hook
+    # and its Secret. Until the cutover both sources still read Forgejo, so a hit is a no-op fetch.
+    Receiver(
+        chart,
+        "gitlab-receiver",
+        metadata=ApiObjectMetadata(name="haku-state-gitlab", namespace=_RECEIVER_NAMESPACE),
+        spec=ReceiverSpec(
+            type=ReceiverSpecType.GITLAB,
+            events=["Push Hook"],
+            secret_ref=ReceiverSpecSecretRef(name="haku-state-gitlab-webhook"),
+            resources=[
+                ReceiverResource.git_repository("haku-state", namespace=_RECEIVER_NAMESPACE),
                 ReceiverResource.git_repository("haku-state-write", namespace=NAMESPACE),
             ],
         ),

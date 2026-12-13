@@ -18,8 +18,7 @@ import (
 
 const actionsHelp = `Live commands call the generated ActionService client (AGENTPLANE_ACTIONS_URL; optional AGENTPLANE_ACTIONS_CREDENTIAL bearer).
 
-Read bundled Action workflow guidance with guide [NAME]; it makes no service call. Omit NAME for the
-index, or choose session_delegation, action_lifecycle, recovery, or kubernetes.
+Read agentplane guide /actions/index.md for Action workflows.
 
 Discover with groups, list, show and policy; submit an Action and follow it with submit --wait, wait,
 result, get and events; withdraw it with cancel. Approval is not success: wait and result exit 0 only
@@ -28,8 +27,8 @@ ran out first. Whatever a succeeded Action's result says, the exit status is 0.`
 
 func (a *commands) actionsCommand() *cobra.Command {
 	return invocation.Group("actions", "Discover, submit, follow and cancel Actions", actionsHelp,
-		a.groupsCommand(), a.listCommand(), a.showCommand(), a.policyCommand(),
-		a.actionsGuideCommand(), a.submitCommand(), a.getCommand(), a.resultCommand(),
+		a.groupsCommand(), a.listCommand(), a.showCommand(), a.profilesCommand(), a.profileCommand(), a.policyCommand(),
+		a.submitCommand(), a.getCommand(), a.resultCommand(),
 		a.waitCommand(), a.requestsCommand(), a.eventsCommand(), a.cancelCommand())
 }
 
@@ -101,7 +100,7 @@ func (a *commands) showCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show GROUP/ACTION",
 		Short: "Show one Action's argument schema",
-		Long:  "Calls ActionService.GetAction: the Action's description and input schema.",
+		Long:  "Calls ActionService.GetAction: the Action's description, input schema and allowed execution profile IDs.",
 		Args:  cobra.ExactArgs(1),
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
 			group, name, err := splitAction(args[0])
@@ -117,11 +116,41 @@ func (a *commands) showCommand() *cobra.Command {
 	}
 }
 
+func (a *commands) profilesCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "profiles",
+		Short: "List execution profiles",
+		Long:  "Calls ActionService.ListExecutionProfiles. Profile descriptions contain no credential material.",
+		Args:  cobra.NoArgs,
+		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, _ []string) error {
+			response, err := client.ListExecutionProfiles(ctx, &action_servicepb.ListExecutionProfilesRequest{})
+			if err != nil {
+				return invocation.GRPCFailure(ctx, err)
+			}
+			return invocation.ShowProto(a.Invocation, response.GetExecutionProfiles(), executionProfileLine, protojson.MarshalOptions{})
+		}),
+	}
+}
+
+func (a *commands) profileCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "profile ID",
+		Short: "Show one execution profile",
+		Args:  cobra.ExactArgs(1),
+		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
+			response, err := client.GetExecutionProfile(ctx, &action_servicepb.GetExecutionProfileRequest{ProfileId: args[0]})
+			if err != nil {
+				return invocation.GRPCFailure(ctx, err)
+			}
+			return invocation.ShowProto(a.Invocation, []*action_servicepb.ExecutionProfile{response.GetExecutionProfile()}, executionProfileDetail, protojson.MarshalOptions{})
+		}),
+	}
+}
+
 func (a *commands) policyCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "policy",
-		Short: "Show this account's Action auto-approval policy",
-		Long:  "Calls ActionService.GetActionPolicy for the authenticated caller's ServiceAccount.",
+		Short: "Show the caller's Action auto-approval policy",
 		Args:  cobra.NoArgs,
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, _ []string) error {
 			response, err := client.GetActionPolicy(ctx, &action_servicepb.GetActionPolicyRequest{})
@@ -256,14 +285,16 @@ func (a *commands) printResult(r *action_servicepb.ActionRequest) error {
 }
 
 func (a *commands) submitCommand() *cobra.Command {
-	var key, title, description, arguments, until string
+	var key, title, description, arguments, until, profileID string
 	var wait bool
-	command := &cobra.Command{
-		Use:   "submit GROUP/ACTION --title TEXT [--arguments JSON|@FILE|-] [--wait [--until decision|terminal]]",
+	var command *cobra.Command
+	command = &cobra.Command{
+		Use:   "submit GROUP/ACTION --title TEXT [--profile ID] [--arguments JSON|@FILE|-] [--wait [--until decision|terminal]]",
 		Short: "Submit an Action request",
 		Long: `Calls ActionService.SubmitActionRequest. --arguments is sent as an object and validated by the service against
 the Action's current schema; read it first with show. --title is one line for the operator (60 characters);
---description adds detail.
+--description adds detail. For a profiled Action, --profile selects an allowed profile ID separately from
+--arguments; a sole allowed profile may be selected implicitly by the service.
 
 Without --key a random idempotency key is generated and written to stderr before submission. A repeated
 key is refused (exit 4), so the key is the handle on a request whose response is lost. Recover
@@ -298,6 +329,9 @@ Without --wait it prints the receipt and exits 0 once the request is recorded, w
 				IdempotencyKey: key, Action: &action_servicepb.ActionIdentity{Group: group, Name: name},
 				Arguments: parsedArguments, Title: title,
 			}
+			if command.Flags().Changed("profile") {
+				request.ExecutionProfileId = &profileID
+			}
 			if description != "" {
 				request.Description = &description
 			}
@@ -318,6 +352,7 @@ Without --wait it prints the receipt and exits 0 once the request is recorded, w
 	command.Flags().StringVar(&key, "key", "", "idempotency key; generated and printed on stderr if absent")
 	command.Flags().StringVar(&title, "title", "", "one line saying what the request does, for the operator (required)")
 	command.Flags().StringVar(&description, "description", "", "optional detail the title leaves out")
+	command.Flags().StringVar(&profileID, "profile", "", "execution profile ID allowed by the Action")
 	command.Flags().StringVar(&arguments, "arguments", "", "the Action's arguments: JSON object, @FILE or - for stdin")
 	command.Flags().BoolVar(&wait, "wait", false, "then wait for the outcome, as the wait command")
 	command.Flags().StringVar(&until, "until", "terminal", "with --wait: decision or terminal")

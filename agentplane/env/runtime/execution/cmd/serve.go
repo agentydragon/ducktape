@@ -59,12 +59,30 @@ func runServer(args []string) int {
 	flags.SetOutput(io.Discard)
 	ws := flags.String("listen", "", "Codex WebSocket URL")
 	limitsJSON := flags.String("limits-json", "", "execution limit overrides as JSON")
+	shellName := flags.String("shell-name", "bash", "shell name")
+	shellPath := flags.String("shell-path", "/bin/bash", "absolute shell path")
 	commandSocket := flags.String("command-socket", "", "Runtime-owned command launcher socket")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 64
 	}
 	if !strings.HasPrefix(*ws, "fd:") {
 		if err := backend.ValidateURL(*ws); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 64
+		}
+	}
+	shellFlags := 0
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "shell-name" || f.Name == "shell-path" {
+			shellFlags++
+		}
+	})
+	if shellFlags == 1 {
+		fmt.Fprintln(os.Stderr, "executor shell name and path must be supplied together")
+		return 64
+	}
+	if shellFlags > 0 {
+		if err := (backend.Shell{Name: *shellName, Path: *shellPath}).ValidateExecutable(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 64
 		}
@@ -91,11 +109,14 @@ func runServer(args []string) int {
 	}
 	defer listener.Close()
 	rpc := grpc.NewServer()
-	pb.RegisterExecutorServer(rpc, typedbackend.New(core))
+	pb.RegisterExecutorServer(rpc, typedbackend.New(core, &pb.ExecutionShell{Name: *shellName, Path: *shellPath}))
 	healthService := health.NewServer()
 	healthService.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthService)
 	shim := codexshim.Handler{Server: core, Limits: limits.Codex}
+	if shellFlags > 0 {
+		shim.ShellName, shim.ShellPath = *shellName, *shellPath
+	}
 	web := &http.Server{Handler: h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			rpc.ServeHTTP(w, r)

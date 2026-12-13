@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -53,21 +54,8 @@ func sealVersionedTail(ctx context.Context, tx *sql.Tx, id uuid.UUID, kind histo
 		cursors = cursors[:cut.N]
 		sizes = sizes[:cut.N]
 		if cut.Decision == eventblock.Seal {
-			rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, id, pq.Array(cursors))
+			frames, err := postgres.QueryColumn[[]byte](ctx, tx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, id, pq.Array(cursors))
 			if err != nil {
-				return err
-			}
-			var frames [][]byte
-			for rows.Next() {
-				var f []byte
-				if err := rows.Scan(&f); err != nil {
-					rows.Close()
-					return err
-				}
-				frames = append(frames, f)
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
 				return err
 			}
 			if len(frames) != cut.N {

@@ -1,9 +1,13 @@
-import EsmSplit.CoreJS.ApplyArrayLike
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ObjectAssign
-import EsmSplit.ESTree.Decode
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
+public import EsmSplit.ESTree.Decode
+public import EsmSplit.ESTreeUnits
+
+public section
 
 open CoreJS Lean
 
@@ -18,7 +22,7 @@ private def assignStep (rest : List Pending) (next : ObjectAssign.Next) : Reques
   (next.1, next.2.toList.map .assign ++ rest)
 
 private def hostCallable (name : String) : Bool :=
-  ["intrinsic.Object.assign", "String.fromCharCode"].contains name
+  ["%Object.assign%", "%String.fromCharCode%"].contains name
 
 private def codeUnit : Primitive → Option UInt16
   | .num n => some (Num.toUint32 n).toUInt16
@@ -28,20 +32,21 @@ private def world : World where
   σ := List Pending
   init := []
   step := fun
-    | "String.fromCharCode", _, args, pending =>
+    | "%String.fromCharCode%", _, args, pending =>
       match args.mapM codeUnit with
       | some units => (.ret (.str (JSString.ofUnits units)), pending)
       | none => (.unknown "fromCharCode fixture requires numeric arguments", pending)
     | name, _, _, pending => (.unknown s!"unexpected fixture host call {name}", pending)
   hostRef := fun
-    | .property "Object" "assign", pending => some (.identity "intrinsic.Object.assign", pending)
-    | .property "intrinsic.Object.assign" "apply", pending
-    | .property "String.fromCharCode" "apply", pending => some (.identity "Function.prototype.apply", pending)
+    | .property "String" "fromCharCode", pending => some (.identity "%String.fromCharCode%", pending)
+    | .property "Object" "assign", pending => some (.identity "%Object.assign%", pending)
+    | .property "%Object.assign%" "apply", pending
+    | .property "%String.fromCharCode%" "apply", pending => some (.identity "Function.prototype.apply", pending)
     | _, _ => none
   talk := fun
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false, pending =>
       applyStep pending (ApplyArrayLike.start hostCallable target thisArg arrayLike)
-    | .host "intrinsic.Object.assign" _ args false, pending =>
+    | .host "%Object.assign%" _ args false, pending =>
       match ObjectAssign.start args with
       | some next => assignStep pending next
       | none => (.unknown "Object.assign needs a modeled target object", pending)

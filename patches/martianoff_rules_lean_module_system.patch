@@ -2,7 +2,17 @@ diff --git a/lean/private/repositories.bzl b/lean/private/repositories.bzl
 index 8c1aba8..235ab51 100644
 --- a/lean/private/repositories.bzl
 +++ b/lean/private/repositories.bzl
-@@ -41,8 +41,33 @@ filegroup(
+@@ -19,6 +19,9 @@ filegroup(
+         ["{p}bin/**", "{p}lib/lean/**"],
+         exclude = [
+             "{p}lib/lean/**/*.a",
++            # `.ilean` is editor information, not an input to Lean's compiler.
++            # Exclude it from each remote compile's workspace image.
++            "{p}lib/lean/**/*.ilean",
+             "{p}lib/lean/**/*.lib",
+         ],
+     ),
+@@ -41,8 +44,33 @@ filegroup(
      ),
  )
  
@@ -37,7 +47,7 @@ index 8c1aba8..235ab51 100644
      leanc = "{p}bin/leanc{ext}",
      lean_files = ":compile_files",
 diff --git a/lean/private/rules.bzl b/lean/private/rules.bzl
-index e52bc96..7adfd1d 100644
+index e52bc96..f4bc9bd 100644
 --- a/lean/private/rules.bzl
 +++ b/lean/private/rules.bzl
 @@ -6,9 +6,15 @@ LeanInfo = provider(
@@ -47,9 +57,9 @@ index e52bc96..7adfd1d 100644
 +        "import_parts": "depset of (str, File, File|None, File|None, File|None, File|None): " +
 +                        "module name, .olean, and for a module-system file its .olean.server, " +
 +                        ".olean.private, .ir.sig and .ir; transitive",
++        "exported_meta_parts": "depset of import_parts entries whose IR downstream importers may need",
          "module_oleans": "depset of (str, File): module name and its .olean, transitive",
-+        "public_oleans": "depset of File: .olean of every module-system module, transitive. " +
-+                         "All a module-system file needs to import them.",
++        "public_oleans": "depset of File: .olean of every module-system module, transitive.",
          "objects": "depset of File: native object file of every module, transitive",
 -        "oleans": "depset of File: .olean and .ilean files, transitive",
 +        "oleans": "depset of File: every file a non-module file needs to import the " +
@@ -57,7 +67,7 @@ index e52bc96..7adfd1d 100644
      },
  )
  
-@@ -63,21 +69,35 @@ def _import_map(label, module_oleans):
+@@ -63,21 +69,36 @@ def _import_map(label, module_oleans):
          by_module[module] = olean
      return by_module
  
@@ -65,15 +75,16 @@ index e52bc96..7adfd1d 100644
 -    """Writes a `lean --setup` file: the module's name and the .olean of every
 -    module it may import. Modules missing from the map (Lean's own Init, Std
 -    and Lean) are found in the toolchain's library directory."""
-+def _import_arts(parts, public):
++def _import_arts(parts, public, meta):
 +    """`importArts` entries: every part for a non-module importer, which imports
-+    all of each module; only the public `.olean` for a module-system importer."""
++    all of each module; the public `.olean` and, when meta-reachable, IR for a module importer."""
 +    olean, server, private, ir_sig, ir = parts
-+    if public or server == None:
++    if server == None:
 +        return [[olean.path]]
-+    return [[olean.path, server.path, private.path], [ir_sig.path, ir.path]]
++    olean_parts = [olean.path] if public else [olean.path, server.path, private.path]
++    return [olean_parts, [ir_sig.path, ir.path]] if meta or not public else [olean_parts]
 +
-+def _write_setup(ctx, path, module, imports, public = False):
++def _write_setup(ctx, path, module, imports, public = False, meta_modules = {}):
 +    """Writes a `lean --setup` file: the module's name and the files of every
 +    module it may import (`imports`: name -> parts, see `LeanInfo.import_parts`).
 +
@@ -82,7 +93,7 @@ index e52bc96..7adfd1d 100644
 +    with only their public parts, so the toolchain's other parts need not be
 +    among its inputs."""
      setup = ctx.actions.declare_file(path)
-+    entries = [json.encode(m) + ":" + json.encode(_import_arts(p, public)) for m, p in imports.items()]
++    entries = [json.encode(m) + ":" + json.encode(_import_arts(p, public, m in meta_modules)) for m, p in imports.items()]
 +    core = _toolchain(ctx).core_import_arts if public else depset()
 +
      # Lean's derived JSON decoder ignores field defaults: every non-Option
@@ -105,9 +116,23 @@ index e52bc96..7adfd1d 100644
      return setup
  
  def _compile_c(ctx, tc, c_file, obj):
-@@ -94,16 +114,22 @@ def _lean_library_impl(ctx):
+@@ -93,17 +114,35 @@ def _compile_c(ctx, tc, c_file, obj):
+ def _lean_library_impl(ctx):
      tc = _toolchain(ctx)
-     dep_infos = [d[LeanInfo] for d in ctx.attr.deps]
+-    dep_infos = [d[LeanInfo] for d in ctx.attr.deps]
++    ordinary = [d[LeanInfo] for d in ctx.attr.deps]
++    meta = [d[LeanInfo] for d in ctx.attr.meta_deps]
++    public_meta = [d[LeanInfo] for d in ctx.attr.public_meta_deps]
++    dep_infos = ordinary + meta + public_meta
++
++    # A meta import executes code from the imported target's entire dependency
++    # closure. A public meta import also makes that IR available to importers.
++    # Ordinary deps include both public and private Lean imports, so conservatively
++    # forward any public meta imports reachable through either.
++    exported_meta = depset(transitive = [i.exported_meta_parts for i in ordinary] + [i.import_parts for i in public_meta])
++    meta_parts = depset(transitive = [exported_meta] + [i.import_parts for i in meta]).to_list()
++    meta_modules = {p[0]: True for p in meta_parts}
++    meta_ir = [f for p in meta_parts for f in p[4:] if f]
      dep_oleans = depset(transitive = [i.oleans for i in dep_infos])
 +    dep_public_oleans = depset(transitive = [i.public_oleans for i in dep_infos])
      imports = _import_map(
@@ -128,7 +153,7 @@ index e52bc96..7adfd1d 100644
  
      # Modules are compiled in the order listed, one action each, so a module
      # may import any module listed before it in the same target.
-@@ -121,7 +147,18 @@ def _lean_library_impl(ctx):
+@@ -121,7 +160,25 @@ def _lean_library_impl(ctx):
          ilean = ctx.actions.declare_file(out_dir + stem + ".ilean")
          c_file = ctx.actions.declare_file(out_dir + stem + ".c")
          obj = ctx.actions.declare_file(out_dir + stem + ".o")
@@ -144,19 +169,23 @@ index e52bc96..7adfd1d 100644
 +            )
 +        else:
 +            parts = (olean, None, None, None, None)
-+        setup = _write_setup(ctx, out_dir + stem + ".setup.json", module, import_parts, public = module_system)
++        setup = _write_setup(
++            ctx,
++            out_dir + stem + ".setup.json",
++            module,
++            import_parts,
++            public = module_system,
++            meta_modules = meta_modules,
++        )
  
          args = ctx.actions.args()
          # Promote Lean's admission diagnostic without failing unrelated warnings.
-@@ -134,29 +171,43 @@ def _lean_library_impl(ctx):
+@@ -134,29 +191,41 @@ def _lean_library_impl(ctx):
              # What `lake build --wfail` enforces: a warning fails the build.
              args.add("-DwarningAsError=true")
          args.add(src)
 +        if module_system:
-+            # A module-system file imports only module-system files, and of
-+            # those only the public `.olean`: editing a proof or a private
-+            # declaration upstream leaves this action's inputs unchanged.
-+            inputs = depset([src, setup] + public_oleans, transitive = [tc.module_files, dep_public_oleans])
++            inputs = depset([src, setup] + public_oleans + meta_ir, transitive = [tc.module_files, dep_public_oleans])
 +        else:
 +            inputs = depset([src, setup] + oleans, transitive = [tc.lean_files, dep_oleans])
          ctx.actions.run(
@@ -188,6 +217,7 @@ index e52bc96..7adfd1d 100644
 +        DefaultInfo(files = depset(outputs)),
          LeanInfo(
              direct_modules = modules,
++            exported_meta_parts = exported_meta,
 +            import_parts = depset(parts_list, transitive = [i.import_parts for i in dep_infos]),
              module_oleans = depset(module_oleans, transitive = [i.module_oleans for i in dep_infos]),
              objects = depset(objects, transitive = [i.objects for i in dep_infos]),
@@ -196,21 +226,36 @@ index e52bc96..7adfd1d 100644
          ),
          OutputGroupInfo(objects = depset(objects)),
      ]
-@@ -179,6 +230,13 @@ lean_library = rule(
+@@ -168,6 +237,14 @@ lean_library = rule(
+             providers = [LeanInfo],
+             doc = "`lean_library` targets whose modules these sources import.",
+         ),
++        "meta_deps": attr.label_list(
++            providers = [LeanInfo],
++            doc = "Targets of `meta import`. Their transitive IR is available during elaboration.",
++        ),
++        "public_meta_deps": attr.label_list(
++            providers = [LeanInfo],
++            doc = "Targets of `public meta import`. Their transitive IR is also available to importers.",
++        ),
+         "srcs": attr.label_list(
+             allow_files = [".lean"],
+             mandatory = True,
+@@ -179,6 +256,13 @@ lean_library = rule(
                    "Default: the package itself, so `Gala/Eval.lean` is module `Gala.Eval`; " +
                    "with `strip_prefix = \"src\"`, `src/Gala/Eval.lean` is `Gala.Eval` too.",
          ),
 +        "module_system": attr.bool(
 +            default = False,
 +            doc = "The sources are module-system files (header `module`). Each " +
-+                  "imports only the public `.olean` of its module-system imports, " +
++                  "imports the public `.olean` of its dependencies and IR for meta imports, " +
 +                  "and also outputs `.olean.server`, `.olean.private` and IR, which " +
 +                  "non-module importers and proof checks read.",
 +        ),
          "warnings_as_errors": attr.bool(
              default = False,
              doc = "Fail the build on any Lean warning (an unused variable, a deprecated " +
-@@ -330,7 +388,10 @@ def _lean_proof_check_impl(ctx):
+@@ -330,7 +414,10 @@ def _lean_proof_check_impl(ctx):
          allow_empty = "true" if ctx.attr.allow_empty else "false",
          required = _quote_list(ctx.attr.required_theorems),
      ))

@@ -6,12 +6,139 @@ caller's workload SVID over mTLS, decides the request from the `egress` rules of
 one decision is in <../docs/egress_composition.md>. Transport choices and rejected alternatives are in
 <docs/design.md>.
 
-The CLI bundles the [egress guide](docs/agents/llms.txt) and its credential and refusal guide.
-Run `agentplane egress guide` or `agentplane egress guide credentials` inside a Sandbox.
+The shared guide service hosts the [egress guide](docs/agents/index.md) and its credential and refusal guide, available with `agentplane guide /egress/index.md`.
+Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside a Sandbox.
+
+## PostgreSQL
+
+The proxy can authenticate a PostgreSQL connection without giving its password to the Sandbox.
+An Identity needs a `postgres` policy rule for the exact upstream hostname, port, database and
+login role. The rule references an `EgressCredential` whose Secret source contains the real
+password and whose target is `postgresPassword`. For example, the PolicyService object specs are:
+
+```yaml
+# EgressCredential prod-db-reader
+description: Application database read-only login
+source:
+  secretRef: { name: prod-db-reader, key: password }
+targets:
+  - method: postgresPassword
+---
+# PolicySet app-db-read
+rules:
+  - type: postgres
+    credentialRef: { name: prod-db-reader }
+    postgres:
+      host: db.example.com
+      port: 5432
+      databases: [app]
+      username: app_reader
+```
+
+Bind the PolicySet to the Identity with a PolicyBinding. The database must already accept the
+role and password; PostgreSQL enforces its SQL privileges. Internal hosts additionally require
+`clusterInternal: true` in the `postgres` block. Conflicting grants for one hostname, database
+and role fail closed.
+
+After the central proxy enables `postgres` and the Sandbox relay enables its PostgreSQL listener,
+the Sandbox can connect using its trusted interception CA:
+
+```sh
+PGPASSWORD=agentplane-credential-prod-db-reader \
+psql "host=db.example.com hostaddr=127.0.0.1 port=15432 dbname=app user=app_reader \
+sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
+```
+
+`hostaddr` is the relay address, while `host` supplies TLS SNI and certificate verification.
+KubeVirt guests use `10.0.2.1` and Firecracker guests use `192.0.2.1` instead of `127.0.0.1`.
+The proxy verifies TLS on
+both legs and authenticates each independently. The agent can execute everything the database
+role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.
+
+Enable central PostgreSQL egress with a complete `postgres` settings block:
+
+```yaml
+postgres:
+  cancel_capacity: 2000
+  cancel_workers: 8
+  cancel_timeout_seconds: 10
+  setup_timeout_seconds: 30
+  drain_grace_seconds: 3
+```
+
+`cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
+maximum number of upstream cancellations processed concurrently (1 to 32, and no greater than
+`cancel_capacity`). The relay's `postgres_listen_address` selects its local listener. Roll out
+binaries accepting these settings before adding them to deployment configuration. Query cancellation
+is routed to the owning proxy through encrypted notifications on the decision-history database; it
+is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
+the proxy. `cancel_timeout_seconds` includes notification delivery, queue time, and the upstream
+send. `setup_timeout_seconds` bounds connection setup and cancellation-listener startup.
+During a roll, PostgreSQL sessions get up to `drain_grace_seconds` to finish before they are
+closed. Closing a session can interrupt an active query.
+See [SPEC.md](SPEC.md) for admission and revocation semantics.
+
+For comparison, an HTTPS bearer credential and its rule use the same Secret and PolicySet model:
+
+```yaml
+# EgressCredential reports-api
+description: Reports API bearer token
+source:
+  secretRef: { name: reports-api, key: token }
+targets:
+  - { method: schemeToken, header: Authorization, scheme: Bearer }
+---
+# PolicySet reports-read
+rules:
+  - type: egress
+    hosts: [api.example.com]
+    methods: [GET]
+    paths: [/v1/reports]
+    credentialRef: { name: reports-api }
+```
+
+With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:
+
+```sh
+curl https://api.example.com/v1/reports \
+  -H 'Authorization: Bearer agentplane-credential-reports-api'
+```
+
+For example, a PolicyBinding named `my-agent-access` grants both PolicySets to an Identity:
+
+```yaml
+subject:
+  identity: { name: my-agent }
+policySets: [app-db-read, reports-read]
+```
 
 ```sh
 bbr test //agentplane/egress/...
 ```
+
+PolicyService resolves a rule's `credentialRef.name` to an EgressCredential UID when the
+reference is added. Ordinary name-only edits keep the stored UID. An explicitly supplied live
+UID allows an authorized policy writer to select a replacement. A reference resolved while the
+name is absent remains unavailable until a writer explicitly selects a credential. The visible
+credential name still determines its placeholder.
+
+The proxy checks the resolved UID for HTTP substitution, Git Smart HTTP, GitHub REST and GraphQL,
+and PostgreSQL admission. Deleting the pinned credential revokes its use, including established
+credentialed traffic after the proxy observes the change. A same-name successor cannot satisfy the
+old pin. Re-evaluation also fences an active request to the UID actually admitted when an operator
+changes the policy explicitly or when a legacy reference is still in use.
+
+### Credential UID rollout
+
+Pause EgressCredential deletion and same-name reuse until every PolicyService writer and proxy
+replica can preserve and enforce pins and the policy reference backfill has completed. Empty UIDs
+from older PolicyService versions temporarily retain legacy name-following behavior. The backfill
+must record the current UID for each resolvable legacy reference and the zero UUID for one whose
+name is absent. Confirm the backfill and that no older writers or watch readers remain before
+resuming replacement. A rollback to an image that follows names needs the same hold and requires
+checking for existing dangling pins whose names have already been reused. Remove the empty-UID
+fallback after the rollout verifies that all credential references carry their pin or the explicit
+unresolved marker.
 
 ## Experimental Git and GitHub routes
 
@@ -24,6 +151,7 @@ feature_gates:
   git_smart_http: true
   github_api: false
 github_author_timeout_seconds: 5
+github_stack_pr_lookup_parallelism: 4
 ```
 
 Rules in a bound PolicySet specify destinations and operations and reference an ordinary
@@ -77,15 +205,23 @@ stacks:
 ```
 
 The selector applies to every affected PR, including existing stack members for append and
-unstack. Each must have the configured author and a matching head branch in the same repository,
-and have auto-merge disabled. Create and append also require all PRs to be open. Unstack removes
-PRs from the stack without deleting the PRs or branches. Read access does not use the selector.
+unstack. Each must have the configured author and a matching head branch in the same repository.
+Create and append require auto-merge disabled and newly attached PRs to be open; existing
+members of a stack being appended may also be closed or merged. Unstack removes
+PRs from the stack without deleting the PRs or branches. For stack writes, the proxy checks PRs
+using fresh REST reads. Set `github_stack_pr_lookup_parallelism` when enabling the GitHub API
+gate. It accepts integers from 1 (sequential) to 16 and limits the number of PR reads in flight
+per stack write. The membership lookup (for append and unstack) and PR checks share one lookup
+deadline. Read access does not use the selector.
 GitHub's append and unstack APIs have no expected-membership precondition; avoid editing the
 same stack concurrently across identities.
 
 The [published stack REST API](https://docs.github.com/en/rest/pulls/stacks) does not expose stack
 reorder or rebase operations. The proxy does not forward undocumented endpoints or any merge
 operation.
+
+The [shared GitHub observations design](../plans/task_dag.md#github_observation_service--shared-github-observations)
+tracks whether egress can share GitHub reads with Notifications and Actions.
 
 TODO: Give agents a read-only way to discover which feature gates affect their available routes,
 for example in `agentplane egress rules`. A gate is not a grant.
@@ -292,6 +428,13 @@ each source reference and exact presentation; the proxy alone reads Kubernetes S
 and the local API bearer. The [credential definition cutover](docs/credential_definition_cutover.md)
 describes ownership and verification.
 
+## Passthrough identity tracking
+
+A rejected passthrough CONNECT logs `track_identity` with a fixed `reason`: `identity_unknown`,
+`policy_unavailable`, `request_canceled`, or `request_deadline`. These describe the proxy's
+last observed policy view, not a definitive diagnosis of the upstream cause. The counter
+`agentplane_egress_identity_tracking_failures_total` uses only that bounded reason as an attribute.
+
 ## Decision history
 
 The proxy commits one redacted admission record to PostgreSQL before forwarding HTTP or opening
@@ -323,10 +466,13 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-The schema is Goose SQL in `internal/history/migrations/history/`, tracked by `egress_goose_version`.
-TODO: a row names an Identity subject by name alone, as it does a ServiceAccount, so a recreated
-Identity of the same name shares its predecessor's history; a UID column is the additive fix.
-Staging and testing each hold an `egress` database in their CNPG cluster. Both use Goose; existing
+[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history or
+upgrades Goose version 4 after checking for the Identity index. Older decisions and writes from
+older replicas can lack `subject_identity_uid`. Use an Identity name to include those decisions
+across incarnations. Use [`exact_identity`](SPEC.md#decisions) to restrict results to a single UID.
+
+Staging and testing each hold an `egress` database in their CNPG cluster. Both track migrations in
+`egress_goose_version`. Existing
 history rows and the inert `egress_alembic_version` table remain in place. The proxy migrates before starting its
 listeners or workers, so a failed migration keeps that Pod unready while previous proxies keep enforcing.
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
@@ -51,25 +52,8 @@ func (l executionLock) ownedBy(lease Lease) bool { return l.Lease != nil && *l.L
 
 // PendingDispatches returns the requests whose Execution awaits dispatch, oldest first.
 func (s *Store) PendingDispatches(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := s.db.QueryContext(ctx,
+	return postgres.QueryColumn[uuid.UUID](ctx, s.db,
 		`SELECT request_id FROM action_execution WHERE state = $1 ORDER BY created_at, request_id`, ExecutionPendingDispatch)
-	if err != nil {
-		return nil, err
-	}
-	return scanIDs(rows)
-}
-
-func scanIDs(rows *sql.Rows) ([]uuid.UUID, error) {
-	defer rows.Close()
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 // ClaimExecution reserves the one dispatch of an allowed request for the executor and grants its first lease
@@ -172,7 +156,7 @@ func (s *Store) MarkRunning(ctx context.Context, id uuid.UUID) (ExecutionRequest
 		}
 		payload = ExecutionRequest{
 			RequestID: row.ID, ExecutionID: execution.ID, Action: row.Action, Arguments: row.Arguments,
-			Caller: row.Caller,
+			Caller: row.Caller, ExecutionProfile: row.ExecutionProfile,
 		}
 		return nil
 	})
@@ -219,7 +203,7 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE action_execution
-			SET state = $2, result = $3::jsonb, error = $4::jsonb, completed_at = COALESCE($5, completed_at),
+			SET state = $2, result = $3::json, error = $4::json, completed_at = COALESCE($5, completed_at),
 				reconciled_at = COALESCE($6, reconciled_at)
 			WHERE request_id = $1`,
 			id, outcome.State, jsonParam(jsonValue(outcome.Result)), jsonParam(failure), completedAt,
@@ -240,13 +224,9 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 	var expired []uuid.UUID
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
-		rows, err := tx.QueryContext(ctx, `
+		candidates, err := postgres.QueryColumn[uuid.UUID](ctx, tx, `
 			SELECT request_id FROM action_execution
 			WHERE state IN ('dispatching', 'running') AND lease_expires_at < $1 ORDER BY request_id`, at)
-		if err != nil {
-			return err
-		}
-		candidates, err := scanIDs(rows)
 		if err != nil {
 			return err
 		}
@@ -276,7 +256,7 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 				reason = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTOR_LOST
 			}
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE action_execution SET state = $2, error = $3::jsonb, completed_at = $4 WHERE request_id = $1`,
+				`UPDATE action_execution SET state = $2, error = $3::json, completed_at = $4 WHERE request_id = $1`,
 				id, ExecutionUnknown, unknownOutcomeError(reason), at); err != nil {
 				return err
 			}

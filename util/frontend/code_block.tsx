@@ -13,7 +13,17 @@ import { nix } from "@replit/codemirror-lang-nix";
 import { EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, highlightSpecialChars, WidgetType } from "@codemirror/view";
 import { highlightCode, type Tag, tagHighlighter, tags } from "@lezer/highlight";
-import { type JSX, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import "./code_block.css";
 
@@ -414,7 +424,11 @@ export function CodeBlock({
 }
 
 /** `text` as the runs its registered CodeMirror grammar colours, in the classes `INLINE_HIGHLIGHT` gives them. */
-function highlightInlineCode(text: string, language: Language | undefined): Array<{ text: string; classes: string }> {
+function highlightInlineCode(
+  text: string,
+  language: Language | undefined,
+  preserveLineBreaks: boolean
+): Array<{ text: string; classes: string }> {
   const runs: Array<{ text: string; classes: string }> = [];
   if (!language) return [{ text, classes: "" }];
 
@@ -427,7 +441,7 @@ function highlightInlineCode(text: string, language: Language | undefined): Arra
       tree,
       INLINE_HIGHLIGHT,
       (code, classes) => runs.push({ text: code, classes }),
-      () => runs.push({ text: " ", classes: "" })
+      () => runs.push({ text: preserveLineBreaks ? "\n" : " ", classes: "" })
     );
   } catch {
     // A short preview should stay readable if a grammar cannot parse this particular input.
@@ -459,17 +473,31 @@ export function InlineCode({
   text,
   language,
   streamingCursor = false,
+  lineBreaks = "space",
 }: {
   text: string;
   language?: Language;
   streamingCursor?: boolean;
+  lineBreaks?: "space" | "preserve" | "mark";
 }): JSX.Element {
-  const runs = useMemo(() => highlightInlineCode(text, language), [text, language]);
+  const runs = useMemo(() => highlightInlineCode(text, language, lineBreaks !== "space"), [text, language, lineBreaks]);
   return (
     <code className="ui-code-inline">
       {runs.map((run, index) => (
         <span key={index} className={run.classes}>
-          {withMarkers(run.text)}
+          {lineBreaks === "mark"
+            ? run.text.split(/\r\n|\r|\n/).map((line, index) => (
+                <Fragment key={index}>
+                  {index > 0 && (
+                    <span title="Line break" aria-label="Line break">
+                      {" "}
+                      ↵{" "}
+                    </span>
+                  )}
+                  {withMarkers(line)}
+                </Fragment>
+              ))
+            : withMarkers(run.text)}
         </span>
       ))}
       {streamingCursor && (

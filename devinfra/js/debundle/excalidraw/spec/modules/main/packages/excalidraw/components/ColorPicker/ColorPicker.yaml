@@ -11,3 +11,12 @@ source_matches:
         ColorPickerTrigger = AST_CONTAINS_STRING("color-picker__button active-color properties-trigger"),
         DECLARATORS_AFTER = null;
     bindings: [ColorPickerTrigger]
+
+  - match: |
+      var getColor = color =>
+        isTransparent(color)
+          ? color
+          : isValidColor(`#${color}`)
+            ? `#${color}`
+            : isValidColor(color) ? color : null;
+    bindings: [getColor]

@@ -140,6 +140,44 @@ async def test_dispatcher_activity_overrides_history_and_blocks_archive(
     await view.capture(target=page.get_by_role("navigation"))
 
 
+async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture) -> None:
+    thread_id = IDLE_THREAD
+    await app.add_session(
+        {
+            "sessionId": thread_id,
+            "createdAt": "2026-01-01T12:00:00Z",
+            "placement": {
+                "environmentHosted": {
+                    "environment": {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+                    "harness": "HARNESS_CLAUDE",
+                }
+            },
+            "status": {
+                "materialization": "SESSION_MATERIALIZATION_ACCEPTED",
+                "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
+                "admission": "ADMISSION_CLOSED",
+                "activity": {
+                    "observed": {
+                        "sessionId": thread_id,
+                        "activeTurnId": "turn",
+                        "environmentHosted": {"setup": "SETUP_STATE_SUCCEEDED", "harness": {"state": "STATE_ATTACHED"}},
+                    }
+                },
+            },
+        }
+    )
+    await app.mount_thread(thread_id)
+    mark = view.page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")
+    await expect(mark).to_have_attribute("aria-label", "Session closed · Turn running")
+    await expect(mark.locator(".agentplane-thread-closed-mark")).to_be_visible()
+    await expect(mark.locator(".agentplane-thread-list-row-notices")).to_have_text("5")
+    await view.check(context="closed Session with running turn")
+    await view.capture(name="closed-session-indicator")
+    await view.page.get_by_role("button", name="More", exact=True).click()
+    await expect(view.page.get_by_role("menuitem", name="Reopen Session")).to_be_visible()
+    await view.capture(name="closed-session-menu")
+
+
 async def test_dispatcher_restart_activity_recovers_from_watch_update(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.DISPATCHER_ACTIVITY_HOST)
     page = view.page
@@ -248,8 +286,17 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await _open_phone_navigation(page)
     current = page.locator('.agentplane-thread-list-group-link[aria-current="page"]')
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
-    await expect(current.locator("..")).to_have_class(re.compile(r"\bcurrent\b"))
-    await view.capture(target=page.locator("#app"))
+    group = current.locator("..")
+    await expect(group).to_have_class(re.compile(r"\bcurrent\b"))
+    status = group.get_by_role("button", name="Sandbox status: Ready")
+    await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
+    await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
+    # Warning, healthy, and deleted sandbox rows should start their names in the same column.
+    names = page.locator(".agentplane-thread-list-group-name")
+    starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
+    assert len(starts) > 1
+    assert max(starts) - min(starts) < 1
+    await view.capture(target=group.locator(".."))
 
 
 async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -282,7 +329,7 @@ async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFix
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
     await view.check(context="Pod Sandbox opened without the VM console")
-    await view.capture(target=page.locator("#app"))
+    await view.capture(target=page.get_by_role("tablist"))
 
 
 async def test_waiting_session_follows_live_projection_and_survives_return(
@@ -331,7 +378,7 @@ async def test_thread_view_recorder_in_sidebar_footer(view: VisualPage, app: Age
 
 
 async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     history = page.get_by_role("region", name="Thread history", exact=True)
@@ -466,7 +513,7 @@ async def test_mobile_navigation_drawer_threads_disconnected_phone(view: VisualP
 
 @MOBILE_ONLY
 async def test_mobile_drawer_covers_thread_controls(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.standalone_reasoning(long_body=True)
+    await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -563,6 +610,7 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     page = view.page
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menuitem", name="Debug history")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
     await expect(page.get_by_role("menu")).to_be_visible()
     await expect(page.locator('[data-thread-anchor="34"]')).to_be_attached()
     await view.capture()

@@ -1,124 +1,86 @@
-import EditorInit.Certificate
-import EditorInit.Page
-import EsmSplit.CoreJS.MessageChannels
-import EsmSplit.CoreJS.Run
-import Operations.Discover
-import Operations.GraphTrace
-import Operations.Main
-import Operations.Reference
+module
 
-/-! Synchronous initialization of one deployment, through the operations CLI's
-parser, graph discovery, linker and evaluator. A declined request records the
-source unit and its completed prefix on either side of a placement. -/
+public import EditorInit.RegistrationProbe
+public import EditorInit.Page
+public import EsmSplit.CoreJS.Run
+public import Operations.Deployment
+public import Operations.Discover
+public import Operations.GraphTrace
+public import Operations.Reference
+
+public section
+
+
+/-! Trace small page fixtures for input consumption and registration tests.
+Operations checks publication independently. -/
 
 open Lean (Json)
 open EsmSplit.ModuleFiles EsmSplit.Approaches.Operations CoreJS
 
 namespace EditorInit
 
-/-- The reported claim has exactly the scope of the certificate theorem. -/
-private def normalEvidence {world : World} {candidate : Program} {display : Display} {final : State world}
-    (_ : Ends world display candidate (.ok () final) ∧
-      ∀ n why s, runProgram world display n candidate ≠ .unknown why s) : String × Json :=
-  ("candidateCertifiedNormal", .bool true)
-
-private def traceGraph (origin : String) (deployment : Deployment) (state : GraphState)
-    (checkCertificate := false) : IO Json := do
-  let world := page origin deployment
-  let certificate ← if checkCertificate then do
-    some <$> IO.ofExcept (startupCertificate state promises (page_satisfies origin deployment))
-  else pure none
+private def traceGraph (state : GraphState) (origin : String) (replay : StartupReplay) : IO Json := do
+  let world := page origin replay
   let original ← IO.ofExcept state.originalLink
   let link := original.link.forWorld world []
   let units := unitsOf link.linked
   let traced := traceUnits referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)
-  -- Diagnostic runs report a prefix. A request for a certificate may publish
-  -- only on the path that constructs normalEvidence below.
-  let incomplete (s : State world) (fields : List (String × Json)) : IO (State world × List (String × Json)) := do
-    if checkCertificate then
-      throw (IO.userError s!"startup did not certify normal completion: {(Json.mkObj fields).compress}")
-    pure (s, fields)
-  let (s, ending) ← match trace : traced with
+  let incomplete := fun reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
+  let (s, ending) ← match traced with
     | .normal _ s =>
-      if s.world.state.nowConsumed != deployment.now.size then
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Date.now deployment inputs")]
-      else if s.world.state.arraySortsConsumed != deployment.arraySorts.size then
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Array.sort deployment inputs")]
-      else if s.world.state.randomConsumed == deployment.random.size then
-        let evidence := certificate.toList.map fun checked =>
-          normalEvidence (certified_normal_of_trace checked.holds checked.admitted link trace)
-        pure (s, ("end", Json.str "normal") :: evidence)
-      else
-        incomplete s [("end", Json.str "unknown"), ("reason", Json.str "unused Math.random deployment inputs")]
+      let fields := match replay.checkConsumed s.world.state.input with
+        | .ok () => [("end", Json.str "normal")]
+        | .error why => incomplete why
+      pure (s, fields)
     | .stopped _ s _ stop => do
       let fields := match stop with
-        | .unknown reason => [("end", Json.str "unknown"), ("reason", Json.str reason)]
+        | .unknown reason => incomplete reason.message
         | .threw v => [("end", Json.str "throw"), ("reason", Json.str (showVal v))]
         | .fuel => [("end", Json.str "fuel")]
         | .violated promise => [("end", Json.str "violated"), ("promise", Json.str promise)]
       let some failed := report.failed | throw (IO.userError "trace omitted its failing source unit")
-      incomplete s (fields ++ [("module", Json.str failed.module),
-        ("ordinal", Lean.toJson failed.ordinal.toNat)] ++ failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
+      pure (s, fields ++ [("module", Json.str failed.module), ("ordinal", Lean.toJson failed.ordinal.toNat)] ++
+        failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
   let mut evaluated : Std.TreeMap String (Array Nat) := {}
-  let mut declarations : Std.TreeMap String (List (String × Json)) := {}
   for unit in report.completed do
     if unit.templatePart.isSome then continue
     let ordinal := unit.ordinal.toNat
-    declarations := declarations.insert unit.module
-      ((toString ordinal, Lean.toJson unit.declarations) :: declarations.getD unit.module [])
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
-  return Json.mkObj (ending ++ [("units", Lean.toJson report.count), ("output", Lean.toJson s.out),
-    ("reactRoot", Json.mkObj [
-      ("containerObject", Lean.toJson (s.world.state.reactRoot.rootContainer.any fun (_, callable) => !callable)),
-      ("rootListening", Lean.toJson (s.world.state.reactRoot.rootListening == some (.bool true))),
-      ("documentListening", Lean.toJson (s.world.state.reactRoot.documentListening == some (.bool true)))]),
-    ("queuedMicrotasks", Lean.toJson s.world.state.microtasks.size),
-    ("canvas2d", Lean.toJson s.world.state.dom.canvasImage.contexts),
-    ("imageSources", Lean.toJson s.world.state.dom.canvasImage.images),
-    ("imports", Lean.toJson s.world.state.imports),
+  return Json.mkObj (ending ++ [
     ("calls", Lean.toJson s.world.state.calls),
-    ("registrations", Lean.toJson s.world.state.events.calls),
-    ("removals", Lean.toJson s.world.state.events.removals),
-    ("listenerArguments", Lean.toJson s.world.state.events.arguments),
-    ("nowConsumed", Lean.toJson s.world.state.nowConsumed),
-    ("randomConsumed", Lean.toJson s.world.state.randomConsumed),
-    ("declarations", Json.mkObj (declarations.toList.map fun (name, entries) => (name, Json.mkObj entries))),
-    ("messageChannels", Json.mkObj [
-      ("created", Lean.toJson (MessageChannels.count s.world.state.channels)),
-      ("startedPorts", Lean.toJson (MessageChannels.started s.world.state.channels))]),
+    ("nowConsumed", Lean.toJson s.world.state.input.nowConsumed),
+    ("randomConsumed", Lean.toJson s.world.state.input.randomConsumed),
+    ("units", Lean.toJson report.count),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 
-def run (origin : String) (deployment : Deployment) (path : System.FilePath) : IO Json := IO.FS.withTempDir fun work => do
+def run (origin : String) (replay : StartupReplay) (path : System.FilePath)
+    (registrationSlot : Option String := none) :
+    IO Json := do
   let some name := path.fileName | throw (IO.userError "expected an entry module path")
-  let parsed ← loadModule path work true
+  let parsed ← loadModule path
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
-  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") work false [] []
+  let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") false []
     (HostPromise.importMetaAbsentKeys promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
-  traceGraph origin deployment state
-
-/-- Observe the baseline of the actual authored CLI invocation. The observation
-is included in its verdict only once the independently read output has passed
-the CLI's existing identity check and been published. -/
-def withOperations (origin : String) (deployment : Deployment) (args : List String) : IO UInt32 :=
-  EsmSplit.Approaches.Operations.main args (some fun state => traceGraph origin deployment state true)
+  if let some slot := registrationSlot then return ← Registration.probe origin slot state
+  traceGraph state origin replay
 
 end EditorInit
 
 def main (args : List String) : IO UInt32 := do
-  if let "--check-authored" :: origin :: inputs :: operations := args then
-    let deployment ← IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile inputs))
-    let code ← EditorInit.withOperations origin deployment operations
-    (← IO.getStdout).flush
-    IO.Process.exit code.toUInt8
+  if let ["--probe-registration", base, slot, entry] := args then
+    IO.println (← EditorInit.run base {} entry (some slot)).compress
+    return 0
   let (path, origin, inputs) ← match args with
     | [path, origin, inputs] => pure (path, origin, some inputs)
     | [path, origin] => pure (path, origin, none)
     | [path] => pure (path, "http://127.0.0.1", none)
-    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN [DEPLOYMENT.json]]")
-  let deployment ← match inputs with
-    | some file => IO.ofExcept (EditorInit.Deployment.parse (← IO.FS.readFile file))
+    | _ => throw (IO.userError "usage: editor_init_runner ENTRY.js [ORIGIN [INPUTS.json]]")
+  let replay ← match inputs with
+    | some file => IO.ofExcept (Json.parse (← IO.FS.readFile file) >>= StartupReplay.parse)
     | none => pure {}
-  IO.println (← EditorInit.run origin deployment path).compress
+  IO.println (← EditorInit.run origin replay path).compress
   return 0
+
+end

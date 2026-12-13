@@ -1,0 +1,7 @@
+members:
+  - name: joinValues
+    selector:
+      binding: { name: joinValues, kind: function_declaration }
+  - name: stringifyPrimitive
+    selector:
+      binding: { name: stringifyPrimitive, kind: function_declaration }

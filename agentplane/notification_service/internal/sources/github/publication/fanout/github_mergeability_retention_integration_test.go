@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 )
 
@@ -51,7 +52,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	}
 
 	cutoff := time.Now().Add(-24 * time.Hour)
-	g.exec(t, `UPDATE github_mergeability_event SET created_at = $2
+	postgres.Exec(t, g.db, `UPDATE github_mergeability_event SET created_at = $2
 		WHERE app_id = $1 AND repository_id = $3 AND pull_request_number = 7`, g.app, cutoff.Add(-time.Hour), g.repository)
 	if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
 		t.Fatal(err)
@@ -92,7 +93,7 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndMailboxCopies(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("late subscriber snapshot entries after retention = %v, want one", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != current.snapshotVersion {
 		t.Errorf("late snapshot identity = %#v, want current version %d", entries[0].Event, current.snapshotVersion)
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -62,7 +63,9 @@ func newIdentityReconciler(t *testing.T, identity string, objects ...client.Obje
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
 	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
 		spec.Identity = nil
-		if identity != "" {
+		if identity == defaultTestIdentity {
+			spec.Identity = &sandboxapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
+		} else if identity != "" {
 			spec.Identity = &sandboxapi.IdentityRef{Name: identity}
 		}
 	})
@@ -71,7 +74,13 @@ func newIdentityReconciler(t *testing.T, identity string, objects ...client.Obje
 
 func setIdentity(t *testing.T, r *Reconciler, name string) {
 	t.Helper()
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity = &sandboxapi.IdentityRef{Name: name} })
+	identity, found, err := r.Identities.Snapshot().Lookup(name)
+	if err != nil || !found {
+		t.Fatalf("lookup Identity %s: found %v, err %v", name, found, err)
+	}
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+		spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
+	})
 }
 
 // assertNoAccountOrBinding checks the Sandbox made no ServiceAccount in any namespace, the accounts
@@ -125,7 +134,7 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 				t.Errorf("Running reason = %s, want IdentityMissing", reason)
 			}
 			// Nothing runs, which is what admission reads to let the Sandbox be bound.
-			if sandbox.Status.StopStage != sandboxapi.StopStageStopped {
+			if sandbox.Status.StopStage != observedstate.StopStageStopped {
 				t.Errorf("stopStage = %q, want Stopped", sandbox.Status.StopStage)
 			}
 		})
@@ -205,8 +214,18 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 	if pod == nil {
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
+	// A legacy row can recover the subject from this exact Environment's registration.
+	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
+	reconcileOnce(t, r)
+	if ref := getSandbox(t, r).Spec.Identity; !ref.Matches(identity.Name, identity.UID) {
+		t.Fatalf("the running Environment's registration did not restore its binding: %+v", ref)
+	}
+	if current := getPod(t, c); current == nil || current.UID != pod.UID {
+		t.Fatal("pinning a legacy row replaced its running Pod")
+	}
 
 	deleteIdentity(t, r, identity)
+	policyOf(t, r).CreateIdentityAndWait(t, identity.Name)
 	reconcileOnce(t, r)
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
 		t.Fatalf("Pod = %v, want the running incarnation kept", current)

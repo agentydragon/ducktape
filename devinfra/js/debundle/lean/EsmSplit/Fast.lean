@@ -1,4 +1,8 @@
-import EsmSplit.Plan
+module
+
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-!
 # Deciding the checks fast
@@ -91,7 +95,7 @@ def Module.tab (arr : Array Stmt) (m : Module) : ModTab where
   exported := ((m.namedExportsFrom arr).map (·.2)).foldl (·.insert ·) ∅
   importedFrom := m.imports.foldr (fun e acc => e.2.foldr (fun u acc => acc.insert u e.1) acc) ∅
 
-private theorem mem_foldl_decl (arr : Array Stmt) :
+theorem mem_foldl_decl (arr : Array Stmt) :
     ∀ (l : List Nat) (acc : NameSet) (u : Name),
       u ∈ l.foldl (fun acc i => (arr.getD i default).defs.foldl (·.insert ·) acc) acc ↔
         u ∈ acc ∨ ∃ i ∈ l, u ∈ (arr.getD i default).defs
@@ -123,7 +127,7 @@ theorem Module.tab_exported (B : Bundle) (m : Module) (u : Name) :
   simp only [Module.tab, mem_foldl_insert, Std.TreeSet.not_mem_emptyc, false_or,
     Module.exportsLocal, Module.namedExports, List.any_eq_true, List.mem_map, beq_iff_eq]
 
-private theorem foldr_insert_get (src : ModName) :
+theorem foldr_insert_get (src : ModName) :
     ∀ (names : List Name) (acc : Std.TreeMap Name ModName) (u : Name),
       (names.foldr (fun u acc => acc.insert u src) acc)[u]? =
         if u ∈ names then some src else acc[u]?
@@ -197,7 +201,7 @@ theorem declaredInT_eq (B : Bundle) (P : Plan) (u : Name) :
     Module.tab_declared]
   cases P.mods.find? (·.declares B u) <;> simp
 
-private theorem any_tab (B : Bundle) (u : Name) (o : Option Module) :
+theorem any_tab (B : Bundle) (u : Name) (o : Option Module) :
     (o.map (·.tab B.toArray)).any (fun s => s.declared.contains u && s.exported.contains u) =
       (o.any (·.declares B u) && o.any (·.exportsLocal B u)) := by
   cases o <;> simp [Module.tab_declared, Module.tab_exported]
@@ -300,7 +304,7 @@ theorem Spec.claimantsT_eq (S : Spec) (B : Bundle) (i : Nat) :
   simp only [Spec.claimantsT, Spec.claimants, Selector.claimsT_eq]
 
 /-- Index a module's statement selectors once; retain name selectors independently. -/
-private def selectorIndex (sels : List Selector) : Std.TreeSet Nat × List Name :=
+def selectorIndex (sels : List Selector) : Std.TreeSet Nat × List Name :=
   ((sels.filterMap fun s =>
           match s with
           | .stmt i => some i
@@ -311,10 +315,10 @@ private def selectorIndex (sels : List Selector) : Std.TreeSet Nat × List Name 
       | .name u => some u
       | _ => none)
 
-private def indexedClaims (arr : Array Stmt) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
+def indexedClaims (arr : Array Stmt) (i : Nat) (idx : Std.TreeSet Nat × List Name) : Bool :=
   idx.1.contains i || idx.2.any fun u => (arr.getD i default).defs.contains u
 
-private theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List Selector) :
+theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List Selector) :
     indexedClaims arr i (selectorIndex sels) = sels.any (·.claimsT arr i) := by
   apply Bool.eq_iff_iff.mpr
   simp only [indexedClaims, selectorIndex, Bool.or_eq_true, ← Std.TreeSet.mem_iff_contains,
@@ -340,11 +344,11 @@ private theorem indexedClaims_eq (arr : Array Stmt) (i : Nat) (sels : List Selec
     | name u =>
       right; exact ⟨u, ⟨.name u, hs, rfl⟩, h⟩
 
-private def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
+def indexedClaimants (mods : List (ModName × (Std.TreeSet Nat × List Name)))
     (arr : Array Stmt) (i : Nat) : List ModName :=
   (mods.filter fun (_, idx) => indexedClaims arr i idx).map (·.1)
 
-private theorem indexedClaimants_eq (S : Spec) (arr : Array Stmt) (i : Nat) :
+theorem indexedClaimants_eq (S : Spec) (arr : Array Stmt) (i : Nat) :
     indexedClaimants (S.modules.map fun (m, sels) => (m, selectorIndex sels)) arr i =
       S.claimantsT arr i := by
   unfold indexedClaimants Spec.claimantsT
@@ -360,7 +364,7 @@ private theorem indexedClaimants_eq (S : Spec) (arr : Array Stmt) (i : Nat) :
 def Bundle.allDefs (B : Bundle) : NameSet :=
   B.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) ∅
 
-private theorem mem_foldl_allDefs :
+theorem mem_foldl_allDefs :
     ∀ (L : List Stmt) (acc : NameSet) (u : Name),
       u ∈ L.foldl (fun acc s => s.defs.foldl (·.insert ·) acc) acc ↔ u ∈ acc ∨ ∃ s ∈ L, u ∈ s.defs
   | [], acc, u => by simp
@@ -418,7 +422,7 @@ def faithfulB (B : Bundle) (arr : Array Stmt) (S : Spec) (P : Plan) : Bool :=
       P.mods.all (fun m => m.stmts.all (· < n)) &&
     S.modules.all (fun e => e.2.all (·.picksSomeT n allDefs))
 
-private theorem contains_foldl_insert (l : List Nat) (a : Nat) :
+theorem contains_foldl_insert (l : List Nat) (a : Nat) :
     (l.foldl (·.insert ·) (∅ : Std.TreeSet Nat)).contains a = decide (a ∈ l) := by
   rw [Bool.eq_iff_iff, ← Std.TreeSet.mem_iff_contains, mem_foldl_insert]
   simp
@@ -471,3 +475,5 @@ instance (B : Bundle) (S : Spec) (P : Plan) (order : Prop) [Decidable order] :
   unfold ValidWithOrder; infer_instance
 
 end EsmSplit
+
+end

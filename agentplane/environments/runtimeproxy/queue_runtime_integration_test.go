@@ -151,7 +151,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)
 	}
-	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input", ExpectedSandboxUid: sandboxUID})
+	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input"})
 	if err != nil || queued.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || queued.GetDispatch().GetAdmission() != nil {
 		t.Fatalf("queue receipt: %+v %v", queued, err)
 	}
@@ -181,11 +181,6 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone)
 
 	proxy := serveServer(t, server, server.RegisterProxy)
-	sessionsCertificate := proxy.ca.Issue(t, peertls.SessionsURI)
-	serverTLS := &peertls.ClientTLS{
-		CAFile: proxy.ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: sessionsCertificate.CertFile, KeyFile: sessionsCertificate.KeyFile, ClientURI: peertls.SessionsURI,
-	}
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +188,8 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Catalog = catalog
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
-		Namespace: f.namespace, GatewayTLS: serverTLS, Timeout: 5 * time.Second,
-		TargetTemplate: proxy.target,
+		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
+		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
 	}
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- worker.Run(ctx) }()

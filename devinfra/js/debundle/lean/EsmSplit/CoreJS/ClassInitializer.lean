@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! A base class with literal or intrinsic iterator method keys allocates in
 its own region. Its methods run only when called. The existing Symbol binding
@@ -9,42 +13,41 @@ namespace CoreJS
 
 variable {W : World}
 
-private def iteratorExpr : Expr :=
+def iteratorExpr : Expr :=
   .get (.prim (.globalRef "Symbol") []) (.str "iterator")
 
-private abbrev StableSymbol (w : World) :=
-  w.StableRead (.binding "Symbol") (.identity "intrinsic.Symbol")
+abbrev StableSymbol (w : World) :=
+  w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
 
 private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
     evalExpr (W := W) (n + 3) env iteratorExpr = pure (.wellKnownSymbol .iterator) := by
   change (readObservedRef (.binding "Symbol") >>= fun base =>
     getProp (callFn _) base (.str "iterator") : M W Val) = _
-  rw [stable.readObservedRef_eq_pure (by decide), M.pure_bind]
+  rw [stable.readObservedRef_eq_pure (by decide), pure_bind]
   funext s
   change ((toKey (.str "iterator") >>= fun k =>
     match k with
-    | .str name => hostMember "intrinsic.Symbol" name
-    | _ => unknown s!"a symbol property of host value intrinsic.Symbol") : M W Val) s = _
+    | .str name => hostMember IntrinsicName.symbol name
+    | _ => unknown s!"a symbol property of host value %Symbol%") : M W Val) s = _
   rw [M.bind_apply, toKey_literal (name := "iterator") (by decide)]
-  change hostMember "intrinsic.Symbol" "iterator" s = _
-  have notMethod : ((hostNamespaces.lookup "intrinsic.Symbol").getD []).contains "iterator" = false := by decide
-  have notObserved : observedHostProperty "intrinsic.Symbol" "iterator" = false := by
-    have differentPrefix : "intrinsic.Symbol".startsWith "window." = false :=
+  change hostMember IntrinsicName.symbol "iterator" s = _
+  have notObserved : observedHostProperty IntrinsicName.symbol "iterator" = false := by
+    have differentPrefix : IntrinsicName.symbol.startsWith "window." = false :=
       String.startsWith_string_eq_false_iff.mpr (by decide)
     unfold observedHostProperty
     rw [differentPrefix]
     decide
   have iterator : WellKnownSymbol.ofMember? "iterator" = some .iterator := by decide
-  simp only [hostMember, notMethod, notObserved, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+  simp only [hostMember, notObserved, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
     symbolMember, iterator]
   rfl
 
-private inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
+inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
   | literal {text : JSString} {name : String} : text.toString? = some name →
       (static = true → name ≠ "prototype") → MethodKey static (.str text) (.str name)
   | iterator : MethodKey static iteratorExpr (.wellKnownSymbol .iterator)
 
-private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
+def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
   | .str text => do
     match h : text.toString? with
     | none => none
@@ -58,7 +61,7 @@ private def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyK
     else none
   | _ => none
 
-private def validMembers : List ClassMember → Bool
+def validMembers : List ClassMember → Bool
   | [] => true
   | .method s k _ :: ms | .getter s k _ :: ms | .setter s k _ :: ms =>
     (methodKey? s k).isSome && validMembers ms
@@ -92,7 +95,7 @@ private theorem MethodKey.eval (stable : StableSymbol W) {static e key}
     match n with
     | 0 | 1 | 2 => rfl
     | n + 3 =>
-      rw [evalIterator stable, M.pure_bind, ite_eq_left (by simp [keyFuel, iteratorExpr])]
+      rw [evalIterator stable, pure_bind, ite_eq_left (by simp [keyFuel, iteratorExpr])]
       rfl
 
 private theorem MethodKey.total (stable : StableSymbol W) {static e key}
@@ -131,14 +134,14 @@ private theorem local_members (stable : StableSymbol W) (env : Env) (proto c : A
           · exact local_outOfFuel
         unfold evalMembers
         dsimp only
-        rw [← M.bind_assoc (evalExpr n env e) toKey]
+        rw [← bind_assoc (evalExpr n env e) toKey]
         refine lk.bind' fun k => ?_
         refine (local_makeClassMethod env _ k _ f).bind' fun v => ?_
         refine (local_defineOwn ?_ k _).bind' fun _ => ?_
         · cases static <;> assumption
         · exact (ih ms hm.2).bind' fun _ => local_pure _
 
-private theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (r fuel : Nat) (env : Env) :
     Local r (fun _ => False) (evalExpr fuel env (.cls name self ctor ms) : M W Val) := by
   cases fuel with
@@ -210,15 +213,15 @@ private theorem total_members (stable : StableSymbol W) (env : Env) (proto c : A
         obtain ⟨⟨key, proof⟩, _⟩ := Option.isSome_iff_exists.mp hm.1
         unfold evalMembers
         dsimp only
-        rw [← M.bind_assoc (evalExpr n env e) toKey, proof.total stable enough env, M.pure_bind]
+        rw [← bind_assoc (evalExpr n env e) toKey, proof.total stable enough env, pure_bind]
         refine (total_method env _ key _ f proof.allowed.2).bind fun v value => ?_
         obtain ⟨a, rfl⟩ := value
         refine (total_define hp hc static key _ proof.allowed.1 rfl
           (by simp [Desc.plain, Val.plain])).bind fun _ _ => ?_
-        simp only [M.pure_bind, Option.toList_none, List.nil_append]
+        simp only [pure_bind, Option.toList_none, List.nil_append]
         exact (ih ms hm.2 tailFuel).bind fun keys _ => total_pure _ keys
 
-private theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
+theorem classInitializer_completes (stable : StableSymbol W) {name self ctor ms}
     (hm : validMembers ms = true) (env : Env) (fuel : Nat) (enough : ms.length + 4 ≤ fuel)
     (s : State W) (hs : Sized s) :
     ∃ v t, evalExpr fuel env (.cls name self ctor ms) s = .ok v t ∧ Sized t ∧ Extends s t := by
@@ -254,8 +257,8 @@ private theorem classInitializer_completes (stable : StableSymbol W) {name self 
   have cRegion : c.region ≠ 0 := alloc_region run3 ▸ hs2.1.2.2
   have inv : ClassInv proto c [] s4 := by
     refine ⟨hs4.1, distinct,
-      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, protoRegion, ?_⟩,
-      ⟨_, cAt', rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, cRegion, by simp⟩⟩
+      ⟨_, modifyObj_self ((alloc_ok run3).2.objs _ _ protoAt) run4, rfl, rfl, rfl, rfl, protoRegion, ?_⟩,
+      ⟨_, cAt', rfl, rfl, rfl, rfl, cRegion, ?_⟩, ⟨_, cAt', rfl, rfl, rfl, rfl, cRegion, by simp⟩⟩
     · simp [Property.configurable, Property.plain, Val.plain]
     · cases name <;> simp [DisplayName.property, Property.configurable, Property.plain, Val.plain]
   have keep4 : Extends s s4 := by
@@ -291,3 +294,5 @@ def classInitializer? (promises : List HostPromise) (e : Expr) :
   | _ => none
 
 end CoreJS
+
+end

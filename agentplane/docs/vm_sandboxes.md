@@ -17,17 +17,15 @@ lost.
 - KubeVirt derives a launcher's ServiceAccount from a VMI `serviceAccount` volume and automounts its
   token. That volume presents the credential to the guest, so a VM never has one.
   The launcher policy sets the account and disables automount instead.
-- The projected tokens are mounted into the relay container and nowhere else in the launcher Pod:
-  not `compute`, not the disk helpers. The guest sees only the public config disk, the trust disk and
-  upstream egress credential placeholders; real upstream credentials stay at the egress gateway. The guest receives its own runner mTLS
-  certificate and private key through the mounted credential Secret.
+- The runner credential Secret is mounted into the relay and the guest Runtime, not into workload
+  containers. Real upstream credentials stay at the egress gateway; workloads use placeholders.
 - A launcher is admitted only when KubeVirt's controller creates it for a live VMI of a live
-  VirtualMachine controlled by one of our Sandboxes, and the same Sandbox controls the ServiceAccount.
-  Each link is read live and UID-checked: labels and annotations never select an identity.
+  VirtualMachine carrying the Sandbox labels and accepted credential annotations. The policy checks
+  the live VM and VMI and their UIDs; it does not read the Sandbox record.
   Owner references are caller-supplied, so the chain authenticates the launcher, not who may write
   VirtualMachines, VMIs and Pods in the namespace; direct writes there stay restricted by RBAC.
-- Relay tokens are short-lived projected tokens that the relay reopens per request, so rotation needs
-  no relay restart. Pod deletion is not instantaneous revocation.
+- The relay authenticates with the Sandbox workload SVID. PolicyService resolves its registration
+  and Identity; a changed accepted binding revokes the old credential.
 - The config and trust disks are ConfigMap disks, snapshots taken at boot. A CA or launch-config
   change reaches a guest only on its next start.
 
@@ -43,7 +41,7 @@ lost.
 - The Go runner dials its ingress route directly (the relay's listener) and
   everything else through the proxy; harness children proxy everything except loopback.
 - With Kyverno unavailable, only VM launches in the namespace fail: the policy has its own webhook,
-  narrowed by `matchConditions` to launcher creates and to updates of Pods carrying the token volume.
+  narrowed by `matchConditions` to launcher creates and to updates of Pods carrying the credential volume.
 
 ## Guest and storage
 
@@ -116,7 +114,7 @@ does not establish deployed cgroup OOM behavior or storage-service recovery guar
 The Sandbox is the security isolation boundary, not an individual Session or native harness. A VM
 places the Runner, its Sessions, native harnesses and tool children in one guest trust domain. The
 same boundary applies to Pod-backed Sandboxes: co-resident Sessions share the Sandbox filesystem,
-credentials and ServiceAccount authority ([contract](thread_layering.md#sandbox-isolation-boundary)).
+credentials and bound Identity authority ([contract](thread_layering.md#sandbox-isolation-boundary)).
 Use separate Sandboxes when workloads need different trust or credential boundaries.
 
 Within a VM, the Runner runs as guest root and native harnesses run as uid/gid 107. Virtiofs presents

@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -219,15 +218,6 @@ func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Conte
 	return queueStore.Enqueue(ctx, sessionID, sandboxName, sandboxUID, command, testStoreCaller())
 }
 
-// sameWakeCaller reports whether Environments was asked to wake for want's requester.
-func sameWakeCaller(got, want *environmentpb.WakeEnvironmentRequest) bool {
-	return proto.Equal(&environmentpb.WakeEnvironmentRequest{Requester: got.Requester}, &environmentpb.WakeEnvironmentRequest{Requester: want.Requester})
-}
-
-func identityRequester(identity *identitypb.Identity) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{Identity: identity}}
-}
-
 func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
@@ -301,19 +291,13 @@ func TestRPCAdmissionReturnsSameQueuedReceiptAndConflicts(t *testing.T) {
 	if err != nil || again.GetDispatch().GetCreatedAt().AsTime() != first.GetDispatch().GetCreatedAt().AsTime() {
 		t.Fatalf("retry: %+v %v", again, err)
 	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", ExpectedSandboxUid: sandboxUID, Text: "different"})
+	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", Text: "different"})
 	if status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("conflict status: %v", err)
 	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-b", SessionId: "missing", ExpectedSandboxUid: sandboxUID})
+	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "api-b", SessionId: "missing"})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("missing Sandbox status: %v", err)
-	}
-	_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-		CommandId: "api-replacement", SessionId: "api-session", ExpectedSandboxUid: "old-sandbox-uid", Text: "must not cross",
-	})
-	if status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("replacement Sandbox status: %v", err)
 	}
 }
 
@@ -553,8 +537,8 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", ExpectedSandboxUid: sandboxUID, TurnId: "turn-stale"}
-	empty := proto.Clone(request).(*dispatcherpb.InterruptTurnRequest)
+	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", TurnId: "turn-stale"}
+	empty := proto.CloneOf(request)
 	empty.TurnId = ""
 	if _, err := service.InterruptTurn(ctx, empty); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty turn_id status = %v, want InvalidArgument", err)
@@ -567,7 +551,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	if err != nil || !proto.Equal(first, retry) {
 		t.Fatalf("interrupt retry: %v %v", retry, err)
 	}
-	conflict := proto.Clone(request).(*dispatcherpb.InterruptTurnRequest)
+	conflict := proto.CloneOf(request)
 	conflict.TurnId = "other-turn"
 	if _, err := service.InterruptTurn(ctx, conflict); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("conflicting target: %v", err)
@@ -653,93 +637,6 @@ func (c *growingCatalog) SandboxExists(_ context.Context, key SandboxKey) (bool,
 	return false, nil
 }
 func (*growingCatalog) WaitSynced(context.Context) bool { return true }
-
-type testWake struct{}
-
-func (testWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	return &environmentlifecyclepb.WakeAssessment{
-		State:      environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED,
-		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(0),
-	}, nil
-}
-
-type rateLimitedWake struct {
-	calls int
-}
-
-func (w *rateLimitedWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.calls++
-	return &environmentlifecyclepb.WakeAssessment{
-		State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
-		Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
-		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(1),
-		RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
-	}, nil
-}
-
-type scriptedWake struct {
-	assessments []*environmentlifecyclepb.WakeAssessment
-	callers     []*environmentpb.WakeEnvironmentRequest
-	targets     []*identitypb.EnvironmentTarget
-}
-
-func (w *scriptedWake) RequestWake(_ context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.callers = append(w.callers, request)
-	w.targets = append(w.targets, request.GetTarget())
-	if len(w.assessments) == 0 {
-		return nil, errors.New("unexpected lifecycle wake request")
-	}
-	assessment := w.assessments[0]
-	w.assessments = w.assessments[1:]
-	return assessment, nil
-}
-
-type wakeWorkerFixture struct {
-	queueStore *store.Store
-	opening    *store.Session
-	dispatch   *store.Dispatch
-	owner      store.SessionOwner
-	sandbox    SandboxSnapshot
-	// caller is the Identity that opened the Session and queued dispatch; wakeCaller is whom
-	// their retained attribution wakes as.
-	caller     store.IdentityCaller
-	wakeCaller *environmentpb.WakeEnvironmentRequest
-	worker     *DeliveryWorker
-}
-
-func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRequester) wakeWorkerFixture {
-	t.Helper()
-	ctx := context.Background()
-	queueStore := testStore(t, 3)
-	sandboxName, sandboxUID := "sandbox-"+uuid.NewString()[:8], uuid.NewString()
-	if spec.GetPlacement().GetCentralSamplerV1() != nil {
-		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironment = &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}
-	}
-	sessionID, commandID := uuid.NewString(), uuid.NewString()
-	// The Session runs as the Identity the test catalogs report, so delivery reaches its wake.
-	identity := testExecutionIdentity()
-	caller := store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{Pod: &store.PodIdentity{Name: "test-wake-owner-pod", UID: uuid.NewString()}}}
-	opening, err := createSessionForCaller(queueStore, ctx, sessionID, sandboxName, sandboxUID, spec, nil, identity, caller)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dispatch, err := queueStore.Enqueue(ctx, sessionID, sandboxName, sandboxUID, input(commandID, "hello"), caller)
-	if err != nil {
-		t.Fatal(err)
-	}
-	worker := &DeliveryWorker{Store: queueStore, Wake: wake}
-	worker.init()
-	t.Cleanup(worker.queue.ShutDown)
-	return wakeWorkerFixture{
-		queueStore: queueStore, opening: opening, dispatch: dispatch, owner: claimSessionOwner(t, queueStore, sessionID),
-		caller: caller, wakeCaller: identityRequester(identity),
-		sandbox: SandboxSnapshot{
-			Name: sandboxName, Namespace: "agentplane", UID: sandboxUID, Incarnation: "before-wake",
-			Blocker: "sandbox_suspended", WakeOnSend: true, WakeGeneration: 7,
-		},
-		worker: worker,
-	}
-}
 
 type blockedSessionRuntime struct {
 	entered chan string
@@ -874,262 +771,6 @@ func (r *acceptingRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ strin
 func (r *acceptingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, sessionID string, _ *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
 	r.calls <- "opening:" + sessionID
 	return nil
-}
-
-func TestWorkerKeepsWakeBlockedWorkQueuedAndObservable(t *testing.T) {
-	cases := []struct {
-		name       string
-		wakeOnSend bool
-		manualStop bool
-		assessment *environmentlifecyclepb.WakeAssessment
-		wantState  environmentlifecyclepb.WakeState
-		wantReason environmentlifecyclepb.WakeReason
-		wantCalls  int
-	}{
-		{name: "automatic wake disabled", wantState: environmentlifecyclepb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED},
-		{
-			name: "caller denied", wakeOnSend: true,
-			assessment: &environmentlifecyclepb.WakeAssessment{
-				State:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
-				Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
-			},
-			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
-			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
-			wantCalls:  1,
-		},
-		{
-			name: "manual stop is sticky", wakeOnSend: true, manualStop: true,
-			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_DENIED,
-			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP,
-		},
-		{
-			name: "known backend failure", wakeOnSend: true,
-			assessment: &environmentlifecyclepb.WakeAssessment{
-				State:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
-				Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
-				Error:  status.New(codes.Unavailable, "Sandbox API is unavailable").Proto(),
-			},
-			wantState:  environmentlifecyclepb.WakeState_WAKE_STATE_FAILED,
-			wantReason: environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
-			wantCalls:  1,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var wake *scriptedWake
-			if tc.assessment != nil {
-				assessment := proto.Clone(tc.assessment).(*environmentlifecyclepb.WakeAssessment)
-				assessment.ObservedAt = timestamppb.Now()
-				assessment.TargetGeneration = proto.Int64(7)
-				wake = &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
-			}
-			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-			fixture.sandbox.WakeOnSend = tc.wakeOnSend
-			fixture.sandbox.ManualStop = tc.manualStop
-			if ready, err := fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner); err != nil || ready {
-				t.Fatalf("blocked work preparation = %v, %v", ready, err)
-			}
-			row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-			if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != tc.wantState ||
-				row.WakeAssessment.GetReason() != tc.wantReason || row.WakeAssessment.GetObservedAt() == nil ||
-				row.WakeAssessment.TargetGeneration == nil || row.DeliveryBlocker.GetKind() == 0 {
-				t.Fatalf("wake-blocked dispatch was not durably observable: %+v %v", row, err)
-			}
-			var calls int
-			if wake != nil {
-				calls = len(wake.callers)
-			}
-			if calls != tc.wantCalls {
-				t.Fatalf("lifecycle calls = %d, want %d", calls, tc.wantCalls)
-			}
-		})
-	}
-}
-
-func TestWorkerDoesNotRequestWakeAfterLosingQueueLease(t *testing.T) {
-	wake := &scriptedWake{}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	expireSessionLease(t, fixture.queueStore, fixture.owner)
-	claimSessionOwner(t, fixture.queueStore, fixture.dispatch.SessionID)
-	ready, err := fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner)
-	if err != nil || ready || len(wake.callers) != 0 {
-		t.Fatalf("wake after lease loss: ready=%v calls=%d err=%v", ready, len(wake.callers), err)
-	}
-	stored, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-	if err != nil || stored.State != store.QueueState || stored.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED {
-		t.Fatalf("lease loss changed queued receipt: %+v %v", stored, err)
-	}
-}
-
-func TestWorkerPersistsRateLimitForDispatchAndSession(t *testing.T) {
-	for _, kind := range []string{"dispatch", "opening"} {
-		t.Run(kind, func(t *testing.T) {
-			assessment := &environmentlifecyclepb.WakeAssessment{
-				State:      environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED,
-				Reason:     environmentlifecyclepb.WakeReason_WAKE_REASON_WAKE_BUDGET_EXHAUSTED,
-				ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-				RetryAt: timestamppb.New(time.Now().Add(time.Minute)),
-			}
-			wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{assessment}}
-			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-			var ready bool
-			var err error
-			if kind == "dispatch" {
-				ready, err = fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner)
-			} else {
-				ready, err = fixture.worker.prepareSession(context.Background(), fixture.opening, fixture.sandbox, fixture.owner)
-			}
-			if err != nil || ready {
-				t.Fatalf("rate-limited work preparation = %v, %v", ready, err)
-			}
-			if kind == "dispatch" {
-				row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-				if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
-					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
-					t.Fatalf("rate-limited dispatch: %+v %v", row, err)
-				}
-			} else {
-				row, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-				if err != nil || row.State != store.SessionWaitingState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED ||
-					row.WakeAssessment.GetRetryAt() == nil || row.WakeAssessment.GetObservedAt() == nil {
-					t.Fatalf("rate-limited opening: %+v %v", row, err)
-				}
-			}
-			if len(wake.callers) != 1 {
-				t.Fatalf("lifecycle calls = %d, want one", len(wake.callers))
-			}
-			if kind == "dispatch" {
-				row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := fixture.worker.prepareDispatch(context.Background(), row, fixture.sandbox, fixture.owner); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				row, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := fixture.worker.prepareSession(context.Background(), row, fixture.sandbox, fixture.owner); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if len(wake.callers) != 1 {
-				t.Fatalf("rate-limited wake retried before retry_at: %d calls", len(wake.callers))
-			}
-		})
-	}
-}
-
-func TestWorkerRetriesAuthorizedWakeAfterDenialUsingEffectiveCaller(t *testing.T) {
-	requested := &environmentlifecyclepb.WakeAssessment{
-		State:      environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED,
-		ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-	}
-	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
-		{
-			State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED,
-			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-		},
-		requested,
-	}}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	prepare := func() *store.Dispatch {
-		t.Helper()
-		row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ready, err := fixture.worker.prepareDispatch(context.Background(), row, fixture.sandbox, fixture.owner); err != nil || ready {
-			t.Fatalf("wake retry preparation = %v, %v", ready, err)
-		}
-		row, err = fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return row
-	}
-	first := prepare()
-	if first.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || first.State != store.QueueState {
-		t.Fatalf("first denial failed queued delivery: %+v", first)
-	}
-	second := prepare()
-	if second.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || second.State != store.QueueState || second.WakeRequestedAt == nil {
-		t.Fatalf("later authorized wake was not recorded while queued: %+v", second)
-	}
-	if len(wake.callers) != 2 || !sameWakeCaller(wake.callers[0], fixture.wakeCaller) ||
-		!sameWakeCaller(wake.callers[1], fixture.wakeCaller) {
-		t.Fatalf("wake used callers %v, want retained effective caller %+v", wake.callers, fixture.wakeCaller)
-	}
-	if wake.targets[0].Uid != fixture.sandbox.UID || wake.targets[0].Namespace != fixture.sandbox.Namespace || wake.targets[0].Name != fixture.sandbox.Name {
-		t.Fatalf("wake target was not UID-fenced: %+v", wake.targets[0])
-	}
-	prepare()
-	if len(wake.callers) != 2 {
-		t.Fatalf("requested wake was retried before readiness: %d calls", len(wake.callers))
-	}
-}
-
-func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
-	wake := &scriptedWake{assessments: []*environmentlifecyclepb.WakeAssessment{
-		{
-			State: environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
-			ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(7),
-			Error: status.New(codes.Unavailable, "patch reply was lost").Proto(),
-		},
-		{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED},
-	}}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	prepare := func(sandbox SandboxSnapshot) *store.Dispatch {
-		t.Helper()
-		row, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ready, err := fixture.worker.prepareDispatch(context.Background(), row, sandbox, fixture.owner); err != nil || ready {
-			t.Fatalf("unknown wake preparation = %v, %v", ready, err)
-		}
-		row, err = fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return row
-	}
-	unknown := prepare(fixture.sandbox)
-	if unknown.State != store.QueueState || unknown.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN ||
-		unknown.WakeAssessment.GetObservedAt() == nil || unknown.WakeAssessment.TargetGeneration == nil ||
-		unknown.WakeAssessment.GetError().GetCode() != int32(codes.Unavailable) {
-		t.Fatalf("unknown wake outcome was not retained as a structured queued observation: %+v", unknown)
-	}
-	prepare(fixture.sandbox)
-	if len(wake.callers) != 1 {
-		t.Fatalf("unknown wake was repeated in the same generation: %d calls", len(wake.callers))
-	}
-	changedGeneration := fixture.sandbox
-	changedGeneration.WakeGeneration++
-	changed := prepare(changedGeneration)
-	if len(wake.callers) != 2 || changed.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || changed.State != store.QueueState {
-		t.Fatalf("changed generation did not trigger a fresh assessment: calls=%d receipt=%+v", len(wake.callers), changed)
-	}
-}
-
-func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{}}}}, nil)
-	if ready, err := fixture.worker.prepareSession(context.Background(), fixture.opening, fixture.sandbox, fixture.owner); err != nil || !ready {
-		t.Fatalf("central opening required executor wake: ready=%v err=%v", ready, err)
-	}
-	if ready, err := fixture.worker.prepareDispatch(context.Background(), fixture.dispatch, fixture.sandbox, fixture.owner); err != nil || !ready {
-		t.Fatalf("central input required executor wake: ready=%v err=%v", ready, err)
-	}
-	dispatch, err := fixture.queueStore.GetDispatch(context.Background(), fixture.dispatch.CommandID)
-	if err != nil || dispatch.State != store.QueueState || dispatch.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED || dispatch.DeliveryBlocker != nil {
-		t.Fatalf("central input did not retain a deliverable queued receipt: %+v %v", dispatch, err)
-	}
-	opening, err := fixture.queueStore.GetSession(context.Background(), fixture.opening.SessionID)
-	if err != nil || opening.State != store.SessionWaitingState || opening.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED || opening.DeliveryBlocker != nil {
-		t.Fatalf("central opening did not retain a deliverable queued receipt: %+v %v", opening, err)
-	}
 }
 
 func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
@@ -1379,7 +1020,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 		t.Fatalf("central command readiness %v %v", ready, err)
 	}
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}}
-	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, ExpectedSandboxUid: sandboxUID, TurnId: "active-turn"})
+	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, TurnId: "active-turn"})
 	if err != nil || result.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("central interrupt: %v %v", result, err)
 	}
@@ -1398,7 +1039,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
 	// Simulate a pre-upgrade stored spec containing retired field 6.
-	legacy := proto.Clone(request.Spec).(*sessionpb.SessionSpec)
+	legacy := proto.CloneOf(request.Spec)
 	legacy.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
 	encoded, err := store.Wire(legacy)
 	if err != nil {
@@ -1496,7 +1137,7 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 				t.Fatalf("opening after cleanup: %v", err)
 			}
 			_, err = service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-				CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: uid, Text: "hello",
+				CommandId: uuid.NewString(), SessionId: sessionID, Text: "hello",
 			})
 			if status.Code(err) != codes.NotFound {
 				t.Fatalf("privileged command after cleanup: %v", err)
@@ -1706,7 +1347,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if test.openingState == store.SessionUnknownState && row.Reason != "session_unconfirmed" {
 					t.Fatalf("uncertain opening blocker: %s", row.Reason)
 				}
-				if len(wake.targets) != 0 {
+				if len(wake.callers) != 0 {
 					t.Fatal("unconfirmed opening attempted wake")
 				}
 				if test.commandState == store.AdmittedState {
@@ -1782,19 +1423,19 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
 	for _, invoke := range []func() error{
 		func() error {
-			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Text: "input"})
+			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", Text: "input"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: "missing-model", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Model: "model"})
+			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: "missing-model", SessionId: "missing", Model: "model"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: "missing-effort", SessionId: "missing", ExpectedSandboxUid: sandboxUID, Effort: "high"})
+			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: "missing-effort", SessionId: "missing", Effort: "high"})
 			return err
 		},
 		func() error {
-			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "missing-interrupt", SessionId: "missing", ExpectedSandboxUid: sandboxUID, TurnId: "turn"})
+			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "missing-interrupt", SessionId: "missing", TurnId: "turn"})
 			return err
 		},
 	} {
@@ -1810,7 +1451,7 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	}
 }
 
-func TestPrivilegedCommandsCannotCrossSessionPlacement(t *testing.T) {
+func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
 	sessionID := uuid.NewString()
@@ -1820,23 +1461,23 @@ func TestPrivilegedCommandsCannotCrossSessionPlacement(t *testing.T) {
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
 	for _, invoke := range []func() error{
 		func() error {
-			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Text: "input"})
+			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, Text: "input"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Model: "model"})
+			_, err := service.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{CommandId: uuid.NewString(), SessionId: sessionID, Model: "model"})
 			return err
 		},
 		func() error {
-			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, Effort: "high"})
+			_, err := service.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{CommandId: uuid.NewString(), SessionId: sessionID, Effort: "high"})
 			return err
 		},
 		func() error {
-			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: uuid.NewString(), SessionId: sessionID, ExpectedSandboxUid: sandboxUID, TurnId: "turn"})
+			_, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: uuid.NewString(), SessionId: sessionID, TurnId: "turn"})
 			return err
 		},
 	} {
-		if err := invoke(); status.Code(err) != codes.PermissionDenied {
+		if err := invoke(); status.Code(err) != codes.NotFound {
 			t.Fatalf("cross-placement command: %v", err)
 		}
 	}
@@ -1913,8 +1554,8 @@ func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ S
 func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "interrupt-recheck-policies"
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
+	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	workload := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
 	svids := workload.SVIDResolver(t, []string{caller.Namespace}, policy.View())
 	ctx := captureAdmission(t, auth.AnySubject(svids), workload.URI)
 	queueStore := testStore(t, 3)
@@ -1927,7 +1568,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	}
 	inventory := &deletingSessionInventory{queueStore: queueStore, sessionID: sessionID, identity: identity}
 	service := &Service{Store: queueStore, Sandboxes: inventory}
-	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, ExpectedSandboxUid: sandboxUID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
+	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("deleted Session interrupt: %v", err)
 	}
 	if inventory.calls != 1 {
@@ -1935,194 +1576,6 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	}
 	if _, err := queueStore.GetDispatch(ctx, "deleted-interrupt"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("deleted Session admitted interrupt: %v", err)
-	}
-}
-
-// attributeDispatchToService rewrites a queued dispatch's attribution to a direct service caller,
-// returning whom the dispatch then wakes as.
-func attributeDispatchToService(t *testing.T, queueStore *store.Store, commandID, spiffeID string) *environmentpb.WakeEnvironmentRequest {
-	t.Helper()
-	if _, err := queueStore.DB.ExecContext(t.Context(), `UPDATE dispatch SET
-		actor_identity_name=NULL,actor_identity_uid=NULL,actor_identity_pod_name=NULL,actor_identity_pod_uid=NULL,
-		service_attribution=jsonb_build_object('actor_spiffe_id', $2::text) WHERE command_id=$1`, commandID, spiffeID); err != nil {
-		t.Fatal(err)
-	}
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: spiffeID}}
-}
-
-func TestQueuedSessionAllowsNotificationWakeWithoutBorrowingCaller(t *testing.T) {
-	ctx := t.Context()
-	wake := &scriptedWake{}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED})
-	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.NotificationsURI)
-	wake.assessments = append(wake.assessments, &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, ObservedAt: timestamppb.Now(), TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration + 1)})
-	catalog := &growingCatalog{sandboxes: []SandboxSnapshot{fixture.sandbox}}
-	if err := fixture.queueStore.ReleaseSessionLease(ctx, fixture.owner); err != nil {
-		t.Fatal(err)
-	}
-	runtime := &acceptingRuntime{calls: make(chan string, 2)}
-	worker := &DeliveryWorker{Store: fixture.queueStore, Wake: wake, Catalog: catalog, Delivery: runtime}
-	worker.init()
-	defer worker.queue.ShutDown()
-	if err := worker.reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := worker.processSession(ctx, fixture.opening.SessionID); err != nil {
-		t.Fatal(err)
-	}
-	if len(wake.callers) == 0 || !sameWakeCaller(wake.callers[len(wake.callers)-1], notification) {
-		t.Fatalf("downstream wake used wrong caller: %+v", wake.callers)
-	}
-	row, err := fixture.queueStore.GetDispatch(ctx, fixture.dispatch.CommandID)
-	if err != nil || row.State != store.QueueState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED || len(runtime.calls) != 0 {
-		t.Fatalf("wake changed delivery ordering: %+v %v", row, err)
-	}
-	catalog.sandboxes[0].Blocker = ""
-	for range 2 {
-		if err := worker.processSession(ctx, fixture.opening.SessionID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(runtime.calls) != 2 || <-runtime.calls != "opening:"+fixture.opening.SessionID || <-runtime.calls != fixture.dispatch.CommandID {
-		t.Fatal("command did not follow opening admission")
-	}
-}
-
-func TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart(t *testing.T) {
-	for _, state := range []environmentlifecyclepb.WakeState{environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, environmentlifecyclepb.WakeState_WAKE_STATE_RATE_LIMITED} {
-		t.Run(state.String(), func(t *testing.T) {
-			ctx := t.Context()
-			wake := &scriptedWake{}
-			fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-			assessment := &environmentlifecyclepb.WakeAssessment{State: state, TargetGeneration: proto.Int64(fixture.sandbox.WakeGeneration), ObservedAt: timestamppb.Now(), RetryAt: timestamppb.New(time.Now().Add(time.Hour))}
-			if queued, err := fixture.queueStore.NoteWaking(ctx, fixture.dispatch.CommandID, fixture.owner, nil, false, assessment); err != nil || !queued {
-				t.Fatalf("record wake ownership: %v %v", queued, err)
-			}
-			if err := fixture.queueStore.SetDeliveryAssessment(ctx, fixture.dispatch.CommandID, fixture.owner, false, nil, assessment); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := fixture.queueStore.CancelForCaller(ctx, fixture.dispatch.CommandID, testStoreCaller()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.sandbox.Name, fixture.sandbox.UID, input(uuid.NewString(), "later authorized notice"), fixture.caller); err != nil {
-				t.Fatal(err)
-			}
-			for range 2 {
-				worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
-				worker.init()
-				opening, err := worker.Store.GetSession(ctx, fixture.opening.SessionID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if ready, err := worker.prepareSession(ctx, opening, fixture.sandbox, fixture.owner); err != nil || ready {
-					t.Fatalf("pending wake bypassed: %v %v", ready, err)
-				}
-				worker.queue.ShutDown()
-			}
-			if len(wake.callers) != 0 {
-				t.Fatalf("replayed wake through another caller: %+v", wake.callers)
-			}
-		})
-	}
-}
-
-type cancelDuringWake struct {
-	queueStore *store.Store
-	commandID  string
-	calls      int
-}
-
-func (w *cancelDuringWake) RequestWake(ctx context.Context, _ *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.calls++
-	if _, err := w.queueStore.CancelForCaller(ctx, w.commandID, testStoreCaller()); err != nil {
-		return nil, err
-	}
-	return nil, status.Error(codes.Unavailable, "uncertain wake result")
-}
-
-func TestCancellationDuringWakeRetainsUncertaintyForSession(t *testing.T) {
-	ctx := t.Context()
-	wake := &cancelDuringWake{}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	wake.queueStore, wake.commandID = fixture.queueStore, fixture.dispatch.CommandID
-	if ready, err := fixture.worker.prepareDispatch(ctx, fixture.dispatch, fixture.sandbox, fixture.owner); err != nil || ready {
-		t.Fatalf("cancel during wake: %v %v", ready, err)
-	}
-	row, err := fixture.queueStore.GetDispatch(ctx, fixture.dispatch.CommandID)
-	if err != nil || row.State != store.CancelledState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || row.WakeAssessment.GetTargetGeneration() != fixture.sandbox.WakeGeneration {
-		t.Fatalf("lost in-flight wake marker: %+v %v", row, err)
-	}
-	if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.sandbox.Name, fixture.sandbox.UID, input(uuid.NewString(), "later notice"), fixture.caller); err != nil {
-		t.Fatal(err)
-	}
-	worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
-	worker.init()
-	defer worker.queue.ShutDown()
-	if ready, err := worker.prepareSession(ctx, fixture.opening, fixture.sandbox, fixture.owner); err != nil || ready {
-		t.Fatalf("cancelled wake bypassed: %v %v", ready, err)
-	}
-	if wake.calls != 1 {
-		t.Fatalf("uncertain wake replayed %d times", wake.calls)
-	}
-}
-
-type changingWakeGrant struct {
-	cancelDuringWake
-	opener  *environmentpb.WakeEnvironmentRequest
-	allowed bool
-	callers []*environmentpb.WakeEnvironmentRequest
-}
-
-func (w *changingWakeGrant) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
-	w.callers = append(w.callers, request)
-	if sameWakeCaller(request, w.opener) {
-		if w.allowed {
-			return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED}, nil
-		}
-		return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED}, nil
-	}
-	w.allowed = true
-	return w.cancelDuringWake.RequestWake(ctx, request)
-}
-
-func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *testing.T) {
-	ctx := t.Context()
-	wake := &changingWakeGrant{}
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{}, wake)
-	wake.queueStore, wake.commandID, wake.opener = fixture.queueStore, fixture.dispatch.CommandID, fixture.wakeCaller
-	notification := attributeDispatchToService(t, fixture.queueStore, fixture.dispatch.CommandID, peertls.NotificationsURI)
-	if ready, err := fixture.worker.prepareSession(ctx, fixture.opening, fixture.sandbox, fixture.owner); err != nil || ready {
-		t.Fatalf("initial denied opening/notice wake: %v %v", ready, err)
-	}
-	if len(wake.callers) != 2 || !sameWakeCaller(wake.callers[0], fixture.wakeCaller) || !sameWakeCaller(wake.callers[1], notification) || !wake.allowed {
-		t.Fatalf("wake attribution/grant transition: %+v", wake.callers)
-	}
-	for range 2 {
-		worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
-		worker.init()
-		opening, err := worker.Store.GetSession(ctx, fixture.opening.SessionID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ready, err := worker.prepareSession(ctx, opening, fixture.sandbox, fixture.owner); err != nil || ready {
-			t.Fatalf("new opening grant bypassed uncertainty: %v %v", ready, err)
-		}
-		worker.queue.ShutDown()
-	}
-	if len(wake.callers) != 2 {
-		t.Fatalf("newly authorized opener replayed notice wake: %+v", wake.callers)
-	}
-	fixture.sandbox.WakeGeneration++
-	opening, err := fixture.queueStore.GetSession(ctx, fixture.opening.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready, err := fixture.worker.prepareSession(ctx, opening, fixture.sandbox, fixture.owner); err != nil || ready {
-		t.Fatalf("reassess after observed generation change: %v %v", ready, err)
-	}
-	if len(wake.callers) != 3 || !sameWakeCaller(wake.callers[2], fixture.wakeCaller) {
-		t.Fatalf("later generation did not reassess opening caller: %+v", wake.callers)
 	}
 }
 

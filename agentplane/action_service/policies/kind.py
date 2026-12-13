@@ -22,6 +22,12 @@ class Kind(Spec):
     actions: dict[Key, frozenset[Key]] = Field(
         min_length=1, description="Action names by ActionGroup key; the policy matches only these."
     )
+    execution_profile_id: Key | None = Field(
+        default=None,
+        alias="executionProfileId",
+        exclude_if=lambda value: value is None,
+        description="Exact ID of the selected execution profile. Omission matches unprofiled requests.",
+    )
 
     @field_validator("actions")
     @classmethod

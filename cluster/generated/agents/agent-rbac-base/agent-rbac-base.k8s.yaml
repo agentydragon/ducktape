@@ -374,6 +374,30 @@ rules:
       - list
       - watch
   - apiGroups:
+      - internal.linstor.linbit.com
+    resources:
+      - layerdrbdresources
+      - layerdrbdvolumedefinitions
+      - layerdrbdvolumes
+      - layerresourceids
+      - layerstoragevolumes
+      - nodeconnections
+      - nodestorpool
+      - nodes
+      - resourceconnections
+      - resourcedefinitions
+      - resources
+      - satellitescapacity
+      - storpooldefinitions
+      - volumeconnections
+      - volumedefinitions
+      - volumes
+      - volumegroups
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - kustomize.toolkit.fluxcd.io
     resources:
       - kustomizations

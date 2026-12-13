@@ -7,7 +7,7 @@ haku-state's `k8s/`); this pipe reconciles them.
 
 | Object                         | Kind                 | Namespace      | Role                                                                         |
 | ------------------------------ | -------------------- | -------------- | ---------------------------------------------------------------------------- |
-| `haku-state`                   | `GitRepository`      | `flux-system`  | source: Haku's state repo (internal Forgejo, read-only pull)                 |
+| `haku-state`                   | `GitRepository`      | `flux-system`  | source: Haku's state repo (GitLab, read-only pull)                           |
 | `haku-state-workloads`         | `Kustomization`      | `flux-system`  | reconciles `haku-state` `./k8s` → `haku-sandbox`, impersonating the SA below |
 | `haku-state-reconciler`        | `ServiceAccount`     | `flux-system`  | impersonation identity for the apply                                         |
 | `haku-state-workload-deployer` | `Role`/`RoleBinding` | `haku-sandbox` | the only grant the SA has                                                    |
@@ -27,9 +27,8 @@ what Haku itself already could.
 **Trust posture (flagged for review).** This points cluster Flux at a repo Haku can
 write. The kustomize-controller will build agent-authored kustomize; the impersonation
 SA + `targetNamespace` pin + `prune` + the Kyverno route-deny are what bound the blast
-radius. Basic-auth uses the existing `haku-forgejo-git` Secret (the only creds; the
-`haku` Forgejo user is r/w on its own repo — there is no separate read principal). A
-read-only deploy key would be tighter; deferred.
+radius. Flux reads with `haku-state-gitlab-flux-read`, a Reporter project token that
+cannot push.
 
 Until Haku first seeds `k8s/`, `haku-state-workloads` is `NotReady` (path not found) —
 expected pre-first-run. First workload: the `haku-ui` placeholder

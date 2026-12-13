@@ -1,6 +1,11 @@
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.OpaqueFrame
-import EsmSplit.CoreJS.Reachability
+module
+
+public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.Schedule
+
+@[expose] public section
 
 /-! Uncaught exceptions as the host sees them: the thrown value, the output, the
 world state, and the heap reachable from the handed objects and the thrown
@@ -90,17 +95,13 @@ theorem Preserves.symm {worlds : World → Prop} {a b : Program} (ab : Preserves
   ⟨fun w hw d final => (ab.1 w hw d final).symm,
     fun w hw d v out world view => (ab.2 w hw d v out world view).symm⟩
 
-/-- Equal runs at every bound preserve every outcome. -/
+/-- Equal runs at every bound preserve normal completions and uncaught throws. -/
 theorem preserves_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     Preserves worlds a b := by
-  refine ⟨normalEquivalent_of_bounded fun w hw display n final => by rw [runs w hw display n], ?_⟩
+  refine ⟨ScheduleEquivalent.of_allOutcomes .normalCompletion runs, ?_⟩
   intro w hw display v out world view
-  constructor
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, t, run, rest⟩
-    exact ⟨n, t, (runs w hw display n).trans run, rest⟩
+  simp only [ThrowsWith, runs w hw display]
 
 theorem StopEquivalent.refl (worlds : World → Prop) (P : Program) : StopEquivalent worlds P P :=
   fun _ _ _ _ _ _ => Iff.rfl
@@ -119,14 +120,10 @@ theorem StopEquivalent.mono {worlds worlds' : World → Prop} {a b : Program}
 
 /-- Equal runs at every bound stop with the same effects. -/
 theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
-    (runs : ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b) :
+    (runs : ScheduleEquivalent .allOutcomes worlds a b) :
     StopEquivalent worlds a b := by
   intro w hw display out world view
-  constructor
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).symm.trans run, rest⟩
-  · rintro ⟨n, why, t, run, rest⟩
-    exact ⟨n, why, t, (runs w hw display n).trans run, rest⟩
+  simp only [StopsWith, runs w hw display]
 
 /-- What a check established, strongest first. -/
 inductive Strength where
@@ -149,8 +146,11 @@ def Strength.meet : Strength → Strength → Strength
   | .stops, _ | _, .stops => .stops
   | .runs, .runs => .runs
 
+theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
+  cases s <;> cases t <;> rfl
+
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
-  | .runs, worlds, a, b => ∀ w, worlds w → ∀ display n, runProgram w display n a = runProgram w display n b
+  | .runs, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
   | .stops, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
   | .endings, worlds, a, b => Preserves worlds a b
 
@@ -185,18 +185,18 @@ theorem Strength.Holds.symm {s : Strength} {worlds : World → Prop} {a b : Prog
   · exact ⟨h.1.symm, h.2.symm⟩
   · exact Preserves.symm h
 
+theorem Strength.Holds.trans_same {s : Strength} {worlds : World → Prop} {a b c : Program}
+    (ab : s.Holds worlds a b) (bc : s.Holds worlds b c) : s.Holds worlds a c := by
+  cases s with
+  | runs => exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
+  | stops => exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
+  | endings => exact ab.trans bc
+
 theorem Strength.Holds.trans {s t : Strength} {worlds : World → Prop} {a b c : Program}
     (ab : s.Holds worlds a b) (bc : t.Holds worlds b c) : (s.meet t).Holds worlds a c := by
-  cases s <;> cases t <;> simp only [Strength.meet, Strength.Holds] at ab bc ⊢
-  · exact fun w hw d n => (ab w hw d n).trans (bc w hw d n)
-  · exact ⟨(preserves_of_runs ab).trans bc.1, (stopEquivalent_of_runs ab).trans bc.2⟩
-  · exact (preserves_of_runs ab).trans bc
-  · exact ⟨ab.1.trans (preserves_of_runs bc), ab.2.trans (stopEquivalent_of_runs bc)⟩
-  · exact ⟨ab.1.trans bc.1, ab.2.trans bc.2⟩
-  · exact ab.1.trans bc
-  · exact ab.trans (preserves_of_runs bc)
-  · exact ab.trans bc.1
-  · exact ab.trans bc
+  apply Strength.Holds.trans_same (ab.weaken t)
+  rw [Strength.meet_comm]
+  exact bc.weaken s
 
 theorem Strength.Holds.mono {s : Strength} {worlds worlds' : World → Prop} {a b : Program}
     (h : s.Holds worlds a b) (sub : ∀ w, worlds' w → worlds w) : s.Holds worlds' a b := by
@@ -205,18 +205,17 @@ theorem Strength.Holds.mono {s : Strength} {worlds worlds' : World → Prop} {a 
   · exact ⟨⟨fun w hw => h.1.1 w (sub w hw), fun w hw => h.1.2 w (sub w hw)⟩, h.2.mono sub⟩
   · exact ⟨fun w hw => h.1 w (sub w hw), fun w hw => h.2 w (sub w hw)⟩
 
-theorem runUnits_cons_apply (n : Nat) (u : LinkedUnit) (us : List LinkedUnit) (s : State W) :
-    runUnits n (u :: us) s =
-      match unitStep n u s with
-      | .ok _ t => runUnits n us t
-      | .throw v t => .throw v t
-      | .unknown why t => .unknown why t
-      | .fuel => .fuel
-      | .violated promise => .violated promise := by
-  unfold unitStep
-  rw [show runUnits n (u :: us) s = (runUnit n u.env u.id u.stmt >>= fun _ => runUnits n us) s
-    from rfl, M.bind_apply]
-  cases runUnit n u.env u.id u.stmt s <;> rfl
+/-- An observation that excludes normal completion of the first computation can
+only hold there, or in the continuation after it completes. -/
+theorem bind_abrupt {m rest : M W Unit} (P : Res W Unit → Prop)
+    (ok_false : ∀ t, ¬ P (.ok () t)) (s : State W) :
+    P ((m >>= fun _ => rest) s) ↔ P (m s) ∨ ∃ t, m s = .ok () t ∧ P (rest t) := by
+  cases h : m s with
+  | ok x t => cases x; simp [M.bind_apply, h, ok_false]
+  | throw v t => simp [M.bind_apply, h]
+  | unknown why t => simp [M.bind_apply, h]
+  | fuel => simp [M.bind_apply, h]
+  | violated promise => simp [M.bind_apply, h]
 
 /-- A run of `a ++ b` throws in `a`, or completes `a` and throws in `b`. -/
 theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val}
@@ -224,42 +223,14 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
     ThrowsAt n (a ++ b) s v out world view ↔
       ThrowsAt n a s v out world view ∨
         ∃ t, runUnits n a s = .ok () t ∧ ThrowsAt n b t v out world view := by
-  induction a generalizing s with
-  | nil =>
-    simp only [List.nil_append, ThrowsAt]
-    constructor
-    · intro h; exact Or.inr ⟨s, rfl, h⟩
-    · rintro (⟨t, h, _⟩ | ⟨t, h, rest⟩)
-      · cases h
-      · cases h; exact rest
-  | cons u us ih =>
-    simp only [List.cons_append, ThrowsAt, runUnits_cons_apply]
-    cases h : unitStep n u s with
-    | ok f t =>
-      simp only []
-      exact ih (s := t)
-    | throw v' t =>
-      simp only [Res.throw.injEq]
-      constructor
-      · rintro ⟨t', ⟨rfl, rfl⟩, rest⟩; exact Or.inl ⟨t, ⟨rfl, rfl⟩, rest⟩
-      · rintro (⟨t', ⟨rfl, rfl⟩, rest⟩ | ⟨t', bad, _⟩)
-        · exact ⟨t, ⟨rfl, rfl⟩, rest⟩
-        · cases bad
-    | unknown why t =>
-      simp only []
-      constructor
-      · rintro ⟨_, bad, _⟩; cases bad
-      · rintro (⟨_, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
-    | fuel =>
-      simp only []
-      constructor
-      · rintro ⟨_, bad, _⟩; cases bad
-      · rintro (⟨_, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
-    | violated _ =>
-      simp only []
-      constructor
-      · rintro ⟨_, bad, _⟩; cases bad
-      · rintro (⟨_, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
+  unfold ThrowsAt
+  rw [runUnits_append]
+  let observes : Res W Unit → Prop := fun result =>
+    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ View t v = view
+  have ok_false : ∀ t, ¬ observes (.ok () t) := by
+    intro t
+    simp [observes]
+  simpa [observes] using (bind_abrupt (m := runUnits n a) (rest := runUnits n b) observes ok_false s)
 
 /-- Crossed units that ignore a replaced region carry the replacement through every outcome. -/
 theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Array Binding}
@@ -277,20 +248,6 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
       exact runUnits_put keep replace us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t'
         (keep t t' f u hu ht h)
     | throw | unknown | fuel | violated => rfl
-
-theorem runUnits_keep {n : Nat} {P : State W → Prop} {crossed : List LinkedUnit}
-    (keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t') :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ crossed) → ∀ t t', P t →
-      runUnits n us t = .ok () t' → P t'
-  | [], _, t, t', ht, run => by cases run; exact ht
-  | u :: us, mem, t, t', ht, run => by
-    rw [runUnits_cons_apply] at run
-    cases h : unitStep n u t with
-    | ok f t1 =>
-      rw [h] at run
-      exact runUnits_keep keep us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t1 t'
-        (keep t t1 f u (mem u List.mem_cons_self) ht h) run
-    | throw | unknown | fuel | violated => rw [h] at run; cases run
 
 /-- Every exposed node lies in a closed envelope that holds the thrown value. -/
 theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
@@ -331,8 +288,7 @@ theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
     (access : Access [] A t) (safe : SafeVal A v) (away : ∀ node, A node → node.addr.region ≠ r)
     (H : Array Obj) (C : Array Binding) : View (t.put r H C) v = View t v := by
   have access' : Access [] A (t.put r H C) :=
-    ⟨access.handed, access.supplied,
-      fun a b ha he => access.closed a b ha ((edge_put away ha).mp he)⟩
+    Access.put (R := fun _ => False) access ⟨away, fun _ _ h => h.elim⟩ H C
   have forward {node} (h : Exposed (t.put r H C) v node) : Exposed t v node := by
     induction h with
     | handed ha => exact .handed ha
@@ -397,7 +353,7 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
     rintro (h | ⟨t1, hcross, t, hrun, _⟩)
     · exact h
     · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_keep keep crossed (fun _ h => h) t0 t1 p0 hcross)
+        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
       rw [runUnits_cons_apply, hp] at hrun
       cases hrun
   -- In the candidate the crossed units see the pivot's region replaced.
@@ -433,42 +389,14 @@ theorem stopsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W}
     {out : Array String} {world : Host W} {view : HeapNode → Option (Obj ⊕ Binding)} :
     StopsAt n (a ++ b) s out world view ↔
       StopsAt n a s out world view ∨ ∃ t, runUnits n a s = .ok () t ∧ StopsAt n b t out world view := by
-  induction a generalizing s with
-  | nil =>
-    simp only [List.nil_append, StopsAt]
-    constructor
-    · intro h; exact Or.inr ⟨s, rfl, h⟩
-    · rintro (⟨_, t, h, _⟩ | ⟨t, h, rest⟩)
-      · cases h
-      · cases h; exact rest
-  | cons u us ih =>
-    simp only [List.cons_append, StopsAt, runUnits_cons_apply]
-    cases h : unitStep n u s with
-    | ok f t =>
-      simp only []
-      exact ih (s := t)
-    | throw v t =>
-      simp only []
-      constructor
-      · rintro ⟨_, _, bad, _⟩; cases bad
-      · rintro (⟨_, _, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
-    | unknown why t =>
-      simp only [Res.unknown.injEq]
-      constructor
-      · rintro ⟨why', t', ⟨rfl, rfl⟩, rest⟩; exact Or.inl ⟨why, t, ⟨rfl, rfl⟩, rest⟩
-      · rintro (⟨why', t', ⟨rfl, rfl⟩, rest⟩ | ⟨t', bad, _⟩)
-        · exact ⟨why, t, ⟨rfl, rfl⟩, rest⟩
-        · cases bad
-    | fuel =>
-      simp only []
-      constructor
-      · rintro ⟨_, _, bad, _⟩; cases bad
-      · rintro (⟨_, _, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
-    | violated _ =>
-      simp only []
-      constructor
-      · rintro ⟨_, _, bad, _⟩; cases bad
-      · rintro (⟨_, _, bad, _⟩ | ⟨_, bad, _⟩) <;> cases bad
+  unfold StopsAt
+  rw [runUnits_append]
+  let observes : Res W Unit → Prop := fun result =>
+    ∃ why t, result = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view
+  have ok_false : ∀ t, ¬ observes (.ok () t) := by
+    intro t
+    simp [observes]
+  simpa [observes] using (bind_abrupt (m := runUnits n a) (rest := runUnits n b) observes ok_false s)
 
 /-- A unit that completes normally by replacing its region, moved across units
 that ignore that region, stops with the same effects: a crossed unit that
@@ -508,7 +436,7 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
     rintro (h | ⟨t1, hcross, why, t, hrun, _⟩)
     · exact h
     · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_keep keep crossed (fun _ h => h) t0 t1 p0 hcross)
+        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
       rw [runUnits_cons_apply, hp] at hrun
       cases hrun
   -- In the candidate the crossed units see the pivot's region replaced.
@@ -534,3 +462,5 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
   exact source.trans candidate.symm
 
 end CoreJS.LinkedBehavior
+
+end

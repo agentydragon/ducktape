@@ -40,11 +40,13 @@ export function BindingsTable({
   bindings,
   policySets,
   onRevoke,
+  canRevoke,
   subjectKind,
 }: {
   bindings: PolicyBinding[];
   policySets: PolicySet[];
   onRevoke: ((binding: PolicyBinding) => void) | null;
+  canRevoke?: (binding: PolicyBinding) => boolean;
   /** What the table's bindings name, for its empty state. */
   subjectKind: "ServiceAccount" | "identity";
 }): JSX.Element {
@@ -82,6 +84,9 @@ export function BindingsTable({
         {bindings.map((binding) => {
           const name = binding.identity?.name ?? "";
           const source = provenance(binding);
+          const sandboxName = binding.ownerReferences.find((owner) => owner.kind === "Sandbox")?.name;
+          const sourceLabel =
+            source === "sandboxGrant" && sandboxName ? `Sandbox-owned: ${sandboxName}` : PROVENANCE[source];
           const state = bindingState(binding, sets);
           const diagnostics = binding.egressDiagnostics;
           const expires = binding.spec?.expiresAt;
@@ -176,13 +181,13 @@ export function BindingsTable({
                 </Tooltip>
                 <Stack gap="xs" hiddenFrom="sm" mt="xs">
                   <Text size="xs" c="dimmed">
-                    {PROVENANCE[source]} · expires {expiresAt ? <TimeAgo value={expiresAt} /> : "never"}
+                    {sourceLabel} · expires {expiresAt ? <TimeAgo value={expiresAt} /> : "never"}
                   </Text>
                   {labels}
                 </Stack>
               </Table.Td>
               <Table.Td visibleFrom="sm">
-                <Text size="sm">{PROVENANCE[source]}</Text>
+                <Text size="sm">{sourceLabel}</Text>
               </Table.Td>
               <Table.Td visibleFrom="sm">
                 <Text size="sm" c={expiresAt && expiresAt.getTime() < Date.now() ? "red" : undefined}>
@@ -192,7 +197,7 @@ export function BindingsTable({
               <Table.Td visibleFrom="sm">{labels}</Table.Td>
               {onRevoke && (
                 <Table.Td>
-                  {source === "operator" || source === "sandboxGrant" ? (
+                  {(canRevoke ? canRevoke(binding) : source === "operator" || source === "sandboxGrant") ? (
                     <Button
                       size="compact-xs"
                       color="red"
@@ -203,7 +208,13 @@ export function BindingsTable({
                       Revoke
                     </Button>
                   ) : (
-                    <Tooltip label={NOT_REVOCABLE[source]}>
+                    <Tooltip
+                      label={
+                        source in NOT_REVOCABLE
+                          ? NOT_REVOCABLE[source as keyof typeof NOT_REVOCABLE]
+                          : "This binding cannot be revoked here."
+                      }
+                    >
                       <Button size="compact-xs" data-disabled onClick={(event) => event.preventDefault()}>
                         Revoke
                       </Button>

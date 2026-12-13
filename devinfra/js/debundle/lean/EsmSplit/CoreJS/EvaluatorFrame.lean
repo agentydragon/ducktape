@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ExpressionFrame
-import EsmSplit.CoreJS.IteratorFrame
-import EsmSplit.CoreJS.ObjectFrame
-import EsmSplit.CoreJS.OpaqueClosureFrame
-import EsmSplit.CoreJS.Request.Dispatch
+module
+
+public import EsmSplit.CoreJS.ExpressionFrame
+public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.ObjectFrame
+public import EsmSplit.CoreJS.OpaqueClosureFrame
+public import EsmSplit.CoreJS.Request.Dispatch
+
+@[expose] public section
 
 /-! Prove the reachability frame for the actual mutually recursive CoreJS evaluator by fuel induction. -/
 
@@ -15,28 +19,28 @@ structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr �
     Prop where
   expr :
     ∀ cells env e,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val)
   args :
     ∀ cells env es,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (fun vs => ∀ v ∈ vs, SafeVal A v) (evalArgs n env es : M W _)
   target :
     ∀ cells env t,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (RefSafe A) (evalTarget n env t : M W Ref)
   props :
     ∀ cells env a ps,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalProps n env a ps : M W Unit)
   members :
     ∀ cells env p c ms,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj p) →
         A (.obj c) → ReachFrame G r R cells A (fun _ => True) (evalMembers n env p c ms : M W _)
   fields :
     ∀ cells env a fs,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         A (.obj a) → ReachFrame G r R cells A (fun _ => True) (evalFields n env a fs : M W Unit)
   call : ∀ cells, CallFramed G r R cells A (callFn n : Call W)
   construct :
@@ -47,19 +51,19 @@ structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr �
         ReachFrame G r R cells A (SafeVal A) (constructTarget n t f args : M W Val)
   binding :
     ∀ cells env kind p v,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         SafeVal A v → ReachFrame G r R cells A (fun _ => True) (bindPattern n env kind p v : M W Unit)
   stmt :
     ∀ cells env st,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (execStmt n env st : M W Flow)
   stmts :
     ∀ cells env ss,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (execStmts n env ss : M W Flow)
   loop :
     ∀ cells env fresh test update body postTest,
-      (∀ node ∈ Env.nodes env, A node) →
+      Env.Safe A env →
         ReachFrame G r R cells A (FlowSafe A) (loop n env fresh test update body postTest : M W Flow)
   converse :
     ∀ code cells told, ReachFrame G r R cells A (SafeVal A) (converse n code cells told : M W Val)
@@ -86,18 +90,18 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
   have allocate (cells : List (Option Addr)) (o : Obj) (ho : ∀ node ∈ o.nodes, A node) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (alloc o : M W Addr) :=
     reachFrame_alloc o ho object
-  have make (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node) (f : Func)
+  have make (cells : List (Option Addr)) (env : Env) (safe : Env.Safe A env) (f : Func)
     (displayName : DisplayName := f.display) :
     ReachFrame G r R cells A (SafeVal A) (makeFunc env f displayName : M W Val) :=
     reachFrame_makeFunc away cell prototypeRoot intrinsicRoot (allocate cells) env safe f
       displayName
   have enter (cells : List (Option Addr)) (env : Env) (ss : List Stmt)
-    (safe : ∀ node ∈ env.nodes, A node) :
+    (safe : Env.Safe A env) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterBlock env ss : M W Env) :=
     reachFrame_enterBlock away cell prototypeRoot intrinsicRoot (allocate cells) env safe ss
   have enterCall (cells : List (Option Addr)) (f : Func) (env : Env) (this : Val) (args : List Val)
-    (target : Val) (safe : ∀ node ∈ env.nodes, A node) (ht : SafeVal A this)
+    (target : Val) (safe : Env.Safe A env) (ht : SafeVal A this)
     (ha : ∀ arg ∈ args, SafeVal A arg) (hn : SafeVal A target) :
     ReachFrame G r R cells A (fun env' => ∀ node ∈ env'.nodes, A node)
       (enterFunction f env this args target : M W Env) :=
@@ -125,7 +129,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       have prev := ih n (Nat.lt_succ_self _)
       have convo code cells told (_ : ∀ a, some a ∈ cells → A (.cell a)) :=
         prev.converse code cells told
-      have createObject (cells : List (Option Addr)) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
+      have createObject (cells : List (Option Addr)) (env : Env) (safe : Env.Safe A env)
         (ps : List PropDef) :
         ReachFrame G r R cells A (SafeVal A) (evalExpr (n + 1) env (.obj ps) : M W Val) := by
         simp only [evalExpr]
@@ -137,7 +141,7 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           (prev.props cells env addr ps safe ha).bind fun _ _ =>
             reachFrame_pure r R cells A (Val.obj addr) (safeVal_obj.2 ha)
       have runBody (cells : List (Option Addr)) (f : Func) (closed : Env) (this : Val)
-        (args : List Val) (safe : ∀ node ∈ closed.nodes, A node) (ht : SafeVal A this)
+        (args : List Val) (safe : Env.Safe A closed) (ht : SafeVal A this)
         (ha : ∀ a ∈ args, SafeVal A a) :
         ReachFrame G r R cells A (SafeVal A)
           (do
@@ -182,20 +186,20 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
           ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := Env.nodes_setHome safe (some home) (by simpa using h)
+          have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
           | symbol | registeredSymbol => exact reachFrame_unknown r R cells A _ _
         exact
-          evalProps_reachFrame_step away env ha (prev.call cells).getter
+          evalProps_reachFrame_step away env ha (prev.call cells)
             (fun e => prev.expr cells env e safe) makeMethod
             (fun ps => prev.props cells env a ps safe ha) ps
       · intro cells env p c ms safe hp hc
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
           ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := Env.nodes_setHome safe (some home) (by simpa using h)
+          have available := safe.setHome (some home) (by simpa using h)
           cases key with
           | str name => exact make cells _ available f (.fixed (affix ++ name))
           | wellKnownSymbol sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
@@ -208,19 +212,26 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (intrinsic _) (intrinsic _) regexpRoot object convo
+        exact callFn_reachFrame_of_steps away (prev.call cells) (intrinsic _) objectRoot (intrinsic _)
+          regexpRoot object convo
+          (fun args safe => reachFrame_reflectedGetWith away (callFn n) (prev.call cells) args safe)
+          (fun args safe =>
+            reachFrame_reflectedSetWith away (callFn n) (prev.call cells) args safe)
+          (fun args safe =>
+            reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
+              (intrinsic _) intrinsic .defineProperties args safe)
           (runBody cells)
       · intro cells
         exact
           constructTarget_reachFrame_of_steps away (intrinsic _) objectRoot (fun _ => intrinsic _)
             (intrinsic _) intrinsic regexpRoot
             (allocate cells)
-            (prev.call cells).getter convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
+            (prev.call cells) convo (prev.fields cells) (enterCall cells) (prev.stmts cells)
             (prev.args cells) (prev.construct cells)
       · intro cells env kind p v safe hv
         exact
           bindPattern_reachFrame_step away env safe (fun e => prev.expr cells env e safe)
-            (reachFrame_getProp away (callFn n) (prev.call cells).getter objectRoot arrayRoot intrinsic)
+            (reachFrame_getProp away (callFn n) (prev.call cells) objectRoot arrayRoot intrinsic)
             (fun kind p v hv => prev.binding cells env kind p v safe hv)
             (fun kind items rest value hv =>
               bindArrayPattern_reachFrame away (callFn n) (prev.call cells) objectRoot
@@ -303,26 +314,52 @@ private theorem execStmt_preservesOutside (n : Nat) (env : Env) (st : Stmt) (s :
 properties of sealed objects outside its allocation region. Throws retain
 both facts when an opaque request or catch handler resumes evaluation. -/
 theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : State W) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t =>
+    Res.StateOutcome
+      (fun t =>
       (∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome) ∧
         ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
-          (t.objAt a).map Obj.props = (s.objAt a).map Obj.props
-    | .fuel | .violated _ => True := by
+          (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
+      ) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
+  exact post.mapState fun _ framed => ⟨framed.live, framed.sealedProps⟩
+
+private theorem runUnits_preservesStores {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) :
+    (∀ a, Writable s a → Writable t a) ∧
+      t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact ⟨fun _ h => h, rfl, rfl⟩
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, next, step, rest⟩ := bind_ok run
+    obtain ⟨middle, ran, rfl⟩ := runUnit_ok step
+    obtain ⟨_, frame⟩ := execStmt_preservesOutside n env stmt { s with region := id + 1 }
+    rw [ran] at frame
+    obtain ⟨writable, heap, cells⟩ := ih rest
+    exact ⟨fun a ha => writable a (frame.writable a ha),
+      heap.trans frame.regions.1, cells.trans frame.regions.2⟩
+
+/-- Completing any linked prefix keeps each already writable binding writable. -/
+theorem runUnits_preservesWritable {n : Nat} {s t : State W} {units : List LinkedUnit} {a : Addr}
+    (run : runUnits n units s = .ok () t) (writable : Writable s a) : Writable t a :=
+  (runUnits_preservesStores run).1 a writable
+
+/-- A linked prefix can allocate inside existing rows. The region counts come from linking. -/
+theorem runUnits_preservesRegionCounts {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size :=
+  (runUnits_preservesStores run).2
 
 /-- Once checked at the linked state, a promised root key stays absent in
 every stateful statement outcome, including across opaque callback requests. -/
 theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : State W)
     {key : PropertyKey} {promise : String} (active : s.region ≠ 0)
     (offered : (key, promise) ∈ W.absentRootKeys) (absent : s.RootOwnAbsent key) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t => t.RootOwnAbsent key
-    | .fuel | .violated _ => True := by
+    Res.StateOutcome (fun t => t.RootOwnAbsent key) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
+  exact post.mapState fun t framed => framed.rootOwnAbsent active key promise offered absent
 
 end CoreJS
+
+end

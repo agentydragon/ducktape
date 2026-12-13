@@ -44,6 +44,7 @@ from agentplane.env.config import (
     Endpoint,
     EnvironmentRuntimeControl,
     Executor,
+    ExecutorShell,
     Harness,
     PID1Environment,
     SVIDEndpoint,
@@ -295,6 +296,7 @@ class EnvironmentSandboxTemplate(Construct):
             environment=PID1Environment(
                 supervision="pid1",
                 executor=Executor(
+                    shell=ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
                     owner=CompanionExecutorOwner(socket=_EXECUTOR_SOCKET),
                     implementation="native",

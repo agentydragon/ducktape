@@ -58,7 +58,7 @@ func (s *Session) Observe() Observation {
 		preparing: current.Phase == Preparing, pending: uint32(len(s.pending)),
 	}
 	if s.record.ExecutionIdentity != nil {
-		result.executionIdentity = proto.Clone(s.record.ExecutionIdentity).(*identitypb.Identity)
+		result.executionIdentity = proto.CloneOf(s.record.ExecutionIdentity)
 	}
 	if live {
 		pid := int64(s.process.PID())
@@ -75,7 +75,7 @@ func (o Observation) Attached() *sessionpb.Attached {
 	if o.pid != nil {
 		harness = sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	}
-	return &sessionpb.Attached{SessionId: o.id, Spec: proto.Clone(o.spec).(*sessionpb.SessionSpec), LastCursor: o.cursor, HarnessState: harness, ActiveTurnId: o.activeTurn, SetupState: o.setup, LaunchOutcome: o.launch, IncarnationUid: copied(o.incarnation), ExecutionIdentity: o.executionIdentity}
+	return &sessionpb.Attached{SessionId: o.id, Spec: proto.CloneOf(o.spec), LastCursor: o.cursor, HarnessState: harness, ActiveTurnId: o.activeTurn, SetupState: o.setup, LaunchOutcome: o.launch, IncarnationUid: copied(o.incarnation), ExecutionIdentity: o.executionIdentity}
 }
 
 func (o Observation) AutosuspendBlockers() []*environmentlifecyclepb.AutosuspendBlocker {

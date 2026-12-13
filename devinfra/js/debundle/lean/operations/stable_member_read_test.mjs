@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../translation/parser.mjs";
+import { checkMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "stable_member_read");
 const host = path.join(import.meta.dirname, "fixtures", "computed_initializer", "host.mjs");
 
 function run(args, expectedExit) {
-  const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return JSON.parse(result.stdout);
@@ -32,14 +33,75 @@ test("move reads of a record literal's own data properties ahead of a host call"
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
 
-function checkMove(source, units, expectedExit, args = []) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reads-"));
-  const ast = path.join(tmp, "input.json");
-  const operation = path.join(tmp, "move.json");
-  writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return run([...args, ast, operation], expectedExit);
-}
+test("an opaque call can replace Object.defineProperty before its capture", () => {
+  const source = "report(0); var defineProperty = Object.defineProperty;";
+  assert.match(checkMove(source, [1], 1, ["--host-promise", "ecmascript"]).reason, /Object.defineProperty capture/);
+
+  const withoutPromise = checkMove(source, [1], 1);
+  assert.equal(withoutPromise.status, "rejected");
+
+  const unrelatedPromise = checkMove(source, [1], 1, ["--host-promise", "object-prototype-own-absent:defineProperty"]);
+  assert.equal(unrelatedPromise.status, "rejected");
+});
+
+test("an aliased write cannot cross the capture in either direction", () => {
+  const alias = "var receiver = Object;";
+  const write = 'receiver["defineProperty"] = () => 7;';
+  const capture = "var saved = Object.defineProperty;";
+  for (const [source, units] of [
+    [[alias, write, capture], [2]],
+    [
+      [alias, capture, write],
+      [0, 2],
+    ],
+  ]) {
+    const verdict = checkMove(source.join("\n"), units, 1, ["--host-promise", "ecmascript"]);
+    assert.match(verdict.reason, /Object\.defineProperty capture/);
+  }
+});
+
+test("a literal initializer can cross the capture", () => {
+  const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
+  assert.equal(checkMove(source, [1], 0, ["--host-promise", "ecmascript"]).status, "accepted");
+});
+
+test("a fresh record can move without assuming the method is stable", () => {
+  const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
+  assert.equal(checkMove(source, [1], 0).status, "accepted");
+});
+
+test("the stable Object.defineProperty read promise does not make calls pure", () => {
+  const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
+  const verdict = checkMove(source, [0, 2], 1, ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.status, "rejected");
+});
+
+test("without the promise, an accessor makes the property read observably reorderable", () => {
+  const events = (source) => {
+    const result = [];
+    runInNewContext(
+      `
+        const nativeDefineProperty = Object.defineProperty;
+        nativeDefineProperty(Object, "defineProperty", {
+          configurable: true,
+          get() {
+            events.push("lookup");
+            return nativeDefineProperty;
+          },
+        });
+        function report() {
+          events.push("report");
+        }
+        ${source}
+      `,
+      { events: result }
+    );
+    return result;
+  };
+
+  assert.deepEqual(events("report(); const defineProperty = Object.defineProperty;"), ["report", "lookup"]);
+  assert.deepEqual(events("const defineProperty = Object.defineProperty; report();"), ["lookup", "report"]);
+});
 
 // Each case moves the record and the read `chosen` past `report`. The record
 // is allocation-only, so the read is what the check judges.
@@ -91,6 +153,10 @@ test("move a missing property read under the matching prototype-key promise", ()
   const original = observeModule(entry, host);
   assert.deepEqual(original.exports, { missing: true });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse a missing property read under an unrelated prototype-key promise", () => {
+  const source = `report(0); var sizes = { small: 1 }; ${read}`;
   assert.equal(
     checkMove(source, [1, 2], 1, ["--host-promise", "object-prototype-own-absent:other"]).status,
     "rejected"
@@ -144,7 +210,7 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ].join("\n")
   );
   writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "constants.mjs", units: [0, 2, 3, 4] }]));
-  assert.equal(run(["--host-promise", "standard-globals", entry, operation, out], 0).status, "accepted");
+  assert.equal(run(["--host-promise", "ecmascript", entry, operation, out], 0).status, "accepted");
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -188,21 +254,25 @@ for (const [name, source, units] of [
   });
 }
 
-test("membership distinguishes an own undefined field from an absent field", () => {
-  const promise = ["--host-promise", "object-prototype-own-absent:key"];
-  for (const [fields, branch, args] of [
-    ["key: undefined", '("key" in props) ? 7 : fail()', []],
-    ["size: 24", '("key" in props) ? fail() : 7', promise],
-    ["size: 24", '"key" in props', promise],
-  ]) {
+const absentKey = ["--host-promise", "object-prototype-own-absent:key"];
+
+for (const [label, fields, branch, args] of [
+  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', []],
+  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey],
+  ["test for an absent field", "size: 24", '"key" in props', absentKey],
+]) {
+  test(`move a membership check past a host call: ${label}`, () => {
     const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
     assert.equal(checkMove(source, [1, 2], 0, args).status, "accepted");
-  }
+  });
+}
+
+test("refuse a membership branch when the key could be present", () => {
   for (const [record, intervening, args] of [
     ["{}", "", []],
-    ["{ __proto__: { key: 1 } }", "", promise],
-    ["{}", "publish(props);", promise],
-    ["{ key: undefined }", "", promise],
+    ["{ __proto__: { key: 1 } }", "", absentKey],
+    ["{}", "publish(props);", absentKey],
+    ["{ key: undefined }", "", absentKey],
   ]) {
     const source = `report(0); var props = ${record}; ${intervening}
       var chosen = "key" in props ? fail() : 7; export { chosen };`;

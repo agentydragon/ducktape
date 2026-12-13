@@ -1,7 +1,7 @@
 # Default SysRq capture for VM CI
 
-The VM system-test runtime enables the guest's shutdown SysRq worker by default;
-`AGENTPLANE_VM_SHUTDOWN_SYSRQ=0` disables it for a test action. This configures
+Historical experiment (November 2026). The VM system-test runtime now leaves this collector off.
+Set `--test_env=AGENTPLANE_VM_SHUTDOWN_SYSRQ=1` for a focused full-suite reproduction. This configures
 test VM templates, not production VMs. The worker waits 18 guest seconds after
 the watchdog is notified of ACPI and requests one `w` dump only if the proof
 conditions have not been marked complete. Its proof check and request can race.

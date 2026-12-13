@@ -11,7 +11,8 @@ import (
 // egressDiagnostics builds the same parsed set index as enforcement, over one catalog
 // snapshot. The callback projects resolution without starting watches or reporting status.
 func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error) {
-	catalog := resolution.New(resources.EgressRuleType, resources.ParseRule, resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType)
+	ruleTypes := resources.EgressRuleTypes()
+	catalog := resolution.New(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...)
 	identities := make(map[string]*policypb.PolicyResourceIdentity, len(records))
 	for _, record := range records {
 		var set policyapi.PolicySet
@@ -22,7 +23,7 @@ func egressDiagnostics(records []identitystore.PolicyRecord) (func(*policypb.Pol
 		identities[set.Name] = identity(set.ObjectMeta)
 	}
 	return func(binding *policypb.PolicyBinding) {
-		resolved := catalog.Resolve(binding.GetSpec().GetPolicySets())
+		resolved := catalog.ResolvePinned(binding.GetSpec().GetPolicySets(), binding.GetSpec().GetPolicySetUids())
 		diagnostics := &policypb.EgressBindingDiagnostics{MissingSets: resolved.Missing}
 		for _, set := range resolved.Refused {
 			diagnostics.InvalidSets = append(diagnostics.InvalidSets, &policypb.EgressBindingDiagnostics_InvalidSet{

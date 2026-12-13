@@ -25,8 +25,8 @@ func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("journal version = %d, want 4", version)
+	if version != 7 {
+		t.Fatalf("journal version = %d, want 7", version)
 	}
 	for _, table := range []string{"event_entry", "command", "native_request", "native_request_command", "checkpoint", "seal"} {
 		var found int
@@ -39,7 +39,7 @@ func TestJournalBaselineCreatesFinalSchema(t *testing.T) {
 	}
 }
 
-func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
+func TestJournalBaselineAdoptsVersionFourAndKeepsEvidence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "journal.sqlite")
 	journal, err := Open(t.Context(), path, "test-source")
 	if err != nil {
@@ -63,7 +63,7 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := openJournalFile(t, path)
-	setVersionThreeHistory(t, db)
+	setVersionFourSchema(t, db)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +91,15 @@ func TestJournalBaselineAdoptsVersionThreeAndKeepsEvidence(t *testing.T) {
 	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
+	if version != 7 {
 		t.Fatalf("adopted version = %d", version)
 	}
-	for version := 1; version <= 3; version++ {
-		var count int
-		if err := adopted.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM "+journalMigrationTableName+" WHERE version_id=? AND is_applied=1", version).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 1 {
-			t.Fatalf("lost historical version %d", version)
-		}
+	var count int
+	if err := adopted.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM "+journalMigrationTableName+" WHERE version_id=4 AND is_applied=1").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatal("lost historical version 4")
 	}
 }
 
@@ -111,7 +109,7 @@ func TestJournalBaselineRejectsIncompleteOrCorruptPredecessor(t *testing.T) {
 		damage func(*testing.T, *sql.DB)
 	}{
 		{"partial_history", func(t *testing.T, db *sql.DB) {
-			if _, err := db.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=2"); err != nil {
+			if _, err := db.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=4"); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -136,7 +134,7 @@ func TestJournalBaselineRejectsIncompleteOrCorruptPredecessor(t *testing.T) {
 				t.Fatal(err)
 			}
 			db := openJournalFile(t, path)
-			setVersionThreeHistory(t, db)
+			setVersionFourSchema(t, db)
 			test.damage(t, db)
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
@@ -152,7 +150,7 @@ func TestJournalBaselineRejectsIncompleteOrCorruptPredecessor(t *testing.T) {
 			if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 				t.Fatal(err)
 			}
-			if version == 4 {
+			if version == 7 {
 				t.Fatal("rejected predecessor was marked as migrated")
 			}
 		})
@@ -186,20 +184,31 @@ func openJournalFile(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-func setVersionThreeHistory(t *testing.T, db *sql.DB) {
+func setVersionFourSchema(t *testing.T, db *sql.DB) {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=4"); err != nil {
-		t.Fatal(err)
-	}
-	for version := 1; version <= 3; version++ {
-		if _, err := tx.ExecContext(t.Context(), "INSERT INTO "+journalMigrationTableName+" (version_id,is_applied) VALUES(?,1)", version); err != nil {
+	// Reconstruct the pre-checkpoint schema before exercising its migration.
+	for _, statement := range []string{
+		"DROP INDEX IF EXISTS event_entry_kind_cursor",
+		"ALTER TABLE event_entry DROP COLUMN kind",
+		"ALTER TABLE event_entry DROP COLUMN timestamp_seconds",
+		"ALTER TABLE event_entry DROP COLUMN timestamp_nanos",
+		"ALTER TABLE event_entry DROP COLUMN metadata",
+		"ALTER TABLE event_entry DROP COLUMN details",
+		"DROP TABLE harness_failure_backfill",
+		"ALTER TABLE checkpoint DROP COLUMN harness_failure_cursor",
+		"ALTER TABLE checkpoint DROP COLUMN harness_failure_through_cursor",
+	} {
+		if _, err := tx.ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := tx.ExecContext(t.Context(), "UPDATE "+journalMigrationTableName+" SET version_id=4 WHERE version_id=7"); err != nil {
+		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)

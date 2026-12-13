@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-- Acorn uses UTF-16 code units. Only the offset between the two halves of a
 supplementary character is invalid within the source. -/
@@ -21,7 +25,7 @@ def ranges (text : String) : ESTreeSource :=
         offset := offset + 1
     return ⟨offset, interiors⟩
 
-private def validateOffset (source : ESTreeSource) (i : Nat) : Except String Unit := do
+def validateOffset (source : ESTreeSource) (i : Nat) : Except String Unit := do
   if i > source.utf16Length then
     throw s!"source offset {i} past end of module"
   if source.surrogateInteriors.binSearchContains i (· < ·) then
@@ -35,3 +39,5 @@ def validate (source : ESTreeSource) (span : Option ESTree.Span) : Except String
     throw "source range ends before its start"
 
 end ESTreeSource
+
+end

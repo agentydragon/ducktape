@@ -1,4 +1,4 @@
-// Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
+// Package informer keeps the Action Service's policy Index current through PolicyService: the auto-approval rules of
 // the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities.
 package informer
 
@@ -6,8 +6,6 @@ import (
 	"context"
 	"log/slog"
 	"time"
-
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -42,7 +40,7 @@ func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool
 		slog.Warn("workload SVID refused: the policy index is unavailable", "identity", identity.Name, "uid", identity.UID)
 		return false, false
 	}
-	if len(i.Rules.Bindings(reader.Identity{Name: identity.Name, UID: types.UID(identity.UID)})) == 0 {
+	if len(i.Rules.Bindings(reader.Identity(identity))) == 0 {
 		slog.Warn("workload SVID refused: no live PolicyBinding names the Identity", "identity", identity.Name, "uid", identity.UID)
 		return false, true
 	}

@@ -12,7 +12,7 @@ returns the same subscription, `--event NAME[:ACTION[,ACTION]]` (a GitHub event 
 `issue_comment`) replaces the default events, and it exits `4` when the response is a cancelled
 subscription (pass a new `--key`). For other subjects (issue, branch, commit), use
 `agentplane notifications subscribe create --request-file FILE` with a protobuf JSON request
-containing the Session ID and idempotency key as in `agentplane notifications guide subscriptions`
+containing the Session ID and idempotency key as in `/notifications/subscriptions.md`
 and this `source`:
 
 ```json
@@ -38,11 +38,11 @@ and base and retries pending checks; `github.subject.retryAt` shows the next ref
 the subscription and reading current state, you can end your turn while the service monitors it. This
 selector is available only for pull requests. Use real repository identifiers.
 
-Pull-request defaults continue to report completed `check_run` facts and all `status` facts. Webhooks,
-subscription creation/renewal and specific pending/failed jobs trigger source work; successful subscriptions
-go idle. `github.freshness_seconds` bounds cached observations reused by pending work and does not schedule
-periodic reads. Missed webhooks need explicit redelivery or a later source trigger. An explicitly unfiltered
-`--event check_run` follows all observed check-run states.
+Pull-request defaults report completed `check_run` facts and all `status` facts. While a PR subscription is
+active, the service periodically checks the current head, lifecycle, mergeability and any selected CI or review
+facts, even if no webhook arrives. GitHub throttling and backoff can delay these checks. GitHub redelivery is
+needed to recover the history of missed webhook actions. An explicitly unfiltered `--event check_run` follows
+all observed check-run states.
 Explicit check-run action filters such as `--event check_run:created` select actual webhook actions only; repair
 does not invent or replay actions. A check run whose current state is completed may produce a completed fact for the default
 subscription even when its `created` webhook was missed, without claiming that the created action was recovered.
@@ -50,10 +50,22 @@ The existing subscribe command and default filters stay the same. This reads cur
 followed PR head, not complete event or action history; facts no longer represented by GitHub cannot be recovered.
 Branch and fixed-commit CI notifications continue to use receipt-backed webhook facts.
 
-**Subscribe first, then read current GitHub state.** This is live follow from subscription creation,
-not historical webhook replay. Confirm creation before relying on monitoring. After reading current
-state, continue independent work or end your turn; subsequent notices can start another turn while
-the harness remains running.
+Branch subscriptions selecting `push`, `create`, or `delete` also periodically reconcile the current branch
+head. They receive a distinct `branch_head_observation` snapshot on the first read and after an observed change,
+including an absent head when GitHub reports the branch deleted. The observation source key starts with
+`observation:` rather than `webhook:`; it is not a synthetic push. A snapshot's nullable `webhookSeen` says
+whether a matching push was already received since the preceding successful poll. It can be false for a webhook
+that arrives later. A real webhook and a snapshot may both be delivered. Reconciliation converges to current
+state after recovery while the subscription is active; it cannot reconstruct every intermediate push, especially
+changes reversed between polls. `github.freshness_seconds` is the branch poll interval (default 600 seconds), not
+a delivery deadline during errors or backoff.
+
+**Subscribe first, then read the PR's existing feedback on GitHub.** Confirm creation, then check
+the current PR state, conversation comments, inline review comments, and submitted reviews.
+Ordinary comments posted before subscription creation are not replayed. If a comment turns up
+both in GitHub and in the inbox, match it by ID and handle it once. After reading current state,
+continue independent work or end your turn; subsequent notices can start another turn while the
+harness remains running.
 
 Webhook entries contain `event.github` (`deliveryId`, `repositoryId`, `event`, `action`) and a compact,
 event-specific projection in `payload`. The projection keeps the exact action and repository identity;
@@ -105,7 +117,7 @@ actions. These are not replay of transitions between refreshes. `github.reviews`
 success/error/retry/lease state. Lifecycle refresh uses `github.subject`, alongside mergeability. Action-filtered
 subscriptions receive only facts carrying their selected action.
 
-Use the same [inbox retrieval and contiguous acknowledgement](inbox_handling.md) workflow as other
+Use the same `/notifications/inbox_handling.md` workflow as other
 sources. Inspect subscription errors and expiry; cancel monitoring when its purpose is complete.
 Delivery errors can prevent a new turn, and a notice to a suspended Sandbox waits until the Sandbox runs again
 unless the Sandbox has wake on message turned on.

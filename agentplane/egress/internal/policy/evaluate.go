@@ -44,8 +44,9 @@ type Allowed struct {
 	Policy  string
 	Rule    int
 	// Credential is the credential actually substituted; empty on uncredentialed requests.
-	Credential   string
-	ProtocolRule *resources.Rule
+	Credential    string
+	CredentialUID string
+	ProtocolRule  *resources.Rule
 	// GitHubGraphQL combines repository scopes granted for this credential on the shared endpoint.
 	GitHubGraphQL map[githubapi.GraphQLScope]struct{}
 	// Rewrites are the headers to forward with the real credential in place of its placeholder.
@@ -103,7 +104,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	// a placeholder unchanged or infer weaker rules when a matching reference is missing.
 	for _, candidate := range matches {
 		if ref := candidate.rule.CredentialRef; ref != nil {
-			if _, available := i.credentials[*ref]; !available {
+			if _, available := i.credentialFor(ref); !available {
 				return Denied{decision.CredentialUnavailable}
 			}
 		}
@@ -144,8 +145,8 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	}
 	decided := matches[resolving]
 	// `resolves` admitted exactly one presented credential, and every presented one is in the index.
-	name := *decided.rule.CredentialRef
-	credential := i.credentials[name]
+	name := decided.rule.CredentialRef.Name
+	credential, _ := i.credentialFor(decided.rule.CredentialRef)
 	account, impersonating := credential.Source.(resources.KubernetesServiceAccount)
 	// The proxy's bearer may act only as the account the credential names: a caller's own
 	// impersonation request would ride on the proxy's rights instead.
@@ -165,6 +166,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		Policy:          decided.policy,
 		Rule:            decided.number,
 		Credential:      name,
+		CredentialUID:   credential.UID,
 		Rewrites:        presented[name].Rewrites(value),
 		BodyRewrite:     bodyRewrite,
 		ClusterInternal: decided.rule.ClusterInternal,
@@ -177,7 +179,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		for _, candidate := range matches {
 			rule := candidate.rule
 			if rule.GitHubGraphQLPath != request.Path || rule.ClusterInternal != decided.rule.ClusterInternal ||
-				rule.CredentialRef == nil || *rule.CredentialRef != name {
+				rule.CredentialRef == nil || rule.CredentialRef.Name != name {
 				continue
 			}
 			allowed.GitHubGraphQL[githubapi.GraphQLScope{
@@ -219,7 +221,7 @@ func (i *Index) demandsBody(matches []match, request Request) bool {
 		if candidate.rule.CredentialRef == nil {
 			continue
 		}
-		credential, ok := i.credentials[*candidate.rule.CredentialRef]
+		credential, ok := i.credentialFor(candidate.rule.CredentialRef)
 		if !ok || !credential.HasJSONFieldTarget() {
 			continue
 		}
@@ -259,7 +261,7 @@ func resolves(rule resources.Rule, presented map[string]presentation.Presentatio
 	if rule.CredentialRef == nil || len(presented) != 1 {
 		return false
 	}
-	_, ok := presented[*rule.CredentialRef]
+	_, ok := presented[rule.CredentialRef.Name]
 	return ok
 }
 

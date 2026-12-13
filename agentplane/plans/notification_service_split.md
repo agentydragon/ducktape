@@ -11,6 +11,10 @@ The sketch predates the [Dispatcher mailbox cutover](../notification_service/doc
 The Dispatcher now owns inboxes, messages and notices. Rebase any future proposal on the remaining
 subscription and provider responsibilities.
 
+The separate [`GITHUB_OBSERVATION_SERVICE`](task_dag.md#github_observation_service--shared-github-observations)
+decision tracks whether to share GitHub ingestion and reads across Notifications, Actions and
+egress.
+
 ## Components
 
 - **Inbox service** (today's `notifications`):

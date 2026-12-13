@@ -2,7 +2,7 @@
   "views": {
     "a binding naming only sets that grant nothing": {
       "operator": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [
           {
@@ -103,7 +103,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [
           {
@@ -125,7 +125,7 @@
     },
     "a binding's sets that resolve, are refused, are missing or are another reader's": {
       "operator": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-group",
             "name": "test-a"
@@ -303,7 +303,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-group",
             "name": "test-a"
@@ -355,7 +355,7 @@
     },
     "a set named twice ignores a stale Action report naming no generation": {
       "operator": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-group",
             "name": "test-a"
@@ -488,7 +488,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-group",
             "name": "test-a"
@@ -556,7 +556,7 @@
     },
     "a subject no binding names": {
       "operator": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
         "subject": {
@@ -613,7 +613,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
         "subject": {
@@ -625,7 +625,7 @@
     },
     "an index that is not synced": {
       "operator": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
         "subject": {
@@ -694,7 +694,7 @@
       },
       "synced": false,
       "workload": {
-        "autoApprovable": [],
+        "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
         "subject": {
@@ -706,7 +706,7 @@
     },
     "bindings in name order, an expiring one and another subject's": {
       "operator": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-another-group",
             "name": "test-c"
@@ -1089,7 +1089,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-another-group",
             "name": "test-c"
@@ -1281,7 +1281,7 @@
     },
     "every kind, walked in rule order": {
       "operator": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-another-group",
             "name": "test-c"
@@ -1558,7 +1558,7 @@
       },
       "synced": true,
       "workload": {
-        "autoApprovable": [
+        "autoApprovalCandidates": [
           {
             "group": "test-another-group",
             "name": "test-c"

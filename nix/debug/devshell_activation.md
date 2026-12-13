@@ -153,7 +153,7 @@ Feasible file-wise today: see [What the flake reads outside `nix/`](#what-the-fl
 
 - Keep "lands on `devel` → `sync-pins` → devshell/host picks it up on reload/switch".
 - Pins left flake inputs (#982, 2026-03-24): per-tag release URLs need `flake.nix` URL edits; no tool rewrites flake input URLs. npins lacked a plain-file pin type (`48b7991455`).
-- `gaffer-private` consumes Ducktape as a flake input (`git+ssh://git.allegedly.works/agentydragon/ducktape`, for `bb`/`bbr`), CI `nix profile add github:agentydragon/ducktape/<ref>#citools`, and Bazel `DUCKTAPE_COMMIT`; unaffected by devshell layout except C if `packages` move.
+- `gaffer-private` consumes Ducktape as a flake input (`github:agentydragon/ducktape`, for `bb`/`bbr`), CI `nix profile add github:agentydragon/ducktape/<ref>#citools`, and Bazel `DUCKTAPE_COMMIT`; unaffected by devshell layout except C if `packages` move.
 
 ## Reproduce
 

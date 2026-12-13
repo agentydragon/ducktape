@@ -1,6 +1,10 @@
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import Std.Data.HashMap
+module
+
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import Std.Data.HashMap
+
+@[expose] public section
 
 open ESTree
 
@@ -23,16 +27,16 @@ structure Bundle where
   imports : Std.HashMap String (String × String)
   exports : Array (String × String)
 
-private def stringName (l : Literal) : Except String String := do
+def stringName (l : Literal) : Except String String := do
   let some key := l.key | throw "expected a string literal in import or export"
   let some text := key.dropPrefix? "s:" | throw "expected a string literal in import or export"
   return text.toString
 
-private def specName : ModuleExportName → Except String String
+def specName : ModuleExportName → Except String String
   | .identifier id => pure id.name
   | .string l => stringName l
 
-private def importSpec : ImportSpecifier → Except String (String × String)
+def importSpec : ImportSpecifier → Except String (String × String)
   | .default l => pure (l.name, "default")
   | .namespace l => pure (l.name, "*")
   | .named imported l => return (l.name, ← specName imported)
@@ -82,3 +86,5 @@ def bundle (program : Program) : Except String Bundle := do
   return { units := m.units, imports, exports := m.exports }
 
 end TranslateInput
+
+end

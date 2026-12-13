@@ -21,6 +21,14 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 
 @pytest.mark.parametrize("identity_catalog", [False, True])
+def test_gitlab_git_writers_have_distinct_project_tokens(identity_catalog: bool) -> None:
+    app = staging.environment(identity_catalog=identity_catalog).app
+    assert app is not None
+    for policy, owners in (("finance-agent-agentplane", {"finance-agent"}), ("finance-agent-haku", {"haku"})):
+        assert {name for name, preset in app.config.sandbox_presets.items() if policy in preset.policy_sets} == owners
+
+
+@pytest.mark.parametrize("identity_catalog", [False, True])
 def test_no_launch_preset_grants_public_internet(identity_catalog: bool) -> None:
     env = staging.environment(identity_catalog=identity_catalog)
     assert env.app is not None
@@ -36,6 +44,15 @@ def test_financial_api_grants_are_limited_to_finance_and_haku(identity_catalog: 
     for policy in ("aiquota-read", f"coinbase{suffix}", f"ovh-billing{suffix}", f"plaid-diagnostics{suffix}"):
         holders = {name for name, preset in env.app.config.sandbox_presets.items() if policy in preset.policy_sets}
         assert holders == {"finance-agent", "haku"}, policy
+
+
+@pytest.mark.parametrize("identity_catalog", [False, True])
+def test_plaid_postgres_is_granted_only_to_finance_preset(identity_catalog: bool) -> None:
+    config = staging.environment(identity_catalog=identity_catalog).app
+    assert config is not None
+    assert {
+        name for name, preset in config.config.sandbox_presets.items() if "plaid-postgres-read" in preset.policy_sets
+    } == {"finance-agent"}
 
 
 @pytest.mark.parametrize("identity_catalog", [False, True])

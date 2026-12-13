@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.OrdinaryEnum
-import EsmSplit.CoreJS.ThrowPivot
+module
+
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.OrdinaryEnum
+public import EsmSplit.CoreJS.ThrowPivot
+
+@[expose] public section
 
 namespace CoreJS.OrdinaryEnum
 
@@ -58,7 +62,7 @@ private theorem Site.localAction (p : Site) :
 
 /-- Evidence for just the inherited lookups at this enum. -/
 def Site.roots (p : Site) (s : State w) :=
-  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧
+  ∃ root, s.objAt objectProto = some root ∧ root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧
     ∀ k ∈ p.body.keys, root.props.lookup (.str k) = none
 
 structure Site.LinkedRows (p : Site) (s : State w) : Prop where
@@ -75,19 +79,19 @@ def Site.rows? (p : Site) (s : State w) : Option (PLift (p.LinkedRows s)) := do
 def Site.roots? (p : Site) (s : State w) : Option (PLift (p.roots s)) := do
   match atRoot : s.objAt objectProto with
   | some root =>
-    if h : root.proto = none ∧ p.body.keys.all (fun k => (root.props.lookup (.str k)).isNone) then
-      return ⟨⟨root, atRoot, h.1, fun k hk => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp h.2 k hk)⟩⟩
+    if h : root.proto = none ∧ root.integerView = none ∧ root.proxy = none ∧ p.body.keys.all (fun k => (root.props.lookup (.str k)).isNone) then
+      return ⟨⟨root, atRoot, h.1, h.2.1, h.2.2.1, fun k hk => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp h.2.2.2 k hk)⟩⟩
     else none
   | none => none
 
 theorem Site.preserveKeys (p : Site) {s t : State w} (before : p.roots s)
     (transport : ∀ k ∈ p.body.keys, s.RootOwnAbsent (.str k) → t.RootOwnAbsent (.str k)) : p.roots t := by
-  obtain ⟨root, atRoot, terminal, facts⟩ := before
-  have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, facts k hk⟩
+  obtain ⟨root, atRoot, terminal, noView, ordinary, facts⟩ := before
+  have preserved (k : String) (hk : k ∈ p.body.keys) := transport k hk ⟨root, atRoot, terminal, noView, ordinary, facts k hk⟩
   obtain ⟨key, mem⟩ := List.exists_mem_of_ne_nil _ p.nonempty
-  obtain ⟨next, found, parent, _⟩ := preserved key mem
-  refine ⟨next, found, parent, fun k hk => ?_⟩
-  obtain ⟨same, atSame, _, absent⟩ := preserved k hk
+  obtain ⟨next, found, parent, nextNoView, nextOrdinary, _⟩ := preserved key mem
+  refine ⟨next, found, parent, nextNoView, nextOrdinary, fun k hk => ?_⟩
+  obtain ⟨same, atSame, _, _, _, absent⟩ := preserved k hk
   rw [found] at atSame
   cases atSame
   exact absent
@@ -178,8 +182,7 @@ private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre
     obtain ⟨access, heap, cells, reg⟩ := checks.prefix pre (fun _ hu => List.mem_append_left _ hu)
       _ t checks.access run
     exact ⟨access, ⟨reg region, heap, cells, by simp⟩,
-      runUnits_keep (fun s t f u hu => preserve u hu s t f) pre
-        (fun _ hu => List.mem_append_left _ hu) ready t initial run⟩
+      runUnits_preserve n pre (fun u hu => preserve u (List.mem_append_left _ hu)) initial run⟩
   keep u hu t t' f ht run := by
     have mem := List.mem_append_right pre hu
     obtain ⟨access, heap, cells, reg⟩ := checks.step mem ht.1 run
@@ -191,7 +194,7 @@ private theorem window (p : Site) {A : HeapNode → Prop} {ready : State w} {pre
     have runs := checks.runs mem
     have atState : FramesAt (p.id + 1) (fun _ => False) (execStmt n u.env u.stmt)
         {t with region := u.id + 1} :=
-      ⟨fun _ _ => frame.replace _ _ _ (LinkedBehavior.Access.withRegion ht.1 _) runs, frame.preserves _ (LinkedBehavior.Access.withRegion ht.1 _) runs⟩
+      ⟨fun _ _ => frame.replace _ _ _ (Access.withRegion ht.1 _) runs, frame.preserves _ (Access.withRegion ht.1 _) runs⟩
     exact atState.runUnit_replace H C
 
 private theorem fixedComm {r : Nat} {A B : M w Flow} {P : State w → Prop} (H : Array Obj)
@@ -243,8 +246,8 @@ theorem Site.agrees (p : Site) {promises : List HostPromise} {ready : State Worl
     window p (checks.forWorld w display) region initial n (preserve w hw n)
   have linkedRows (w : World) (display : Display) : p.LinkedRows (linkState w display ready) :=
     ⟨rows.heap, rows.cells, rows.undef⟩
-  refine ⟨⟨fun w hw display n final => ?_, p.body.depth + 5, fun w hw display n high v out world view => ?_⟩,
-    fun _ => ⟨p.body.depth + 5, fun w hw display n high out world view => ?_⟩⟩
+  refine ⟨⟨fun w hw display n final => ?_, p.body.depth + 5, fun w hw display n high ⟨v, out, world, view⟩ => ?_⟩,
+    fun _ => ⟨p.body.depth + 5, fun w hw display n high ⟨out, world, view⟩ => ?_⟩⟩
   · let Q := win w hw display n
     exact (runUnits_pivot n pre crossed suffix p.unit _ _ final Q.start Q.keep (Q.comm (linkedRows w display))).symm
   · let Q := win w hw display n

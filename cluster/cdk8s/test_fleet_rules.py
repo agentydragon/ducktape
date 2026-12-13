@@ -82,12 +82,6 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
         "metadata": {"name": "own-vm"},
         "spec": {"forProvider": {"vm": {"template": {"spec": {"domain": {"devices": {}}}}}}},
     }
-    scaled_job = {
-        "apiVersion": "keda.sh/v1alpha1",
-        "kind": "ScaledJob",
-        "metadata": {"name": "ci"},
-        "spec": {"jobTargetRef": {"template": {"spec": {"containers": [{"name": "job", "resources": _RESOURCES}]}}}},
-    }
     deployment = _deployment(
         "with-init",
         containers=[{"name": "main", "resources": _RESOURCES}],
@@ -95,12 +89,11 @@ def test_pod_hardening_covers_init_containers_and_crd_pod_templates() -> None:
     )
     assert [
         error.split(":")[0]
-        for error in pod_hardening([sandbox, own_template, own_vm_template, scaled_job, deployment], unhardened=set())
+        for error in pod_hardening([sandbox, own_template, own_vm_template, deployment], unhardened=set())
     ] == [
         "SandboxTemplate/runner container runner",
         "SandboxTemplate/runner container runner",
         "EnvironmentTemplate/own container runner",
-        "ScaledJob/ci container job",
         "Deployment/with-init container migrate",
         "Deployment/with-init container migrate",
     ]

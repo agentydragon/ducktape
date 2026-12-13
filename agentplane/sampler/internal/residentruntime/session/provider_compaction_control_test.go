@@ -88,7 +88,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, sessionstore.ProviderAttemptFailure{
-				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable", RetryAfter: time.Second,
+				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +109,11 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				Models:      map[string]samplersettings.ModelConfig{session.Model: config},
 				Connections: map[string]samplersettings.ConnectionConfig{config.Connection: connection},
 			}}
-			if _, err := runtime.providerFrontier(t.Context(), owner, session); !errors.Is(err, errProviderCommandFailed) {
+			state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runtime.providerFrontier(t.Context(), owner, session, state); !errors.Is(err, errProviderCommandFailed) {
 				t.Fatalf("changed compaction policy was allowed to consume a frozen request: %v", err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "compaction-control")

@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -69,27 +68,31 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 					Attribution:          protocol.SessionAttribution{SessionID: session.ID, ThreadID: session.ID, TurnID: fmt.Sprint(turn)},
 				}
 				prefix := fmt.Sprintf("Request-specific instructions %d", turn)
-				wrapped := func(ctx context.Context, tx *sql.Tx, content *contentdb.Store, authoritative *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
-					authoritative.Instructions = &prefix
-					prepared, err := prepareProviderRequest(ctx, tx, content, authoritative, metadata, *preparation)
-					if err != nil {
-						return prepared, err
-					}
-					ids, err := content.LoadContext(prepared.SourceContextID)
-					if err != nil || len(ids) == 0 {
-						t.Fatalf("load source prompt context: ids=%v err=%v", ids, err)
-					}
-					if firstPromptID == "" {
-						firstPromptID = string(ids[0])
-					} else if string(ids[0]) != firstPromptID {
-						t.Fatalf("source context changed its first prompt ID: got=%s want=%s", ids[0], firstPromptID)
-					}
-					return prepared, err
-				}
+				postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET instructions=$1 WHERE id=$2`, prefix, owner.ConversationID)
 				intent := ProviderRequestIntent(PendingIntentSampling, samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}, config)
-				id, wire, err := store.begin(t.Context(), owner, intent, wrapped, providerAttemptTestPolicyPointer())
+				id, wire, err := store.Begin(t.Context(), owner, intent, preparation, providerAttemptTestPolicyPointer())
 				if err != nil {
 					t.Fatal(err)
+				}
+				var first string
+				if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
+					var source string
+					if err := tx.QueryRowContext(ctx, `SELECT source_context_id FROM sampler_model_request WHERE id=$1`, id).Scan(&source); err != nil {
+						return err
+					}
+					ids, err := newContentDB(ctx, tx).LoadContext(source)
+					if err != nil || len(ids) == 0 {
+						return fmt.Errorf("load source prompt context: ids=%v err=%v", ids, err)
+					}
+					first = string(ids[0])
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if turn == 0 {
+					firstPromptID = first
+				} else if first != firstPromptID {
+					t.Fatalf("source context changed its first prompt ID: got=%s want=%s", first, firstPromptID)
 				}
 				if turn == 0 {
 					firstID, firstWire = id, wire

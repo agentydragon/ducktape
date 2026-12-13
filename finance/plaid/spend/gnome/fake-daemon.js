@@ -2,13 +2,9 @@ import { FakeViewDaemon } from "./gnome-fake-daemon.js";
 import GLib from "gi://GLib";
 const name = "works.allegedly.PlaidSpend";
 const path = "/works/allegedly/PlaidSpend";
-const controlName = "works.allegedly.PlaidSpendFake";
-const controlPath = "/works/allegedly/PlaidSpendFake";
 const daemon = new FakeViewDaemon({
   name,
   path,
-  controlName,
-  controlPath,
   initialView: JSON.stringify({
     generated_at: "2026-10-15T12:00:00Z",
     spending: { status: "unconfigured" },

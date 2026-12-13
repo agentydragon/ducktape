@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -252,12 +254,12 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 
 	// Recreate the source objects as a restarted worker would; its only state is the committed database.
 	g.state = githubstate.New(g.db, g.runner, testFreshness, publication.Adapter{})
-	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox, publication.Adapter{})
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 
 	// Body expiry leaves facts and mailbox copies intact; neither matching nor a duplicate retry needs the body.
-	g.exec(t, `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE delivery_id IN ($1, $2)`,
+	postgres.Exec(t, g.db, `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE delivery_id IN ($1, $2)`,
 		failure.DeliveryID, success.DeliveryID)
 	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(-3*24*time.Hour)); err != nil {
 		t.Fatal(err)
@@ -322,7 +324,7 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 }
 
 func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
-	g := newGitHubFixture(t)
+	g := routedFixture(t, "shadow")
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}})
 	// The subject's history of commits is longer than a page, and predates the subscription.
 	for i := range DeliveryPageSize + 2 {
@@ -341,6 +343,10 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	if got := len(g.mailboxEntries(t)); got != DeliveryPageSize {
 		t.Fatalf("first page of %d, want %d", got, DeliveryPageSize)
 	}
+	// Both pages belong to the same wake. Keep the prediction until all the matches have drained.
+	if candidate := g.shadowCandidate(t, sub); !candidate.Valid || !candidate.Bool {
+		t.Fatalf("shadow candidate after a full page = %v, want true", candidate)
+	}
 	// A full page leaves the subscription due at once.
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; !next.Valid || next.Time.After(now()) {
 		t.Errorf("next attempt = %v, want it due for the rest of the matches", next)
@@ -351,6 +357,9 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 	// The rest of the matches are the entries after the first page's.
 	if got := len(g.mailboxEntries(t)) - DeliveryPageSize; got != 2 {
 		t.Errorf("%d entries after the first page, want 2", got)
+	}
+	if candidate := g.shadowCandidate(t, sub); candidate.Valid {
+		t.Errorf("shadow candidate after the last page = %v, want a closed window", candidate)
 	}
 	// Nothing left to match: the successful subscription is idle until another trigger.
 	if next := g.subscriptionState(t, sub.ID).nextAttempt; next.Valid {
@@ -385,7 +394,7 @@ func TestADeliveryOfAForkNeedsTheForksGrant(t *testing.T) {
 	g.requireDelivered(t, "fork head")
 
 	// Once it has, they are, and a webhook wakes the source to take them.
-	g.exec(t, `
+	postgres.Exec(t, g.db, `
 		UPDATE github_repository_access SET error = NULL, error_kind = NULL, error_since = NULL, error_observed_at = NULL,
 			next_attempt = NULL WHERE app_id = $1 AND repository_id = $2`, g.app, forkRepository.ID)
 	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))

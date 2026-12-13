@@ -1,6 +1,10 @@
+module
+
 import EsmSplit.ESTree.Encode
 import NativeJs.Input
 import NativeJs.ConstructorSites
+
+public section
 
 open Lean
 
@@ -25,3 +29,5 @@ def main : List String → IO UInt32
   | _ => do
     IO.eprintln "usage: native-js (parse | parse-with-import-writes | constructor-sites) <module.mjs>"
     return 2
+
+end

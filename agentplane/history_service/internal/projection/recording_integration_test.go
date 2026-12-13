@@ -331,7 +331,7 @@ func TestSetOperationalRecordsAndClearsAFeedFailure(t *testing.T) {
 	}); err == nil {
 		t.Fatal("unknown feed status was accepted")
 	}
-	message, cursor := "test: projection stalled", uint64(2)
+	message, cursor := "test: projection\x00stalled", uint64(2)
 	if !set(historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED, &message, &cursor) {
 		t.Fatal("a new failure did not change the row")
 	}

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 /-! Object literals with distinct, fixed data keys compose checked allocating
 initializers. Each value evaluation preserves the partially built record. -/
@@ -7,7 +11,7 @@ initializers. Each value evaluation preserves the partially built record. -/
 namespace CoreJS
 namespace RecordInitializer
 
-private inductive Fields (promises : List HostPromise) : List PropDef → List String → Prop where
+inductive Fields (promises : List HostPromise) : List PropDef → List String → Prop where
   | nil : Fields promises [] []
   | cons {text name value props names} : text.toString? = some name →
       AllocatingInitializer promises value → Fields promises props names →
@@ -17,7 +21,7 @@ private theorem readKey {w : World} {text : JSString} {name : String}
     (decoded : text.toString? = some name) (env : Env) (fuel : Nat) :
     (evalExpr (W := w) (fuel + 1) env (.str text) >>= toKey) = pure (.str name) := by
   change (pure (Val.str text) >>= toKey : M w PropertyKey) = _
-  rw [M.pure_bind]
+  rw [pure_bind]
   funext s
   exact toKey_literal decoded s
 
@@ -31,9 +35,9 @@ private theorem evalCons {w : World} {text : JSString} {name : String}
     lhs
     unfold evalProps
     dsimp only
-  rw [← M.bind_assoc (evalExpr (fuel + 1) env (.str text)) toKey, readKey decoded, M.pure_bind]
+  rw [← bind_assoc (evalExpr (fuel + 1) env (.str text)) toKey, readKey decoded, pure_bind]
 
-private theorem Fields.frames {w : World} {promises : List HostPromise} {props names}
+theorem Fields.frames {w : World} {promises : List HostPromise} {props names}
     (fields : Fields promises props names) (hw : HostPromise.Worlds promises w)
     {r : Nat} (env : Env) (a : Addr) (owned : a.region = r) (fuel : Nat) :
     Local r (fun _ => False) (evalProps (W := w) fuel env a props) := by
@@ -50,7 +54,7 @@ private theorem Fields.frames {w : World} {promises : List HostPromise} {props n
       exact (value.frames w hw r _ env).bind' fun v =>
         (local_defineOwn owned _ (dataDesc v)).bind' fun _ => ih _
 
-private theorem Fields.completes {promises : List HostPromise} {props names}
+theorem Fields.completes {promises : List HostPromise} {props names}
     (fields : Fields promises props names) (unique : names.Nodup) :
     ∃ bound, ∀ w, HostPromise.Worlds promises w → ∀ env a fuel, bound ≤ fuel →
       ∀ (base s : State w), Sized s →
@@ -84,7 +88,7 @@ private theorem Fields.completes {promises : List HostPromise} {props names}
     refine ⟨t, ?_, sizedT, extendsT⟩
     simp only [evalCons decoded, M.bind_apply, evalValue, wrote, run]
 
-private def fields? {promises : List HostPromise}
+def fields? {promises : List HostPromise}
     (checkValue : ∀ e, Option (PLift (AllocatingInitializer promises e))) :
     (props : List PropDef) → Option ((names : List String) ×' Fields promises props names)
   | [] => some ⟨[], .nil⟩
@@ -119,7 +123,7 @@ def check {promises : List HostPromise}
         obtain ⟨a, s1, allocated, sized1, _⟩ :=
           total_alloc (W := w) { proto := some objectProto, props := [] } s sized
         have fresh : Fresh s1 a names :=
-          ⟨_, alloc_objAt allocated, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
+          ⟨_, alloc_objAt allocated, rfl, rfl, rfl, rfl, alloc_region allocated ▸ sized.2.2, fun _ _ => rfl⟩
         obtain ⟨t, run, sizedT, kept⟩ := complete w hw env a n (by omega) s s1 sized1
           (alloc_ok allocated).1 (alloc_ok allocated).2 fresh
         refine ⟨Val.obj a, t, ?_, sizedT, kept⟩

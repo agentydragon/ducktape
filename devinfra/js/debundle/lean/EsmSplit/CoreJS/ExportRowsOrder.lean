@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.ExportRowsLink
-import EsmSplit.Split
+module
+
+public import EsmSplit.CoreJS.ExportRowsLink
+public import EsmSplit.Split
+
+@[expose] public section
 
 /-! Source-ordered metadata is selected from an independently sorted list of
 actual plan unit IDs. Executable IDs may occur anywhere between the rows. -/
@@ -134,3 +138,5 @@ theorem mkPlan_select_source_rows {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
       (by simpa [entryName] using claims row inRows)
 
 end CoreJS.ExportRows
+
+end

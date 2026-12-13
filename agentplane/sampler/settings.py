@@ -211,9 +211,7 @@ class ModelConfig(BaseModel):
     exec_encoding: Literal["freeform", "json"]
     reasoning_efforts: set[str] = Field(min_length=1)
 
-    @field_serializer("reasoning_efforts")
-    def serialize_reasoning_efforts(self, value: set[str]) -> list[str]:
-        return sorted(value)
+    _serialize_reasoning_efforts = field_serializer("reasoning_efforts", return_type=list[str])(sorted)
 
     @model_validator(mode="after")
     def check_api_settings(self) -> Self:
@@ -324,6 +322,8 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
+    provider_batch_events: int | None = Field(default=None, ge=1, le=4096, exclude_if=lambda v: v is None)
+    provider_read_buffer_bytes: int | None = Field(default=None, ge=16, le=1 << 20, exclude_if=lambda v: v is None)
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,
         gt=0,
@@ -346,13 +346,19 @@ class Settings(BaseModel):
         default=None,
         ge=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
+        description="Legacy retry window setting for rolling upgrades; used for all transient errors when provider_retry_window_seconds is absent.",
+    )
+    provider_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Retry transient provider failures for this many seconds after the first failure; zero disables retries.",
     )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
+        description="Attempt budget for host-loss recovery, including the first. Defaults to 3; transient errors use the retry window.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,

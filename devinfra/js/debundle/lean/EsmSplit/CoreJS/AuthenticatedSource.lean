@@ -1,5 +1,10 @@
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.ESTreeUnits
+module
+
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.LocalExportUnit
+
+public section
 
 /-! Authenticate the original AST against the source and check ordinal coverage
 for authored construction. Classification uses the shared linked parser. -/
@@ -9,6 +14,7 @@ namespace CoreJS.AuthenticatedSource
 
 /-- Executable units and standalone export rows account for separate source
 ordinals. An empty export row still contributes its ordinal. -/
+@[expose]
 def sourceUnitIds (program : Program) (localExports : List EsmSplit.LocalExportUnit) : List Nat :=
   program.modules.flatMap (fun m => m.body.map Prod.fst) ++ localExports.map (·.ordinal)
 

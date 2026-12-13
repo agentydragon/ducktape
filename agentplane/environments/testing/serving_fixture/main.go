@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -100,6 +101,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var delegation *auth.ServiceDelegationConfig
+	if os.Getenv("ENVIRONMENTS_TEST_ACTIONS_DELEGATION") == "1" {
+		delegation = &auth.ServiceDelegationConfig{
+			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
+			Methods: []string{"/agentplane.environments.v1.EnvironmentService/GetEnvironment"},
+		}
+	}
 	server, err := serving.New(serving.Config{
 		PolicyNamespace: namespace,
 		RPC: listener.Config{
@@ -108,8 +116,9 @@ func run() error {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: os.Getenv("ENVIRONMENTS_TEST_CA")}},
 		},
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
-		WakeExecutors: split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
-		RuntimeProxy:  runtimeProxy,
+		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
+		RuntimeProxy:      runtimeProxy,
+		ServiceDelegation: delegation,
 	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records)
 	if err != nil {
 		return err

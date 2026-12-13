@@ -54,3 +54,15 @@ func providerAttemptTestPolicyPointer() *sessionstore.ProviderAttemptPolicy {
 	policy := providerAttemptTestPolicy()
 	return &policy
 }
+
+func advanceFixture(t *testing.T, runtime *Driver, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {
+	t.Helper()
+	state, err := runtime.store.ReadAdvance(t.Context(), owner, session.ID, live != nil)
+	if err != nil {
+		return "", err
+	}
+	if len(state.Interrupts) != 0 {
+		t.Fatalf("unexpected interrupt before fixture advance: %v", state.Interrupts)
+	}
+	return runtime.advance(t.Context(), owner, live, session, state)
+}

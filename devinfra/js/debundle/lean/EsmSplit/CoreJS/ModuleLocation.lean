@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
-import EsmSplit.ModulePath
-import EsmSplit.Plan
+module
+
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.Lower
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-! Check the location-dependent inputs of a proposed split in a static-file deployment.
 The caller supplies the effective URL and JavaScript source served at each requested path in each
@@ -32,12 +36,12 @@ inductive Use where
   | dynamicImport (request target : String)
   deriving Repr, BEq
 
-private def importMeta : ESTree.Expr → Bool
+def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
 /-- Whether an assignment target writes a member of `import.meta`, at any depth of a destructuring pattern. -/
-private partial def targetsImportMeta : ESTree.Pattern → Bool
+partial def targetsImportMeta : ESTree.Pattern → Bool
   | .member m => importMeta m.object
   | .object properties => properties.any fun
     | .property _ value _ => targetsImportMeta value
@@ -72,16 +76,8 @@ partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
   if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
 
-/-- The same value from every module of the deployment: `ModuleInput.baseIndependentUrl`, or a read
-`import.meta.<key>` for a key a host promise makes absent there (`absent`). -/
-def locationFree (absent : List String) (e : ESTree.Expr) : Bool :=
-  ModuleInput.baseIndependentUrl e || absent.any (ModuleInput.isImportMetaKey · e)
-
-/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies by default.
-`includeFunctionBodies := false` ignores reads deferred until a function is called. A `new URL("<origin-relative
-URL>", import.meta.url)` does not count: it is the same from every module of the deployment
-(`ModuleInput.baseIndependentUrl`), and neither does a read `import.meta.<key>` for a key in `absent`
-(`FromESTree`'s `Lowering.absent`). -/
+/-- Whether a parsed node contains `import()` or `import.meta` outside a read of a known-absent key.
+By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/
 partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
   let below := fun c => dependent absent c includeFunctionBodies
   match n with
@@ -89,7 +85,7 @@ partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionB
     includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
   | .expr e =>
-    !locationFree absent e && (importMeta e || n.children.any below)
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
 /-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
@@ -102,15 +98,16 @@ partial def unresolved (absent : List String) (location : ModuleInput.Location) 
   | .expr e =>
     if (ModuleInput.literalImportTarget location.path e).isSome ||
         (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
-        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) || locationFree absent e then false
+        (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
+        (ModuleInput.absentImportMetaKey? absent e).isSome then false
     else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
   | _ => n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
 
-/-- Whether a parsed node contains `import.meta` other than in a `locationFree` expression, including in
-nested function bodies. -/
+/-- Whether a parsed node contains `import.meta` outside a read of a known-absent key, including in nested functions. -/
 partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
   match n with
-  | .expr e => !locationFree absent e && (importMeta e || n.children.any (readsImportMeta absent))
+  | .expr e =>
+    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any (readsImportMeta absent))
   | _ => n.children.any (readsImportMeta absent)
 
 /-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move
@@ -149,7 +146,7 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
     out := out ++ (← uses entry child options)
   return out
 
-private def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
+def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
     (options : BrowserOptions) : Except String (Nat × Array (Nat × Use)) := do
   EsmSplit.validateModulePaths [sourceEntry]
   unless source.sourceText == some sourceText do
@@ -214,3 +211,5 @@ def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.Plan)
   return sites
 
 end CoreJS.ModuleLocation
+
+end

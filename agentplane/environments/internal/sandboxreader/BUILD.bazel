@@ -27,6 +27,7 @@ go_test(
         ":sandboxreader",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/recordstore/testing",
+        "//agentplane/environments/reference",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",

@@ -6,20 +6,21 @@ package(
 )
 
 py_library(
-    name = "gateway_process",
-    srcs = ["gateway_process.py"],
+    name = "dispatcher_process",
+    srcs = ["dispatcher_process.py"],
     data = ["//agentplane/session_dispatcher/cmd:sessions"],
     deps = [
         "//agentplane/environments/testing:environment_service_process",
+        "//agentplane/identity/auth:delegation",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher:settings",
         "//agentplane/testing:go_process",
+        "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
-        "//util:db_url",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",

@@ -95,6 +95,7 @@ async def test_critic_cannot_push_images(e2e_stack, all_files_scope):
             image=stack.resolved_images[_CRITIC_REGISTRY_PROBE_IMAGE.repo_name],
             example=all_files_scope,
             model=stack.model,
+            wait_for_exit=True,
             timeout_seconds=TEST_TIMEOUT_SECONDS,
             parent_run_id=None,
             budget_usd=5.0,

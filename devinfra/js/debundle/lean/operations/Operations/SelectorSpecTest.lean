@@ -1,4 +1,8 @@
+module
+
 import Operations.SelectorSpec
+
+public section
 
 namespace EsmSplit.Approaches.Operations.AuthoredSpec
 
@@ -35,7 +39,9 @@ private def testModule : IO Unit := do
     "    purity: pure",
     "imports:",
     "  - module: /Helpers/Invoke/",
-    "  - chunk: vendor"]
+    "  - chunk: vendor",
+    "  - chunk: vendor",
+    "    module: /Vendor/Adapter/"]
   let module ← IO.ofExcept (parseModule moduleYaml)
   check (module.members.size == 1) "module did not retain its member selector"
   check (module.members[0]!.name == some "ReadableValue")
@@ -60,8 +66,9 @@ private def testModule : IO Unit := do
     check (bindings.toArray == #[.local "alpha", .local "beta", .local "gamma"])
       "multiline flow bindings were not read in order"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
-  check (module.imports == some #[.module "helpers/invoke", .chunk "vendor"])
-    "module imports were not canonicalized while chunk imports stayed unchanged"
+  check (module.imports == some #[.module "helpers/invoke", .chunk "vendor",
+    .qualified "vendor" "vendor/adapter"])
+    "module imports did not retain order, canonical owner paths, and chunk IDs"
   let annotation ← IO.ofExcept (Yaml.find module.annotations "selectedLocal")
   check (annotation != .mapping #[]) "binding annotations were not retained"
   check (module.comment.isSome && module.note == some "module rationale")
@@ -89,40 +96,6 @@ private def testModule : IO Unit := do
   check (emptyCollections.members.isEmpty && emptyCollections.sourceMatches.isEmpty)
     "empty authored module collections were not accepted"
 
-private def testMultilineFlow : IO Unit := do
-  let parsed ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
-    "values: [",
-    "  alpha, # comment outside a quoted scalar",
-    "  \"beta",
-    "    # hash inside double quotes\",",
-    "  'it''s",
-    "    # hash inside single quotes',",
-    "  \"line one",
-    "",
-    "    line two\",",
-    "  {label: \"gamma, # nested quoted data\", nested: [one,",
-    "    two]},",
-    "  final",
-    "]"]
-  let values ← IO.ofExcept <| Yaml.find parsed "values"
-  check (values == .sequence #[
-    .scalar "alpha",
-    .scalar "beta # hash inside double quotes",
-    .scalar "it's # hash inside single quotes",
-    .scalar "line one\nline two",
-    .mapping #[
-      ("label", .scalar "gamma, # nested quoted data"),
-      ("nested", .sequence #[.scalar "one", .scalar "two"])],
-    .scalar "final"])
-    "multiline flow comments, quoted scalars, or nested collections parsed incorrectly"
-  let root ← IO.ofExcept <| Yaml.parse "[alpha,\n  beta]"
-  check (root == .sequence #[.scalar "alpha", .scalar "beta"])
-    "a root-level multiline flow sequence was not parsed"
-  let sequenceItem ← IO.ofExcept <| Yaml.parse "values:\n  - [alpha,\n    beta]\n"
-  let items ← IO.ofExcept <| Yaml.find sequenceItem "values"
-  check (items == .sequence #[.sequence #[.scalar "alpha", .scalar "beta"]])
-    "a multiline flow collection in a block sequence item was not parsed"
-
 private def testConfig : IO Unit := do
   let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"
   check (asciiOnly == "Ä/widgets") "module paths did not use ASCII-only lowercasing and slash trimming"
@@ -139,6 +112,12 @@ private def testConfig : IO Unit := do
     "  static/app: { kind: inline_in_entry }",
     "import_order:",
     "  static/app: [/Modules/Runtime/, Modules/Helpers]",
+    "chunk_imports:",
+    "  static/app:",
+    "    - {chunk: vendor, module: /Helpers/Invoke/}",
+    "    - {chunk: vendor}",
+    "    - {module: Modules/Runtime}",
+    "  empty: []",
     "host_behavior:",
     "  reentry_free_builtin_modules: [buffer, path]",
     "  note: retained config metadata",
@@ -152,6 +131,10 @@ private def testConfig : IO Unit := do
     "module_roots chunk mapping was not read in authoring order"
   check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
     "authored import_order paths were not canonicalized in order"
+  check (config.chunkImports == #[
+    ("static/app", #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"]),
+    ("empty", #[])])
+    "chunk_imports did not preserve order, qualification, and explicit empty lists"
   let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",
@@ -184,12 +167,6 @@ private def testConfig : IO Unit := do
   check (emptyRoots.moduleRoots == #[("", "main")]) "empty module_roots default changed"
 
 private def testFailures : IO Unit := do
-  match Yaml.parse "value: [alpha,\n  beta\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an unterminated multiline flow collection")
-  match Yaml.parse "value: [alpha,\n  , beta]\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an empty item in a multiline flow collection")
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unsupported source_matches field")
@@ -226,12 +203,7 @@ private def testFailures : IO Unit := do
   match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {}\nimport_order: {main: [helpers/../invoke]}\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted traversal in authored import_order")
-  match Yaml.parse "value: *outside\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an unresolved YAML alias")
-  match Yaml.parse "value: 1\nvalue: 2\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted a duplicate YAML mapping key")
+
 
 private def checkPath (kind path : String) : IO (Option String) := do
   try
@@ -244,7 +216,6 @@ private def checkPath (kind path : String) : IO (Option String) := do
 
 def test (args : List String) : IO Unit := do
   testModule
-  testMultilineFlow
   testConfig
   testFailures
   let mut index := 0
@@ -264,3 +235,5 @@ end EsmSplit.Approaches.Operations.AuthoredSpec
 
 def main (args : List String) : IO Unit :=
   EsmSplit.Approaches.Operations.AuthoredSpec.test args
+
+end

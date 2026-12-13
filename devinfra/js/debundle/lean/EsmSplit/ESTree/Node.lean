@@ -1,4 +1,8 @@
-import EsmSplit.ESTree.Syntax
+module
+
+public import EsmSplit.ESTree.Syntax
+
+@[expose] public section
 
 /-!
 # Any ESTree node, for walks that visit every node
@@ -65,39 +69,39 @@ def ofModuleItem : ModuleItem → Node
   | .statement s => .stmt s
   | item => .moduleItem item
 
-private def ofKey : PropertyKey → Node
+def ofKey : PropertyKey → Node
   | .identifier id => .identifier id
   | .literal l => .literal l
   | .privateName name => .privateName name
   | .computed e => ofExpr e
 
-private def ofFunction (f : Function) : Array Node :=
+def ofFunction (f : Function) : Array Node :=
   let body :=
     match f.body with
     | .block stmts => Node.stmt (.block stmts)
     | .expression e => ofExpr e
   #[body] ++ (f.id.toArray.map .identifier) ++ f.params.map ofPattern
 
-private def ofClass (c : Class) : Array Node :=
+def ofClass (c : Class) : Array Node :=
   #[Node.classBody c.body] ++ (c.id.toArray.map .identifier) ++ c.superClass.toArray.map ofExpr
 
-private def ofVariable (d : VariableDeclaration) : Array Node :=
+def ofVariable (d : VariableDeclaration) : Array Node :=
   d.declarations.map .declarator
 
-private def ofOptExpr (e : Option Expr) : Array Node :=
+def ofOptExpr (e : Option Expr) : Array Node :=
   e.toArray.map ofExpr
 
-private def ofStmts (s : Array Stmt) : Array Node :=
+def ofStmts (s : Array Stmt) : Array Node :=
   s.map .stmt
 
-private def ofForLeft : ForLeft → Node
+def ofForLeft : ForLeft → Node
   | .variable d => ofDeclaration (.variable d)
   | .pattern p => ofPattern p
 
-private def ofAttributes (a : Array ImportAttribute) : Array Node :=
+def ofAttributes (a : Array ImportAttribute) : Array Node :=
   a.map .importAttribute
 
-private def ofMember (m : MemberExpression) : Array Node :=
+def ofMember (m : MemberExpression) : Array Node :=
   let property :=
     match m.property with
     | .identifier id => Node.identifier id
@@ -105,12 +109,12 @@ private def ofMember (m : MemberExpression) : Array Node :=
     | .computed e => ofExpr e
   #[ofExpr m.object, property]
 
-private def ofDefault : DefaultExport → Node
+def ofDefault : DefaultExport → Node
   | .function_ f => ofDeclaration (.function_ f)
   | .class_ c => ofDeclaration (.class_ c)
   | .expression e => ofExpr e
 
-private def patternChildren : Pattern → Array Node
+def patternChildren : Pattern → Array Node
   | .identifier _ => #[]
   | .object properties =>
     properties.map fun
@@ -121,7 +125,7 @@ private def patternChildren : Pattern → Array Node
   | .assign left right => #[ofPattern left, ofExpr right]
   | .member m => ofMember m
 
-private def exprChildren : Expr → Array Node
+def exprChildren : Expr → Array Node
   | .identifier _ | .literal _ => #[]
   | .this_ | .super => #[]
   | .array elements => elements.filterMap (·.map ofElement)
@@ -147,7 +151,7 @@ private def exprChildren : Expr → Array Node
   | .metaProperty meta_ name => #[.identifier meta_, .identifier name]
   | .unknown _ _ identifiers => identifiers.map .identifier
 
-private def stmtChildren : Stmt → Array Node
+def stmtChildren : Stmt → Array Node
   | .expression e _ => #[ofExpr e]
   | .block body => ofStmts body
   | .empty | .debugger => #[]
@@ -288,3 +292,5 @@ def type : Node → String
 end Node
 
 end ESTree
+
+end

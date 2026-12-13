@@ -1,12 +1,19 @@
-import Operations.Move
-import Operations.Rename
-import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.ModuleInput
-import EsmSplit.CoreJS.ModuleLocation
-import EsmSplit.CoreJS.StandIn
-import EsmSplit.ESTree.StandInSummary
-import EsmSplit.ESTreeUnits
+module
+
+public import Operations.ScheduleReport
+public import Operations.Move
+public import Operations.Rename
+public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.ModuleInput
+public import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.OpenCall
+import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.StandIn
+public import EsmSplit.ESTree.StandInSummary
+public import EsmSplit.ESTreeUnits
+
+public section
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
 modules share that interval's AST and the original module's lexical scope. -/
@@ -62,23 +69,35 @@ def graphUnitsToFileOrdinals (base : GraphUnitId) (unitCount : Nat)
       | throw s!"graph unit {id} is outside module base {base.toNat} and its {unitCount} source units"
     return (ordinal, stmt)
 
+/-- Units that should execute in a fresh module at their existing startup positions. -/
+structure StartupPhase where
+  target : String
+  units : List Nat
+  deriving Repr
+
+def StartupPhase.move (source : String) (phase : StartupPhase) : MoveOperation :=
+  ⟨source, phase.target, phase.units, .declared []⟩
+
 /-- One entry of an operation log. A batch applies its moves, in order, as one
 checked transition: only the layout after its last move is checked. Its
 `imports` declare the import lists of modules that exist before it
 (`GraphPart.declared`); a move declares its new target's list (`ImportOrder.declared`). -/
 inductive Operation where
   | move (m : MoveOperation)
+  | phases (source : String) (phases : List StartupPhase)
   | rename (r : RenameOperation)
   | batch (moves : List MoveOperation) (imports : List (String × List String))
 
 /-- The current modules an operation names, in order. -/
 def Operation.modules : Operation → List String
+  | .phases source _ => [source]
   | .move m => [m.source]
   | .rename r => [r.module]
   | .batch moves _ => moves.map (·.source)
 
 /-- The modules an operation creates. -/
 def Operation.targets : Operation → List String
+  | .phases _ stages => stages.map (·.target)
   | .move m => [m.target]
   | .rename _ => []
   | .batch moves _ => moves.map (·.target)
@@ -242,11 +261,13 @@ structure GraphModule where
   source : String
   nodes : Array ESTree.TopLevel
   writtenImports : Option (List String) := none
+  constructorOffsets : Option (Array Nat) := none
 
 def GraphModule.fromAST (name : String) (ast : ESTree.Program)
-    (writtenImports : Option (List String) := none) : Except String GraphModule := do
+    (writtenImports : Option (List String) := none) (constructorOffsets : Option (Array Nat) := none) :
+    Except String GraphModule := do
   let some source := ast.sourceText | throw "missing source text"
-  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports }
+  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports, constructorOffsets }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
 URL rules the linker will use. The host must load the source and emitted files
@@ -322,7 +343,7 @@ private def checkGraph (program : Program) : Except String Unit := do
 
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
-private def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
+def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
     Except String (Array EsmSplit.Stmt) := do
   let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
   let rows := Std.HashMap.ofList rowList
@@ -445,10 +466,8 @@ private def GraphPart.current (part : GraphPart) : Except String Program := do
 move, as a side-effect import where it no longer uses a binding. Its last named
 use may have moved into a later worker, which would otherwise load that module
 after the modules this one still requests directly. -/
-private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
-    Except String GraphPart := do
-  let current ← part.current
-  request.checkSelection current part.location (some part.file.nodes) part.absent
+private def GraphPart.move (part : GraphPart) (current : Program) (request : MoveOperation)
+    (retainRequests : Bool) : Except String GraphPart := do
   let modules ← part.build (placement current request)
     (fun name => (part.declared[name]?).getD (request.importPriority current name))
     (fun name => retainRequests && name != request.target && !part.declared.contains name)
@@ -529,7 +548,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
     let modeled ← LinkedInput.decodeFieldHelperStandIn? original file.nodes input.nextUnit.toNat
     return (file, modeled)
   let (file, original) := detailed.getD <|
-    (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none⟩, original)
+    (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none, none⟩, original)
   let next : GraphInput :=
     { input with
       files := input.files.push (file, original, []),
@@ -543,13 +562,42 @@ structure CheckedGraph where
   parts : List GraphPart
   nodes : Array ESTree.TopLevel
 
+/-- In the linked graph, each original module's public names resolve to its
+original live cells, including when a generated module now owns a cell. -/
+@[expose] def PreservesPublicExports (originals : List CoreJS.Module) (source candidate : Program) : Prop :=
+  ∀ {w : World} {display : Display} (before : CheckedLink source w display)
+    (after : CheckedLink candidate w display) (original : CoreJS.Module),
+    original ∈ originals →
+    ∀ cells, EntryExports.resolve original.name before.linked = .ok cells →
+      ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ cells.Perm published
+
+private theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
+    (a b : CheckedLink p w display) : a.linked = b.linked := by
+  have same := a.equation.symm.trans b.equation
+  simp only [Res.ok.injEq] at same
+  exact same.1
+
+private theorem preservesPublicExports_refl (originals : List CoreJS.Module) (program : Program) :
+    PreservesPublicExports originals program program := by
+  intro w display before after original _ cells resolved
+  exact ⟨cells, by rwa [linkedScopes_eq after before], .refl _⟩
+
 /-- A checked layout of the graph and its guarantee against `baseline` in every
 world that satisfies `promises` (`checkLinkedMove`). Both programs include
 the template objects' provider. -/
-structure CheckedLayout (promises : List HostPromise) (baseline : Program) where
+structure CheckedLayout (promises : List HostPromise) (baseline : Program)
+    (originals : List CoreJS.Module) where
   installed : Program
-  strength : Strength
-  holds : strength.Holds (HostPromise.Worlds promises) baseline installed
+  proof : MoveProof promises baseline installed
+  publicExports : PreservesPublicExports originals baseline installed
+  allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
+
+def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
+  layout.proof.strength
+
+theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :
+    layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed :=
+  layout.proof.holds
 
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
@@ -575,7 +623,7 @@ structure GraphState where
   originalLink : Except String (OriginalLink installed)
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
-  layout : CheckedLayout promises installed
+  layout : CheckedLayout promises installed before.modules
 
 /-- The source file, local ordinal, and node for a graph-wide unit. -/
 structure GraphUnitSource where
@@ -606,8 +654,32 @@ theorem GraphState.preservesBaseline (state : GraphState) :
     Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
   state.layout.holds.preserves
 
+/-- Generated modules can export internal binding cells. Every original
+module retains its public export names and the live cell of each name. -/
+theorem GraphState.preservesPublicExports (state : GraphState) :
+    PreservesPublicExports state.before.modules state.installed state.layout.installed :=
+  state.layout.publicExports
+
 private def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
+
+def GraphState.checked (state : GraphState) : CheckedGraph :=
+  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+
+/-- The deployment guard scans the graph's array. Publication takes the
+originals of precisely the flagged parts of the checked output. -/
+theorem GraphState.noStandIns_iff (state : GraphState) :
+    state.parts.any (·.standIn) = false ↔
+      (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] := by
+  simp [checked, Array.any_eq_false, List.filterMap_eq_nil_iff]
+  constructor
+  · intro h part mem
+    obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp mem
+    exact h i hi
+  · exact fun h i hi => h _ (Array.mem_iff_getElem.mpr ⟨i, hi, rfl⟩)
+
+private def GraphState.Installed (state : GraphState) : Prop :=
+  LinkedInput.installTemplates state.checked.program state.templates = .ok state.layout.installed
 
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
@@ -640,7 +712,15 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := (checkLink installed).map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, strength := .runs, holds := Strength.Holds.refl .runs _ installed } }
+           layout := { installed, proof := .behavioral .runs (Strength.Holds.refl .runs _ installed)
+                       publicExports := preservesPublicExports_refl before.modules installed } }
+
+private theorem GraphState.init_installed {ps entry input state}
+    (initialized : GraphState.init ps entry input = .ok state) : state.Installed := by
+  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  repeat' first | contradiction | split at initialized
+  cases initialized
+  exact ‹LinkedInput.installTemplates _ _ = .ok _›
 
 /-- Apply a rename to the part that holds its module. `facts` gives an
 original module's rename facts, so a caller renaming many bindings can scan
@@ -660,6 +740,88 @@ def GraphState.rename (state : GraphState) (facts : GraphModule → RenameFacts)
     (fun unit => current.body.any (·.1 ==
       (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit)).toNat)) (opaqueMeans part.modules)
   return { state with parts := parts.set! index { part with renames := part.renames.set identity op.to } }
+
+/-- A successful graph rename leaves both checked CoreJS programs intact.
+Their units, links and runs can be reused at any common display table. -/
+theorem GraphState.rename_programs {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (accepted : state.rename facts op = .ok next) :
+    next.installed = state.installed ∧ next.layout.installed = state.layout.installed := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  exact ⟨rfl, rfl⟩
+
+/-- Requests may use spellings introduced by earlier requests. Each step
+checks the updated graph, but both installed programs stay fixed. -/
+theorem GraphState.rename_sequence {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {ops : List RenameOperation}
+    (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next) :
+    next.installed = state.installed ∧ next.layout.installed = state.layout.installed := by
+  induction ops generalizing state with
+  | nil => cases accepted; exact ⟨rfl, rfl⟩
+  | cons op ops ih =>
+    rw [List.foldlM_cons] at accepted
+    cases step : state.rename facts op with
+    | error why => rw [step] at accepted; contradiction
+    | ok mid =>
+      rw [step] at accepted
+      obtain ⟨a, b⟩ := rename_programs step
+      obtain ⟨c, d⟩ := ih (state := mid) accepted
+      exact ⟨c.trans a, d.trans b⟩
+
+private def GraphState.SafeNames (state : GraphState) (facts : GraphModule → RenameFacts) : Prop :=
+  ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part →
+    part.renames.Separated (facts part.file) ∧
+    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x
+
+private theorem GraphState.rename_safeNames {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {op : RenameOperation} (initial : state.SafeNames facts) (accepted : state.rename facts op = .ok next) :
+    next.SafeNames facts := by
+  dsimp only [GraphState.rename, bind, Except.bind] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  rename_i part i found _ _ _ _ _ _ checked
+  have atIndex : state.parts[i]? = some part := by
+    simpa using List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some found)
+  obtain ⟨separated, named⟩ := initial _ _ atIndex
+  obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+  intro j other member
+  by_cases same : i = j
+  · subst j
+    simp [Array.set!, bound] at member
+    subst other
+    exact ⟨op.check_separated separated checked,
+      fun x hx => (RenameOperation.check_preserves_body_name checked hx).trans (named x hx)⟩
+  · apply initial j other
+    simpa [Array.set!, same] using member
+
+/-- Starting with fresh tables, renames may interleave parts and use intermediate
+spellings. Each final table restores resolved identities and leaves targets that
+the body scan flagged for inferred names unchanged. -/
+theorem GraphState.rename_readback {state next : GraphState} {facts : GraphModule → RenameFacts}
+    {ops : List RenameOperation}
+    (fresh : ∀ (i : Nat) (part : GraphPart), state.parts[i]? = some part → part.renames = [])
+    (accepted : ops.foldlM (fun s op => s.rename facts op) state = .ok next)
+    {i : Nat} {part : GraphPart} (member : next.parts[i]? = some part) :
+    (∀ x, (facts part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
+    ∀ x, (facts part.file).namedInBody.contains x → part.renames.display x = x := by
+  have initial : state.SafeNames facts := by
+    intro j p hp
+    rw [fresh j p hp]
+    exact ⟨Renames.separated_empty _, fun _ _ => rfl⟩
+  clear fresh
+  have final : next.SafeNames facts := by
+    induction ops generalizing state with
+    | nil => cases accepted; exact initial
+    | cons op ops ih =>
+      rw [List.foldlM_cons] at accepted
+      cases step : state.rename facts op with
+      | error why => rw [step] at accepted; contradiction
+      | ok mid =>
+        rw [step] at accepted
+        exact ih accepted (rename_safeNames initial step)
+  obtain ⟨separated, named⟩ := final _ _ member
+  exact ⟨fun _ hx => separated.restore_display hx, named⟩
 
 /-- A layout refusal. `units` are graph-wide (`exportUnits`). -/
 private structure Refused where
@@ -720,10 +882,39 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
 private def named (result : Except String α) : Except Refused α :=
   result.mapError fun reason => { reason }
 
+private def checkedExportCells (resolution : Except String EntryExports.Bindings) :
+    Except Refused { cells // resolution = .ok cells } :=
+  match resolution with
+  | .ok cells => .ok ⟨cells, rfl⟩
+  | .error reason => .error { reason }
+
+/-- Check each original namespace once and retain both resolutions and their
+permutation. A name in a generated module is outside this comparison. -/
+private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
+    (before after : List (CoreJS.Module × Env)) : (originals : List CoreJS.Module) →
+    Except Refused (PLift (∀ original ∈ originals, ∃ a b,
+      EntryExports.resolve original.name before = .ok a ∧
+      EntryExports.resolve original.name after = .ok b ∧ a.Perm b))
+  | [] => .ok ⟨by simp⟩
+  | original :: rest => do
+    let ⟨a, ha⟩ ← checkedExportCells (EntryExports.resolve original.name before)
+    let ⟨b, hb⟩ ← checkedExportCells (EntryExports.resolve original.name after)
+    if same : a.Perm b then
+      let ⟨tail⟩ ← checkPublicExports parts candidate before after rest
+      return ⟨by
+        intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact ⟨a, b, ha, hb, same⟩
+        · exact tail m hm⟩
+    else
+      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}"
+              units := exportUnits original candidate a b
+              backEdges := backEdges parts original candidate a b }
+
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
-    Except Refused (CheckedLayout state.promises state.installed) := do
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let after := state.together parts
   named (checkGraph after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
@@ -737,36 +928,73 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) :
     match resolve pair.before.linked, resolve pair.after.linked with
     | .ok a, .ok b => backEdges parts original after a b
     | _, _ => []
-  let ⟨strength, ⟨_, holds⟩⟩ ← (checkLinkedMoveNaming state.promises pair (allowInitializerSwap := true)
+  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
          scheduleFailure := refused.scheduleFailure } : Refused)
-  for original in state.before.modules do
-    let a ← named (EntryExports.resolve original.name pair.before.linked)
-    let b ← named (EntryExports.resolve original.name pair.after.linked)
-    unless decide (a.Perm b) do
-      throw { reason := s!"{original.name}: {EntryExports.mismatch a b}", units := exportUnits original after a b
-              backEdges := backEdges parts original after a b }
-  return { installed := candidate, strength, holds }
+  let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
+  return {
+    installed := candidate
+    proof := checked.proof
+    allOutcomesFailure := checked.allOutcomesFailure
+    publicExports := by
+      intro w display sourceLink candidateLink m hm cells resolved
+      have beforeScopes : sourceLink.linked = pair.before.linked :=
+        linkedScopes_eq sourceLink (pair.before.forWorld w display)
+      have afterScopes : candidateLink.linked = pair.after.linked :=
+        linkedScopes_eq candidateLink (pair.after.forWorld w display)
+      obtain ⟨a, b, ha, hb, same⟩ := matched m hm
+      rw [beforeScopes, ha] at resolved
+      cases resolved
+      exact ⟨b, by rwa [afterScopes], same⟩ }
 
-/-- Apply `request` to `parts` without checking the layout. Also returns the
-graph-wide units it selects. `existing` is as for `GraphState.apply`. -/
-private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List GraphUnitId) := do
+private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
+    (h : x.mapError f = .ok v) : x = .ok v := by
+  cases x <;> cases h <;> rfl
+
+private theorem GraphState.check_installed {state : GraphState} {parts layout}
+    (accepted : state.check parts = .ok layout) : ({ state with parts, layout } : GraphState).Installed := by
+  simp only [GraphState.check, named, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  cases accepted
+  apply of_mapError_ok
+  assumption
+
+private structure ValidatedMove where
+  part : GraphPart
+  index : Nat
+  current : Program
+  units : List GraphUnitId
+
+/-- Validate a move against a layout before constructing it. The batch planner
+also supplies the targets taken by preceding moves it has not built yet. -/
+private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
+    (existing : List String) (taken : String → Bool) (request : MoveOperation) :
+    Except String ValidatedMove := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
-  unless ((state.together parts).find request.target).isNone do
+  if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target
-  let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
-      pair.1.modules.any (·.name == request.source)) |
+  let some (index, part) := (parts.findIdx? (·.modules.any (·.name == request.source))).bind
+      (fun index => (parts[index]?).map (index, ·)) |
     throw s!"the operation source `{request.source}` does not name a current module"
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-  let moved ← (part.move request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
-  return (parts.set! index moved, request.units.map fun unit =>
-    GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
+  let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
+  (request.checkSelection current part.location (some part.file.nodes) part.absent).mapError
+    fun why => s!"{part.file.name}: {why}"
+  return { part, index, current, units := request.units.map fun unit =>
+    GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit) }
+
+/-- Apply `request` to `parts` without checking the layout, returning its graph-wide units. -/
+private def GraphState.plan (state : GraphState) (parts : Array GraphPart) (existing : List String)
+    (request : MoveOperation) (retainRequests : Bool) : Except String (Array GraphPart × List GraphUnitId) := do
+  let ⟨part, index, current, units⟩ ← state.validateMove parts existing
+    (fun name => ((state.together parts).find name).isSome) request
+  let moved ← (part.move current request retainRequests).mapError fun why => s!"{part.file.name}: {why}"
+  return (parts.set! index moved, units)
 
 /-- Declare the import lists of modules that exist before a batch, replacing earlier declarations. -/
 private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
@@ -811,10 +1039,13 @@ private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
       for entry in order do
         unless names.contains entry do
           throw { reason := s!"{m.name}: imports: {entry} is not moved" }
-      return { m with imports := order.flatMap fun source =>
+      let imports := order.flatMap fun source =>
         match m.imports.filter fun req => req.source == source && !req.names.isEmpty with
         | [] => [⟨source, []⟩]
-        | named => named }
+        | named => named
+      if part.standIn && imports != part.original.imports then
+        throw { reason := s!"{m.name}: cannot rewrite the imports of an opaque stand-in" }
+      return { m with imports }
     return { part with modules }
 
 /-- `planAll` in one plan per part, for a batch of moves that each leave
@@ -833,26 +1064,18 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
   let mut selected := #[]
   for request in moves do
     guard (request.importOrder matches .declared _)
-    guard (validateModulePaths [request.target]).toBool
-    guard (request.target.endsWith ".mjs" && !taken.contains request.target)
-    guard (state.uses.checkTarget existing request.target).toBool
-    let index ← parts.findIdx? (·.modules.any (·.name == request.source))
-    let part ← parts[index]?
-    guard (request.source == part.file.name && !part.standIn)
+    let ⟨part, index, _, units⟩ ← (state.validateMove parts existing taken.contains request).toOption
+    guard (request.source == part.file.name)
     guard (part.modules.all fun m => part.declared.contains m.name)
     -- The original layout shows every unit-local condition; a unit an earlier
     -- move of the batch took is no longer in the original module.
-    let current ← part.current.toOption
-    guard (request.checkSelection current part.location (some part.file.nodes)
-      part.absent).toBool
     guard (request.units.all fun unit =>
       !moved.contains (index, FileUnitOrdinal.ofNat unit))
     moved := request.units.foldl (fun s unit =>
       s.insert (index, FileUnitOrdinal.ofNat unit)) moved
     taken := taken.insert request.target
     byPart := byPart.insert index ((byPart.getD index #[]).push request)
-    selected := selected.push (request.units.map fun unit =>
-      GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit))
+    selected := selected.push units
   let mut parts := parts
   for (index, requests) in byPart.toList do
     let part ← parts[index]?
@@ -898,6 +1121,65 @@ private def GraphState.batch (state : GraphState) (existing : List String) (move
   | .ok layout => return { state with parts := kept, layout }
   | .error _ => throw refusal
 
+/-- The successful attempt, including a retry that retained prior requests,
+checked the entire settled batch in one layout. No intermediate move needs
+to pass the graph checker by itself. -/
+private theorem GraphState.batch_checked {state next : GraphState} {existing moves imports}
+    (accepted : state.batch existing moves imports = .ok next) :
+    ∃ parts layout, state.check parts = .ok layout ∧ next = { state with parts, layout } := by
+  simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  all_goals
+    cases accepted
+    exact ⟨_, _, by assumption, rfl⟩
+
+/-- Evaluation visits providers first; the globally unique IDs distinguish units
+from different source modules even when their local ordinals coincide. -/
+private def evaluationUnits (p : Program) : List Nat :=
+  p.loaded.flatMap fun m => m.body.map Prod.fst
+
+/-- The evaluation order of the current input units, before model-only template setup. -/
+def GraphState.startupUnits (state : GraphState) : List Nat :=
+  evaluationUnits (state.together state.parts)
+
+/-- Preserve the caller's existing requests and make each startup phase request
+its predecessor, even if their only dependency is the order of their effects.
+Infer named dependencies from the final placement, after all units have owners. -/
+def GraphState.extractPhases (state : GraphState) (existing : List String) (source : String)
+    (phases : List StartupPhase) : Except Refusal { next : GraphState // next.startupUnits = state.startupUnits } := do
+  if phases.isEmpty then throw (Refusal.ofReason "expected at least one startup phase")
+  let before := state.together state.parts
+  let some fromModule := before.find source |
+    throw (Refusal.ofReason s!"the phase source `{source}` does not name a current module")
+  let requests := phases.map (StartupPhase.move source)
+  let (planned, _) ← (state.planAll state.parts existing requests false).mapError
+    fun (k, why) => ({ reason := s!"phase {k}: {why}", implicated := some [k], planned := true } : Refusal)
+  let graph := state.together planned
+  let dependencies := fun (name : String) =>
+    ((graph.find name).map fun m => m.imports.map (·.source)).getD []
+  let mut orders := []
+  let mut predecessor : Option String := none
+  for phase in phases do
+    orders := (phase.target, (predecessor.toList ++ dependencies phase.target).eraseDups) :: orders
+    predecessor := some phase.target
+  let order := ((fromModule.imports.map (·.source)) ++ predecessor.toList ++ dependencies source).eraseDups
+  let declared ← (declare planned ((source, order) :: orders)).mapError Refusal.ofReason
+  let parts ← (state.settle declared).mapError (·.toRefusal .importList)
+  let after := state.together parts
+  let originalOrder := evaluationUnits before
+  let candidateOrder := evaluationUnits after
+  if same : candidateOrder = originalOrder then
+    let layout ← (state.check parts).mapError (·.toRefusal .other)
+    return ⟨{ state with parts, layout }, same⟩
+  else
+    let shared := (originalOrder.zip candidateOrder).takeWhile fun (a, b) => a == b
+    let describe := fun (order : List Nat) => match order[shared.length]? with
+      | none => "end of startup"
+      | some id => match state.locateUnit (GraphUnitId.ofNat id) with
+        | some (module, ordinal) => s!"{module} unit {ordinal.toNat}"
+        | none => s!"linked unit {id}"
+    throw (Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}")
+
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or
 `import.meta` may request them at run time, so it refuses those targets and
@@ -906,6 +1188,7 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     Except Refusal GraphState := do
   match operation with
   | .rename op => (state.rename (RenameFacts.ofNodes ·.nodes) op).mapError (Refusal.ofReason ·.reason)
+  | .phases source stages => (·.val) <$> state.extractPhases existing source stages
   | .batch moves imports => state.batch existing moves imports
   | .move request =>
     let attempt (retainRequests : Bool) : Except Refusal GraphState := do
@@ -923,8 +1206,345 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
       if order false == order true then throw refusal
       else (attempt true).mapError fun _ => refusal
 
-def GraphState.checked (state : GraphState) : CheckedGraph :=
-  { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
+private def sourceRows (parts : Array GraphPart) :=
+  parts.toList.map fun p => (p.file.name, p.original, p.standIn)
+
+private theorem sourceRows_set {parts : Array GraphPart} {old part : GraphPart} {i : Nat}
+    (atIndex : parts[i]? = some old)
+    (same : (part.file.name, part.original, part.standIn) = (old.file.name, old.original, old.standIn)) :
+    sourceRows (parts.set! i part) = sourceRows parts := by
+  apply List.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+    simp [sourceRows, Array.set!, bound, same]
+  · simp [sourceRows, Array.set!, h]
+
+private theorem GraphState.validateMove_part {state : GraphState} {parts existing taken request row}
+    (valid : state.validateMove parts existing taken request = .ok row) :
+    parts[row.index]? = some row.part := by
+  simp only [GraphState.validateMove, bind, Except.bind, pure, Except.pure] at valid
+  repeat' first | contradiction | split at valid
+  cases valid
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at *
+  grind
+
+private theorem GraphState.plan_sources {state : GraphState} {parts existing request retain planned}
+    (done : state.plan parts existing request retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.plan, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  cases done
+  rename_i moved
+  have result := of_mapError_ok moved
+  simp only [GraphPart.move, bind, Except.bind, pure, Except.pure] at result
+  split at result <;> try contradiction
+  cases result
+  exact sourceRows_set (validateMove_part (by assumption)) rfl
+
+private theorem mapM_sources {f : GraphPart → Except Refused GraphPart} {parts output : Array GraphPart}
+    (done : parts.mapM f = .ok output)
+    (same : ∀ p q, f p = .ok q →
+      (q.file.name, q.original, q.standIn) = (p.file.name, p.original, p.standIn)) :
+    sourceRows output = sourceRows parts := by
+  have result : parts.toList.mapM f = .ok output.toList := by rw [← Array.toList_mapM, done]; rfl
+  unfold sourceRows
+  generalize parts.toList = xs, output.toList = ys at *
+  induction xs generalizing ys with
+  | nil => cases result; rfl
+  | cons x xs ih =>
+    cases h : f x with
+    | error => simp [List.mapM_cons, h, bind, Except.bind] at result
+    | ok y =>
+      cases rest : xs.mapM f <;> simp only [List.mapM_cons, h, rest, bind, Except.bind, pure, Except.pure] at result
+      · contradiction
+      · cases result
+        simp only [List.map_cons, same x y h, ih _ rest]
+
+private theorem GraphState.settle_sources {state : GraphState} {parts output}
+    (settled : state.settle parts = .ok output) : sourceRows output = sourceRows parts := by
+  unfold GraphState.settle at settled
+  refine mapM_sources settled ?_
+  intro p q h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' first | contradiction | split at h
+  all_goals cases h; rfl
+
+/-- Moving units may add modules and change imports. Both the first plan
+and the retained-request retry keep each source name, original module and
+stand-in marker in its source slot. -/
+theorem GraphState.apply_move_sources {state next : GraphState} {request existing}
+    (accepted : state.apply (.move request) existing = .ok next) :
+    next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  simp only [GraphState.apply, Except.mapError, bind, Except.bind, pure, Except.pure] at accepted
+  repeat' first | contradiction | split at accepted
+  all_goals
+    cases accepted
+    rename_i result
+    repeat' first | contradiction | split at result
+    cases result
+    rename_i planned _ _ settled _ _ _
+    exact (settle_sources (of_mapError_ok settled)).trans (plan_sources (of_mapError_ok planned))
+
+private theorem declare_sources {parts result imports} (done : declare parts imports = .ok result) :
+    sourceRows result = sourceRows parts := by
+  unfold declare at done
+  induction imports generalizing parts with
+  | nil => cases done; rfl
+  | cons item rest ih =>
+    obtain ⟨moduleName, order⟩ := item
+    simp only [List.foldlM_cons, bind, Except.bind, pure, Except.pure] at done
+    split at done <;> try contradiction
+    rename_i result
+    split at result <;> try contradiction
+    cases result
+    rw [ih done]
+    rename_i index _
+    by_cases bound : index < parts.size
+    · have atIndex : parts[index]? = some parts[index] := by simp [bound]
+      have same := sourceRows_set (part := { parts[index] with
+        declared := parts[index].declared.insert moduleName order }) atIndex rfl
+      simpa [Array.modify, Array.modifyM, Array.set!, Array.setIfInBounds, bound] using same
+    · simp [Array.modify, Array.modifyM, bound]
+
+private theorem declaredLoop_sources {α : Type} {xs : List α} {parts result : Array GraphPart}
+    {step : α → Array GraphPart → Option (ForInStep (Array GraphPart))}
+    (done : forIn xs parts step = some result)
+    (one : ∀ x ps r, step x ps = some r → ∃ qs, r = .yield qs ∧ sourceRows qs = sourceRows ps) :
+    sourceRows result = sourceRows parts := by
+  induction xs generalizing parts with
+  | nil => cases done; rfl
+  | cons x xs ih =>
+    simp only [List.forIn_cons, bind, Option.bind_eq_some_iff] at done
+    obtain ⟨r, h, rest⟩ := done
+    obtain ⟨qs, rfl, kept⟩ := one x parts r h
+    exact (ih (parts := qs) rest).trans kept
+
+private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves planned}
+    (done : state.planDeclared? parts existing moves = some planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.planDeclared?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at done
+  obtain ⟨_, _, _, loop, rfl⟩ := done
+  refine declaredLoop_sources loop ?_
+  rintro ⟨index, requests⟩ ps r h
+  simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
+  obtain ⟨p, found, q, moved, rfl⟩ := h
+  refine ⟨_, rfl, sourceRows_set found ?_⟩
+  simp only [Except.toOption] at moved
+  split at moved <;> try contradiction
+  cases moved
+  rename_i result
+  simp only [GraphPart.moveAll, bind, Except.bind, pure, Except.pure] at result
+  repeat' first | contradiction | split at result
+  cases result
+  rfl
+
+private theorem plannedLoop_sources {α β ε : Type} {xs : List α} {initial final : Array GraphPart × β}
+    {step : α → Array GraphPart × β → Except ε (ForInStep (Array GraphPart × β))}
+    (done : forIn xs initial step = .ok final)
+    (one : ∀ x s r, step x s = .ok r → ∃ t, r = .yield t ∧ sourceRows t.1 = sourceRows s.1) :
+    sourceRows final.1 = sourceRows initial.1 := by
+  induction xs generalizing initial with
+  | nil => cases done; rfl
+  | cons x xs ih =>
+    cases h : step x initial with
+    | error => simp [List.forIn_cons, h, bind, Except.bind] at done
+    | ok r =>
+      obtain ⟨t, rfl, kept⟩ := one x initial r h
+      simp only [List.forIn_cons, h, bind, Except.bind] at done
+      exact (ih done).trans kept
+
+private theorem GraphState.planAll_sources {state : GraphState} {parts existing moves retain planned}
+    (done : state.planAll parts existing moves retain = .ok planned) :
+    sourceRows planned.1 = sourceRows parts := by
+  simp only [GraphState.planAll, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  · cases done; exact planDeclared_sources (by assumption)
+  · cases done
+    rename_i loop
+    refine plannedLoop_sources loop ?_
+    rintro ⟨request, k⟩ s r h
+    split at h <;> try contradiction
+    cases h
+    rename_i planned
+    exact ⟨_, rfl, plan_sources (of_mapError_ok planned)⟩
+
+private theorem GraphState.batch_sources {state next : GraphState} {existing moves imports}
+    (done : state.batch existing moves imports = .ok next) :
+    sourceRows next.parts = sourceRows state.parts := by
+  simp only [GraphState.batch, bind, Except.bind, pure, Except.pure] at done
+  split at done <;> try contradiction
+  rename_i declared
+  have start := declare_sources (of_mapError_ok declared)
+  split at done <;> try contradiction
+  rename_i plain
+  repeat' first | contradiction | split at plain
+  rename_i planned _ _ settled
+  have kept := (settle_sources (of_mapError_ok settled)).trans
+    ((planAll_sources (of_mapError_ok planned)).trans start)
+  cases plain
+  repeat' first | contradiction | split at done
+  · cases done; exact kept
+  · cases done
+    rename_i retry _ _ _ _
+    repeat' first | contradiction | split at retry
+    rename_i replanned _ _ resettled
+    have retried := (settle_sources (of_mapError_ok resettled)).trans
+      ((planAll_sources (of_mapError_ok replanned)).trans start)
+    cases retry
+    exact retried
+
+private theorem GraphState.phases_sources {state : GraphState} {existing source phases checked}
+    (done : state.extractPhases existing source phases = .ok checked) :
+    sourceRows checked.val.parts = sourceRows state.parts := by
+  simp only [GraphState.extractPhases, bind, Except.bind, pure, Except.pure] at done
+  repeat' first | contradiction | split at done
+  cases done
+  have planned := planAll_sources (of_mapError_ok (by assumption))
+  have declared := declare_sources (of_mapError_ok (by assumption))
+  have settled := settle_sources (of_mapError_ok (by assumption))
+  exact settled.trans (declared.trans planned)
+
+private theorem modules_set {parts : Array GraphPart} {part : GraphPart} {i : Nat} {p : GraphPart × Nat → Bool}
+    (found : parts.toList.zipIdx.find? p = some (part, i)) (renames : Renames) :
+    (parts.set! i { part with renames }).toList.flatMap (·.modules) = parts.toList.flatMap (·.modules) := by
+  have atIndex : parts[i]? = some part := by
+    simpa using List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some found)
+  simp only [List.flatMap_def]
+  congr 1
+  apply List.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+    simp [Array.set!, bound]
+  · simp [Array.set!, h]
+
+/-- Each operation keeps the original graph. Layout changes install the
+checked parts afresh, while a display change keeps the same modules. -/
+private theorem GraphState.apply_installed {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧ (state.Installed → next.Installed) := by
+  cases op with
+  | rename _ =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    refine ⟨rfl, rfl, ?_⟩
+    simp only [Installed, checked, together]
+    rw [modules_set (by assumption)]
+    exact id
+  | batch moves imports =>
+    obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+      (existing := existing) (state := state) accepted
+    exact ⟨rfl, rfl, fun _ => check_installed checked⟩
+  | _ =>
+    simp only [GraphState.apply, GraphState.extractPhases,
+      Except.mapError, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at accepted
+    repeat' first
+      | (cases accepted <;> refine ⟨rfl, rfl, fun _ => check_installed ?_⟩)
+      | split at accepted
+    -- Resolve a nested attempt (including retained imports) before using
+    -- the successful layout check, whose error may have been mapped.
+    all_goals try
+      cases accepted
+      rename_i result
+      repeat' first
+        | (cases result <;> refine ⟨rfl, rfl, fun _ => check_installed ?_⟩)
+        | contradiction
+        | split at result
+    all_goals first | assumption | apply of_mapError_ok; assumption
+
+theorem GraphState.orderedLinks (state : GraphState)
+    (ordered : (state.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
+  cases h : state.layout.proof with
+  | ordered links => exact links
+  | behavioral => simp [h] at ordered
+
+/-- The ordered tag on a successful graph operation certifies the original
+installed graph and the actual resulting layout, including template setup.
+An exact initializer exchange can also prove equal runs but lacks this tag. -/
+theorem GraphState.apply_orderedLinks {state next : GraphState} {op : Operation} {existing : List String}
+    (accepted : state.apply op existing = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  rw [← (GraphState.apply_installed accepted).1]
+  exact next.orderedLinks ordered
+
+private theorem sameUnits_of_common {source left right : List LinkedUnit}
+    (a : SameUnits source left) (b : SameUnits source right) : SameUnits left right := by
+  induction a generalizing right with
+  | nil => cases b; exact .nil
+  | cons h _ ih =>
+    cases b with
+    | cons k rest =>
+      refine .cons ⟨h.1.symm.trans k.1, h.2.1.symm.trans k.2.1, ?_⟩ (ih rest)
+      rw [← h.2.1]
+      exact ⟨h.2.2.this.symm.trans k.2.2.this, h.2.2.home.symm.trans k.2.2.home,
+        fun x hx => (h.2.2.vars x hx).symm.trans (k.2.2.vars x hx)⟩
+
+open HoistedFunctionLink in
+/-- Both checks use the original installation. Determinism of its link
+lets us compare the two installed candidates directly. -/
+private theorem orderedLinks_of_common {source left right : Program}
+    (a : OrderedLinks source left) (b : OrderedLinks source right) : OrderedLinks left right := by
+  obtain ⟨p, pReady, root, pEmpty, pSame, pExports⟩ := a
+  obtain ⟨q, qReady, _, qEmpty, qSame, qExports⟩ := b
+  have eq := p.before.equation.symm.trans q.before.equation
+  simp only [Res.ok.injEq] at eq
+  rw [← eq.1] at qEmpty qSame
+  refine .checked ⟨p.after, q.after⟩ (pReady.symm.trans (eq.2.trans qReady))
+    (pReady ▸ root) (pEmpty.symm.trans qEmpty) (sameUnits_of_common pSame qSame) ?_
+  intro w
+  obtain ⟨original, l, hl, leftExports, sameLeft⟩ := pExports w
+  obtain ⟨_, r, hr, rightExports, sameRight⟩ := qExports w
+  rw [hl] at hr
+  cases hr
+  exact ⟨l, r, leftExports, rightExports, sameLeft.symm.trans sameRight⟩
+
+/-- A successful batch checks the installation of its actual output.
+When the previous layout and this one both retained executable order,
+a client can continue directly from the previous layout's linked schedule.
+Earlier refusals leave that layout intact (`applyKeepGoing_append`). -/
+theorem GraphState.applyBatch_orderedLayouts {state next : GraphState} {existing moves imports}
+    (accepted : state.apply (.batch moves imports) existing = .ok next)
+    (prior : (state.layout.proof matches .ordered _) = true)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    LinkedInput.installTemplates next.checked.program state.templates = .ok next.layout.installed ∧
+      HoistedFunctionLink.OrderedLinks state.layout.installed next.layout.installed := by
+  refine ⟨?_, orderedLinks_of_common (state.orderedLinks prior) (apply_orderedLinks accepted ordered)⟩
+  obtain ⟨parts, layout, checked, rfl⟩ := batch_checked (moves := moves) (imports := imports)
+    (existing := existing) (state := state) accepted
+  exact check_installed checked
+
+/-- The moves an operation makes. -/
+def Operation.moveOps : Operation → List MoveOperation
+  | .phases source stages => stages.map (StartupPhase.move source)
+  | .move m => [m]
+  | .batch moves _ => moves
+  | .rename _ => []
+
+/-- What the check of an accepted move or batch established against the
+original, and its moves. -/
+abbrev Level :=
+  Strength × List MoveOperation
+
+/-- `step`, also recording each accepted operation's `Level` (`none` for a
+rename, which changes no layout). -/
+def leveled {σ : Type} (strength : σ → Strength) (step : σ → Operation → Except Refusal σ) :
+    σ × Array (Option Level) → Operation → Except Refusal (σ × Array (Option Level)) :=
+  fun (state, levels) operation => do
+    let next ← step state operation
+    return (next, levels.push (if operation matches .rename .. then none else some (strength next, operation.moveOps)))
+
+/-- Numbers (from 1) of the operations among `count` that were not refused. -/
+def acceptedNumbers (count : Nat) (refused : List LogRefusal) : List Nat :=
+  (List.range count).filterMap fun i => if refused.any (·.operation == i + 1) then none else some (i + 1)
 
 /-- Apply `step` to each operation in order. A refusal names its operation
 (from 1) and refuses the whole log. -/
@@ -932,6 +1552,72 @@ def applyAll {σ α : Type} (step : σ → α → Except Refusal σ) (init : σ)
     Except LogRefusal σ :=
   operations.zipIdx.foldlM (init := init) fun state (operation, i) =>
     (step state operation).mapError fun refusal => { operation := i + 1, refusal }
+
+private theorem GraphState.applyAll_installed {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    next.installed = state.installed ∧ next.before = state.before ∧ (state.Installed → next.Installed) := by
+  unfold applyAll at accepted
+  generalize ops.zipIdx = steps at accepted
+  induction steps generalizing state with
+  | nil =>
+    cases accepted
+    exact ⟨rfl, rfl, id⟩
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+    | ok intermediate =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at accepted
+      obtain ⟨base, original, install⟩ := GraphState.apply_installed h
+      obtain ⟨base', original', install'⟩ := ih accepted
+      exact ⟨base'.trans base, original'.trans original, install' ∘ install⟩
+
+/-- Each check compares with the original installation. Only the last
+layout needs ordered evidence, even if an earlier step used an exchange. -/
+theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  rw [← (GraphState.applyAll_installed accepted).1]
+  exact next.orderedLinks ordered
+
+open HoistedFunctionLink in
+/-- An exported terminal call keeps its public cell after a checked log.
+A return writes only that cell, provided the handler left it allocated.
+A throw keeps the handler's entire state. Neither case assumes completion
+of a reference run. -/
+theorem GraphState.applyAll_terminalExport {state next : GraphState} {ops : List Operation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {linked : CheckedLink state.installed World.probe []} {site : TerminalCall}
+    (checked : terminalCall? linked = some site) {cells : EntryExports.Bindings} {name : Name}
+    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
+    (exported : (name, site.result) ∈ cells)
+    {w : World} (display : Display) (dispatch : Nat → Call w) (n : Nat) :
+    let output := next.layout.installed
+    let atCall := { linkState w display linked.ready with region := site.id + 1 }
+    let reply := dispatch (n + 2) site.callee .undef [site.argument] atCall
+    let run := (link output >>= fun ms => DirectCallSchedule.run dispatch (n + 4) (unitsOf ms))
+      (initialState w output.regions display)
+    (∃ published, exports w output = some published ∧ (name, site.result) ∈ published) ∧
+    (∀ v after, reply = .ok v after → ∃ final, run = .ok () final ∧
+      final.cellAt site.result = (after.cellAt site.result).map (fun b => { b with value := some v }) ∧
+      ∀ other, other ≠ site.result → final.cellAt other = after.cellAt other) ∧
+    (∀ e after, reply = .throw e after → run = .throw e after) := by
+  have links := GraphState.applyAll_orderedLinks accepted ordered
+  obtain ⟨returns, throws⟩ := links.terminalReplies checked display dispatch n
+  refine ⟨?_, ?_, fun e after h => (throws e after h).2⟩
+  · obtain ⟨before, published, original, output, same⟩ := links.sameExports w
+    rw [exports, link_from_probe linked w [], readExports, resolved] at original
+    cases original
+    exact ⟨published, output, same.mem_iff.mp exported⟩
+  · intro v after h
+    obtain ⟨final, resumed, _, run⟩ := returns v after h
+    refine ⟨final, run, ?_⟩
+    cases resumed
+    exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on
@@ -945,4 +1631,301 @@ def applyKeepGoing {σ α : Type} (step : σ → α → Except Refusal σ) (init
     | .error refusal => (state, refused.push { operation := i + 1, refusal })
   (state, refused.toList)
 
+/-- Select exactly the one-based positions reported by the request-file CLI.
+Identical requests may be refused and accepted at different positions. -/
+def acceptedOperations (ops : List α) (refused : List LogRefusal) : List α :=
+  (acceptedNumbers ops.length refused).filterMap fun n => ops[n - 1]?
+
+/-- Appending a refusal preserves the entire accumulated state, including
+the installed layout, its live cells and the levels recorded so far. -/
+theorem applyKeepGoing_append (step : σ → α → Except Refusal σ) (init : σ) (ops : List α) (op : α) :
+    applyKeepGoing step init (ops ++ [op]) =
+      let (state, refused) := applyKeepGoing step init ops
+      match step state op with
+      | .ok next => (next, refused)
+      | .error why => (state, refused ++ [⟨ops.length + 1, why⟩]) := by
+  unfold applyKeepGoing
+  rw [List.zipIdx_append, List.foldl_append]
+  generalize List.foldl _ _ ops.zipIdx = acc
+  obtain ⟨state, refused⟩ := acc
+  cases h : step state op <;> simp [List.zipIdx_cons, h]
+
+private theorem filterMap_eq_on {xs : List α} {f g : α → Option β}
+    (same : ∀ x ∈ xs, f x = g x) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, same x (by simp), ih (fun y hy => same y (by simp [hy]))]
+
+private theorem acceptedOperations_append (ops : List α) (op : α) (rs : List LogRefusal) :
+    acceptedOperations (ops ++ [op]) rs = acceptedOperations ops rs ++
+      (if rs.any (·.operation == ops.length + 1) then [] else [op]) := by
+  simp only [acceptedOperations, acceptedNumbers, List.length_append, List.length_singleton,
+    List.range_succ, List.filterMap_append]
+  congr 1
+  · apply filterMap_eq_on
+    intro i hi
+    obtain ⟨j, hj, h⟩ := List.mem_filterMap.mp hi
+    have lt := List.mem_range.mp hj
+    split at h <;> cases h
+    exact List.getElem?_append_left lt
+  · split <;> simp_all
+
+private theorem acceptedOperations_refusal (ops : List α) (rs : List LogRefusal) (why : Refusal) :
+    acceptedOperations ops (rs ++ [⟨ops.length + 1, why⟩]) = acceptedOperations ops rs := by
+  unfold acceptedOperations acceptedNumbers
+  congr 1
+  apply filterMap_eq_on
+  intro i hi
+  have lt := List.mem_range.mp hi
+  simp [List.any_append, Nat.ne_of_gt lt]
+
+/-- Strict replay at the reported positions recovers the whole state.
+This also applies when the CLI pairs its graph with the accumulated levels. -/
+theorem applyKeepGoing_replay {step : σ → α → Except Refusal σ} {init final : σ}
+    {ops : List α} {refused : List LogRefusal}
+    (run : applyKeepGoing step init ops = (final, refused)) :
+    applyAll step init (acceptedOperations ops refused) = .ok final := by
+  suffices (∀ r ∈ refused, r.operation ≤ ops.length) ∧
+      applyAll step init (acceptedOperations ops refused) = .ok final from this.2
+  rw [← List.reverse_reverse ops] at run ⊢
+  generalize ops.reverse = rev at run ⊢
+  induction rev generalizing final refused with
+  | nil =>
+    cases run
+    exact ⟨by simp, rfl⟩
+  | cons op rev ih =>
+    rw [List.reverse_cons] at run ⊢
+    rw [applyKeepGoing_append] at run
+    generalize prev : applyKeepGoing step init rev.reverse = result at run
+    obtain ⟨state, rs⟩ := result
+    obtain ⟨bounds, replay⟩ := ih prev
+    cases h : step state op with
+    | error why =>
+      simp only [h, Prod.mk.injEq] at run
+      obtain ⟨hf, hr⟩ := run
+      subst final refused
+      constructor
+      · simp only [List.mem_append, List.mem_singleton, List.length_append, List.length_singleton]
+        rintro r (hr | rfl)
+        · exact Nat.le_succ_of_le (bounds r hr)
+        · exact Nat.le_refl _
+      · rw [acceptedOperations_append, acceptedOperations_refusal]
+        simpa [List.any_append] using replay
+    | ok next =>
+      simp only [h, Prod.mk.injEq] at run
+      obtain ⟨hf, hr⟩ := run
+      subst final refused
+      rw [List.length_append, List.length_singleton]
+      refine ⟨fun r hr => Nat.le_succ_of_le (bounds r hr), ?_⟩
+      have fresh : rs.any (·.operation == rev.reverse.length + 1) = false := by
+        simp only [List.any_eq_false, beq_iff_eq]
+        exact fun r hr => Nat.ne_of_lt (Nat.lt_succ_of_le (bounds r hr))
+      simp only [acceptedOperations_append, fresh, Bool.false_eq_true, ↓reduceIte]
+      unfold applyAll at replay ⊢
+      rw [List.zipIdx_append, List.foldlM_append, replay]
+      simp [List.zipIdx_cons, h, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+/-- A successful replay can start numbering its refusals at any offset.
+Erasing levels leaves the execution unchanged, and there is one slot per
+accepted request, even when a request records no move level. -/
+private theorem GraphState.replayLevels {state next : GraphState} {ops : List Operation} {offset : Nat}
+    {existing : List String} {initial levels : Array (Option Level)}
+    (replay : (ops.zipIdx offset).foldlM (init := (state, initial)) (fun pair (op, i) =>
+      (leveled (fun s : GraphState => s.layout.strength) (·.apply · existing) pair op).mapError fun refusal =>
+        ({ operation := i + 1, refusal } : LogRefusal)) = .ok (next, levels)) :
+    (∀ start, (ops.zipIdx start).foldlM (init := state) (fun graph (op, i) =>
+      (graph.apply op existing).mapError fun refusal => ({ operation := i + 1, refusal } : LogRefusal)) = .ok next) ∧
+      ∃ added, levels.toList = initial.toList ++ added ∧ added.length = ops.length := by
+  induction ops generalizing state initial offset with
+  | nil => cases replay; exact ⟨fun _ => rfl, [], by simp⟩
+  | cons op rest ih =>
+    cases h : state.apply op existing with
+    | error => simp [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
+    | ok intermediate =>
+      simp only [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind,
+        pure, Except.pure] at replay ⊢
+      obtain ⟨ran, added, recorded, len⟩ := ih replay
+      rw [Array.toList_push, List.append_assoc] at recorded
+      exact ⟨fun start => ran (start + 1), _, recorded, by simp [len]⟩
+
+private theorem GraphState.applyKeepGoing_accepted {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    applyAll (·.apply · existing) state (acceptedOperations ops refused) = .ok next :=
+  (replayLevels (ops := acceptedOperations ops refused) (offset := 0) (existing := existing)
+    (state := state) (initial := #[]) (applyKeepGoing_replay run)).1 0
+
+private theorem GraphState.apply_sources {state next : GraphState} {op existing}
+    (accepted : state.apply op existing = .ok next) : sourceRows next.parts = sourceRows state.parts := by
+  cases op with
+  | move => exact apply_move_sources accepted
+  | batch => exact batch_sources accepted
+  | phases =>
+    simp only [GraphState.apply, Functor.map, Except.map] at accepted
+    split at accepted <;> try contradiction
+    cases accepted
+    exact phases_sources (by assumption)
+  | rename =>
+    unfold GraphState.apply at accepted
+    have result := of_mapError_ok accepted
+    simp only [GraphState.rename, bind, Except.bind] at result
+    repeat' first | contradiction | split at result
+    cases result
+    have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
+    simp at index
+    exact sourceRows_set index rfl
+
+/-- The retained log has exactly the initial source names, original modules
+and stand-in markers. This includes declared batches, inferred phase imports
+and retries, regardless of which requests were refused. -/
+theorem GraphState.applyKeepGoing_sources {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused)) :
+    next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
+      state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  have done := applyKeepGoing_accepted run
+  clear run
+  unfold applyAll at done
+  generalize (acceptedOperations ops refused).zipIdx = steps at done
+  induction steps generalizing state with
+  | nil => cases done; rfl
+  | cons step rest ih =>
+    obtain ⟨op, i⟩ := step
+    cases h : state.apply op existing with
+    | error => simp [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
+    | ok mid =>
+      simp only [List.foldlM_cons, h, Except.mapError, bind, Except.bind] at done
+      exact (ih done).trans (apply_sources h)
+
+/-- Locate any batch in the final retained log. The level at that slot
+comes from its own intermediate installation, even after later operations
+change the layout. An ordered tag there relates it to the original graph. -/
+theorem GraphState.applyKeepGoing_batchAt {ps entry input} {state next : GraphState}
+    {ops pre post : List Operation} {existing moves imports} {levels : Array (Option Level)}
+    {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post) :
+    ∃ prior checked : GraphState, applyAll (·.apply · existing) state pre = .ok prior ∧
+      prior.apply (.batch moves imports) existing = .ok checked ∧
+      applyAll (·.apply · existing) checked post = .ok next ∧
+      levels.toList[pre.length]? = some (some (checked.layout.strength, moves)) ∧
+      LinkedInput.installTemplates checked.checked.program checked.templates = .ok checked.layout.installed ∧
+      ((checked.layout.proof matches .ordered _) = true →
+        HoistedFunctionLink.OrderedLinks state.installed checked.layout.installed) := by
+  have replay := applyKeepGoing_replay run
+  rw [kept, applyAll, List.zipIdx_append, List.foldlM_append] at replay
+  generalize earlier : applyAll (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) pre = first
+  unfold applyAll at earlier
+  rw [earlier] at replay
+  cases first with
+  | error => contradiction
+  | ok pair =>
+    obtain ⟨prior, priorLevels⟩ := pair
+    obtain ⟨accepted, added, recorded, len⟩ := replayLevels earlier
+    have size : priorLevels.toList.length = pre.length := by
+      rw [recorded]
+      simp [len]
+    cases h : prior.apply (.batch moves imports) existing with
+    | error => simp [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind] at replay
+    | ok checked =>
+      simp only [List.zipIdx_cons, List.foldlM_cons, leveled, h, Except.mapError, bind, Except.bind,
+        pure, Except.pure] at replay
+      obtain ⟨continued, _, final, _⟩ := replayLevels replay
+      obtain ⟨base, _, installed⟩ := applyAll_installed (state := state) (ops := pre) (existing := existing) (accepted 0)
+      refine ⟨prior, checked, accepted 0, h, continued 0, ?_,
+        (apply_installed h).2.2 (installed (init_installed initialized)), ?_⟩
+      · rw [final, Array.toList_push, List.append_assoc, List.getElem?_append_right (Nat.le_of_eq size)]
+        rw [size]
+        simp [Operation.moveOps]
+      · rw [← base]
+        exact apply_orderedLinks h
+
+/-- Replay the CLI's retained steps through the graph checker without
+requiring any ordered tag on an intermediate layout. -/
+theorem GraphState.applyKeepGoing_orderedLinks {state next : GraphState} {ops : List Operation}
+    {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    HoistedFunctionLink.OrderedLinks state.installed next.layout.installed := by
+  exact GraphState.applyAll_orderedLinks (GraphState.applyKeepGoing_accepted run) ordered
+
+open HoistedFunctionLink in
+/-- Installing the retained graph's actual output reconstructs the checked
+layout. Its link has the original ready state and executable schedule,
+including captured addresses. Every original module keeps its public cells.
+Only the final check needs ordered evidence. No execution is assumed. -/
+theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true) (w : World) (display : Display) :
+    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
+    ∃ before : CheckedLink state.installed w display, ∃ after : CheckedLink next.layout.installed w display,
+      before.ready = after.ready ∧ executableUnits before = executableUnits after ∧
+      ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name before.linked = .ok cells →
+        ∃ published, EntryExports.resolve m.name after.linked = .ok published ∧ cells.Perm published := by
+  obtain ⟨base, original, install⟩ := applyAll_installed (applyKeepGoing_accepted run)
+  have publicCells : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+    rw [← base, ← original]
+    exact next.preservesPublicExports
+  obtain ⟨pair, ready, _, _, same, _⟩ := applyKeepGoing_orderedLinks run ordered
+  exact ⟨install (init_installed initialized), pair.before.forWorld w display, pair.after.forWorld w display,
+    congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
+    publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
+
+/-- Observe a public binding in the state left by normal completion or
+an uncaught throw. The address distinguishes aliases from equal values.
+A model stop or fuel exhaustion gives no observation. -/
+abbrev ExportRead {w : World} (p : Program) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
+    (module name : String) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) : Prop :=
+  (∃ linked : CheckedLink p w display, ∃ cells,
+    EntryExports.resolve module linked.linked = .ok cells ∧ (name, addr) ∈ cells) ∧
+  ∃ final, attempt (link p >>= fun ms => DirectCallSchedule.run dispatch fuel (unitsOf ms))
+    (initialState w p.regions display) = .ok outcome final ∧ readCell addr final = reading
+
+/-- For every resolved original namespace, the same public reads are
+possible in both installed programs. Dispatch can reenter and update a
+binding or throw. Only resolution at link time is a premise, never a run. -/
+theorem GraphState.applyKeepGoing_exportReads {ps entry input} {state next : GraphState}
+    {ops : List Operation} {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {m : CoreJS.Module} (original : m ∈ state.before.modules)
+    {probe : CheckedLink state.installed World.probe []} {cells : EntryExports.Bindings}
+    (resolved : EntryExports.resolve m.name probe.linked = .ok cells)
+    {w : World} (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
+    (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val) :
+    ExportRead state.installed display dispatch fuel m.name name addr outcome reading ↔
+      ExportRead next.layout.installed display dispatch fuel m.name name addr outcome reading := by
+  obtain ⟨_, before, after, _, _, exports⟩ := applyKeepGoing_checkedLayout initialized run ordered w display
+  have source : EntryExports.resolve m.name before.linked = .ok cells := by
+    rw [linkedScopes_eq before (probe.forWorld w display)]
+    exact resolved
+  obtain ⟨published, target, same⟩ := exports m original cells source
+  have member {p : Program} {table} (checked : CheckedLink p w display)
+      (found : EntryExports.resolve m.name checked.linked = .ok table) :
+      (∃ linked : CheckedLink p w display, ∃ bindings,
+        EntryExports.resolve m.name linked.linked = .ok bindings ∧ (name, addr) ∈ bindings) ↔
+        (name, addr) ∈ table := by
+    refine ⟨?_, fun h => ⟨checked, table, found, h⟩⟩
+    rintro ⟨linked, bindings, resolved', h⟩
+    rw [linkedScopes_eq linked checked, found] at resolved'
+    cases resolved'
+    exact h
+  have links := applyKeepGoing_orderedLinks run ordered
+  unfold ExportRead
+  rw [member before source, member after target, same.mem_iff]
+  simp only [attempt, links.directCalls w display dispatch fuel]
+
 end EsmSplit.Approaches.Operations
+
+end

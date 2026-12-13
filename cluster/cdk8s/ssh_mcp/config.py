@@ -10,16 +10,12 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from ssh_mcp_server.settings import SshSettings, TargetConfig
 
 NAME = "ssh-mcp"
 NAMESPACE = NAME
-SERVICE = ServiceRef(
-    name=NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME),)),
-)
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=8080))
 MCP_URL = f"{SERVICE.url}/mcp"
 BEARER = SecretRef(namespace=NAMESPACE, name="ssh-mcp-bearer").key("bearer-token")
 CONFIG_MAP_NAME = "config"

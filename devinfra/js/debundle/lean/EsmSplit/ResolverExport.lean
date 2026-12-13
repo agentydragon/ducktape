@@ -1,6 +1,10 @@
-import EsmSplit.ModulePath
-import EsmSplit.Plan
-import Lean.Data.Json
+module
+
+public import EsmSplit.ModulePath
+public import EsmSplit.Plan
+public import Lean.Data.Json
+
+@[expose] public section
 
 open Lean
 
@@ -13,7 +17,7 @@ inductive Segment where
   | index (position : Nat)
   | key (name : String)
 
-private def Segment.render (root : Bool) : Segment → String
+def Segment.render (root : Bool) : Segment → String
   | .field name => if root then name else "." ++ name
   | .index i => s!"[{i}]"
   | .key name => s!"[{(Json.str name).compress}]"
@@ -30,7 +34,7 @@ def invalid (message : String) : Except PlacementError α := throw { message }
 
 def lift (result : Except String α) : Except PlacementError α := result.mapError fun message => { message }
 
-private def withSegment (segment : Segment) (result : Except PlacementError α) : Except PlacementError α :=
+def withSegment (segment : Segment) (result : Except PlacementError α) : Except PlacementError α :=
   result.mapError fun error => { error with path := segment :: error.path }
 
 def field (name : String) (result : Except PlacementError α) : Except PlacementError α :=
@@ -121,8 +125,6 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
     field "import_order" (invalid "resolved import priority includes an owner with no units")
   return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }
 
-/-- Read a selector-only ownership export. The linked checker decides actual evaluation order. -/
-def parseResolvedSpec (j : Json) (chunk entry : String) (unitCount : Nat) : Except String Spec := do
-  (do resolvedOwnershipSpec (← decodeResolvedOwnership j) chunk entry unitCount).mapError display
-
 end EsmSplit
+
+end

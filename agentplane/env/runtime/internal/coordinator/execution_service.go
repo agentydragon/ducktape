@@ -188,7 +188,7 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 	}
 	serviceConfig := service.Config{
 		ProcessHost: processes, Supervisor: supervisor, CommandSupervisor: commandSupervisor,
-		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement,
+		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement, Shell: config.ExecutionBackend.Shell,
 		Namespace: config.Launch.Sandbox.Namespace, SandboxName: config.Launch.Sandbox.Name,
 		SandboxUID: config.Launch.Sandbox.UID, IncarnationUID: incarnationUID,
 		StateDir:    filepath.Join(config.StateDir, "execution"),

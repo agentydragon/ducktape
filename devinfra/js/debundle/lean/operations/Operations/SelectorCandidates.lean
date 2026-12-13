@@ -1,15 +1,18 @@
-import Operations.SelectorSpec
-import Selector.Align
-import Selector.Alpha
-import Selector.Globals
-import Selector.Match
-import Selector.Project
-import Selector.Resolution
-import Selector.Source
-import Selector.Deferred
-import NativeJs.Parser
-import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
+module
+
+public import Operations.SelectorSpec
+public import Selector.Align
+public import Selector.Alpha
+public import Selector.Globals
+public import Selector.Match
+public import Selector.Project
+public import Selector.Resolution
+public import Selector.Source
+public import Selector.Deferred
+public import NativeJs.Parser
+public import EsmSplit.Lower
+
+public section
 
 /-!
 # Selector candidate projection
@@ -108,6 +111,7 @@ structure ChunkProgram where
   modules : Array ModuleSpec
   sourceSha256 : Option String := none
   importOrder : Array String := #[]
+  chunkImports : Option (Array DeclaredImport) := none
   deriving Inhabited
 
 structure ModuleMetadata where
@@ -127,6 +131,7 @@ structure ChunkCandidates where
   pins : Array PinnedMember
   sourceSha256 : Option String
   importOrder : Array String
+  chunkImports : Option (Array DeclaredImport)
   modules : Array ModuleMetadata
   deriving Inhabited
 
@@ -148,61 +153,56 @@ private structure SuccessfulAlignment where
   positions : Array (Option Nat)
   replacement : Option (Nat × Nat) := none
 
-private def categoryFeature (category : Selector.Match.Category) : String :=
-  "category:" ++ reprStr category
-
-private def nodeFeature (category : Selector.Match.Category) (kind : String)
-    (labels : List String) : String :=
-  "node:" ++ reprStr (category, kind, labels)
-
-private def literalFeature (literal : Selector.Match.Literal) : String :=
-  "literal:" ++ reprStr literal
-
-private def identifierRoleFeature (role : Selector.Match.IdentifierRole) : String :=
-  "identifier-role:" ++ reprStr role
-
-private def referenceFeature (name : String) : String := "reference:" ++ reprStr name
-private def literalIdentifierFeature (name : String) : String := "literal-identifier:" ++ reprStr name
-private def stringLiteralFeature : String := "string-literal"
+/-- Index structural selector features directly; pretty-printing them allocates
+formatting documents for every node in both the source and the pattern. -/
+private inductive Feature where
+  | category (value : Selector.Match.Category)
+  | node (category : Selector.Match.Category) (kind : String) (labels : List String)
+  | literal (value : Selector.Match.Literal)
+  | role (value : Selector.Match.IdentifierRole)
+  | reference (name : String)
+  | literalIdentifier (name : String)
+  | stringLiteral
+  deriving BEq, Hashable
 
 private partial def addSubjectFeatures (subject : Selector.Match.Subject)
-    (features : Std.HashSet String) : Std.HashSet String := Id.run do
-  let mut result := features.insert (categoryFeature subject.category)
+    (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
+  let mut result := features.insert (.category subject.category)
   match subject with
   | .literal literal =>
-    result := result.insert (literalFeature literal)
+    result := result.insert (.literal literal)
     match literal with
     | .string _ =>
-      result := result.insert stringLiteralFeature
+      result := result.insert .stringLiteral
     | .templateQuasi _ => pure ()
     | _ => pure ()
   | .identifier role name =>
-    result := result.insert (identifierRoleFeature role)
+    result := result.insert (.role role)
     match role with
-    | .reference => result := result.insert (referenceFeature name)
-    | .literal => result := result.insert (literalIdentifierFeature name)
+    | .reference => result := result.insert (.reference name)
+    | .literal => result := result.insert (.literalIdentifier name)
     | .binding => pure ()
   | .node category kind labels children =>
-    result := result.insert (nodeFeature category kind labels)
+    result := result.insert (.node category kind labels)
     for child in children do result := addSubjectFeatures child result
   return result
 
 private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
-    (features : Std.HashSet String) : Std.HashSet String := Id.run do
+    (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
   let mut result := features
   match pattern with
-  | .any category => result := result.insert (categoryFeature category)
-  | .literal literal => result := result.insert (literalFeature literal)
-  | .containsString _ => result := result.insert (categoryFeature .expression)
-  | .containsBinding category .. => result := result.insert (categoryFeature category)
-  | .listContainsBinding .. => result := result.insert (categoryFeature .other)
+  | .any category => result := result.insert (.category category)
+  | .literal literal => result := result.insert (.literal literal)
+  | .containsString _ => result := result.insert (.category .expression)
+  | .containsBinding category .. => result := result.insert (.category category)
+  | .listContainsBinding .. => result := result.insert (.category .other)
   | .containsBindingPending .. | .listContainsBindingPending .. => pure ()
-  | .stringRegex _ => result := result.insert stringLiteralFeature
+  | .stringRegex _ => result := result.insert .stringLiteral
   | .identifier role name =>
-    result := result.insert (identifierRoleFeature role)
-    if role == .literal then result := result.insert (literalIdentifierFeature name)
+    result := result.insert (.role role)
+    if role == .literal then result := result.insert (.literalIdentifier name)
   | .node category kind labels _ _ _ children =>
-    result := result.insert (nodeFeature category kind labels)
+    result := result.insert (.node category kind labels)
     for part in children do
       match part with
       | .gap => pure ()
@@ -210,11 +210,11 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
   return result
 
 private structure SubjectPositionIndex where
-  byFeature : Std.HashMap String (Array Nat) := {}
+  byFeature : Std.HashMap Feature (Array Nat) := {}
   allPositions : Array Nat := #[]
 
-private def pushPostings (postings : Std.HashMap String (Array Nat))
-    (features : List String) (position : Nat) : Std.HashMap String (Array Nat) := Id.run do
+private def pushPostings (postings : Std.HashMap Feature (Array Nat))
+    (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
     postings := postings.insert feature ((postings.getD feature #[]).push position)
@@ -222,7 +222,7 @@ private def pushPostings (postings : Std.HashMap String (Array Nat))
 
 private def candidatePositions (index : SubjectPositionIndex)
     (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
-  let features := addPatternFeatures pattern ({} : Std.HashSet String)
+  let features := addPatternFeatures pattern ({} : Std.HashSet Feature)
   let mut best : Option (Array Nat) := none
   for feature in features.toList do
     let positions := index.byFeature.getD feature #[]
@@ -273,13 +273,13 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     let features := (addSubjectFeatures projected {}).toList
     subjects := subjects.push projected
     statementPostings := pushPostings statementPostings features statement
-    let pieces ← ESTreeUnits.nodes { program with body := #[topLevel] }
+    let pieces := index.byStatement[statement]!
     for piece in pieces do
       let ordinal := units.size
       units := units.push { statement := statementIndex, kind := kindOf piece }
       unitsByStatement := unitsByStatement.set! statement
         ((unitsByStatement[statement]?.getD #[]).push ⟨ordinal⟩)
-      -- A singleton from ESTreeUnits.nodes is the unchanged statement.
+      -- A singleton from the source decomposition is the unchanged statement.
       -- Its position in the unit index can still differ from its statement position.
       if pieces.size == 1 then
         unitSubjects := unitSubjects.push projected
@@ -612,23 +612,13 @@ private def pinPlace (context : SourceContext) (name : String) (requestedKind : 
   let some unit := declarationUnits[0]? | return none
   return some { unit, binding := some name }
 
-private def importPinPlace (program : Program) (name : String) : Option Selector.Resolution.Place := Id.run do
-  let mut unitOrdinal : Selector.Source.SourceUnitOrdinal := 0
-  for topLevel in program.body do
-    let pieces := (ESTreeUnits.nodes { program with body := #[topLevel] }).toOption.getD #[]
-    if let .import_ declaration := topLevel.item then
-      if declaration.specifiers.any (fun specifier => Selector.Source.importName specifier == name) then
-        return some { unit := unitOrdinal, binding := some name }
-    unitOrdinal := ⟨Selector.Source.SourceUnitOrdinal.toNat unitOrdinal + pieces.size⟩
-  none
-
-private def pinCandidates (chunk : String) (context : SourceContext) (program : Program)
+private def pinCandidates (chunk : String) (context : SourceContext)
     (module : ModuleSpec) : Except String (Array PinnedMember) := do
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
     let place := if binding.kind == some .import_specifier then
-      importPinPlace program binding.name
+      (context.index.imports.get? binding.name).map fun unit => { unit, binding := some binding.name }
     else pinPlace context binding.name binding.kind
     pins := pins.push {
       chunk
@@ -696,7 +686,8 @@ private def classifyReferences (drafts : Array Draft)
   return result
 
 private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
-  if input.modules.isEmpty then throw s!"chunk {input.chunk} has no modules"
+  if input.modules.isEmpty && input.chunkImports.isNone then
+    throw s!"chunk {input.chunk} has no modules"
   let input ← do
     let modules ← input.modules.mapM fun module => do
       let canonicalPath ← canonicalModulePath (module.canonicalPath.getD module.path)
@@ -710,7 +701,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
   let mut drafts := #[]
   let mut pins := #[]
   for module in input.modules do
-    pins := pins ++ (← pinCandidates input.chunk context input.program module)
+    pins := pins ++ (← pinCandidates input.chunk context module)
     for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
       match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
       | some draft => drafts := drafts.push draft
@@ -733,6 +724,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
     pins
     sourceSha256 := input.sourceSha256
     importOrder := input.importOrder
+    chunkImports := input.chunkImports
     modules
   }
 
@@ -833,3 +825,5 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Exc
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end EsmSplit.Approaches.Operations.SelectorCandidates
+
+end

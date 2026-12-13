@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -17,7 +18,7 @@ const WorkspaceRecordAnnotation = "agentplane.allegedly.works/workspace-record"
 // recover without interpreting contents from the current template.
 // +kubebuilder:object:generate=false
 type workspaceRecord struct {
-	Layout sandboxapi.VolumeLayout          `json:"layout"`
+	Layout templatespec.VolumeLayout        `json:"layout"`
 	Claim  corev1.PersistentVolumeClaimSpec `json:"claim"`
 }
 
@@ -46,7 +47,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 		return blocked, nil
 	}
 	want := workspaceRecord{Layout: workspace.Layout, Claim: *workspace.Claim.DeepCopy()}
-	mode := sandboxapi.ClaimMode(want.Claim)
+	mode := templatespec.ClaimMode(want.Claim)
 	want.Claim.VolumeMode = &mode
 	if pvc == nil {
 		if binding != nil {
@@ -65,7 +66,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 	}
 	var recorded workspaceRecord
 	if err := json.Unmarshal([]byte(pvc.Annotations[WorkspaceRecordAnnotation]), &recorded); err != nil ||
-		!equality.Semantic.DeepEqual(recorded, want) || sandboxapi.ClaimMode(pvc.Spec) != sandboxapi.ClaimMode(recorded.Claim) {
+		!equality.Semantic.DeepEqual(recorded, want) || templatespec.ClaimMode(pvc.Spec) != templatespec.ClaimMode(recorded.Claim) {
 		return layoutMismatch(fmt.Sprintf("PVC %s has no matching creation-time workspace layout and claim record", pvc.Name)), nil
 	}
 	if pvc.UID == "" {

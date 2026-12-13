@@ -93,3 +93,6 @@ What each harness exposes on its protocol, and which behavior the tests cover:
 
 Version-pinned Claude findings that remain source-only or come from an older capture:
 <docs/claude_source_findings.md>.
+
+[Codex subagent message encryption](docs/codex_subagent_messages.md) covers Responses
+message delivery and the terminal activity events.

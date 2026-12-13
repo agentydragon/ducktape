@@ -1,4 +1,10 @@
+module
+
+public import EsmSplit.ESTree.Syntax
+
 import NativeJs.Lexer
+
+public section
 
 /-! Parse ECMAScript modules directly into the checker’s typed syntax. Source ranges use
 the checker’s UTF-16 convention. The lexer also tracks byte positions for diagnostics. -/
@@ -24,13 +30,15 @@ private structure ParseState where
   cursor : Cursor
   /-- Lookahead at the current cursor. A slash token depends on the regexp lexical goal. -/
   cached : Option (Bool × Token × Cursor) := none
+  /-- One-token lookahead scanned with the division lexical goal. -/
+  cachedNext : Option (Nat × Token × Cursor) := none
   last : Nat := 0
   goal : Goal := {}
   identifierSpans : Bool := false
   constructorOffsets : Option (Array Nat) := none
   allowUninitializedDeclarator : String → Bool := fun _ => false
 
-private abbrev P := StateT ParseState (Except String)
+private abbrev P := ExceptT String (StateM ParseState)
 
 private def peekAt (regexp : Bool) : P (Token × Cursor) := do
   let state ← get
@@ -45,7 +53,11 @@ private def look (regexp := false) : P Token := do
 
 private def take (regexp := false) : P Token := do
   let (token, cursor) ← peekAt regexp
-  modify fun state => { state with cursor, cached := none, last := token.span.stop }
+  let promoted := match (← get).cachedNext with
+    | some (offset, nextToken, nextCursor) =>
+      if offset == cursor.byteOffset then some (false, nextToken, nextCursor) else none
+    | none => none
+  modify fun state => { state with cursor, cached := promoted, cachedNext := none, last := token.span.stop }
   return token
 
 private def tokenName (t : Token) : String :=
@@ -81,7 +93,11 @@ private def need (s : String) : P Unit := do
 
 private def peekNext : P Token := do
   let (_, cursor) ← peekAt false
-  return (← scan cursor false).1
+  if let some (offset, token, _) := (← get).cachedNext then
+    if offset == cursor.byteOffset then return token
+  let (token, next) ← scan cursor false
+  modify fun state => { state with cachedNext := some (cursor.byteOffset, token, next) }
+  return token
 
 private def start : P Nat := do return (← look).span.start
 
@@ -95,10 +111,18 @@ private def withGoal (f : Goal → Goal) (action : P α) : P α := do
   modify fun s => { s with goal := old }
   return result
 
-private def probe (action : P α) : P (Option α) := fun state =>
-  match action.run state with
-  | .ok (result, next) => .ok (some result, next)
-  | .error _ => .ok (none, state)
+private def probe (action : P α) : P (Option α) := do
+  let original ← get
+  let (outcome, attempted) := action.run.run original
+  match outcome with
+  | .ok result =>
+    set attempted
+    return some result
+  | .error _ =>
+    let cached :=
+      if attempted.cursor.byteOffset == original.cursor.byteOffset then attempted.cached else original.cached
+    set { original with cached, cachedNext := attempted.cachedNext }
+    return none
 
 private def reserved (word : String) : Bool :=
   ["await", "break", "case", "catch", "class", "const", "continue", "debugger",
@@ -576,7 +600,7 @@ private partial def templateLiteral (tagged : Bool) : P TemplateLiteral := do
   let mut expressions := #[]
   repeat
     let (t, cursor) ← scanTemplate (← get).cursor
-    modify fun s => { s with cursor, cached := none, last := cursor.utf16Offset }
+    modify fun s => { s with cursor, cached := none, cachedNext := none, last := cursor.utf16Offset }
     let .quasi part := t.kind | failAt t "expected template segment"
     if !tagged && part.cooked.isNone && part.cookedWellFormed then
       failAt t "malformed escape in an untagged template"
@@ -826,12 +850,15 @@ private partial def varKind : P VariableKind := do
 private partial def atVariable : P Bool := do
   let t ← look
   if ["var", "let", "const"].any (atToken t) then return true
-  if atToken t "using" then
-    let next ← peekNext
-    return !next.lineBreak && (match next.kind with | .word n => !reserved n | _ => false)
+  let startsBinding (token : Token) :=
+    !token.lineBreak && (match token.kind with | .word n => !reserved n | _ => false)
+  if atToken t "using" then return startsBinding (← peekNext)
   if atToken t "await" then
-    let next ← peekNext
-    return !next.lineBreak && atToken next "using"
+    let (_, afterAwait) ← peekAt false
+    let (usingToken, afterUsing) ← scan afterAwait false
+    if usingToken.lineBreak || !atToken usingToken "using" then return false
+    let (binding, _) ← scan afterUsing false
+    return startsBinding binding
   return false
 
 -- Callers parsing a template can explicitly permit special bare declarators.
@@ -973,20 +1000,20 @@ private partial def transferStatement (isBreak : Bool) : P Stmt := do
   semi
   return if isBreak then .break_ label else .continue_ label
 
-private partial def labelTargetsLoop : P Bool := fun state => do
-  let (token, next) ← scan state.cursor false
+private partial def labelTargetsLoop : P Bool := do
+  let (token, next) ← scan (← get).cursor false
   let mut cursor := next
   let mut t := token
   repeat
-    if ["while", "do", "for"].any (atToken t) then return (true, state)
-    let .word name := t.kind | return (false, state)
-    if reserved name then return (false, state)
+    if ["while", "do", "for"].any (atToken t) then return true
+    let .word name := t.kind | return false
+    if reserved name then return false
     let (colon, next) ← scan cursor false
-    if !atToken colon ":" then return (false, state)
+    if !atToken colon ":" then return false
     let (target, after) ← scan next false
     t := target
     cursor := after
-  return (false, state)
+  return false
 
 private partial def statement (topLevel := false) : P Stmt := do
   let t ← look
@@ -1175,8 +1202,9 @@ private def parseModule : P (Array TopLevel) := do
 
 private def parseSource (source : String) (identifierSpans : Bool) (allowUninitializedDeclarator : String → Bool)
     (constructorOffsets : Option (Array Nat)) : Except String (Program × Array Nat) := do
-  let (body, state) ← parseModule.run {
+  let (result, state) := (parseModule.run).run {
     cursor := Cursor.start source, identifierSpans, allowUninitializedDeclarator, constructorOffsets }
+  let body ← result
   let hashbang :=
     if source.startsWith "#!" then
       some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString
@@ -1190,7 +1218,10 @@ def parse (source : String) (identifierSpans := false)
 
 /-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
 The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/
-def parseWithConstructorOffsets (source : String) : Except String (Program × Array Nat) :=
-  parseSource source false (fun _ => false) (some #[])
+def parseWithConstructorOffsets (source : String) (identifierSpans := false) :
+    Except String (Program × Array Nat) :=
+  parseSource source identifierSpans (fun _ => false) (some #[])
 
 end NativeJs
+
+end

@@ -159,9 +159,8 @@ func TestReadProviderRequestStreamsAuthorizedContentAndHidesCrossOwnerRequests(t
 		t.Fatalf("streamed body has %d bytes; stored body has %d", len(streamedBody), len(stored.Body))
 	}
 
-	otherSampler := &SamplerAdmin{Sampler: Sampler{Store: store, Settings: settings}}
 	denied := &requestReadStream{ctx: serviceContext(t, peertls.ActionsURI)}
-	err = otherSampler.ReadProviderRequest(request, denied)
+	err = sampler.ReadProviderRequest(request, denied)
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-owner read code=%v, want NOT_FOUND", status.Code(err))
 	}

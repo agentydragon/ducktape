@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -82,7 +83,7 @@ func (g githubFixture) mergeabilitySequences(t *testing.T, number int64) []int64
 
 func (g githubFixture) forcePullRequestRefreshDue(t *testing.T, sub githubSubscription) {
 	t.Helper()
-	g.exec(t, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes', next_attempt = now(),
+	postgres.Exec(t, g.db, `UPDATE github_subject SET last_success_at = now() - interval '11 minutes', next_attempt = now(),
 		claim = NULL, claim_until = NULL WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`,
 		sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 }
@@ -151,7 +152,7 @@ func mergeabilityEntries(t *testing.T, g githubFixture) []githubtesting.Entry {
 	t.Helper()
 	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, g.sessionID) {
-		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent); ok {
+		if _, ok := entry.Event.(githubmodel.MergeabilityEvent); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -162,7 +163,7 @@ func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, sessionID string
 	t.Helper()
 	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, sessionID) {
-		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilitySnapshotEvent); ok {
+		if _, ok := entry.Event.(githubmodel.MergeabilitySnapshotEvent); ok {
 			entries = append(entries, entry)
 		}
 	}
@@ -176,9 +177,9 @@ func sequencesForSubscription(t *testing.T, entries []githubtesting.Entry, subsc
 		if !slices.Contains(entry.SubscriptionIDs, subscription) {
 			continue
 		}
-		event, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent)
+		event, ok := entry.Event.(githubmodel.MergeabilityEvent)
 		if !ok {
-			t.Fatalf("entry event = %#v, want sourceadapter.GitHubMergeabilityEvent", entry.Event)
+			t.Fatalf("entry event = %#v, want githubmodel.MergeabilityEvent", entry.Event)
 		}
 		sequences = append(sequences, event.Sequence)
 	}
@@ -234,7 +235,7 @@ func TestPendingMergeabilityRetrySurvivesStateReconstructionAndKeepsLastResult(t
 		t.Fatalf("refresh during pending window = %v, %v; want no lease and no error until %v", lease, err, reconstructed.RetryAt)
 	}
 
-	g.exec(t, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
+	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
 		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 	lease, err = g.state.Acquire(t.Context(), sub.Subject)
 	if err != nil || lease == nil {
@@ -268,7 +269,7 @@ func TestUnknownRetryAttemptSurvivesReacquireWebhookAndResetsOnRefChange(t *test
 	if lease != nil || err != nil {
 		t.Fatalf("refresh before pending deadline = %v, %v; want no lease", lease, err)
 	}
-	g.exec(t, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
+	postgres.Exec(t, g.db, `UPDATE github_subject SET next_attempt = now() - interval '1 second'
 		WHERE repository_id = $1 AND kind = $2 AND subject_key = $3`, sub.Subject.RepositoryID, sub.Subject.Kind, sub.Subject.Key)
 	if err := g.tryCompletePullRequestRefresh(t, sub, observation); err != nil {
 		t.Fatal(err)
@@ -493,7 +494,7 @@ func TestMergeabilityTransitionsUseDefaultFiltersAndDeduplicateSubscribers(t *te
 		{base: commitB, head: commitC},
 	}
 	for i, entry := range entries {
-		event, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent)
+		event, ok := entry.Event.(githubmodel.MergeabilityEvent)
 		if !ok || event.Sequence != sequences[i] || event.AppID != g.app || event.RepositoryID != g.repository || event.PullRequestNumber != 7 {
 			t.Errorf("entry %d event = %#v, want transition sequence %d for this pull request", i, entry.Event, sequences[i])
 		}
@@ -576,7 +577,7 @@ func TestLateSubscriberGetsCurrentConflictSnapshotAfterHeadChanges(t *testing.T)
 	if len(entries) != 1 {
 		t.Fatalf("new subscriber snapshot entries = %v, want one current conflict snapshot", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != current.snapshotVersion || event.AppID != g.app || event.RepositoryID != g.repository || event.PullRequestNumber != 7 {
 		t.Errorf("snapshot event = %#v, want current snapshot version %d", entries[0].Event, current.snapshotVersion)
 	}
@@ -618,7 +619,7 @@ func TestNewInstallationGetsInitialConflictSnapshot(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("new installation snapshot entries = %v, want one", entries)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != version {
 		t.Errorf("new installation snapshot event = %#v, want shared current version %d", entries[0].Event, version)
 	}
@@ -638,7 +639,7 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	first := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-one")
 	second := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "late-overlap-two")
 	// Age the stored timestamp so the next identical API read proves observed_at is refreshed.
-	g.exec(t, `UPDATE github_pull_request SET observed_at = now() - interval '1 hour'
+	postgres.Exec(t, g.db, `UPDATE github_pull_request SET observed_at = now() - interval '1 hour'
 		WHERE repository_id = $1 AND number = 7`, g.repository)
 	g.observePullRequest(t, first, observation)
 	after := g.pullRequestObservation(t, 7)
@@ -660,9 +661,38 @@ func TestIdenticalObservationKeepsSnapshotVersionAndOverlappingSubscribersDedupl
 	if want := sortedIDs(first.ID, second.ID); !slices.Equal(entries[0].SubscriptionIDs, want) {
 		t.Errorf("snapshot subscription IDs = %v, want %v", entries[0].SubscriptionIDs, want)
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilitySnapshotEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilitySnapshotEvent)
 	if !ok || event.Version != before.snapshotVersion {
 		t.Errorf("deduplicated snapshot identity = %#v, want version %d", entries[0].Event, before.snapshotVersion)
+	}
+}
+
+func TestBranchChangeSkipsEmptyPRCachesButFencesFirstRead(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	// A CI delivery can establish a PR subject without ever fetching its base.
+	postgres.Exec(t, g.db, `INSERT INTO github_subject (repository_id, kind, subject_key, generation)
+		SELECT $1, 'pull_request', n::text, 0 FROM generate_series(100, 2099) n`, g.repository)
+	lease, err := g.state.Acquire(t.Context(), sub.Subject)
+	if err != nil || lease == nil {
+		t.Fatalf("initial PR read = %v, %v", lease, err)
+	}
+	g.deliver(t, "push", onBranch("main"), atCommit(commitC))
+	err = g.state.CompleteSubject(t.Context(), *lease, []githubstate.AccessFence{g.validate(t, g.access())}, githubstate.SubjectObservation{
+		PullRequest: &githubmodel.PullRequestObservation{
+			BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
+			State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+		},
+	})
+	requireDeferred(t, err)
+	g.deliver(t, "delete", onBranch("main"))
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject
+		WHERE repository_id = $1 AND kind = 'pull_request' AND generation <> 0`, g.repository); got != 1 {
+		t.Errorf("branch changes invalidated %d PRs, want only the in-flight PR", got)
+	}
+	state, err := g.state.Subject(t.Context(), sub.Subject)
+	if err != nil || state.Generation != lease.Generation+1 || state.LastSuccessAt != nil {
+		t.Errorf("after second change, PR = %+v, %v, want invalidated just once", state, err)
 	}
 }
 
@@ -682,7 +712,7 @@ func TestBaseBranchPushInvalidatesAndFencesAnInFlightPullRequestRefresh(t *testi
 	if err != nil || lease == nil {
 		t.Fatalf("in-flight refresh lease = %v, %v", lease, err)
 	}
-	g.exec(t, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
+	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.ID)
 
 	g.deliver(t, "push", onBranch("main"), atCommit(commitC), labelled("base branch moved"))
 	after, err := g.state.Subject(t.Context(), sub.Subject)

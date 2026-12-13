@@ -1,8 +1,7 @@
 """Generate a small, loader-valid synthetic evidence set for tests.
 
-The real FRED/Yahoo/Zillow blobs are not vendored in the repo; the in-cluster
-deployment reads live data from the git-synced `AUGUR_EVIDENCE_DIR`, and tests point
-that same env var at a directory this module fills with deterministic synthetic series.
+The real FRED/Yahoo/Zillow blobs live in the separate evidence checkout. Tests point
+`AUGUR_EVIDENCE_DIR` at a directory this module fills with deterministic synthetic series.
 
 The synthetic data is shaped to satisfy every validation `fit/evidence_data.py` enforces:
 each FRED CSV is headed by its series id, the Yahoo JSON matches the v8 chart schema (SPY
@@ -22,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from finance.calendar_months import month_starts
 from finance.evidence import loading, sources as es
 
 # Monthly grid long enough that every inner-joined factor clears MINIMUM_ALIGNED_MONTHS (36)
@@ -34,14 +34,6 @@ _SPY_END = date(2026, 5, 31)
 _TRADING_DAYS_PER_MONTH = 21
 # Cities the Zillow loader reads (home value + rent), as (RegionName, State).
 _ZILLOW_CITIES = (("San Francisco", "CA"), ("Vallejo", "CA"))
-
-
-def _month_firsts(start: date, end: date) -> list[date]:
-    months, year, month = [], start.year, start.month
-    while (year, month) <= (end.year, end.month):
-        months.append(date(year, month, 1))
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
-    return months
 
 
 def _daily(start: date, end: date) -> list[date]:
@@ -59,7 +51,7 @@ def _values(base: float, count: int, *, step_drift: float, amp: float, phase: fl
 
 
 def _write_fred(dest: Path, source: es.EvidenceSource, base: float, *, drift: float, amp: float, phase: float) -> None:
-    months = _month_firsts(_START, _END)
+    months = month_starts(_START, _END)
     values = _values(base, len(months), step_drift=drift, amp=amp, phase=phase)
     lines = [f"observation_date,{source.series_id}"]
     lines += [f"{month.isoformat()},{value:.4f}" for month, value in zip(months, values, strict=True)]
@@ -91,7 +83,7 @@ def _write_yahoo(
 def _write_zillow(
     dest: Path, source: es.EvidenceSource, base: float, *, drift: float, amp: float, phase: float
 ) -> None:
-    months = _month_firsts(_START, _END)
+    months = month_starts(_START, _END)
     rows = [["RegionType", "RegionName", "State", *[m.isoformat() for m in months]]]
     for city_index, (region_name, state) in enumerate(_ZILLOW_CITIES):
         values = _values(base * (1.0 + 0.1 * city_index), len(months), step_drift=drift, amp=amp, phase=phase)
@@ -119,8 +111,8 @@ def write_synthetic_evidence(dest: Path) -> None:
         amp=0.02,
         phase=0.3,
     )
-    _write_yahoo(dest, es.YAHOO_BTC, 30000.0, _month_firsts(_START, _END), step_drift=0.010, amp=0.05, phase=1.2)
-    _write_yahoo(dest, es.YAHOO_ETH, 2000.0, _month_firsts(_START, _END), step_drift=0.012, amp=0.05, phase=2.2)
+    _write_yahoo(dest, es.YAHOO_BTC, 30000.0, month_starts(_START, _END), step_drift=0.010, amp=0.05, phase=1.2)
+    _write_yahoo(dest, es.YAHOO_ETH, 2000.0, month_starts(_START, _END), step_drift=0.012, amp=0.05, phase=2.2)
     _write_zillow(dest, es.ZILLOW_ZHVI, 1_200_000.0, drift=0.004, amp=0.02, phase=0.8)
     _write_zillow(dest, es.ZILLOW_ZORI, 3000.0, drift=0.0025, amp=0.01, phase=1.8)
 

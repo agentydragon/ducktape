@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.ExportRowsLink
-import EsmSplit.CoreJS.IndexedUnitsAgree
-import EsmSplit.CoreJS.SingleModule
+module
+
+public import EsmSplit.CoreJS.ExportRowsLink
+public import EsmSplit.CoreJS.IndexedUnitsAgree
+public import EsmSplit.CoreJS.SingleModule
+
+@[expose] public section
 
 /-! Successful source allocation and live exports for sparse original IDs. -/
 
@@ -200,3 +204,5 @@ theorem rows_same_exports_of_order_kept {body : List (Nat × Stmt)} {B : EsmSpli
     rfl
 
 end CoreJS.IndexedConstLink
+
+end

@@ -16,10 +16,6 @@ import (
 	"github.com/lib/pq"
 )
 
-// requestPreparation is private transaction-local plumbing. Public Store methods accept the
-// typed providerrequest.Preparation recipe and build this operation inside the transaction.
-type requestPreparation func(context.Context, *sql.Tx, *contentdb.Store, *Conversation, ProviderRequest) (ProviderRequest, error)
-
 func renderProviderRequest(store *contentdb.Store, request ProviderRequest) ([]byte, error) {
 	ids, err := store.LoadContext(request.ContextID)
 	if err != nil {
@@ -55,8 +51,8 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 			SELECT 1 FROM sampler_conversation c
 			JOIN sampler_intent i ON i.conversation_id=c.id AND i.generation=c.generation
 			WHERE c.id=$1 AND c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp()
-				AND c.pending->>'id'=i.id::text AND c.pending->>'kind'=i.request->>'kind'
-				AND i.id=$4 AND i.result IS NULL AND i.provider_attempt_lease_until>clock_timestamp()
+				AND c.pending_intent_id=i.id AND c.pending_intent_kind=i.effect_kind
+				AND i.id=$4 AND i.result_json IS NULL AND i.provider_attempt_lease_until>clock_timestamp()
 		)`, owner.ConversationID, owner.Token, owner.Generation, id).Scan(&ready)
 		if err != nil {
 			return err
@@ -70,16 +66,6 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		return id, nil, fmt.Errorf("render committed provider request %s: %w", id, err)
 	}
 	return id, body, nil
-}
-
-func finishStoredRequest(store *contentdb.Store, request ProviderRequest, profile content.ContentID, ids []content.ContentID) (ProviderRequest, error) {
-	contextID, err := store.StoreContext(request.API, ids)
-	if err != nil {
-		return ProviderRequest{}, err
-	}
-	request.ContextID = contextID
-	request.ProfileID = profile
-	return request, nil
 }
 
 func saveProviderRequest(ctx context.Context, tx *sql.Tx, id, conversationID string, request *ProviderRequest) error {
@@ -116,7 +102,7 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	var result *StoredProviderRequest
 	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT i.request FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
+		if err := tx.QueryRowContext(ctx, `SELECT i.request_json FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
             WHERE s.id=$1 AND COALESCE(s.service_spiffe_id,s.account_uid)=$2 AND i.id=$3`, sessionID, ownerKey, requestID).Scan(&raw); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrMissing

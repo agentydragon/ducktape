@@ -19,6 +19,7 @@ import (
 
 const (
 	settingPrefix                  = "AGENTPLANE_HISTORY_SERVICE_"
+	databaseURLKey                 = settingPrefix + "DATABASE_URL"
 	defaultMigrationTimeoutSeconds = 600
 )
 
@@ -27,6 +28,7 @@ const (
 //
 // The database URL is a Secret, so it is an environment value.
 type config struct {
+	PolicyNamespace         string  `mapstructure:"policy_namespace"`
 	DatabaseURL             string  `mapstructure:"-"`
 	MigrationTimeoutSeconds float64 `mapstructure:"migration_timeout_s"`
 	// ReaderServiceCallers are exact component SPIFFE IDs admitted as backend-wide History readers.
@@ -109,16 +111,28 @@ func defaultConfig() config {
 	}
 }
 
+func requiredDatabaseURL() (string, error) {
+	value := os.Getenv(databaseURLKey)
+	if value == "" {
+		return "", errors.New("database_url is required")
+	}
+	return value, nil
+}
+
 func loadConfig() (config, error) {
 	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
 	if path == "" {
 		return config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
 	}
 	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{}); err != nil {
+	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"kubeconfig", "resolve_workloads_via_policy_service", "database_url"}}); err != nil {
 		return config{}, configfile.RedactMapstructureError("History Service", err)
 	}
-	c.DatabaseURL = os.Getenv(settingPrefix + "DATABASE_URL")
+	databaseURL, err := requiredDatabaseURL()
+	if err != nil {
+		return config{}, err
+	}
+	c.DatabaseURL = databaseURL
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
@@ -126,13 +140,6 @@ func loadConfig() (config, error) {
 }
 
 func (c *config) validate() error {
-	for _, required := range []struct{ name, value string }{
-		{"database_url", c.DatabaseURL},
-	} {
-		if required.value == "" {
-			return fmt.Errorf("%s is required", required.name)
-		}
-	}
 	if err := auth.ValidateServiceCallers(c.ReaderServiceCallers); err != nil {
 		return fmt.Errorf("invalid reader_service_callers: %w", err)
 	}

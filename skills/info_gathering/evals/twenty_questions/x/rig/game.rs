@@ -19,7 +19,7 @@ pub mod variant;
 
 use crate::docker_exec::ScratchContainer;
 use chrono::Utc;
-use guesser_tools::{AskYesNoQuestionTool, ExecTool, GuessAnswerTool, SimCallback};
+use guesser_tools::{AskYesNoQuestionTool, ExecTool, GuessAnswerTool};
 use prompts::{load_first_user_message, load_scratch_system_note, load_sim_prompt};
 use rig::DynModel;
 use rig::agent::{Agent, AgentBuilder};
@@ -27,12 +27,12 @@ use rig::message::ToolChoice;
 use rig::operation::Completion;
 use rig::providers::{anthropic::Anthropic, openai::OpenAI};
 use runfiles::Runfiles;
-use simulator::{Simulator, invoke_simulator};
-use state::{GameState, RunSummary, SharedGameState};
+use simulator::Simulator;
+use state::RunSummary;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use variant::Variant;
 
 const SCRATCH_IMAGE: &str = "ubuntu:24.04";
@@ -125,38 +125,22 @@ async fn run_with_model(
     scratch: &Arc<ScratchContainer>,
     config: &GameConfig<'_>,
 ) -> anyhow::Result<RunSummary> {
-    let game_state: SharedGameState = Arc::new(Mutex::new(GameState::new(config.turn_limit)));
-    let sim = Arc::new(Simulator::new(model.clone(), sim_system));
-    let invoke_sim: SimCallback = {
-        let game_state = game_state.clone();
-        Arc::new(move |player_message: &str| {
-            let sim = sim.clone();
-            let game_state = game_state.clone();
-            let msg = player_message.to_string();
-            Box::pin(async move { invoke_simulator(&sim, &game_state, &msg).await })
-        })
-    };
+    let sim = Arc::new(Simulator::new(model.clone(), sim_system, config.turn_limit));
 
     // Build the guesser agent with game tools and exec tool.
     // tool_choice=Required forces the guesser to always use a tool.
     let guesser = AgentBuilder::new(model)
         .preamble(guesser_system)
         .default_max_turns(100)
-        .tool(AskYesNoQuestionTool {
-            game_state: game_state.clone(),
-            invoke_sim: invoke_sim.clone(),
-        })
-        .tool(GuessAnswerTool {
-            game_state: game_state.clone(),
-            invoke_sim: invoke_sim.clone(),
-        })
+        .tool(AskYesNoQuestionTool(sim.clone()))
+        .tool(GuessAnswerTool(sim.clone()))
         .tool(ExecTool {
             scratch: scratch.clone(),
         })
         .tool_choice(ToolChoice::Required)
         .build();
 
-    run_game_loop(&guesser, &game_state, config).await
+    run_game_loop(&guesser, &sim, config).await
 }
 
 /// Provider-agnostic game loop.
@@ -166,7 +150,7 @@ async fn run_with_model(
 /// tools internally invoke the simulator and update shared game state.
 async fn run_game_loop(
     guesser: &Agent,
-    game_state: &SharedGameState,
+    sim: &Simulator,
     config: &GameConfig<'_>,
 ) -> anyhow::Result<RunSummary> {
     // Send the first message to the guesser. The guesser's Chat loop will
@@ -179,7 +163,7 @@ async fn run_game_loop(
         .map_err(|e| anyhow::anyhow!("Guesser error: {e}"))?;
 
     // Extract final state.
-    let gs = game_state.lock().unwrap();
+    let gs = sim.state.lock().await;
 
     // Write call log.
     let mut calls_file = fs::File::create(config.calls_path)?;

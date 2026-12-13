@@ -13,8 +13,7 @@ from sqlalchemy import text
 from props.agents.critic.conftest import insert_issue, insert_occurrence
 from props.core.ids import SnapshotSlug
 from props.db.database import Database
-from props.db.examples import Example
-from props.db.models import AgentRunStatus, ReportedIssue, ReportedIssueOccurrence
+from props.db.models import AgentRunStatus, Example, ReportedIssue, ReportedIssueOccurrence
 from props.db.snapshots import LocationAnchor
 from props.testing.fixtures.runs import make_fake_critic_run
 

@@ -38,6 +38,9 @@ type Client struct {
 	service    action_servicepb.ActionServiceClient
 	security   *peertls.OpenedSecurity
 
+	catalog   catalogCache
+	stopWatch context.CancelFunc
+	watches   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -67,22 +70,24 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service credentials: %w", err)
 	}
-	connection, err := grpc.NewClient(
-		target,
-		grpc.WithTransportCredentials(credentials),
+	connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithChainUnaryInterceptor(withTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-	)
+	)...)
 	if err != nil {
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service connection: %w", err)
 	}
-	return &Client{
+	watchCtx, stop := context.WithCancel(ctx)
+	client := &Client{
+		stopWatch:  stop,
 		connection: connection,
 		service:    action_servicepb.NewActionServiceClient(connection),
 		security:   opened,
-	}, nil
+	}
+	client.watches.Go(func() { watchCatalog(watchCtx, "groups", rpcTimeout, client.followGroups) })
+	client.watches.Go(func() { watchCatalog(watchCtx, "profiles", rpcTimeout, client.followProfiles) })
+	return client, nil
 }
 
 // Close closes the gRPC connection and the opened SVID source. It is safe to call more than once.
@@ -91,6 +96,10 @@ func (c *Client) Close() error {
 		return nil
 	}
 	c.closeOnce.Do(func() {
+		if c.stopWatch != nil {
+			c.stopWatch()
+			c.watches.Wait()
+		}
 		if c.connection != nil {
 			c.closeErr = c.connection.Close()
 		}
@@ -115,7 +124,7 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 	if identity == nil {
 		return nil, errors.New("Session Identity is required")
 	}
-	trustedIdentity := proto.Clone(identity).(*identitypb.Identity)
+	trustedIdentity := proto.CloneOf(identity)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: trustedIdentity},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: sessionID}},
@@ -133,19 +142,6 @@ type Session struct {
 	delegation []byte
 }
 
-// Catalog reads the Action Groups available to this Session's Identity.
-func (s *Session) Catalog(ctx context.Context) ([]*action_servicepb.ActionGroup, error) {
-	callCtx, err := s.delegatedContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response, err := s.client.service.ListActionGroups(callCtx, &action_servicepb.ListActionGroupsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	return response.GetActionGroups(), nil
-}
-
 // Submit submits a request once. A failed response is returned as-is so callers can recover by the same key.
 func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.ActionRequest, error) {
 	if request == nil {
@@ -155,7 +151,7 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	if err != nil {
 		return nil, err
 	}
-	response, err := s.client.service.SubmitActionRequest(callCtx, proto.Clone(request).(*action_servicepb.SubmitActionRequestRequest))
+	response, err := s.client.service.SubmitActionRequest(callCtx, proto.CloneOf(request))
 	if err != nil {
 		return nil, err
 	}

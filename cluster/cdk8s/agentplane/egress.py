@@ -46,6 +46,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpec,
     BundleSpecSources,
     BundleSpecSourcesConfigMap,
+    BundleSpecSourcesSecret,
     BundleSpecTarget,
     BundleSpecTargetAdditionalFormats,
     BundleSpecTargetAdditionalFormatsPkcs12,
@@ -55,7 +56,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.settings import APIServer, Settings
+from agentplane.egress.settings import APIServer, PostgresSettings, Settings
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -83,15 +84,15 @@ from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
-from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
+from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "egress"
+POSTGRES_SETTINGS_CONFIG_MAP = f"{NAME}-go-settings-postgres"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
-_LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
 # The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
 IDLE_TIMEOUT_SECONDS = 120
@@ -107,16 +108,6 @@ _LIVENESS_HEALTH_SERVICE = "livez"
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
-# The in-cluster Forgejo, plain HTTP, so the proxy reads the request without bumping TLS.
-# It is the name to prefer: the public name below would hairpin out through the Gateway and back
-# for a Service one hop away.
-FORGEJO_HOST = forgejo.HTTP.fqdn
-# The same Service under the shorter names its search path resolves (haku-ci's runners spell it
-# `forgejo-http.forgejo`). The proxy matches a request's host on the exact string,
-# so a spelling left out is refused `no-rule` although it dials the same address.
-FORGEJO_HOST_ALIASES = (forgejo.HTTP.host, f"{forgejo.HTTP.name}.{forgejo.HTTP.pods.namespace}")
-# Forgejo by its public name: HTTPS through the Gateway, resolving to public addresses.
-FORGEJO_PUBLIC_HOST = "git.allegedly.works"
 # Home Assistant's in-cluster Service, plain HTTP. The proxy matches requests on this exact string.
 HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 # The trust bundles' ConfigMap key.
@@ -157,7 +148,7 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 
 def _pods(namespace: str) -> Pods:
-    return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
+    return Pods.for_app(namespace=namespace, name=NAME)
 
 
 def proxy(namespace: str) -> ServiceRef:
@@ -195,11 +186,16 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
     )
 
 
+_GITHUB_PAT_CREDENTIAL = "github-pat"
+_OLLAMA_CREDENTIAL = "ollama"
+_LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
+
+
 def _egress_credentials(scope: Construct, *, namespace: str) -> None:
     EgressCredential(
         scope,
         "egresscredential-github-pat",
-        metadata=ApiObjectMetadata(name="github-pat", namespace=namespace),
+        metadata=ApiObjectMetadata(name=_GITHUB_PAT_CREDENTIAL, namespace=namespace),
         definition=EgressCredentialSpecForProvider(
             description=(
                 "A GitHub personal access token belonging to the bot account agentydragon-agent. "
@@ -243,14 +239,14 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
 
     for name, source, description in (
         (
-            "ollama",
+            _OLLAMA_CREDENTIAL,
             ollama.DIRECT_TOKEN,
             f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.authority}. "
             "Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. "
             "Shared local GPUs; avoid unbounded or concurrent load experiments.",
         ),
         (
-            "litellm-cheap-experiments",
+            _LITELLM_EXPERIMENTS_CREDENTIAL,
             CHEAP_EXPERIMENTS_KEY,
             f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
@@ -274,7 +270,33 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, litellm_cluster_internal: bool) -> None:
+def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
+    """Auto-approve these unprofiled Actions at the caller's verified Identity."""
+    return AutoApproveIf.exact_actions(
+        actions={
+            "environments": ["get", "list", "resume"],
+            "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+            "sessions": [
+                "cancel_input",
+                "create",
+                "get_dispatch",
+                "get_session",
+                "interrupt_turn",
+                "list_sessions",
+                "submit_input",
+            ],
+        }
+    )
+
+
+def _egress_policies(
+    scope: Construct,
+    *,
+    namespace: str,
+    litellm_host: str,
+    litellm_cluster_internal: bool,
+    basic_action_rules: Sequence[PolicySetSpecForProviderRules],
+) -> None:
     PolicySet(
         scope,
         "egresspolicy-inference-experiments",
@@ -287,7 +309,7 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                         cluster_internal=True,
                         methods=[PolicySetSpecForProviderRulesMethods.GET],
                         paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[ollama.AUTH_PROXY.fqdn],
@@ -304,14 +326,14 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                             "/v1/responses",
                             "/v1/embeddings",
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[litellm_host],
                         cluster_internal=litellm_cluster_internal,
                         methods=[PolicySetSpecForProviderRulesMethods.GET],
                         paths=["/v1/models", "/models", "/model/info"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
                     ),
                     Rule.egress(
                         hosts=[litellm_host],
@@ -326,10 +348,11 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                             "/v1/embeddings",
                             "/v1/audio/transcriptions",
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
                     ),
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(_OLLAMA_CREDENTIAL, _LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
@@ -339,30 +362,11 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
-    basic_action_rules = [
-        # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
-        # effective caller's own authority. The receivers check the caller UID and resource
-        # ownership; this exact list grants no provisioning, broker or unrelated Actions.
-        AutoApproveIf.exact_actions(
-            actions={
-                "environments": ["get", "list", "resume"],
-                "sessions": [
-                    "cancel_input",
-                    "create",
-                    "get",
-                    "interrupt_turn",
-                    "observe_input",
-                    "read_turns",
-                    "submit_input",
-                ],
-            }
-        )
-    ]
     PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=basic_action_rules)),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
     )
     PolicySet(
         scope,
@@ -468,10 +472,11 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                             PolicySetSpecForProviderRulesMethods.PATCH,
                             PolicySetSpecForProviderRulesMethods.DELETE,
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="github-pat"),
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_GITHUB_PAT_CREDENTIAL),
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(_GITHUB_PAT_CREDENTIAL),
         ),
     )
     PolicySet(
@@ -528,7 +533,8 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
                         credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BUILDBUDDY_POLICY),
                     )
                 ]
-            )
+            ),
+            reference_policies=follow_git_credentials(BUILDBUDDY_POLICY),
         ),
     )
     PolicySet(
@@ -584,6 +590,7 @@ class Egress(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
         tls_passthrough_services: Sequence[ServiceRef] = (),
+        upstream_ca_secret: str | None = None,
     ) -> None:
         """`runners` are the runner Pods, which the proxy admits."""
         super().__init__(scope, id)
@@ -597,6 +604,7 @@ class Egress(Construct):
         self.container_env = container_env or {}
         self.memory_request = memory_request
         self.memory_limit = memory_limit
+        self.upstream_ca_secret = upstream_ca_secret
 
         workload_tls.certificate(
             self,
@@ -610,6 +618,7 @@ class Egress(Construct):
         settings = Settings(
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
+            github_stack_pr_lookup_parallelism=env.egress.github_stack_pr_lookup_parallelism,
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
             read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             rules_namespace=env.namespace,
@@ -631,13 +640,35 @@ class Egress(Construct):
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             log_levels={},
         )
-        settings_file = SettingsFile(
+        # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
+        # while the Deployment rolls out the PostgreSQL-enabled settings.
+        SettingsFile(
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
             content=yaml_config(settings),
             # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
             # can mount inside a read-only ConfigMap volume.
+            path="/etc/agentplane-egress/settings/settings.yaml",
+        )
+        # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
+        # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
+        postgres_settings = settings.model_copy(
+            update={
+                "postgres": PostgresSettings(
+                    cancel_capacity=2000,
+                    cancel_workers=8,
+                    cancel_timeout_seconds=10,
+                    setup_timeout_seconds=30,
+                    drain_grace_seconds=3,
+                )
+            }
+        )
+        settings_file = SettingsFile(
+            self,
+            "settings-postgres",
+            metadata=ApiObjectMetadata(name=POSTGRES_SETTINGS_CONFIG_MAP, namespace=env.namespace),
+            content=yaml_config(postgres_settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)
@@ -655,12 +686,15 @@ class Egress(Construct):
             namespace=env.namespace,
             litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
+            basic_action_rules=env.egress.basic_action_rules,
         )
 
     def add_platform_resources(self) -> None:
         """Add fleet CA issuance, trust bundle, and Cilium network admission."""
         self._add_certificate_and_bundle()
         self._add_upstream_bundle()
+        if self.upstream_ca_secret is not None:
+            self._add_upstream_bundle(extra_ca=self.upstream_ca_secret)
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
@@ -691,7 +725,11 @@ class Egress(Construct):
             ),
         )
 
-    def _add_upstream_bundle(self) -> Bundle:
+    def _upstream_bundle_name(self, extra_ca: str | None) -> str:
+        base = f"{self.env.namespace}-egress-upstream-ca"
+        return base if extra_ca is None else f"{base}-internal"
+
+    def _add_upstream_bundle(self, *, extra_ca: str | None = None) -> Bundle:
         """What this proxy verifies destinations against, as distinct from what a runner trusts.
 
         The runner's bundle carries the interception root, because the proxy is what answers it.
@@ -705,12 +743,17 @@ class Egress(Construct):
         """
         return Bundle(
             self,
-            "upstream-bundle",
-            metadata=ApiObjectMetadata(name=f"{self.env.namespace}-egress-upstream-ca"),
+            "upstream-bundle" if extra_ca is None else "upstream-bundle-internal",
+            metadata=ApiObjectMetadata(name=self._upstream_bundle_name(extra_ca)),
             spec=BundleSpec(
                 sources=[
                     BundleSpecSources(use_default_c_as=True),
                     BundleSpecSources(config_map=BundleSpecSourcesConfigMap(name="kube-root-ca.crt", key="ca.crt")),
+                    *(
+                        [BundleSpecSources(secret=BundleSpecSourcesSecret(name=extra_ca, key="ca.crt"))]
+                        if extra_ca
+                        else []
+                    ),
                 ],
                 target=BundleSpecTarget(
                     config_map=BundleSpecTargetConfigMap(
@@ -741,7 +784,9 @@ class Egress(Construct):
         upstream_ca_volume = Volume.from_config_map(
             self,
             "upstream-ca-volume",
-            ConfigMap.from_config_map_name(self, "upstream-ca-ref", f"{self.env.namespace}-egress-upstream-ca"),
+            ConfigMap.from_config_map_name(
+                self, "upstream-ca-ref", self._upstream_bundle_name(self.upstream_ca_secret)
+            ),
             name="upstream-ca",
         )
         svid_secret = Secret.from_secret_name(self, "svid-secret-ref", PROXY_MTLS_SECRET)
@@ -770,6 +815,8 @@ class Egress(Construct):
             env_variables={
                 Settings.database_url_env: self.database_url,
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+                "OTEL_METRICS_EXPORTER": EnvValue.from_value("otlp"),
+                "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
                 **self.container_env,
             },
             extra_ports=extra_ports,
@@ -797,7 +844,9 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
+            node_scheduling.set_topology_spread(
+                workload.deployment, node_scheduling.zone_spread(zones, self.proxy.pods.selector)
+            )
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
         public_web_pki.mount(self, workload.container)
@@ -817,13 +866,15 @@ class Egress(Construct):
                 # Runner Pods, and the sandbox Actions' command boxes. command_sandbox.py imports this
                 # module, so its Pods are named here.
                 IngressRule.from_endpoints(
-                    runners.cilium, cilium.endpoint_labels(namespace, "sandbox"), ports=[self.proxy.pod_port]
+                    runners.cilium,
+                    Pods.for_app(namespace=namespace, name="sandbox").cilium,
+                    ports=[self.proxy.pod_port],
                 ),
-                IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.admin.pod_port]),
-                IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
+                Pods.for_app(namespace=namespace, name="app").admit(self.admin.pod_port),
+                self.proxy.pods.admit(self.admin.pod_port),
             ],
             egress=[
-                database.egress(namespace),
+                database.egress(self.env),
                 self.admin.egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),

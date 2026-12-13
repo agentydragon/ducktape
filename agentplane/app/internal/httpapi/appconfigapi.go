@@ -131,9 +131,9 @@ func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontend
 	if settings := h.config.FrontendConfig.LangfuseSearch; settings != nil {
 		config.LangfuseSearch = &apppb.LangfuseSearchSettings{
 			BaseUrl: settings.BaseURL, ProjectId: settings.ProjectID,
-			SessionMetadataKey:               settings.SessionMetadataKey,
-			SandboxNamespaceMetadataKey:      settings.SandboxNamespaceMetadataKey,
-			SandboxServiceAccountMetadataKey: settings.SandboxServiceAccountMetadataKey,
+			SessionMetadataKey:            settings.SessionMetadataKey,
+			SandboxIdentityMetadataKey:    settings.SandboxIdentityMetadataKey,
+			SandboxIdentityUidMetadataKey: settings.SandboxIdentityUIDMetadataKey,
 		}
 	}
 	return &apppb.GetFrontendConfigResponse{FrontendConfig: config}, nil

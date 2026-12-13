@@ -16,14 +16,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.bundle_tasks import bundle_tasks
 from x.loom.gym.comparison_tasks import comparison_tasks
 from x.loom.gym.market_seed_tasks import MARKET_SEED_TASKS
 from x.loom.gym.model_cutoffs import KNOWN_MODEL_CUTOFFS
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
-from x.loom.gym.path_tasks import path_tasks
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
+from x.loom.gym.path_tasks import FIRST_CROSS_THRESHOLDS, path_tasks
 from x.loom.gym.seed_tasks import SEED_TASKS
 from x.loom.gym.task import (
     BinaryOutcome,
@@ -53,21 +53,25 @@ def default_specs(series: Sequence[MonthlySeries]) -> tuple[SeriesTaskSpec, ...]
     return (
         SeriesTaskSpec(
             series=by_id["sp500"],
-            binary_thresholds=((3, 1.03), (6, 1.05), (12, 1.10), (24, 1.20)),
+            binary_thresholds=((3, 1.03), (6, 1.05), FIRST_CROSS_THRESHOLDS["sp500"], (24, 1.20)),
             binary_floor_thresholds=((12, 0.90),),
             scalar_horizons=(3, 6, 24),
         ),
         SeriesTaskSpec(
-            series=by_id["spy"], binary_thresholds=((6, 1.05), (12, 1.10)), binary_floor_thresholds=((12, 0.90),)
+            series=by_id["spy"],
+            binary_thresholds=((6, 1.05), FIRST_CROSS_THRESHOLDS["spy"]),
+            binary_floor_thresholds=((12, 0.90),),
         ),
         SeriesTaskSpec(
             series=by_id["btcusd"],
-            binary_thresholds=((3, 1.15), (6, 1.25), (12, 1.50), (24, 2.0)),
+            binary_thresholds=((3, 1.15), (6, 1.25), FIRST_CROSS_THRESHOLDS["btcusd"], (24, 2.0)),
             binary_floor_thresholds=((12, 0.70),),
             scalar_horizons=(3, 6, 24),
         ),
         SeriesTaskSpec(
-            series=by_id["eth"], binary_thresholds=((6, 1.25), (12, 1.50)), binary_floor_thresholds=((12, 0.70),)
+            series=by_id["eth"],
+            binary_thresholds=((6, 1.25), FIRST_CROSS_THRESHOLDS["eth"]),
+            binary_floor_thresholds=((12, 0.70),),
         ),
         SeriesTaskSpec(
             series=by_id["cpi"],
@@ -83,21 +87,19 @@ def default_specs(series: Sequence[MonthlySeries]) -> tuple[SeriesTaskSpec, ...]
     )
 
 
-def tasks_for_spec(spec: SeriesTaskSpec, anchor_start: date, anchor_step_months: int) -> list[Task]:
+def tasks_for_spec(spec: SeriesTaskSpec, grid: AnchorGrid) -> list[Task]:
     series = spec.series
     last_month = series.last_month()
     tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= last_month:
+    for anchor in grid.through(last_month):
         anchor_level = series.values.get(anchor)
         if anchor_level is None:
-            anchor = add_months(anchor, anchor_step_months)
             continue
-        as_of = add_months(anchor, 1)
+        as_of = offset_calendar_month(anchor, 1)
         header = f"As of {anchor:%Y-%m} the {series.description} is {anchor_level:,.2f}."
 
         for horizon in spec.scalar_horizons:
-            target = add_months(anchor, horizon)
+            target = offset_calendar_month(anchor, horizon)
             if (target_value := series.values.get(target)) is None:
                 continue
             tasks.append(
@@ -112,65 +114,40 @@ def tasks_for_spec(spec: SeriesTaskSpec, anchor_start: date, anchor_step_months:
                 )
             )
 
-        for horizon, multiplier in spec.binary_thresholds:
-            through = add_months(anchor, horizon)
-            if through > last_month:
-                continue
-            threshold = round(anchor_level * multiplier, 2)
-            if (observed_max := series.max_observed_between(after=anchor, through=through)) is None:
-                continue
-            tasks.append(
-                Task(
-                    task_id=f"{series.series_id}-ge-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
-                    as_of=as_of,
-                    resolution_date=month_end(through),
-                    question=BinaryQuestion(
-                        text=(
-                            f"{header} Will it be at or above {threshold:,.2f} for any month after "
-                            f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
-                        )
-                    ),
-                    outcome=BinaryOutcome(value=observed_max >= threshold),
-                    outcome_source=f"computed from {series.provenance}",
-                    grid=GridCoordinates(shape=GridShape.CEILING, anchor=anchor, horizon_months=horizon),
+        for shape, thresholds in (
+            (GridShape.CEILING, spec.binary_thresholds),
+            (GridShape.FLOOR, spec.binary_floor_thresholds),
+        ):
+            for horizon, multiplier in thresholds:
+                through = offset_calendar_month(anchor, horizon)
+                if through > last_month or not (window := series.observed_after(anchor, horizon)):
+                    continue
+                threshold = round(anchor_level * multiplier, 2)
+                if shape == GridShape.CEILING:
+                    op, direction, crossed = "ge", "above", max(window) >= threshold
+                else:
+                    op, direction, crossed = "le", "below", min(window) <= threshold
+                tasks.append(
+                    Task(
+                        task_id=f"{series.series_id}-{op}-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
+                        as_of=as_of,
+                        resolution_date=month_end(through),
+                        question=BinaryQuestion(
+                            text=(
+                                f"{header} Will it be at or {direction} {threshold:,.2f} for any month after "
+                                f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
+                            )
+                        ),
+                        outcome=BinaryOutcome(value=crossed),
+                        outcome_source=f"computed from {series.provenance}",
+                        grid=GridCoordinates(shape=shape, anchor=anchor, horizon_months=horizon),
+                    )
                 )
-            )
-
-        for horizon, multiplier in spec.binary_floor_thresholds:
-            through = add_months(anchor, horizon)
-            if through > last_month:
-                continue
-            threshold = round(anchor_level * multiplier, 2)
-            if (observed_min := series.min_observed_between(after=anchor, through=through)) is None:
-                continue
-            tasks.append(
-                Task(
-                    task_id=f"{series.series_id}-le-{multiplier}x-{anchor:%Y-%m}-h{horizon}",
-                    as_of=as_of,
-                    resolution_date=month_end(through),
-                    question=BinaryQuestion(
-                        text=(
-                            f"{header} Will it be at or below {threshold:,.2f} for any month after "
-                            f"{anchor:%Y-%m}, up to and including {through:%Y-%m}?"
-                        )
-                    ),
-                    outcome=BinaryOutcome(value=observed_min <= threshold),
-                    outcome_source=f"computed from {series.provenance}",
-                    grid=GridCoordinates(shape=GridShape.FLOOR, anchor=anchor, horizon_months=horizon),
-                )
-            )
-        anchor = add_months(anchor, anchor_step_months)
     return tasks
 
 
-# Anchors on Mar/Jun/Sep/Dec: 2024-06 lands on the grid, which is exactly
-# glm-4.5's probed cutoff month (its first admissible as_of is 2024-07-01).
-def series_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
-    return tuple(
-        task for spec in default_specs(series) for task in tasks_for_spec(spec, anchor_start, anchor_step_months)
-    )
+def series_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
+    return tuple(task for spec in default_specs(series) for task in tasks_for_spec(spec, grid))
 
 
 def all_tasks(series: Sequence[MonthlySeries]) -> tuple[Task, ...]:

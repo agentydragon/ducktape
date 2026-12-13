@@ -13,11 +13,17 @@ import {
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
 import { answerApi, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
-import { executionResult } from "../presentation";
+import { executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
 
-function identity(group: string, name: string): ActionIdentity {
-  return create(ActionIdentitySchema, { group, name });
+function identity(group: string, name: string): PresentedAction {
+  const action = create(ActionIdentitySchema, { group, name });
+  if (group === "gmail") return { ...action, presentationContract: `gmail.${name}` };
+  if (group === "grocy_sf") return { ...action, presentationContract: `grocy.${name}` };
+  if (["github", "tana", "google_calendar"].includes(group)) {
+    return { ...action, presentationContract: `${group}.${name}` };
+  }
+  return action;
 }
 
 const SSH_EXEC = identity("ssh", "exec");
@@ -33,6 +39,22 @@ function stored(returned: Record<string, unknown> = {}): CallToolResult {
 }
 
 describe("Action presentation slots", () => {
+  it("selects a reviewed contract across mount and tool aliases and checks its payload", async () => {
+    const args = { draft_id: "sample-draft" };
+    const alias = create(ActionIdentitySchema, { group: "personal-mail", name: "remove_draft" });
+    const known = { ...alias, presentationContract: "gmail.drafts_delete" };
+    expect((await mount(appActionRendering.renderPaneOpened(known, args))).textContent).toContain("Permanently delete");
+    expect(
+      (await mount(appActionRendering.renderPaneOpened(known, { ...args, unexpected: true }))).textContent
+    ).toContain("Details shown as recorded data");
+    for (const action of [
+      create(ActionIdentitySchema, { group: "gmail", name: "drafts_delete" }),
+      { ...alias, presentationContract: "gmail.unknown_operation" },
+    ]) {
+      expect(appActionRendering.renderPaneOpened(action, args)).toBeUndefined();
+    }
+  });
+
   it("has a visual suite for each registered Action group", () => {
     expect(env.VISUAL_ACTION_GROUPS?.split(",").sort()).toEqual([...ACTION_RENDERERS.keys()].sort());
   });
@@ -45,6 +67,20 @@ describe("Action presentation slots", () => {
         group
       ).toEqual([]);
     }
+  });
+
+  it("shows the Environment page token without exposing its opaque cursor", async () => {
+    const action = identity("environments", "list");
+    const preview = await mount(appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" }));
+    expect(preview.textContent).toContain("next page");
+    expect(preview.textContent).not.toContain("cursor");
+
+    const renderedResult = await mount(
+      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+    );
+    expect(renderedResult.textContent).toContain("No eligible environments.");
+    expect(renderedResult.textContent).toContain("More environments available.");
+    expect(renderedResult.textContent).not.toContain("cursor-2");
   });
 
   it("summarizes supported Home Assistant service calls using the target and effect", async () => {
@@ -531,6 +567,30 @@ describe("Action presentation slots", () => {
     expect(rendered.querySelector('a[href="https://grocy-sf.allegedly.works/product/2"]')?.textContent).toBe(
       "Rolled oats"
     );
+  });
+
+  it("only reports Grocy failures that match the tool's result shape", () => {
+    const outcome = (name: string, structuredContent: unknown) =>
+      appActionRendering.renderActionOutcome(identity("grocy_sf", name), {
+        content: [],
+        isError: false,
+        structuredContent,
+      });
+    const error = { kind: "error", error: "Unknown product" };
+    const failed = { label: "All items failed", failed: true };
+    expect(outcome("stock_transfer", error)).toEqual(failed);
+    expect(outcome("stock_transfer", [error])).toBeUndefined();
+    expect(outcome("product_delete", error)).toEqual({ label: "Delete failed", failed: true });
+
+    for (const name of ["locations_create", "shopping_lists_create", "entities_create"]) {
+      expect(outcome(name, [error])).toEqual(failed);
+      expect(outcome(name, [error, { kind: "ok", created_object_id: null }])).toEqual({
+        label: "Partially completed",
+        failed: true,
+      });
+      expect(outcome(name, [error, { kind: "ok", object_id: 17 }])).toBeUndefined();
+      expect(outcome(name, error)).toBeUndefined();
+    }
   });
 
   it("names removed Grocy items only when the recorded successful result matches the requested ID", async () => {
@@ -1684,8 +1744,15 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
-    ["sessions", "get", { session_id: "session-1" }],
-    ["sessions", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
+    ["environments", "list", { limit: 10 }],
+    ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }],
+    ["sessions", "get_session", { session_id: "session-1" }],
+    ["sessions", "list_sessions", { limit: 0 }],
+    ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
+    ["sessions", "get_dispatch", { command_id: "command-1" }],
+    ["history", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
+    ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
+    ["history", "get_session_summary", { session_id: "session-1" }],
     ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],
     ["orchestration_v1", "list_sessions", { sandbox: { name: "review-box", uid: "uid-1" } }],
     [

@@ -1,5 +1,9 @@
+module
+
 import Selector.Export
 import EsmSplit.ESTree.Syntax
+
+public section
 
 open Lean (Json)
 open Selector.Export
@@ -53,12 +57,13 @@ private def diagnosticProgram (body : Array ESTree.TopLevel) : ESTree.Program :=
   sourceType := .module
 }
 
+/-- Export diagnostics use only unit positions and names. These fixtures
+supply synthetic units, including multiple candidates at the same statement. -/
+private def diagnosticIndex (units : Array SourceUnit) : Index :=
+  { units, byStatement := #[], imports := {}, declarations := {}, shadowed := {} }
+
 def main : IO Unit := do
-  let source : Index := {
-    units := #[{ statement := 4, declared := ["minified"] }, { statement := 6, declared := [] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let source := diagnosticIndex #[{ statement := 4, declared := ["minified"] }, { statement := 6, declared := [] }]
   let program := diagnosticProgram <| Array.replicate 7
     ({ span := none, item := .statement .empty } : ESTree.TopLevel)
   let entity : Selector.Resolution.Entity := {
@@ -203,15 +208,11 @@ def main : IO Unit := do
     callStatement "render" "same",
     callStatement "before" "gamma",
     callStatement "render" "same"]
-  let sharedSiteSource : Index := {
-    units := #[
+  let sharedSiteSource := diagnosticIndex #[
       { statement := 1, declared := ["first"] },
       { statement := 1, declared := ["second"] },
       { statement := 3, declared := ["third"] },
       { statement := 5, declared := ["fourth"] }]
-    declarations := {}
-    shadowed := {}
-  }
   let sharedSiteEntity : Entity := {
     exports := #["SharedSite"]
     rows := #[
@@ -248,11 +249,7 @@ def main : IO Unit := do
     callStatement "before" "neighbor",
     callStatement "render" "same",
     callStatement "after" "different"]
-  let followingSource : Index := {
-    units := #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let followingSource := diagnosticIndex #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
   let followingEntity : Entity := {
     exports := #["Following"]
     rows := #[
@@ -280,11 +277,7 @@ def main : IO Unit := do
   let rankedProgram := diagnosticProgram #[
     memberCallStatement "left" "a long stable semantic payload",
     memberCallStatement "right" "another stable semantic payload"]
-  let rankedSource : Index := {
-    units := #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
-    declarations := {}
-    shadowed := {}
-  }
+  let rankedSource := diagnosticIndex #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
   let rankedEntity : Entity := {
     exports := #["Ranked"]
     rows := #[
@@ -336,3 +329,5 @@ def main : IO Unit := do
     | .error message => message.contains "unsupported ESTree statement type"
     | .ok _ => false
   check unsupportedRefused "unsupported AST forms must fail closed during differentiator extraction"
+
+end

@@ -18,10 +18,7 @@ type IntentEvidence struct {
 	EnvironmentState      string   `json:"environment_state,omitempty"`
 	CurrentIncarnationUID string   `json:"current_incarnation_uid,omitempty"`
 	TransportError        string   `json:"transport_error,omitempty"`
-	BufferedOutput        *string  `json:"buffered_output,omitempty"`
-	BufferedOutputBase64  *[]byte  `json:"buffered_output_base64,omitempty"`
-	BufferedBytes         *int     `json:"buffered_bytes,omitempty"`
-	OmittedBytes          *int     `json:"omitted_bytes,omitempty"`
+	tooloutput.BufferedEvidence
 }
 
 func (f *Failure) IntentEvidence() IntentEvidence {
@@ -43,16 +40,7 @@ func (f *Failure) IntentEvidence() IntentEvidence {
 	if f.Kind == FailureEnvironment {
 		evidence.RemoteOutcome = NotDispatched
 	}
-	if f.Output != nil {
-		buffered := f.Output.RetainedBytes()
-		text := tooloutput.LossyUTF8(buffered)
-		base64 := make([]byte, len(buffered))
-		copy(base64, buffered)
-		bufferedBytes, omittedBytes := len(buffered), f.Output.OmittedBytes()
-		evidence.BufferedOutput = &text
-		evidence.BufferedOutputBase64 = &base64
-		evidence.BufferedBytes = &bufferedBytes
-		evidence.OmittedBytes = &omittedBytes
-	}
+	evidence.BufferedEvidence = tooloutput.CaptureBuffer(f.Output)
+
 	return evidence
 }

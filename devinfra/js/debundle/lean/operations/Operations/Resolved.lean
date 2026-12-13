@@ -1,13 +1,18 @@
-import Lean.Util.SCC
-import Operations.Graph
-import EsmSplit.Bundle
-import EsmSplit.ResolverExport
+module
+
+public import Lean.Util.SCC
+public import Operations.Graph
+public import Operations.Placement
+public import EsmSplit.Bundle
+public import EsmSplit.ResolverExport
+
+public section
 
 /-!
-# Moves from resolved selector ownership
+# Moves from authored selector ownership
 
-Converts selector-resolver exports (`docs/selector_resolution.md`, "Exporting
-resolved ownership") into graph moves: one move per owner, in the export's
+Converts in-memory selector ownership into graph moves: one move per owner, in
+the authored
 `import_order`, each declaring its target's import list (README § Import
 order), grouped into steps (`stepOrder`): owners that read later owners move
 together with them. Nothing here is trusted. Every move is checked exactly
@@ -22,7 +27,7 @@ namespace EsmSplit.Approaches.Operations.Resolved
 open EsmSplit.PlacementError
 
 /-- One batched move of an owner's units. `members` maps each moved unit to the
-resolver's readable names for bindings it declares, `(source, readable)`. -/
+authored readable names for bindings it declares, `(source, readable)`. -/
 structure Move where
   chunk : String
   owner : String
@@ -55,7 +60,7 @@ def Step.toJson (step : Step) : Json :=
   | moves => Json.mkObj [("moves", .arr (moves.map Move.toJson).toArray),
       ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
 
-/-- A rename of a moved binding to the resolver's readable name. -/
+/-- A rename of a moved binding to the authored readable name. -/
 structure Rename where
   chunk : String
   owner : String
@@ -93,30 +98,6 @@ def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit :=
             reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
               ", ".intercalate (names.reverse.map (s!"`{·}`")) }
 
-/-- An authored import refers to one owner in this chunk or another chunk. -/
-inductive ImportEntry where
-  | module (owner : String)
-  | chunk (id : String)
-  deriving BEq
-
-private structure PlacementOrigin where
-  file : String
-  batchIndex : Option Nat := none
-
-structure Placement where
-  ownership : EsmSplit.ResolvedOwnership
-  sourceSha256 : String
-  members : Array (List (String × String))
-  imports : List (String × List ImportEntry)
-  /-- Input file and optional batch position, for validation errors. -/
-  origin : Option PlacementOrigin := none
-
-private def PlacementOrigin.render (origin : PlacementOrigin) (error : PlacementError) : String :=
-  let error := match origin.batchIndex with
-    | none => error
-    | some i => { error with path := .field "placements" :: .index i :: error.path }
-  s!"{origin.file}: {error.display}"
-
 structure ChunkPlacement where
   chunk : String
   file : String
@@ -130,59 +111,12 @@ structure ChunkModule where
 def ChunkModule.lookup (chunkModules : List ChunkModule) (chunk : String) : Option String :=
   (chunkModules.find? (·.chunk == chunk)).map (·.module)
 
-private def importEntry (entry : Json) : Except PlacementError ImportEntry := do
-  unless (← PlacementError.lift entry.getObj?).size == 1 do
-    invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
-  match entry.getObjVal? "module", entry.getObjVal? "chunk" with
-  | .ok (.str owner), .error _ => pure (.module owner)
-  | .error _, .ok (.str id) => pure (.chunk id)
-  | _, _ => invalid s!"imports: expected one string `module` or `chunk` key, got {entry.compress}"
-
-private def memberNames (unit : Json) : Except PlacementError (List (String × String)) := do
-  match unit.getObjVal? "members" with
-  | .error _ => return []
-  | .ok members => field "members" do
-      (← PlacementError.lift members.getObj?).toList.mapM fun (source, readable) => do
-        return (source, ← key source <| PlacementError.lift (readable.getStr?.mapError fun _ => "expected a string"))
-
-/-- Decode a placement once, before it is used by conversion and diagnostics. -/
-def Placement.decode (json : Json) : Except PlacementError Placement := do
-  let ownership := Json.mkObj ((← PlacementError.lift json.getObj?).toList.filter (·.1 != "module_imports"))
-  let imports ← match json.getObjVal? "module_imports" with
-    | .error _ => pure []
-    | .ok lists => field "module_imports" do
-        (← PlacementError.lift lists.getObj?).toList.mapM fun (owner, entries) => key owner do
-          let entries ← PlacementError.lift entries.getArr?
-          return (owner, ← entries.toList.zipIdx.mapM fun (entry, i) => index i (importEntry entry))
-  let owner ← EsmSplit.decodeResolvedOwnership ownership
-  let fingerprint ← required json "source_sha256"
-  return {
-    ownership := owner
-    sourceSha256 := ← field "source_sha256" <| PlacementError.lift (fingerprint.getStr?.mapError fun _ => "expected a string")
-    members := ← field "units" do
-      let rows ← PlacementError.lift (json.getObjVal? "units" >>= Json.getArr?)
-      rows.mapIdxM fun i unit => index i (memberNames unit)
-    imports }
-
-/-- The chunk exports in a resolver output: one object, or `{"placements": [...]}` from a batch. -/
-def exports (file : String) (json : Json) : Except String (List Placement) := do
-  let single : PlacementOrigin := { file }
-  let decode (origin : PlacementOrigin) (row : Json) : Except String Placement := do
-    let placement ← (Placement.decode row).mapError origin.render
-    return { placement with origin := some origin }
-  match json.getObjVal? "placements" with
-  | .ok rows =>
-    let rows ← (field "placements" (PlacementError.lift rows.getArr?)).mapError single.render
-    rows.toList.zipIdx.mapM fun (row, i) => decode { file, batchIndex := some i } row
-  | .error _ => return [← decode single json]
-
-private def Placement.displayError (placement : Placement) (error : PlacementError) : String :=
-  match placement.origin with
-  | some origin => origin.render error
-  | none => error.display
-
 private def directory (file : String) : String :=
   String.join ((file.splitOn "/").dropLast.map (· ++ "/"))
+
+/-- Output route of an owner within the named source chunk. -/
+def moduleTarget (file chunk owner : String) : String :=
+  directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
 /-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
 strongly connected components of the reads, so only owners in an import cycle move together.
@@ -196,10 +130,12 @@ def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
 private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
     Except String String := do
   match entry with
-  | .module owner => return directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
-  | .chunk id =>
+  | .module owner => return moduleTarget file chunk owner
+  | .chunk id | .qualified id _ =>
     let some module := ChunkModule.lookup chunkModules id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
+    if let .qualified _ owner := entry then
+      return moduleTarget module id owner
     return module
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
@@ -213,7 +149,7 @@ chunk converts exactly as with those owners in `excluded`. Targets are
 chunk IDs to module paths for `chunk:` entries of authored lists.
 
 Each target declares an import list (README § Import order): the spec's
-`imports:` (`module_imports`) when authored, else derived from `import_order`:
+`imports:` when authored, else derived from `import_order`:
 - within a step, each owner after the first imports its predecessor first;
 - then the original providers whose bindings its units use, the other owners
   it reads in `import_order`, and the chunk itself last for a binding left there;
@@ -237,9 +173,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
     let some (module, original, _) := input.files[index]? | throw s!"chunk {chunk}: missing module {file}"
     let base := GraphUnitId.ofNat <| (input.files.extract 0 index).foldl (· + ·.1.nodes.size) 0
-    -- Fingerprint: the frontend checked `source_sha256` against the bytes it parsed.
-    -- Census: the export must number units exactly as `ESTreeUnits.nodes` does.
-    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError placement.displayError
+    let spec ← (resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
+      EsmSplit.PlacementError.display
     let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
       s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList rows
@@ -251,18 +186,23 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         unless summaries[i]!.defs.contains source do
           (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
             invalid s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
-            |>.mapError placement.displayError
+            |>.mapError EsmSplit.PlacementError.display
       return names
     let authored := placement.imports
     let order := placement.ownership.owners.filter fun owner =>
       !excluded.contains { chunk, owner }
+    let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
+      entries.mapM (importPath chunk file chunkModules)
+    if order.isEmpty then
+      if let some requests := chunkImports then
+        let _ ← accept { moves := [], imports := [(file, requests)] } none
     let selectedOf (owner : String) : List Nat :=
       ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
         | .stmt i => some i
         | .name _ => none
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
-    let target (k : Nat) := directory file ++ chunk ++ "/" ++ order[k]! ++ ".mjs"
+    let target (k : Nat) := moduleTarget file chunk order[k]!
     -- The units each owner's units mention outside it.
     let mentioned (k : Nat) : List Nat :=
       let selected := selectedOf order[k]!
@@ -319,7 +259,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
           match step.getLast? with
           | some last => (last :: step.dropLast).map target
           | none => []
-        let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkList)]
+        let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkImports.getD chunkList)]
         let refusal ← accept { moves := moves.toList, imports } (if i == 1 then known else none)
         let accepted := refusal.isNone
         if i == 0 then
@@ -425,3 +365,5 @@ def Step.batch (steps : List Step) : Operation :=
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
 
 end EsmSplit.Approaches.Operations.Resolved
+
+end

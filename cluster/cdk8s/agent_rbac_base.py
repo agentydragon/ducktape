@@ -169,6 +169,53 @@ def _add_cluster_roles(chart: Chart) -> None:
         "events",
     )
     monitoring_resources = ("prometheuses", "alertmanagers", "servicemonitors", "podmonitors", "prometheusrules")
+    # LINSTOR mirrors its controller database into cluster-scoped CRDs under a single internal
+    # API group. Without them a reader sees a Bound volume and a kubelet that cannot stat
+    # /dev/drbdN on the target node, but not what LINSTOR itself believes about the volume. The
+    # mirror answers placement: which node holds the resource, which storage pool backs it, the
+    # layer stack in use, the expected minor number, and the per-node satellite capacity and fail
+    # flag. That settles "registered on a different node" against "pool not registered here".
+    #
+    # It is the controller database, not the satellite answer. Measured on the live cluster,
+    # ``layerdrbdresources`` carries only ``al_stripes``, ``al_stripe_size``, ``flags``,
+    # ``layer_resource_id``, ``node_id`` and ``peer_slots``, and ``layerdrbdvolumes`` only
+    # ``layer_resource_id`` and ``vlm_nr``; no kind in the group exposes a device path,
+    # connection state or disk state. A volume the database lists but the host cannot stat is
+    # therefore only half diagnosed here, and the other half is in the satellite and CSI node
+    # logs, which the log classification in ``namespace_access`` opens.
+    #
+    # ``layer_resource_id`` is the only cross-reference between the layer kinds and the
+    # registrations. The table that owns it, ``layerresourceids``, also names the layer kind, the
+    # parent layer, the layer suffix, the node and the suspended flag, so without it the layer
+    # records cannot be tied back to a PVC.
+    #
+    # Excluded on purpose: ``layerdrbdresourcedefinitions`` carries the DRBD shared secret as an
+    # inline plaintext value on every resource definition instead of as a Secret reference, so
+    # reading it is a credential read. Nothing needed is lost: the layer stack comes from
+    # ``resourcedefinitions.layer_stack`` and the minor number from
+    # ``layerdrbdvolumedefinitions``. authtokens, s3remotes, ebsremotes and linstorremotes mirror
+    # credentials; keyvaluestore and propscontainers hold arbitrary controller properties;
+    # layerluksvolumes carries a Secret reference. Resource names that repeat core names (nodes,
+    # resources, volumes) match per API group, so no core object becomes readable here.
+    linstor_diagnostics_resources = (
+        "layerdrbdresources",
+        "layerdrbdvolumedefinitions",
+        "layerdrbdvolumes",
+        "layerresourceids",
+        "layerstoragevolumes",
+        "nodeconnections",
+        "nodestorpool",
+        "nodes",
+        "resourceconnections",
+        "resourcedefinitions",
+        "resources",
+        "satellitescapacity",
+        "storpooldefinitions",
+        "volumeconnections",
+        "volumedefinitions",
+        "volumes",
+        "volumegroups",
+    )
     diagnostics_read_grants: tuple[tuple[str, tuple[str, ...]], ...] = (
         # keep-sorted start
         ("", core_api_resources),
@@ -191,6 +238,7 @@ def _add_cluster_roles(chart: Chart) -> None:
         ("helm.toolkit.fluxcd.io", ("helmreleases",)),
         ("image.toolkit.fluxcd.io", ("imagepolicies", "imagerepositories", "imageupdateautomations")),
         ("infra.contrib.fluxcd.io", ("terraforms",)),
+        ("internal.linstor.linbit.com", linstor_diagnostics_resources),
         # TODO: Consider restoring a narrowly scoped way for agents to request Flux
         # reconciliation, without granting arbitrary Kustomization patches.
         ("kustomize.toolkit.fluxcd.io", ("kustomizations",)),

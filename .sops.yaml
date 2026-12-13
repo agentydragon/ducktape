@@ -714,18 +714,6 @@ creation_rules:
           - *admin
           - *wyrm2-host
           - *rugged-host
-  # Manifold Markets API key — for human/agent local use. The cluster-side
-  # copy at cluster/k8s/agents/manifold-mcp/app/api-key.sops.yaml is encrypted
-  # to admin + cluster-secrets (matches the cluster/k8s/.* rule below).
-  - path_regex: secrets/manifold-api-key\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *claude-web
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
   # Home Wi-Fi credentials are consumed by system-level NetworkManager on the
   # named NixOS hosts, so encrypt to their host identities rather than users.
   - path_regex: secrets/shared/home-wifi\.yaml$
@@ -810,18 +798,6 @@ creation_rules:
   # CronJob). Decrypted only by the Haku routine (haku); admin + user keys
   # for break-glass.
   - path_regex: secrets/haku-k8s-jwt\.yaml$
-    key_groups:
-      - age:
-          - *admin
-          - *haku
-          - *wyrm2-agentydragon
-          - *rugged-agentydragon
-          - *atlas-agentydragon
-          - *iguana-agentydragon
-  # Haku Forgejo tea token (auto-rotated by forgejo-token-rotation). Decrypted
-  # by the Haku routine directly and also materialized as a k8s Secret for web
-  # bootstrap + the self-hosted worker.
-  - path_regex: secrets/haku-forgejo-tea-token\.yaml$
     key_groups:
       - age:
           - *admin

@@ -1,16 +1,18 @@
+module
+
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
+
+public section
 
 open CoreJS
 
 private def host (observedApply : Option HostValue) : World :=
   { World.probe with
     hostRef := fun
-      | .binding "Object", state => some (.identity "intrinsic.Object", state)
-      | .binding "String", state => some (.identity "String", state)
-      | .property "intrinsic.Object" "assign", state => some (.identity "intrinsic.Object.assign", state)
-      | .property "intrinsic.Object.assign" "apply", state
-      | .property "String.fromCharCode" "apply", state => observedApply.map (·, state)
-      | _, _ => none }
+      | .property "%Object.assign%" "apply", state
+      | .property "%String.fromCharCode%" "apply", state => observedApply.map (·, state)
+      | ref, state => (HostPremises.ecmascript.refs.lookup ref).map (·, state) }
 
 private def read (binding member : String) : Expr :=
   .get (.get (.prim (.globalRef binding) []) (.str member)) (.str "apply")
@@ -32,8 +34,8 @@ private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) :
   | _ => throw (IO.userError "could not update Function.prototype.apply")
 
 private def checkReads {w : World} (state : State w) (expected : String → Except UnknownReason Val) : IO Unit := do
-  let reads := [("intrinsic.Object.assign", read "Object" "assign"),
-    ("String.fromCharCode", read "String" "fromCharCode")]
+  let reads := [("%Object.assign%", read "Object" "assign"),
+    ("%String.fromCharCode%", read "String" "fromCharCode")]
   for (owner, expr) in reads do
     match expected owner, eval expr state with
     | .ok value, .ok observed _ =>
@@ -58,3 +60,5 @@ def main : IO Unit := do
   checkReads (← afterUpdate own remove) (fun _ => .ok (.host "own apply"))
   let missing := host none
   checkReads (← afterUpdate missing remove) (fun owner => .error (.unansweredHostRef (.property owner "apply")))
+
+end

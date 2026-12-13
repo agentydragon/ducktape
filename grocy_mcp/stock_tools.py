@@ -1,9 +1,8 @@
 """Stock get, add, consume, set and transfer batch tools."""
 
-from __future__ import annotations
-
 import asyncio
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date
 from typing import Annotated, Any
 
@@ -12,11 +11,10 @@ from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
 from pydantic import Field
 
-from grocy_mcp.batch_context import BatchContext, format_exc
+from grocy_mcp.batch_context import BatchContext, format_exc, ordered_batch
 from grocy_mcp.client import GrocyClient, resolve_entity_id
 from grocy_mcp.grocy_types import EntityType
 from grocy_mcp.mcp_types import (
-    MAX_BATCH_SIZE,
     PRODUCT_DESC,
     QU_DESC,
     AddItem,
@@ -126,97 +124,92 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
         entries: list[dict[str, Any]] = r.json()
         return int(entries[0]["id"]) if entries else None
 
-    async def _stock_mutate(client: GrocyClient, item: AddItem | ConsumeItem | SetItem) -> StockOpOk | StockOpError:
+    async def _stock_mutate(client: GrocyClient, item: AddItem | ConsumeItem | SetItem) -> StockOpOk:
         """Shared implementation for stock_add / stock_consume / stock_set."""
-        try:
-            product = await client.resolve_entity(EntityType.PRODUCT, item.product)
-            location = await client.resolve_entity(EntityType.LOCATION, item.location)
-            product_id = int(product["id"])
-            if isinstance(item, SetItem) and item.qu is None and item.new_amount != 0:
-                raise ValueError("`qu` is required unless `new_amount` is 0 (zeroing-out shortcut).")
-            rqu = await client.resolve_qu_for_product(item.qu, product)
-            input_amount = item.new_amount if isinstance(item, SetItem) else item.amount
-            stock_amount = input_amount * rqu.conversion_factor
+        product = await client.resolve_entity(EntityType.PRODUCT, item.product)
+        location = await client.resolve_entity(EntityType.LOCATION, item.location)
+        product_id = int(product["id"])
+        if isinstance(item, SetItem) and item.qu is None and item.new_amount != 0:
+            raise ValueError("`qu` is required unless `new_amount` is 0 (zeroing-out shortcut).")
+        rqu = await client.resolve_qu_for_product(item.qu, product)
+        input_amount = item.new_amount if isinstance(item, SetItem) else item.amount
+        stock_amount = input_amount * rqu.conversion_factor
 
-            product_name = str(product["name"])
-            location_name = str(location["name"])
-            body: dict[str, Any] = {"location_id": int(location["id"])}
-            applied_best_before_date: date | None = None
-            match item:
-                case AddItem():
-                    endpoint = "add"
-                    body["amount"] = stock_amount
-                    if item.best_before_date is not None:
-                        body["best_before_date"] = date_to_str(item.best_before_date)
-                    else:
-                        body["best_before_date"] = compute_default_bbd(
-                            product, is_freezer=bool(int(location.get("is_freezer") or 0))
-                        )
-                    applied_best_before_date = parse_date(body["best_before_date"])
-                    if item.price is not None:
-                        body["price"] = item.price
-                    if item.note is not None:
-                        body["note"] = item.note
-                case ConsumeItem():
-                    endpoint = "consume"
-                    body["amount"] = stock_amount
-                    if item.spoiled:
-                        body["spoiled"] = True
-                    if item.allow_subproduct_substitution:
-                        body["allow_subproduct_substitution"] = True
-                case SetItem():
-                    endpoint = "inventory"
-                    body["new_amount"] = stock_amount
-                    if item.best_before_date is not None:
-                        body["best_before_date"] = date_to_str(item.best_before_date)
-                    if item.price is not None:
-                        body["price"] = item.price
+        product_name = str(product["name"])
+        location_name = str(location["name"])
+        body: dict[str, Any] = {"location_id": int(location["id"])}
+        applied_best_before_date: date | None = None
+        match item:
+            case AddItem():
+                endpoint = "add"
+                body["amount"] = stock_amount
+                if item.best_before_date is not None:
+                    body["best_before_date"] = date_to_str(item.best_before_date)
+                else:
+                    body["best_before_date"] = compute_default_bbd(
+                        product, is_freezer=bool(int(location.get("is_freezer") or 0))
+                    )
+                applied_best_before_date = parse_date(body["best_before_date"])
+                if item.price is not None:
+                    body["price"] = item.price
+                if item.note is not None:
+                    body["note"] = item.note
+            case ConsumeItem():
+                endpoint = "consume"
+                body["amount"] = stock_amount
+                if item.spoiled:
+                    body["spoiled"] = True
+                if item.allow_subproduct_substitution:
+                    body["allow_subproduct_substitution"] = True
+            case SetItem():
+                endpoint = "inventory"
+                body["new_amount"] = stock_amount
+                if item.best_before_date is not None:
+                    body["best_before_date"] = date_to_str(item.best_before_date)
+                if item.price is not None:
+                    body["price"] = item.price
 
-            async def _do_post() -> tuple[str | None, float | None, str | None]:
-                r = await client.post(f"/stock/products/{product_id}/{endpoint}", json=body)
-                r.raise_for_status()
-                entries: list[dict[str, Any]] = r.json()
-                tx_id = entries[0]["transaction_id"] if entries else None
-                stock_id = entries[0].get("stock_id") if entries else None
-                amount_delta = sum(float(e.get("amount", 0)) for e in entries) if entries else None
-                return tx_id, amount_delta, stock_id
+        async def _do_post() -> tuple[str | None, float | None, str | None]:
+            r = await client.post(f"/stock/products/{product_id}/{endpoint}", json=body)
+            r.raise_for_status()
+            entries: list[dict[str, Any]] = r.json()
+            tx_id = entries[0]["transaction_id"] if entries else None
+            stock_id = entries[0].get("stock_id") if entries else None
+            amount_delta = sum(float(e.get("amount", 0)) for e in entries) if entries else None
+            return tx_id, amount_delta, stock_id
 
-            tx_id, amount_delta, stock_id = await ctx.retry_mutation(
-                _do_post, describe=f"stock {endpoint} of {input_amount} {rqu.name} for product {product_name!r}"
+        tx_id, amount_delta, stock_id = await ctx.retry_mutation(
+            _do_post, describe=f"stock {endpoint} of {input_amount} {rqu.name} for product {product_name!r}"
+        )
+        if isinstance(item, AddItem) and stock_id is not None:
+            new_amount, entry_id = await asyncio.gather(
+                _best_effort_new_amount(client, product_id), _best_effort_entry_id(client, product_id, stock_id)
             )
-            if isinstance(item, AddItem) and stock_id is not None:
-                new_amount, entry_id = await asyncio.gather(
-                    _best_effort_new_amount(client, product_id), _best_effort_entry_id(client, product_id, stock_id)
-                )
-            else:
-                new_amount = await _best_effort_new_amount(client, product_id)
-                entry_id = None
-            return StockOpOk(
-                product_name=product_name,
-                transaction_id=tx_id,
-                amount_delta=amount_delta,
-                new_amount=new_amount,
-                qu_name=rqu.name,
-                stock_qu_name=rqu.stock_qu_name,
-                location_name=location_name,
-                entry_id=entry_id,
-                best_before_date=applied_best_before_date,
-            )
-        except Exception as e:
-            return StockOpError(error=format_exc(e))
+        else:
+            new_amount = await _best_effort_new_amount(client, product_id)
+            entry_id = None
+        return StockOpOk(
+            product_name=product_name,
+            transaction_id=tx_id,
+            amount_delta=amount_delta,
+            new_amount=new_amount,
+            qu_name=rqu.name,
+            stock_qu_name=rqu.stock_qu_name,
+            location_name=location_name,
+            entry_id=entry_id,
+            best_before_date=applied_best_before_date,
+        )
 
-    async def _stock_batch(client: GrocyClient, items: list[Any]) -> list[StockOpOk | StockOpError]:
-        return await ctx.ordered_batch(
-            items,
-            "items",
-            lambda item: _stock_mutate(client, item),
-            lambda _item, exc: StockOpError(error=format_exc(exc)),
+    async def _stock_batch(
+        client: GrocyClient, items: Sequence[AddItem | ConsumeItem | SetItem]
+    ) -> list[StockOpOk | StockOpError]:
+        return await ordered_batch(
+            items, lambda item: _stock_mutate(client, item), lambda _item, exc: StockOpError(error=format_exc(exc))
         )
 
     @mcp.tool()
     async def stock_add(
-        items: Annotated[list[AddItem], Field(description=f"Stock additions. Max {MAX_BATCH_SIZE} per call.")],
-        client: GrocyClient = client_dependency,
+        items: Annotated[list[AddItem], ctx.batch_field("Stock additions.")], client: GrocyClient = client_dependency
     ) -> list[StockOpOk | StockOpError]:
         """Add stock for one or more products.
 
@@ -240,7 +233,7 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def stock_consume(
-        items: Annotated[list[ConsumeItem], Field(description=f"Stock consumptions. Max {MAX_BATCH_SIZE} per call.")],
+        items: Annotated[list[ConsumeItem], ctx.batch_field("Stock consumptions.")],
         client: GrocyClient = client_dependency,
     ) -> list[StockOpOk | StockOpError]:
         """Consume (use up) stock for one or more products.
@@ -256,8 +249,7 @@ def register_stock_tools(mcp: FastMCP, ctx: BatchContext) -> None:
 
     @mcp.tool()
     async def stock_set(
-        items: Annotated[list[SetItem], Field(description=f"Stock corrections. Max {MAX_BATCH_SIZE} per call.")],
-        client: GrocyClient = client_dependency,
+        items: Annotated[list[SetItem], ctx.batch_field("Stock corrections.")], client: GrocyClient = client_dependency
     ) -> list[StockOpOk | StockOpError]:
         """Set absolute stock amounts for one or more products.
 

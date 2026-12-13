@@ -15,6 +15,7 @@ from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
+    empty_postgres_engine,
     empty_postgres_url,
     postgres_admin_url,
     postgres_container,

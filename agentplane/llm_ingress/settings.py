@@ -23,9 +23,9 @@ class Settings(BaseModel):
         min_length=1, description="Namespaces containing accepted live workload credentials."
     )
 
-    @field_serializer("allowed_service_account_namespaces")
-    def sort_allowed_service_account_namespaces(self, value: frozenset[str]) -> list[str]:
-        return sorted(value)
+    _sort_allowed_service_account_namespaces = field_serializer(
+        "allowed_service_account_namespaces", return_type=list[str]
+    )(sorted)
 
     policy_service: PolicyServicePeer = Field(description="PolicyService supplying Identities through WatchIdentities.")
 

@@ -2,7 +2,7 @@
 
 use super::{API_MAKE_PEER, SOURCE, SplitCase, modules, peer_api_callback_factories};
 use analysis_vocabulary::report_schema::{CallbackFactoryUseKind, CallbackFactoryUseReport};
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use debundle_e2e_graph_support::{FixtureGraphExt, execution_for, node_declaring};
 use debundle_e2e_support::*;
 use graph::report::DependencyGraphReport;
 
@@ -28,11 +28,7 @@ fn callback_factory_uses<'a>(
     graph: &'a DependencyGraphReport,
     binding: &str,
 ) -> &'a [CallbackFactoryUseReport] {
-    &node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .unwrap()
-        .callback_factory_uses
+    &execution_for(graph, binding).callback_factory_uses
 }
 
 fn closed_result_roots(graph: &DependencyGraphReport) -> Vec<&CallbackFactoryUseReport> {

@@ -110,7 +110,7 @@ type ingressTestServer struct {
 
 func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString()).Workload
+	return workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString())
 }
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
@@ -165,15 +165,15 @@ func (s *ingressTestServer) client(t *testing.T, uri string) *http.Client {
 func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Client) {
 	t.Helper()
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	ingress := newIngressTestServer(t, newBackendServer(t, backend).URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
 // identityViewOf is an Identity view of the PolicyService of t over policyNamespace.
 func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
 	t.Helper()
-	return policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI).View()
+	return policyservice.ForTest(t, policyNamespace, peertls.SessionsURI).View()
 }
 
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
@@ -181,7 +181,7 @@ func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
+	callers := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	handler, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -198,26 +198,18 @@ type capturedRequest struct {
 }
 
 type fakeLiteLLM struct {
+	*httptest.Server
 	mu              sync.Mutex
 	requests        []capturedRequest
-	streamStarted   chan struct{}
-	continueStream  chan struct{}
 	streamCancelled chan struct{}
 }
 
-func newFakeLiteLLM() *fakeLiteLLM {
-	return &fakeLiteLLM{
-		streamStarted:   make(chan struct{}, 1),
-		continueStream:  make(chan struct{}),
-		streamCancelled: make(chan struct{}, 1),
-	}
-}
-
-func newBackendServer(t *testing.T, fake *fakeLiteLLM) *httptest.Server {
+func newFakeLiteLLM(t *testing.T) *fakeLiteLLM {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(fake.handle))
-	t.Cleanup(server.Close)
-	return server
+	fake := &fakeLiteLLM{streamCancelled: make(chan struct{}, 1)}
+	fake.Server = httptest.NewServer(http.HandlerFunc(fake.handle))
+	t.Cleanup(fake.Close)
+	return fake
 }
 
 func (f *fakeLiteLLM) handle(writer http.ResponseWriter, request *http.Request) {
@@ -257,15 +249,8 @@ func (f *fakeLiteLLM) handle(writer http.ResponseWriter, request *http.Request) 
 		writer.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(writer, "first\n")
 		writer.(http.Flusher).Flush()
-		f.streamStarted <- struct{}{}
-		select {
-		case <-request.Context().Done():
-			f.streamCancelled <- struct{}{}
-			return
-		case <-f.continueStream:
-			_, _ = io.WriteString(writer, "second\n")
-			writer.(http.Flusher).Flush()
-		}
+		<-request.Context().Done()
+		f.streamCancelled <- struct{}{}
 	case "/truncated":
 		writer.Header().Set("Content-Length", "100")
 		writer.WriteHeader(http.StatusOK)
@@ -293,9 +278,14 @@ func (f *fakeLiteLLM) snapshotRequests() []capturedRequest {
 	return append([]capturedRequest(nil), f.requests...)
 }
 
-func request(t *testing.T, client *http.Client, method, url, body string, headers http.Header) (*http.Response, []byte) {
+// openResponse leaves the body to tests that need to control when it is read or closed.
+func openResponse(t *testing.T, client *http.Client, method, url, body string, headers http.Header) *http.Response {
 	t.Helper()
-	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, url, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +294,12 @@ func request(t *testing.T, client *http.Client, method, url, body string, header
 	if err != nil {
 		t.Fatal(err)
 	}
+	return response
+}
+
+func request(t *testing.T, client *http.Client, method, url, body string, headers http.Header) (*http.Response, []byte) {
+	t.Helper()
+	response := openResponse(t, client, method, url, body, headers)
 	result, err := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if err != nil {
@@ -319,11 +315,9 @@ func bearer(token string) http.Header {
 func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T) {
 	caller := identityWorkload(t)
 	other := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
 	body := `{"model":"chatgpt-sub/oai-responses/gpt-5.6-luna","stream":true,"metadata":{"sandbox_name":"forged"}}`
 	firstHeaders := http.Header{}
@@ -412,9 +406,8 @@ func TestAnthropicStatusErrorBodyAndRequestShapePassUnchanged(t *testing.T) {
 func TestMissingCertificateAndAllBearersFailBeforeBackend(t *testing.T) {
 	_, validBearer := workload(t, "llm-bearer-"+uuid.NewString(), testAudience)
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	for _, uri := range []string{"", caller.URI} {
 		client := ingress.client(t, uri)
 		for _, headers := range []http.Header{
@@ -437,45 +430,19 @@ func TestMissingCertificateAndAllBearersFailBeforeBackend(t *testing.T) {
 	}
 }
 
-func doRequest(t *testing.T, client *http.Client, url string, headers http.Header) *http.Response {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = headers.Clone()
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response
-}
-
 func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 	backend, ingress, client := newIngressFixture(t)
 
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/gated-stream", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = http.Header{}
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, ingress.URL+"/gated-stream", "", http.Header{})
 	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
 		t.Fatalf("status=%d", response.StatusCode)
 	}
 	first, err := bufio.NewReader(response.Body).ReadString('\n')
+	_ = response.Body.Close()
 	if err != nil || first != "first\n" {
 		t.Fatalf("first streamed chunk = %q, err=%v", first, err)
 	}
-	select {
-	case <-backend.streamStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("backend stream did not start")
-	}
-	_ = response.Body.Close()
 	select {
 	case <-backend.streamCancelled:
 	case <-time.After(5 * time.Second):
@@ -490,15 +457,7 @@ func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
 	headers.Set("Accept-Encoding", "gzip")
 	headers.Set("Connection", "x-drop")
 	headers.Set("x-drop", "hop-only")
-	response, err := client.Do(mustRequest(t, http.MethodPost, ingress.URL+"/compressed", headers))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	response, raw := request(t, client, http.MethodPost, ingress.URL+"/compressed", "", headers)
 	zipper, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -522,16 +481,6 @@ func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
 	if len(got) != 1 || got[0].headers.Get("x-drop") != "" {
 		t.Fatalf("hop header reached backend: %+v", got)
 	}
-}
-
-func mustRequest(t *testing.T, method, url string, headers http.Header) *http.Request {
-	t.Helper()
-	req, err := http.NewRequest(method, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = headers.Clone()
-	return req
 }
 
 // directCaller is the attribution of a subject admitted directly.
@@ -682,15 +631,7 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing.T) {
 	_, ingress, client := newIngressFixture(t)
 
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/truncated", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header = http.Header{}
-	response, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, ingress.URL+"/truncated", "", http.Header{})
 	body, readErr := io.ReadAll(response.Body)
 	_ = response.Body.Close()
 	if readErr == nil {
@@ -700,10 +641,9 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString()).Workload
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
+	foreign := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString())
+	backend := newFakeLiteLLM(t)
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 	response, body := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", "", http.Header{})
 	if response.StatusCode != 529 || !bytes.Equal(body, anthropicError) {
@@ -721,51 +661,70 @@ func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	}
 }
 
-func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(t *testing.T) {
+// forwardingWarning exercises the HTTP response and the single diagnostic
+// emitted for a failed request when body logging is off.
+func forwardingWarning(t *testing.T, configure func(*ingressHandler)) map[string]any {
+	t.Helper()
 	caller := identityWorkload(t)
+	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
 	var logs bytes.Buffer
-	handler := newConfiguredIngressTestHandler(t, config{
-		LiteLLMURL: "http://upstream.invalid",
-		LiteLLMKey: testBackendKey,
-	})
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
-	handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
-		return nil, &url.Error{
-			Op:  "Post",
-			URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
-			Err: innerError,
-		}
-	})
+	configure(handler)
 	server := serveIngressTestHandler(t, handler)
-
-	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
-	response, body := request(t, client, http.MethodPost,
+	response, body := request(t, server.client(t, caller.URI), http.MethodPost,
 		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
 		t.Fatalf("status=%d body=%s", response.StatusCode, body)
 	}
 	var record map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &record); err != nil {
-		t.Fatalf("warning log is not JSON: %v; logs=%s", err, logs.String())
+	if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+		t.Fatalf("expected one JSON warning, got %s (%v)", logs.String(), err)
 	}
-	requestID, okay := record["id"].(string)
-	if record["msg"] != "llm backend forwarding failed" || !okay || requestID == "" ||
-		record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
-		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name || record["pod"] != caller.Subject.PodName {
-		t.Fatalf("warning log omitted request context: %v", record)
+	requestID, _ := record["id"].(string)
+	if record["level"] != "WARN" || requestID == "" || record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
+		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name ||
+		record["pod"] != caller.Subject.PodName || record["pod_uid"] != caller.Subject.PodUID {
+		t.Fatalf("warning omitted request context: %v", record)
 	}
-	if record["error"] != innerError.Error() {
-		t.Fatalf("warning log omitted the inner transport error: %v", record)
+	if _, ok := record["namespace"]; ok {
+		t.Fatalf("Identity caller logged an account namespace: %v", record)
 	}
 	for _, secret := range []string{
 		"backend-user", "backend-password", "api_key", "query-secret", "request_token",
 		"prompt-secret", testBackendKey,
 	} {
-		if strings.Contains(logs.String(), secret) {
-			t.Errorf("warning log leaked %q: %s", secret, logs.String())
+		if strings.Contains(logs.String(), secret) || bytes.Contains(body, []byte(secret)) {
+			t.Errorf("forwarding failure leaked %q in warning or response", secret)
 		}
+	}
+	return record
+}
+
+func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(t *testing.T) {
+	innerError := errors.New("dial tcp: lookup upstream.invalid: no such host")
+	record := forwardingWarning(t, func(handler *ingressHandler) {
+		handler.roundTripper = httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, &url.Error{
+				Op:  "Post",
+				URL: "http://backend-user:backend-password@upstream.invalid/v1/responses?api_key=query-secret",
+				Err: innerError,
+			}
+		})
+	})
+	if record["msg"] != "llm backend forwarding failed" || record["error"] != innerError.Error() {
+		t.Fatalf("expected the inner transport error in the warning, got %v", record)
+	}
+}
+
+func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(t *testing.T) {
+	const timeout = time.Millisecond
+	record := forwardingWarning(t, func(handler *ingressHandler) {
+		handler.poolWaitTimeout = timeout
+		handler.pool = make(chan struct{}, 1)
+		handler.pool <- struct{}{}
+	})
+	if record["msg"] != "llm forwarding slot acquisition timed out" || record["timeout"] != timeout.String() {
+		t.Fatalf("expected the slot timeout in the warning, got %v", record)
 	}
 }
 
@@ -799,12 +758,8 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	})
 	server := serveIngressTestHandler(t, handler)
 	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
-	response, err := client.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"prompt":"p"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := openResponse(t, client, http.MethodPost, server.URL+"/v1/responses", `{"prompt":"p"}`, http.Header{"Content-Type": {"application/json"}})
 	defer response.Body.Close()
 	close(headersReceived)
 	if _, err := io.ReadAll(response.Body); err != nil {
@@ -812,43 +767,6 @@ func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	}
 	if got := <-bodyRead; got != `{"prompt":"p"}` {
 		t.Fatalf("request body read after response headers = %q", got)
-	}
-}
-
-func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(t *testing.T) {
-	caller := identityWorkload(t)
-	var logs bytes.Buffer
-	handler := newConfiguredIngressTestHandler(t, config{
-		LiteLLMURL: "http://upstream.invalid",
-		LiteLLMKey: testBackendKey,
-	})
-	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	handler.poolWaitTimeout = time.Millisecond
-	handler.pool = make(chan struct{}, 1)
-	handler.pool <- struct{}{}
-	server := serveIngressTestHandler(t, handler)
-
-	client := server.client(t, caller.URI)
-	defer client.CloseIdleConnections()
-	response, body := request(t, client, http.MethodPost,
-		server.URL+"/v1/responses?request_token=query-secret", "prompt-secret", http.Header{})
-	if response.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("LiteLLM backend unavailable")) {
-		t.Fatalf("status=%d body=%s", response.StatusCode, body)
-	}
-	var record map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &record); err != nil {
-		t.Fatalf("warning log is not JSON: %v; logs=%s", err, logs.String())
-	}
-	requestID, okay := record["id"].(string)
-	if record["msg"] != "llm forwarding slot acquisition timed out" || !okay || requestID == "" ||
-		record["method"] != http.MethodPost || record["path"] != "/v1/responses" ||
-		record["subject_kind"] != "identity" || record["subject_name"] != caller.Identity.Name || record["pod"] != caller.Subject.PodName || record["timeout"] != "1ms" {
-		t.Fatalf("slot timeout warning omitted request context: %v", record)
-	}
-	for _, secret := range []string{"query-secret", "request_token", "prompt-secret", testBackendKey} {
-		if strings.Contains(logs.String(), secret) {
-			t.Errorf("slot timeout warning leaked %q: %s", secret, logs.String())
-		}
 	}
 }
 
@@ -875,11 +793,9 @@ func TestForwardSlotCancellationDoesNotWriteGatewayErrorOrWarning(t *testing.T) 
 
 func TestBackendOutageIsSanitizedAndDoesNotForwardWorkloadCredentials(t *testing.T) {
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	backendURL := backendServer.URL
-	backendServer.Close()
-	ingress := newIngressTestServer(t, backendURL)
+	backend := newFakeLiteLLM(t)
+	backend.Close()
+	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 	response, body := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", "", http.Header{})
 	if response.StatusCode != http.StatusBadGateway || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) {
@@ -1111,14 +1027,13 @@ func TestLargeRequestBodyStreamsWithoutFullBuffering(t *testing.T) {
 	t.Cleanup(backend.Close)
 	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 
 	pipeReader, pipeWriter := io.Pipe()
-	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/upload", pipeReader)
+	defer pipeWriter.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ingress.URL+"/upload", pipeReader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = http.Header{}
 	type result struct {
 		body []byte
 		err  error
@@ -1167,21 +1082,10 @@ func TestBodylessRequestIsForwardedWithRequestLogging(t *testing.T) {
 		LogLLMRequests: true,
 	})
 	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
-		req, err := http.NewRequest(method, ingress.URL+"/v1/models", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header = http.Header{}
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, err := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if err != nil || response.StatusCode != http.StatusOK || string(body) != method+" /v1/models" {
-			t.Fatalf("%s: status=%d body=%q err=%v", method, response.StatusCode, body, err)
+		response, body := request(t, client, method, ingress.URL+"/v1/models", "", http.Header{})
+		if response.StatusCode != http.StatusOK || string(body) != method+" /v1/models" {
+			t.Fatalf("%s: status=%d body=%q", method, response.StatusCode, body)
 		}
 	}
 }
@@ -1192,12 +1096,7 @@ func TestProtocolUpgradeIsNotForwardedToBackend(t *testing.T) {
 	headers := http.Header{}
 	headers.Set("Connection", "Upgrade")
 	headers.Set("Upgrade", "websocket")
-	response, err := client.Do(mustRequest(t, http.MethodGet, ingress.URL+"/v1/models", headers))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.Copy(io.Discard, response.Body)
-	_ = response.Body.Close()
+	response, _ := request(t, client, http.MethodGet, ingress.URL+"/v1/models", "", headers)
 	got := backend.snapshotRequests()
 	if response.StatusCode == http.StatusSwitchingProtocols || len(got) != 1 ||
 		got[0].headers.Get("Upgrade") != "" || got[0].headers.Get("Connection") != "" {
@@ -1205,32 +1104,14 @@ func TestProtocolUpgradeIsNotForwardedToBackend(t *testing.T) {
 	}
 }
 
-func TestIdentityCallerIsLoggedByKindAndNameNotAsAnEmptyAccount(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-	attrs := requestLogAttrs("request-id", request, directCaller(auth.IdentityPrincipal{
-		Identity: auth.Identity{Name: "agent-a", UID: "identity-a-uid"}, PodName: "sandbox-a", PodUID: "pod-a-uid",
-	}))
-	logged := map[any]any{}
-	for i := 0; i+1 < len(attrs); i += 2 {
-		logged[attrs[i]] = attrs[i+1]
-	}
-	if logged["subject_kind"] != "identity" || logged["subject_name"] != "agent-a" || logged["pod"] != "sandbox-a" {
-		t.Fatalf("Identity caller log attributes = %v, want its kind, name and Pod", logged)
-	}
-	if _, ok := logged["namespace"]; ok {
-		t.Fatalf("Identity caller logged an account namespace: %v", logged)
-	}
-}
-
 func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	callers, err := auth.NewSVIDResolverWithRecords(unavailableRecords{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newIngressHandler(config{LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution()}, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(config{LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution()}, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

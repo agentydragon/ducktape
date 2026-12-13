@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -132,7 +130,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 		index(name, podName)
 		old := previous[name]
 		if old != nil && (item == nil || old.GetTarget().GetUid() != item.GetTarget().GetUid()) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: proto.Clone(old.GetTarget()).(*identitypb.EnvironmentTarget)}}); err != nil {
+			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: proto.CloneOf(old.GetTarget())}}); err != nil {
 				return err
 			}
 			delete(previous, name)
@@ -277,8 +275,8 @@ func environmentDescriptorsEqual(left, right *environmentpb.EnvironmentDescripto
 	if left == nil || right == nil {
 		return left == right
 	}
-	leftWithoutObservedAt := proto.Clone(left).(*environmentpb.EnvironmentDescriptor)
-	rightWithoutObservedAt := proto.Clone(right).(*environmentpb.EnvironmentDescriptor)
+	leftWithoutObservedAt := proto.CloneOf(left)
+	rightWithoutObservedAt := proto.CloneOf(right)
 	if state := leftWithoutObservedAt.GetObservedState(); state != nil {
 		state.ObservedAt = nil
 	}

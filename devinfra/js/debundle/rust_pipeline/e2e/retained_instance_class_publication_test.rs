@@ -1,9 +1,14 @@
 //! Retained local instances must not be confused with escaped class members.
 use analysis_vocabulary::execution_evidence::ConstructionRejection;
-use analysis_vocabulary::report_schema::RecordFactoryRejectionReason;
-use debundle_e2e_graph_support::{FixtureGraphExt, node_declaring};
+use analysis_vocabulary::report_schema::{
+    BoundedInvocationFallbackInputPath, BoundedInvocationFallbackPathEdge as Edge,
+    BoundedInvocationFallbackSeed, LocalRecordFactoryRejection, RecordFactoryRejectionReason,
+};
+use debundle_e2e_graph_support::{
+    FixtureGraphExt, execution_for, source_unit_for_line, source_unit_for_ordinal,
+};
 use debundle_e2e_support::*;
-use serde_json::Value as JsonValue;
+use graph::report::DependencyGraphReport;
 
 const MAP_SOURCE: &str = r#"class Box {
   callback = () => this.record.value;
@@ -224,22 +229,15 @@ fn module(bindings: &[&'static str], statements: &[&str]) -> LogicalModuleEntry 
             }
         })
         .collect::<Vec<_>>();
-    if statements.is_empty() {
-        logical_module("all", &members)
-    } else {
-        logical_module_with_anon("all", &members, statements)
-    }
+    logical_module_with_anon("all", &members, statements)
 }
 
 fn modules(bindings: &[&'static str]) -> Vec<LogicalModuleEntry> {
     vec![module(bindings, &[])]
 }
 
-fn assert_factory_complete(graph: &graph::report::DependencyGraphReport, binding: &str) {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("factory execution report");
+fn assert_factory_complete(graph: &DependencyGraphReport, binding: &str) {
+    let execution = execution_for(graph, binding);
     assert!(execution.complete, "{execution:#?}");
     assert_eq!(
         execution.local_record_factory_uses.len(),
@@ -253,35 +251,9 @@ fn assert_factory_complete(graph: &graph::report::DependencyGraphReport, binding
 }
 
 fn assert_class_members_escape_refusal(
-    graph: &graph::report::DependencyGraphReport,
-    binding: &str,
-) {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory execution report");
-    let [rejection] = execution.local_record_factory_rejections.as_slice() else {
-        panic!("expected the later factory proof to be refused: {execution:#?}");
-    };
-    assert_eq!(rejection.factory_binding, "create");
-    assert_eq!(
-        rejection.reason,
-        RecordFactoryRejectionReason::ConstructorProof
-    );
-    assert_eq!(
-        rejection.construction,
-        Some(ConstructionRejection::ClassMembersEscaped)
-    );
-}
-
-fn class_members_escape_rejection<'a>(
-    graph: &'a graph::report::DependencyGraphReport,
-    binding: &str,
-) -> &'a analysis_vocabulary::report_schema::LocalRecordFactoryRejection {
-    let execution = node_declaring(graph, binding)
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory execution report");
+    graph: &DependencyGraphReport,
+) -> &LocalRecordFactoryRejection {
+    let execution = execution_for(graph, "again");
     let [rejection] = execution.local_record_factory_rejections.as_slice() else {
         panic!("expected the later factory proof to be refused: {execution:#?}");
     };
@@ -308,10 +280,7 @@ fn mapping_a_retained_instance_does_not_publish_class_members() {
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
 
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
     assert!(selected.precision_losses.is_empty(), "{selected:#?}");
 
@@ -347,8 +316,7 @@ fn opaque_consumer_of_an_instance_still_blocks_later_construction() {
 
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
-    assert_class_members_escape_refusal(&graph, "again");
-    let publication = class_members_escape_rejection(&graph, "again")
+    let publication = assert_class_members_escape_refusal(&graph)
         .first_class_members_publication
         .as_ref()
         .expect("first actual class-members publication");
@@ -360,9 +328,10 @@ fn opaque_consumer_of_an_instance_still_blocks_later_construction() {
 #[test]
 fn bounded_pool_fallback_reports_the_original_retained_input_path() {
     let source = bounded_fallback_witness_source();
-    let host_statement = source
+    let (host_line, host_statement) = source
         .lines()
-        .find(|line| line.starts_with("host("))
+        .enumerate()
+        .find(|(_, line)| line.starts_with("host("))
         .expect("opaque host call statement");
     let bindings = ["Box", "create", "first", "shelf", "reader", "again"];
     let fixture = run_fixture_with_graphs(
@@ -374,52 +343,51 @@ fn bounded_pool_fallback_reports_the_original_retained_input_path() {
 
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
-    let publication = class_members_escape_rejection(&graph, "again")
+    let publication = assert_class_members_escape_refusal(&graph)
         .first_class_members_publication
         .as_ref()
         .expect("first actual class-members publication");
-    let report: JsonValue = serde_json::to_value(publication).expect("serialize publication");
+    // Omission on the wire is distinct from an explicit null.
+    let report = serde_json::to_value(publication).expect("serialize publication");
     assert_eq!(report["writer"], "bounded_invocation_fallback");
     assert!(report.get("span_start").is_none());
     assert!(report.get("span_end").is_none());
 
-    let path = &report["bounded_fallback_input_path"];
-    assert_eq!(path["kind"], "retained", "{path:#}");
-    assert_eq!(path["seed"]["kind"], "argument", "{path:#}");
-    assert_eq!(path["seed"]["position"], 0, "{path:#}");
-    let edges = path["edges"].as_array().expect("typed retained edges");
-    assert!(
-        edges[0]["kind"] == "closure_snapshot" || edges[0]["kind"] == "closure_cell",
-        "{path:#}"
-    );
-    assert_eq!(edges[0]["binding"], "shelf", "{path:#}");
-    assert_eq!(edges[1]["kind"], "object_property", "{path:#}");
-    assert_eq!(edges[1]["property"], "nested", "{path:#}");
-    assert_eq!(edges[2]["kind"], "object_property", "{path:#}");
-    assert_eq!(edges[2]["property"], "0", "{path:#}");
-    assert_eq!(edges[3]["kind"], "class_members_capability", "{path:#}");
+    let Some(BoundedInvocationFallbackInputPath::Retained {
+        seed: BoundedInvocationFallbackSeed::Argument { position: 0 },
+        edges,
+    }) = &publication.bounded_fallback_input_path
+    else {
+        panic!("expected a retained path from the original reader argument: {publication:#?}");
+    };
+    let [
+        Edge::ClosureSnapshot { binding } | Edge::ClosureCell { binding },
+        Edge::ObjectProperty { property: nested },
+        Edge::ObjectProperty { property: index },
+        Edge::ClassMembersCapability,
+    ] = edges.as_slice()
+    else {
+        panic!("expected a closure retaining an instance through two properties: {edges:#?}");
+    };
+    assert_eq!(binding, "shelf");
+    assert_eq!(nested, "nested");
+    assert_eq!(index, "0");
 
-    let callsite = &report["bounded_fallback_callsite"];
-    assert!(callsite.is_object(), "{report:#}");
-    assert!(callsite["top_level_owner"].is_number(), "{callsite:#}");
-    let start = u32::try_from(
-        callsite["span_start"]
-            .as_u64()
-            .expect("bounded fallback call-site span start"),
-    )
-    .expect("span start fits u32");
-    let end = u32::try_from(
-        callsite["span_end"]
-            .as_u64()
-            .expect("bounded fallback call-site span end"),
-    )
-    .expect("span end fits u32");
-    let start = start
-        .checked_sub(1)
-        .expect("SWC source starts at BytePos(1)") as usize;
-    let end = end.checked_sub(1).expect("SWC source starts at BytePos(1)") as usize;
-    assert!(start < end, "{callsite:#}");
-    assert!(source[start..end].contains("host("), "{callsite:#}");
+    let callsite = publication
+        .bounded_fallback_callsite
+        .as_ref()
+        .expect("opaque invocation");
+    let owner = callsite.top_level_owner.expect("opaque caller");
+    assert_eq!(
+        source_unit_for_ordinal(&graph, owner.0),
+        source_unit_for_line(&graph, host_line + 1)
+    );
+    // SWC BytePos starts at 1. The invocation excludes the statement terminator.
+    let offset = |pos: u32| pos.checked_sub(1).expect("nonzero source position") as usize;
+    assert_eq!(
+        &source[offset(callsite.span_start)..offset(callsite.span_end)],
+        host_statement.strip_suffix(';').unwrap()
+    );
 }
 
 #[test]
@@ -439,12 +407,9 @@ fn projected_primitive_does_not_gain_constructed_instance_kind() {
     assert_preserved_entry_output(&fixture, "undefined 8\n");
     let graph = fixture.dependency_graph();
     assert_factory_complete(&graph, "first");
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -455,10 +420,7 @@ fn repeated_aliases_are_iterated_without_claiming_unique_instances() {
     ));
     assert_preserved_entry_output(&fixture, "7 7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
     assert_factory_complete(&graph, "again");
 }
@@ -477,12 +439,9 @@ fn opaque_consumer_of_mapped_callbacks_still_publishes_class_capabilities() {
     );
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -495,17 +454,11 @@ fn invoking_an_opaque_mapped_element_preserves_callback_reach() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(selected.complete, "{selected:#?}");
-    let invoked = node_declaring(&graph, "invoked")
-        .synchronous_execution
-        .as_ref()
-        .expect("element invocation report");
+    let invoked = execution_for(&graph, "invoked");
     assert!(!invoked.complete, "{invoked:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -516,15 +469,9 @@ fn mutation_during_iteration_invalidates_the_instance_read_proof() {
     ));
     assert_preserved_entry_output(&fixture, "10 10 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    let again = node_declaring(&graph, "again")
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory report");
+    let again = execution_for(&graph, "again");
     assert!(
         !again.local_record_factory_rejections.is_empty(),
         "{again:#?}"
@@ -544,12 +491,9 @@ fn replaced_array_map_keeps_the_opaque_callback_path() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -563,12 +507,9 @@ fn instance_getter_runs_and_refuses_the_own_data_read_proof() {
     ));
     assert_preserved_entry_output(&fixture, "7 8 2\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -579,12 +520,9 @@ fn array_slot_mutation_during_iteration_invalidates_the_source_receipt() {
     ));
     assert_preserved_entry_output(&fixture, "7 99 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -598,12 +536,9 @@ fn unknown_array_slot_prevents_instance_only_iteration() {
     );
     assert_preserved_entry_output(&fixture, "7 19 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    assert_class_members_escape_refusal(&graph, "again");
+    assert_class_members_escape_refusal(&graph);
 }
 
 #[test]
@@ -617,15 +552,9 @@ fn class_prototype_mutation_during_iteration_revokes_constructor_proof() {
     ));
     assert_preserved_entry_output(&fixture, "7 8\n");
     let graph = fixture.dependency_graph();
-    let selected = node_declaring(&graph, "selected")
-        .synchronous_execution
-        .as_ref()
-        .expect("map execution report");
+    let selected = execution_for(&graph, "selected");
     assert!(!selected.complete, "{selected:#?}");
-    let again = node_declaring(&graph, "again")
-        .synchronous_execution
-        .as_ref()
-        .expect("later factory report");
+    let again = execution_for(&graph, "again");
     assert!(
         !again.local_record_factory_rejections.is_empty(),
         "{again:#?}"

@@ -31,11 +31,19 @@ import type { PendingLink } from "./api";
 import { ConnectInstitution } from "./connect";
 import { CopyableId, LinkItems, linkName } from "./inventory";
 import type { InventoryAccount, UpdateReason } from "./inventory";
-import type { components, paths } from "./schema";
+import type {
+  InstitutionProductsResponse,
+  ItemInventory as Item,
+  LinkSummary as Link,
+  LinkTokenRequest,
+  LinkTokenResponse,
+  LinkUpdateTokenRequest,
+  LinkUpdateTokenResponse,
+  SyncResponse,
+  WebConfigResponse,
+  paths,
+} from "./schema";
 
-type Schema = components["schemas"];
-type Link = Schema["LinkSummary"];
-type Item = Schema["ItemInventory"];
 type DeletePreview =
   paths["/api/links/{item_id}/accounts/{account_id}/deletion-preview"]["get"]["responses"][200]["content"]["application/json"];
 type Confirmation = { type: "remove"; link: Link } | { type: "delete"; preview: DeletePreview };
@@ -87,7 +95,7 @@ function DeletionDetails({ preview }: { preview: DeletePreview }) {
 }
 
 function App() {
-  const [config, setConfig] = useState<Schema["WebConfigResponse"] | null>(null);
+  const [config, setConfig] = useState<WebConfigResponse | null>(null);
   const [links, setLinks] = useState<Link[]>([]);
   const [inventory, setInventory] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
@@ -152,7 +160,7 @@ function App() {
   useEffect(() => {
     void (async () => {
       try {
-        const [settings] = await Promise.all([get<Schema["WebConfigResponse"]>("/api/config"), refresh()]);
+        const [settings] = await Promise.all([get<WebConfigResponse>("/api/config"), refresh()]);
         setConfig(settings);
         const pending = pendingRedirect();
         if (pending) {
@@ -176,13 +184,9 @@ function App() {
     }
   }
 
-  function connect(
-    institution: Schema["InstitutionProductsResponse"],
-    label: string,
-    request: Schema["LinkTokenRequest"]
-  ) {
+  function connect(institution: InstitutionProductsResponse, label: string, request: LinkTokenRequest) {
     void preparePlaid("Creating Plaid Link session…", async () => {
-      const token = await post<Schema["LinkTokenResponse"]>("/api/link-token", request);
+      const token = await post<LinkTokenResponse>("/api/link-token", request);
       return {
         ...token,
         mode: "new",
@@ -198,12 +202,12 @@ function App() {
       add_scope: "Opening Plaid consent for the new products…",
       select_accounts: "In Plaid, select every account you want to share. Unselected accounts will stop syncing.",
     };
-    const request: Schema["LinkUpdateTokenRequest"] = {
+    const request: LinkUpdateTokenRequest = {
       reason,
       products: reason === "add_scope" ? link.addable_products : undefined,
     };
     void preparePlaid(messages[reason], async () => {
-      const { link_token, products } = await post<Schema["LinkUpdateTokenResponse"]>(
+      const { link_token, products } = await post<LinkUpdateTokenResponse>(
         `${linkPath(link.item_id)}/update-link-token`,
         request
       );
@@ -226,7 +230,7 @@ function App() {
   function sync(link: Link) {
     void runAction("Syncing link…", async () => {
       try {
-        const { run_id } = await post<Schema["SyncResponse"]>(`${linkPath(link.item_id)}/sync`);
+        const { run_id } = await post<SyncResponse>(`${linkPath(link.item_id)}/sync`);
         setStatus({ text: "Sync completed.", runId: run_id });
       } finally {
         await refresh();

@@ -20,8 +20,6 @@ import (
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // testRuleType is a real rule type, so the API server admits the sets these tests create. What its
@@ -127,14 +125,10 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
 	const namespace = "test-policy"
 	return &fixture{
 		t: t, faults: &faults{reports: map[string][]string{}}, namespace: namespace,
-		policy: policyservicetesting.New(t, fake.NewClientBuilder().WithScheme(scheme).Build(), namespace, peertls.SessionsURI),
+		policy: policyservicetesting.New(t, namespace, peertls.SessionsURI),
 	}
 }
 

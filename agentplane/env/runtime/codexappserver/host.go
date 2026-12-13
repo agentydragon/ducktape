@@ -1,6 +1,7 @@
 package codexappserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,26 +47,18 @@ type Readiness struct {
 
 // Resolve supplies defaults for omitted windows and rejects invalid direct Go configuration.
 func (r Readiness) Resolve() (Readiness, error) {
-	if err := resolveDuration("Codex exec-server dependency timeout", &r.ExecServerDependencyTimeout, 30*time.Second); err != nil {
-		return Readiness{}, err
+	switch {
+	case r.ExecServerDependencyTimeout < 0:
+		return Readiness{}, errors.New("Codex exec-server dependency timeout must be positive")
+	case r.StartupTimeout < 0:
+		return Readiness{}, errors.New("Codex app-server startup timeout must be positive")
+	case r.InitializeTimeout < 0:
+		return Readiness{}, errors.New("Codex app-server initialize timeout must be positive")
 	}
-	if err := resolveDuration("Codex app-server startup timeout", &r.StartupTimeout, 90*time.Second); err != nil {
-		return Readiness{}, err
-	}
-	if err := resolveDuration("Codex app-server initialize timeout", &r.InitializeTimeout, 60*time.Second); err != nil {
-		return Readiness{}, err
-	}
+	r.ExecServerDependencyTimeout = cmp.Or(r.ExecServerDependencyTimeout, 30*time.Second)
+	r.StartupTimeout = cmp.Or(r.StartupTimeout, 90*time.Second)
+	r.InitializeTimeout = cmp.Or(r.InitializeTimeout, 60*time.Second)
 	return r, nil
-}
-
-func resolveDuration(name string, value *time.Duration, defaultValue time.Duration) error {
-	if *value < 0 {
-		return fmt.Errorf("%s must be positive", name)
-	}
-	if *value == 0 {
-		*value = defaultValue
-	}
-	return nil
 }
 
 type Dependencies struct {

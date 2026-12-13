@@ -19,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
@@ -137,7 +136,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	if err != nil {
 		return err
 	}
-	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionsCredentials))
+	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOptions(actionsCredentials)...)
 	if err != nil {
 		return fmt.Errorf("configure Action client metadata: %w", err)
 	}
@@ -191,7 +190,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 	if err != nil {
 		return nil, fmt.Errorf("starting external MCP authorization: %w", err)
 	}
-	client, err := actionclient.New(actionclient.Config{
+	client := actionclient.Config{
 		ResolveGrant: func(ctx context.Context, bearer string) (*connections.ResolvedGrant, error) {
 			info, err := authority.VerifyConnectionBearer(ctx, bearer)
 			if err != nil {
@@ -199,18 +198,14 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 			}
 			return &info.Grant, nil
 		},
-		RecheckPeriod: 5 * time.Second,
-		Logger:        slog.Default(),
-	})
-	if err != nil {
-		return nil, err
+		Logger: slog.Default(),
 	}
 	connection, err := client.Dial(c.ActionsTarget, c.ActionsTokenFile, 30*time.Second, c.ActionsTLS)
 	if err != nil {
 		return nil, err
 	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
-		MaxWaitSeconds: c.MaxWaitSeconds, DirectWaitSeconds: c.DirectWaitSeconds,
+		MaxWaitSeconds: c.MaxWaitSeconds, DirectWaitSeconds: c.DirectWaitSeconds, DocsURL: c.DocsURL, DocsTimeout: time.Duration(c.DocsTimeoutSeconds * float64(time.Second)),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})
 	routes.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

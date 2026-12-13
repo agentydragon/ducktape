@@ -16,7 +16,7 @@ line numbers. The separate Zod v3 installed graph is not this bundled workload.
 | Zod    |        767,238 / 1,072 |        458,183 / 1,072 |                                              35 / 36 |
 
 All eight halves and the three additional Acorn/semver ladder placements
-refused through ordinary `lowersplit --require all-outcomes` and left no
+refused through the historical checker with the all-outcomes guarantee and left no
 output. The original bundles passed their Node smoke tests; there was nothing
 to reread or run as split output. No projection, isolated probe, or archival
 structural/Node result contributes an acceptance.

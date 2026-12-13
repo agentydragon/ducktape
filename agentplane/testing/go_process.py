@@ -5,14 +5,19 @@ from __future__ import annotations
 import asyncio
 import signal
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
+from uuid import uuid4
 
 import grpc
 import httpx
 from grpc_health.v1 import health_pb2, health_pb2_grpc
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from util.net import Listener
 
 # The generated health stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
@@ -168,20 +173,30 @@ type RestartGoProcess = Callable[[WhileStopped | None], Awaitable[GoProcess]]
 
 
 @asynccontextmanager
-async def restartable_go_process(
-    process_context: Callable[[int], AbstractAsyncContextManager[GoProcess]],
+async def restartable_grpc_service(
+    binary: Path, *, env: Mapping[str, str], listener: Listener, credentials: grpc.ChannelCredentials, log_name: str
 ) -> AsyncIterator[tuple[GoProcess, RestartGoProcess]]:
-    """Start a process and provide a restart that runs a callback during the outage."""
-    generation = 0
+    """Restart on the same inherited socket, running the outage callback between generations."""
+    log_id = uuid4().hex
+    generations = count()
     async with AsyncExitStack() as stack:
-        started = await stack.enter_async_context(process_context(generation))
+
+        async def start() -> GoProcess:
+            return await stack.enter_async_context(
+                go_process(
+                    binary,
+                    env=env,
+                    stderr=undeclared_outputs_dir() / f"{log_name}-{log_id}-{next(generations)}.log",
+                    readiness=GrpcHealth(port=listener.port, credentials=credentials),
+                    grace_s=10,
+                    pass_fds=(listener.socket.fileno(),),
+                )
+            )
 
         async def restart(while_stopped: WhileStopped | None) -> GoProcess:
-            nonlocal generation
             await stack.aclose()
             if while_stopped is not None:
                 await while_stopped()
-            generation += 1
-            return await stack.enter_async_context(process_context(generation))
+            return await start()
 
-        yield started, restart
+        yield await start(), restart

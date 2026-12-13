@@ -10,14 +10,14 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"k8s.io/client-go/util/workqueue"
 )
 
 type acknowledgementOutbox struct{ cursor uint64 }
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
-	return Snapshot{Description: &samplerpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
+	return Snapshot{Description: &sampleradminpb.GetSessionResponse{Attached: &sessionpb.Attached{}}, Cursor: o.cursor - 1}, nil
 }
 
 func (o acknowledgementOutbox) CurrentCursor(context.Context, string) (uint64, error) {

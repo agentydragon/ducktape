@@ -3,7 +3,7 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { answerApi, mount, reopen, send, sendUpserts } from "../testing/harness";
+import { ACTION_GROUP_WATCH, answerApi, mount, reopen, send, sendUpserts } from "../testing/harness";
 import { actionGroupUpsertProtoJson, actionGroupsSnapshotProtoJson } from "../testing/proto_fixtures";
 import {
   ActionGroupSchema,
@@ -23,13 +23,12 @@ import {
 import { McpServers } from "./mcp_servers";
 
 const LINKAGES = "/upstream/actions/v1/operator/mcp-servers:watch";
-const HEALTH = "/upstream/actions/v1/action-groups:watch";
 
 /** Mounts the page, then pushes `linkages` and `groups` down its two streams. */
 async function render(linkages: McpServerLinkage[] = [], groups: ActionGroup[] = []): Promise<HTMLDivElement> {
   const container = await mount(<McpServers />);
   await send(linkages, LINKAGES);
-  await send(groups, HEALTH);
+  await send(groups, ACTION_GROUP_WATCH);
   return container;
 }
 
@@ -96,7 +95,7 @@ it("renders independent linkage and health snapshots, then updates either withou
         },
       }),
     ],
-    HEALTH
+    ACTION_GROUP_WATCH
   );
   expect(container.textContent).toContain("OAuth linklinked");
   expect(container.textContent).toContain("Connectionavailable");
@@ -117,7 +116,7 @@ it("renders independent linkage and health snapshots, then updates either withou
         },
       }),
     ],
-    HEALTH
+    ACTION_GROUP_WATCH
   );
   expect(container.textContent).toContain("Connectionconnect_failed");
   expect(container.textContent).toContain("Connection refused");
@@ -267,7 +266,7 @@ it("keeps the last health snapshot through a reconnect's replay and fails an ups
       health: { state: McpLifecycle.AVAILABLE, failures: 0 },
     });
   const container = await render([], [group("test-kept-group")]);
-  const replay = await reopen(HEALTH);
+  const replay = await reopen(ACTION_GROUP_WATCH);
   await act(async () => {
     replay.sendRaw(JSON.stringify({ result: actionGroupsSnapshotProtoJson([group("test-kept-group")]) }));
     replay.sendRaw(JSON.stringify({ result: actionGroupUpsertProtoJson(group("test-early-group")) }));

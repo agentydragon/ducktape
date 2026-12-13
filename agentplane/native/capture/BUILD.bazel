@@ -29,6 +29,7 @@ py_library(
         "//agentplane/native/codex:scenarios",
         "//agentplane/native/codex/testing:async_run",
         "//agentplane/native/testing:async_process",
+        "//testing:threaded_http",
     ],
 )
 
@@ -45,6 +46,7 @@ py_test(
         ":llm_recording_proxy",
         "//:conftest",
         "//agentplane/native:conftest",
+        "//testing:threaded_http",
         "@pypi//pytest_bazel",
     ],
 )

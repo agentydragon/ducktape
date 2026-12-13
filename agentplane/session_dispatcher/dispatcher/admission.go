@@ -11,17 +11,34 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// AdmissionMethods are the RPCs that close and reopen a Session's admission. They take their own rule,
+// AdmissionMethods governs Session admission and the historical Thread catalog. They take their own rule,
 // so no caller admitted to the rest of the API gains them by the way.
 func AdmissionMethods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:  rule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   rule,
+		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: rule,
+		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              rule,
+		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             rule,
+		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          rule,
 	}
 }
 
 func (s *Service) CloseSession(ctx context.Context, request *dispatcherpb.CloseSessionRequest) (*dispatcherpb.CloseSessionResponse, error) {
-	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.CloseSession)
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.controlCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.CloseSession(ctx, request.GetSessionId(), caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
 	if err != nil {
 		return nil, err
 	}
@@ -34,6 +51,22 @@ func (s *Service) ReopenSession(ctx context.Context, request *dispatcherpb.Reope
 		return nil, err
 	}
 	return &dispatcherpb.ReopenSessionResponse{Session: session}, nil
+}
+
+func (s *Service) ArchiveSession(ctx context.Context, request *dispatcherpb.ArchiveSessionRequest) (*dispatcherpb.ArchiveSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.ArchiveSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.ArchiveSessionResponse{Session: session}, nil
+}
+
+func (s *Service) UnarchiveSession(ctx context.Context, request *dispatcherpb.UnarchiveSessionRequest) (*dispatcherpb.UnarchiveSessionResponse, error) {
+	session, err := s.setAdmission(ctx, request.GetSessionId(), s.Store.UnarchiveSession)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.UnarchiveSessionResponse{Session: session}, nil
 }
 
 func (s *Service) setAdmission(ctx context.Context, sessionID string, change func(context.Context, string, store.Caller) (*store.Session, error)) (*dispatcherpb.Session, error) {

@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.FreshPropertyWrite
-import EsmSplit.CoreJS.LinkedCells
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.FreshPropertyWrite
+public import EsmSplit.CoreJS.LinkedCells
+
+public section
 
 namespace CoreJS.FreshEnum
 
@@ -28,23 +32,43 @@ private theorem enter (closed : Env) (name : DisplayName) (param : Name) (k v : 
         pure { closed with vars := (param, c) :: closed.vars }) := by
   simp [arrow, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, M.pure_bind, M.bind_assoc, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (env : Env) (param : Name) {key value : JSString} {name : String} (decodes : key.toString? = some name)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
-    (obj : s.objAt a = some o) (hp : o.proto = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (ext : o.frozen = false) :
+    (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by
   have read : readVar env param s = .ok (.obj a) s := by
     simp [readVar, address, M.bind_apply, getState, cell]; rfl
   have put := FreshPropertyWrite.setFrom_nullProto (callFn (n + 2)) (.str name) (.str value)
-    obj hp ha ordinary ext
-  simp only [body, evalExpr, evalTarget, M.pure_bind, M.bind_assoc, M.bind_apply, read, putRef,
-    setProp, toKey_literal decodes, put]
+    obj hp noProxy ha ordinary noView ext
+  have directProxy : inspectProxy (.obj a) s = .ok none s := by
+    simp [inspectProxy, State.proxyOf, obj, noProxy]
+  have noProxyLookup : proxyLookup s a (.str name) = none := by
+    cases count : s.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, obj, hp, ha, noProxy, noView]
+  have inspectLookup : inspectProxyLookup a (.str name) s = .ok none s := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have get : getNonProxyObj a s = .ok o s := by
+    simp [getNonProxyObj, obj, noProxy]
+  have dispatch :
+      setFromWith (callFn (n + 2)) a (.obj a) (.str name) (.str value) s =
+        setFrom (callFn (n + 2)) a (.obj a) (.str name) (.str value) s := by
+    change setFromWithFuel proxySetDispatchLimit (callFn (n + 2)) a (.obj a) (.str name) (.str value) s = _
+    rw [setFromWithFuel.eq_1]
+    rw [setFromWithOutcomeFuel.eq_1]
+    simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
+  simp only [body, evalExpr, evalTarget, pure_bind, bind_assoc, M.bind_apply, read, putRef,
+    setProp, toKey_literal decodes, directProxy, get, noView]
+  rw [dispatch]
+  simp only [put]
   cases set : writeObj a (FreshPropertyWrite.insertField (.str name) (.str value)) s with
   | ok u t =>
     obtain ⟨_, h⟩ := writeObj_ok set
@@ -65,7 +89,7 @@ private def argument (padded : Bool) : Expr :=
 private theorem args (padded : Bool) (n : Nat) (env : Env) :
     evalArgs (W := w) (n + 5) env [argument padded] = (allocate >>= fun a => pure [Val.obj a]) := by
   cases padded <;> simp only [argument, evalArgs, literal, Expr.argument, evalExpr, evalProps,
-    M.bind_assoc, M.pure_bind, allocate, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    bind_assoc, pure_bind, allocate, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 /-- Calling the allocated arrow binds its argument in a new cell, executes
 the strict assignment and returns the object read from that cell. -/
@@ -82,7 +106,8 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   let closed := env.capture f.closes
   have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, getObj, hf]
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
+      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -93,7 +118,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
   | ok cell t =>
     let inner := {closed with vars := (param, cell) :: closed.vars}
     have eval := body_runs (value := value) n inner param decodes (by simp [inner]) (newCell_value allocates)
-      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl
+      ((newCell_ok allocates).2.objs _ _ ho) rfl rfl rfl rfl rfl rfl
     change ((continueBody (.ret <$> evalExpr (n + 4) inner (body param key value))
       (execStmts (n + 5) inner []) >>= Flow.functionResult) t) = _
     change (((evalExpr (n + 4) inner (body param key value) >>= fun v => pure (Flow.ret v))
@@ -118,7 +143,7 @@ private theorem eval (padded : Bool) (n : Nat) (env : Env) (fname : DisplayName)
     evalExpr (W := w) (n + 8) env (expression padded fname param key value) =
       run (arrow fname param key value) env name value := by
   simp only [expression, evalExpr, directExprCall, arrow_makes,
-    args padded (n + 2) env, M.bind_assoc, M.pure_bind, run]
+    args padded (n + 2) env, bind_assoc, pure_bind, run]
   apply M.bind_congr_ok
   intro s fn t allocates
   simp only [M.bind_apply]
@@ -133,7 +158,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
     {s t : State w} {result : Val} :
     evalExpr 7 env (expression padded fname param k v) s ≠ .ok result t := by
   intro finishes
-  simp only [expression, evalExpr, directExprCall, arrow_makes, args padded 1 env, M.bind_assoc, M.pure_bind] at finishes
+  simp only [expression, evalExpr, directExprCall, arrow_makes, args padded 1 env, bind_assoc, pure_bind] at finishes
   obtain ⟨fn, s1, allocated, rest⟩ := bind_ok finishes
   obtain ⟨a, s2, allocatesReceiver, called⟩ := bind_ok rest
   have func := (created allocatesReceiver).extendsState.objs _ _ (alloc_objAt allocated)
@@ -141,7 +166,8 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   let closed := env.capture f.closes
   have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, M.bind_apply, getObj, func]
+    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
+      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -243,7 +269,7 @@ theorem eval_selfFallback (f : Func) (fallback : Expr) (env : Env) (name : Name)
           rw [evalExpr, evalExpr]
           change ((readVar env name >>= _) t) = _
           simp only [M.bind_apply, read]; rfl
-      simp only [evalArgs, Expr.argument, M.bind_apply, arg, Bool.false_eq_true, ↓reduceIte, M.pure_bind]
+      simp only [evalArgs, Expr.argument, M.bind_apply, arg, Bool.false_eq_true, ↓reduceIte, pure_bind]
     | _ => rfl
 
 end CoreJS.FreshEnum

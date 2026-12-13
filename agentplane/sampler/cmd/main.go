@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -123,9 +124,9 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
 	register := func(server *grpc.Server) {
-		sampler := &samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
+		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
 		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
-		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: *sampler})
+		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
 	}
 	healthServer := health.NewServer()
@@ -189,6 +190,21 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return nil
 	}
 	return atStartupStage("service_runtime", err)
+}
+
+// Journal commands use one connection and must not log credentials from a driver error.
+func openJournalDatabase(ctx context.Context) (*sql.DB, error) {
+	databaseURL := os.Getenv(samplerDatabaseURLEnv)
+	if databaseURL == "" {
+		return nil, fmt.Errorf("%s is required", samplerDatabaseURLEnv)
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	db, err := postgres.Open(connectCtx, databaseURL, 1, 1)
+	if err != nil {
+		return nil, fmt.Errorf("open sampler database: %v", safeErrorType(err))
+	}
+	return db, nil
 }
 
 func main() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Print a session-context banner about the read-only `claude` Forgejo service
-# account available in-cluster. Does NOT export anything — the agent fetches
+# Print a session-context banner about read-only Git credentials available
+# in-cluster. Does NOT export anything — the agent fetches
 # the secrets via kubectl when needed. Invoked as an after_env background
 # command from both CLI and web profiles so the banner content lives in one
 # place.
@@ -30,5 +30,9 @@ kubectl get secret -n claude-sandbox claude-forgejo-tea -o jsonpath='{.data.conf
 chmod 600 ~/.config/tea/config.yml
 tea whoami
 ```
-In-cluster URL: `http://forgejo-http.forgejo:3000`. The account holds read-only collaborations on private data repos: `thrive-scrape/thrive-scrape` (weekly Thrive Market catalog scrapes: per-page raw API responses + `products.json`), `augur-evidence/augur-evidence` (FRED/Yahoo/Zillow evidence scrapes, not refreshed while the scraper is parked), `cpap-data/cpap-data` (nightly CPAP EDF archive), and `budget-ledger/ledger` (generated budget Beancount ledger). History via `git log`.
+In-cluster URL: `http://forgejo-http.forgejo:3000`. The account can read `cpap-data/cpap-data` (nightly CPAP EDF archive) and `budget-ledger/ledger` (generated budget Beancount ledger).
+
+## GitLab (gitlab.allegedly.works)
+For weekly Thrive Market scrapes, use `datasets/thrive-scrape`. The read-only Secret `claude-sandbox/thrive-scrape-gitlab-claude` provides `repo_url`, `username` and `password` for Git over HTTPS. Fetch on demand and keep credentials out of logs and remote URLs.
+Haku's state repository is `haku/haku-state`; read it with `claude-sandbox/haku-state-gitlab-claude` the same way.
 EOF

@@ -116,8 +116,8 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
 
 it.each<[BindingSelector, string]>([
   [
-    { case: "identity", value: "fake-agent" },
-    "/upstream/policy/v1/policy-bindings:watch?identity=fake-agent&includeEgressDiagnostics=true",
+    { case: "identityUid", value: "00000000-0000-4000-8000-000000000001" },
+    "/upstream/policy/v1/policy-bindings:watch?identityUid=00000000-0000-4000-8000-000000000001&includeEgressDiagnostics=true",
   ],
   [
     { case: "everyIdentity", value: true },

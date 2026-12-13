@@ -21,9 +21,8 @@ from props.agents.critic_dev.testing.orchestration_fixtures import (
     ORCHESTRATION_OPTIMIZER_MODEL,
     critic_dev_optimizer,
 )
-from props.agents.grader.testing.mocks import GraderMock
-from props.agents.grader.tools import ClusterMemberSpec
-from props.core.ids import DefinitionId, SnapshotSlug
+from props.agents.grader.testing.mocks import unmatched_grader
+from props.core.ids import DefinitionId
 from props.db.models import AgentRun, AgentRunStatus, GradingEdge, ReportedIssue
 
 # gazelle:include_dep //props/agents/testing:e2e_pytest_plugins
@@ -44,7 +43,7 @@ async def test_build_critic_sh_via_agent(
     3. Starts a critic with the resulting digest
     4. Verifies the custom image runs and produces a reported issue
     """
-    snapshot_slug = SnapshotSlug(test_snapshot)
+    issue = "build-script-test-issue"
 
     @CriticDevMock.mock()
     def optimizer_mock(m: CriticDevMock) -> PlayGen:
@@ -67,35 +66,23 @@ async def test_build_critic_sh_via_agent(
 
         # Run the custom critic image and wait until it is graded
         yield from m.evaluate_critic_roundtrip(
-            definition_id=DefinitionId(new_digest), snapshot_slug=snapshot_slug, critic_model=ORCHESTRATION_CRITIC_MODEL
+            definition_id=DefinitionId(new_digest), snapshot_slug=test_snapshot, critic_model=ORCHESTRATION_CRITIC_MODEL
         )
 
         yield m.report_success()
 
-    @GraderMock.mock()
-    def grader_mock(m: GraderMock) -> PlayGen:
-        yield None  # First request
-
-        drift = yield from m.get_drift_roundtrip()
-        run_id = drift.grading[0].critique_run_id
-
-        yield from m.fill_remaining_roundtrip(run_id, "build-script-test-issue", 4, "Mock: no GT matches")
-
-        drift = yield from m.get_drift_roundtrip()
-        assert len(drift.clustering) == 1
-
-        yield from m.create_cluster_roundtrip(
-            "novel-issues",
-            "Unmatched issues from build_critic.sh test",
-            [ClusterMemberSpec(run=run_id, issue_id="build-script-test-issue", rationale="Novel issue")],
-        )
-
-        yield from m.sleep_forever("All edges graded and clustered")
+    grader_mock = unmatched_grader(
+        synced_db,
+        test_snapshot,
+        file="test.py",
+        issue_ids={issue},
+        rationale="Unmatched issues from build_critic.sh test",
+    )
 
     mocks = {ORCHESTRATION_OPTIMIZER_MODEL: optimizer_mock, ORCHESTRATION_GRADER_MODEL: grader_mock}
     async with (
         e2e_stack(mocks, images=[critic_dev_optimize_image, critic_image, grader_image]) as stack,
-        critic_dev_optimizer(stack, snapshot_slug) as run_id,
+        critic_dev_optimizer(stack, test_snapshot) as run_id,
     ):
         with synced_db.session() as session:
             optimizer_run = session.get(AgentRun, run_id)
@@ -103,7 +90,7 @@ async def test_build_critic_sh_via_agent(
             assert optimizer_run.status == AgentRunStatus.EXITED
 
             # Verify the build_critic.sh-produced image created the expected issue
-            issues = session.query(ReportedIssue).filter_by(issue_id="build-script-test-issue").all()
+            issues = session.query(ReportedIssue).filter_by(issue_id=issue).all()
             assert len(issues) == 1, f"Expected 1 issue from build_critic.sh, got {len(issues)}"
 
             # Verify grading edges were created

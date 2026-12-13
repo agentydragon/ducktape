@@ -13,8 +13,6 @@ import (
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
@@ -25,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -115,6 +114,90 @@ func TestCodeModeInvalidCellPreservesOtherLiveWork(t *testing.T) {
 	}
 }
 
+func TestNestedToolJSONDoesNotBlockTurn(t *testing.T) {
+	for _, payload := range []string{`{"text":"a\u0000b"}`, `{"text":"a\ud800b"}`} {
+		t.Run(payload, func(t *testing.T) {
+			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, Name: "exec", CallID: "exec-call", Input: `{"code":"text(await tools.exec_command({cmd:'fixture'}))"}`}
+			store, owner, runtime, live, code, peer := newCodeModeAdvanceFixture(t, call)
+			session, err := store.GetSessionForConversation(t.Context(), owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startTurnForStore(t, store, session, owner, "turn-1")
+			invocations := make(chan string, 2)
+			code.invokeTool = func(_ context.Context, name string, input json.RawMessage) (any, error) {
+				invocations <- name + ":" + string(input)
+				return json.RawMessage(payload), nil
+			}
+			turnResult, err := advanceWithFakeOperation(t, runtime, live, code, peer, "session/execute", func(id int64) {
+				started := json.RawMessage(`{"type":"execution/started","cellId":"cell"}`)
+				if err := peer.Send(codemode.Frame{Type: codemode.Response, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: started}}); err != nil {
+					t.Fatal(err)
+				}
+				request := actionDelegateFrameWithInput(42, code.ID(), json.RawMessage(payload))
+				request.Request.Invocation.ToolName = codemode.ToolName{Name: "exec_command"}
+				request.Request.Invocation.CellID = "cell"
+				if err := peer.Send(request); err != nil {
+					t.Fatal(err)
+				}
+				response := runtimetesting.ReceiveDelegateResponse(t, peer, 42, "ok")
+				if response.Value == nil || string(response.Value.Result) != payload {
+					t.Fatalf("delegate result = %+v, want %s", response, payload)
+				}
+				// Echo as a JSON string, as text() does for a tool object.
+				output := wiretest.MustMarshalJSON(t, map[string]any{"Result": map[string]any{
+					"cell_id": "cell", "content_items": []map[string]string{{"type": "input_text", "text": payload}},
+				}})
+				if err := peer.Send(codemode.Frame{Type: codemode.InitialResponse, ID: &id, Result: &codemode.WireResult{Status: "ok", Value: output}}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err != nil || turnResult != "cell" {
+				t.Fatalf("advance = %q, %v", turnResult, err)
+			}
+			assertToolResultSucceeded(t, store, owner, call.CallID, true)
+
+			var id, request, result string
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT id, request_json::text, result_json::text
+				FROM sampler_intent WHERE conversation_id=$1 AND effect_kind='tool'`, owner.ConversationID).Scan(&id, &request, &result); err != nil {
+				t.Fatal(err)
+			}
+			var invocation codemode.ToolInvocation
+			if err := json.Unmarshal([]byte(request), &invocation); err != nil || string(invocation.Input) != payload || result != payload {
+				t.Fatalf("durable request = %s, result = %s, err = %v; want %s", request, result, err, payload)
+			}
+			events, err := store.Events(t.Context(), session.ID, 0, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matching := 0
+			for _, entry := range events {
+				record := entry.GetEvent().GetBoundaryRecord()
+				if record.GetCorrelationId() == id && record.GetDirection() == "result" {
+					matching++
+					if string(record.GetPayload()) != payload {
+						t.Fatalf("boundary payload = %s, want %s", record.GetPayload(), payload)
+					}
+				}
+			}
+			if matching != 1 {
+				t.Fatalf("result boundary records = %d, want one", matching)
+			}
+			runtimetesting.AssertNoUnresolvedNestedIntents(t, store, owner)
+			if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
+				t.Fatal(err)
+			}
+			startTurnForStore(t, store, session, owner, "turn-2")
+			if got := len(invocations); got != 1 {
+				t.Fatalf("nested tool was invoked %d times, want one", got)
+			}
+			if got := <-invocations; got != "exec_command:"+payload {
+				t.Fatalf("dispatched %s, want exact input %s", got, payload)
+			}
+		})
+	}
+}
+
 func TestCodeModeStoreFailureIsNotModelInputError(t *testing.T) {
 	store, owner := claimedExecutorStore(t)
 	if err := store.DB().Close(); err != nil {
@@ -167,13 +250,9 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 	if err := peers()[0].Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for manager.InstanceID() == before && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if manager.InstanceID() == before {
-		t.Fatal("host process exit did not rotate its durable instance identity")
-	}
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		return manager.InstanceID() != before, "host process exit did not rotate its durable instance identity"
+	})
 }
 
 func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
@@ -208,13 +287,9 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 	if err := peer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for manager.InstanceID() == openedID && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if manager.InstanceID() == openedID {
-		t.Fatal("host failure did not rotate its instance")
-	}
+	eventually.Within(t, 3*time.Second, func() (bool, string) {
+		return manager.InstanceID() != openedID, "host failure did not rotate its instance"
+	})
 	close(allowStamp)
 	select {
 	case err := <-opened:
@@ -288,26 +363,9 @@ func TestRecoveryUsesNewLogicalSessionWithoutRestartingSharedHost(t *testing.T) 
 	if err := peer.SendDelegate(9001, first.ID()); err != nil {
 		t.Fatal(err)
 	}
-	runtimetesting.AssertDelegateResponse(t, receivePeerFrame(t, peer), 9001, "error")
+	runtimetesting.ReceiveDelegateResponse(t, peer, 9001, "error")
 	if second.Err() != nil {
 		t.Fatalf("retired session affected its replacement: %v", second.Err())
-	}
-}
-
-func receivePeerFrame(t *testing.T, peer *runtimetesting.CodeModePeer) map[string]json.RawMessage {
-	t.Helper()
-	deadline := time.After(3 * time.Second)
-	for {
-		select {
-		case frame := <-peer.Frames:
-			var frameType string
-			if err := json.Unmarshal(frame["type"], &frameType); err == nil && frameType == "delegate/response" {
-				return frame
-			}
-		case <-deadline:
-			t.Fatal("timed out waiting for code-mode delegate response")
-			return nil
-		}
 	}
 }
 
@@ -326,22 +384,9 @@ func TestCodeModeSharesHostAndIsolatesLogicalSessionDetach(t *testing.T) {
 	if err := peer.SendDelegate(1001, first.ID()); err != nil {
 		t.Fatal(err)
 	}
-	responseA := receivePeerFrame(t, peer)
-	runtimetesting.AssertDelegateResponse(t, responseA, 1001, "ok")
-	var notification codemode.DelegateResponse
-	if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, responseA), &notification); err != nil {
-		t.Fatal(err)
-	}
-	notificationJSON, err := json.Marshal(notification.Result.Value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var notificationFields map[string]json.RawMessage
-	if err := jsonrpc.UnmarshalObject(notificationJSON, &notificationFields); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := notificationFields["result"]; exists {
-		t.Fatalf("notification/delivered unexpectedly has a result field: %s", notificationJSON)
+	notification := runtimetesting.ReceiveDelegateResponse(t, peer, 1001, "ok")
+	if notification.Value == nil || notification.Value.Result != nil {
+		t.Fatalf("notification/delivered should omit result: %+v", notification.Value)
 	}
 
 	if err := first.Detach(context.Background()); err != nil {
@@ -350,8 +395,7 @@ func TestCodeModeSharesHostAndIsolatesLogicalSessionDetach(t *testing.T) {
 	if err := peer.SendDelegate(1002, first.ID()); err != nil {
 		t.Fatal(err)
 	}
-	responseDetached := receivePeerFrame(t, peer)
-	runtimetesting.AssertDelegateResponse(t, responseDetached, 1002, "error")
+	runtimetesting.ReceiveDelegateResponse(t, peer, 1002, "error")
 	if first.Err() != nil {
 		t.Fatalf("detaching session A failed its binding: %v", first.Err())
 	}
@@ -359,8 +403,7 @@ func TestCodeModeSharesHostAndIsolatesLogicalSessionDetach(t *testing.T) {
 	if err := peer.SendDelegate(2001, second.ID()); err != nil {
 		t.Fatal(err)
 	}
-	responseB := receivePeerFrame(t, peer)
-	runtimetesting.AssertDelegateResponse(t, responseB, 2001, "ok")
+	runtimetesting.ReceiveDelegateResponse(t, peer, 2001, "ok")
 	if second.Err() != nil {
 		t.Fatalf("session B was affected by detaching A: %v", second.Err())
 	}
@@ -424,14 +467,7 @@ func TestCodeModeCallerCancellationKeepsSharedHostAndDropsLateResponse(t *testin
 		t.Fatal("caller cancellation did not complete the request")
 	}
 	select {
-	case fields := <-peer.Frames:
-		var cancelFrame struct {
-			Type string `json:"type"`
-			ID   int64  `json:"id"`
-		}
-		if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &cancelFrame); err != nil {
-			t.Fatal(err)
-		}
+	case cancelFrame := <-peer.Frames:
 		if cancelFrame.Type != "operation/cancel" || cancelFrame.ID != firstID {
 			t.Fatalf("cancel frame=%+v, want operation/cancel id=%d", cancelFrame, firstID)
 		}
@@ -515,8 +551,8 @@ func TestHostAdmissionRejectionPreservesLiveCodeModeSessionForNextExec(t *testin
 	}
 	assertToolResultSucceeded(t, store, owner, call.CallID, false)
 	var rejectedResultRaw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-		WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+		WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&rejectedResultRaw); err != nil {
 		t.Fatal(err)
 	}
 	var rejectedResult map[string]any
@@ -609,8 +645,8 @@ func TestHostWaitAndTerminateErrorsAreToolOutputsWithoutLifecycleClaims(t *testi
 				t.Fatalf("%s error failed its JavaScript binding: %v", test.name, code.Err())
 			}
 			var resultRaw []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent
-				WHERE conversation_id=$1 AND request->>'kind'='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent
+				WHERE conversation_id=$1 AND effect_kind='cell'`, owner.ConversationID).Scan(&resultRaw); err != nil {
 				t.Fatal(err)
 			}
 			var intentResult map[string]any
@@ -691,7 +727,7 @@ func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
 			}
 			advanceDone := make(chan error, 1)
 			go func() {
-				_, err := runtime.advance(t.Context(), owner, live, session)
+				_, err := advanceFixture(t, runtime, owner, live, session)
 				advanceDone <- err
 			}()
 			request := runtimetesting.ReceiveCodeOperationRequest(t, peer, live.code.ID(), "session/execute")
@@ -704,12 +740,12 @@ func TestCodeModeOperationalFailuresDoNotBecomeToolOutputs(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("advance did not return after the operational failure")
 			}
-			var pending []byte
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT pending FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&pending); err != nil {
+			var pending bool
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&pending); err != nil {
 				t.Fatal(err)
 			}
-			if len(pending) == 0 || string(pending) == "null" {
-				t.Fatalf("operational failure cleared the cell intent: %s", pending)
+			if !pending {
+				t.Fatal("operational failure cleared the cell intent")
 			}
 		})
 	}
@@ -730,8 +766,10 @@ func assertToolResultSucceeded(t *testing.T, store *sessionstore.Store, owner se
 		if completed == nil || completed.GetItemId() != callID {
 			continue
 		}
-		tool, ok := completed.GetOutcome().(*eventpb.ItemCompleted_Tool)
-		if !ok || tool.Tool.GetSucceeded() != want {
+		if len(entry.GetEvent().GetSourceSequences()) == 0 {
+			t.Fatalf("tool result for %q has no cell result evidence", callID)
+		}
+		if completed.GetTool() == nil || completed.GetTool().GetSucceeded() != want {
 			t.Fatalf("tool result for %q = %+v, want succeeded=%t", callID, completed.GetOutcome(), want)
 		}
 		return
@@ -804,7 +842,7 @@ func advanceWithFakeOperation(
 		t.Fatal(err)
 	}
 	go func() {
-		result, err := runtime.advance(t.Context(), code.owner, live, session)
+		result, err := advanceFixture(t, runtime, code.owner, live, session)
 		done <- outcome{result: result, err: err}
 	}()
 	// advance has no deadline for issuing the operation; its durable writes before the request can
@@ -844,24 +882,9 @@ func TestCodeModeHostFailureFansOutThenRestartsWithoutReplay(t *testing.T) {
 	deadline := time.After(3 * time.Second)
 	for seenWaits < 2 {
 		select {
-		case fields := <-peer.Frames:
-			var envelope struct {
-				Type    string          `json:"type"`
-				Request json.RawMessage `json:"request"`
-			}
-			if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &envelope); err != nil {
-				t.Fatal(err)
-			}
-			if envelope.Type == "operation/request" {
-				var request struct {
-					Method string `json:"method"`
-				}
-				if err := jsonrpc.UnmarshalObject(envelope.Request, &request); err != nil {
-					t.Fatal(err)
-				}
-				if request.Method == "session/wait" {
-					seenWaits++
-				}
+		case frame := <-peer.Frames:
+			if frame.Operation.Method == "session/wait" {
+				seenWaits++
 			}
 		case <-deadline:
 			t.Fatal("both sessions did not issue their pending requests")
@@ -894,27 +917,12 @@ func TestCodeModeHostFailureFansOutThenRestartsWithoutReplay(t *testing.T) {
 	deadline = time.After(3 * time.Second)
 	for !reopened {
 		select {
-		case fields := <-secondPeer.Frames:
-			var envelope struct {
-				Type    string          `json:"type"`
-				Request json.RawMessage `json:"request"`
-			}
-			if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &envelope); err != nil {
-				t.Fatal(err)
-			}
-			if envelope.Type == "operation/request" {
-				var request struct {
-					Method string `json:"method"`
-				}
-				if err := jsonrpc.UnmarshalObject(envelope.Request, &request); err != nil {
-					t.Fatal(err)
-				}
-				switch request.Method {
-				case "session/open":
-					reopened = true
-				case "session/wait":
-					replayedWait = true
-				}
+		case frame := <-secondPeer.Frames:
+			switch frame.Operation.Method {
+			case "session/open":
+				reopened = true
+			case "session/wait":
+				replayedWait = true
 			}
 		case <-deadline:
 			t.Fatal("restarted host did not open the new logical session")
@@ -961,14 +969,7 @@ func TestForegroundObservationYieldsOnlyWhenTheHostAcknowledgesIt(t *testing.T) 
 			cancel()
 			<-done
 			select {
-			case fields := <-peer.Frames:
-				var frame struct {
-					Type string `json:"type"`
-					ID   int64  `json:"id"`
-				}
-				if err := jsonrpc.UnmarshalObject(runtimetesting.MarshalFields(t, fields), &frame); err != nil {
-					t.Fatal(err)
-				}
+			case frame := <-peer.Frames:
 				if frame.Type != test.next || frame.ID != id {
 					t.Fatalf("frame after the wait request=%+v, want %s id=%d", frame, test.next, id)
 				}
@@ -1071,14 +1072,7 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 				}
 			}
 			select {
-			case fields := <-peer.Frames:
-				var signal struct {
-					Type string `json:"type"`
-					ID   int64  `json:"id"`
-				}
-				if err := json.Unmarshal(runtimetesting.MarshalFields(t, fields), &signal); err != nil {
-					t.Fatal(err)
-				}
+			case signal := <-peer.Frames:
 				if signal.Type != "operation/cancel" || signal.ID != sent.ID {
 					t.Fatalf("timeout signal=%+v", signal)
 				}

@@ -113,6 +113,7 @@ inductive WellKnownSymbol where
   | iterator
   | asyncIterator
   | replace
+  | matchSymbol
   | toStringTag
   | hasInstance
   | toPrimitive
@@ -123,7 +124,7 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+  [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
@@ -131,6 +132,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
   | .replace => "replace"
+  | .matchSymbol => "match"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"
@@ -174,7 +176,7 @@ inductive Prim where
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
   /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
-  binding (identity `intrinsic.Symbol`) and its member (`symbolMember`), as the other profiles do,
+  binding (identity `%Symbol%`) and its member (`symbolMember`), as the other profiles do,
   then retire this separate `.property "Symbol" member` observation and its premise. -/
   | wellKnownSymbol (sym : WellKnownSymbol)
   | freshSymbol
@@ -191,6 +193,8 @@ inductive Prim where
   /-- Replay a host engine's observed order for a guarded string-key comparator.
   Keys are UTF-16 code units in input order; `order` lists the original indices
   in the order returned by that engine. -/
+  | sortNumericTuples
+  | sortDistinctStringRecords
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
@@ -200,8 +204,10 @@ inductive Prim where
   | forInKeys
   | checkForInKeys
   | log
+  | defineProperties
   | defineProperty
   | getOwnPropertyDescriptor
+  | hasOwnProperty
   | create
   | getPrototypeOf
   | setPrototypeOf
@@ -210,6 +216,13 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  | mapValues
+  | mapIteratorNext
+  /-- Allocate an intrinsic Promise before invoking its executor. -/
+  | allocatePromise
+  | isPromise
+  /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
+  | settlePromise (reject : Bool)
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/
@@ -258,6 +271,14 @@ inductive OpaqueRun where
   | closures (fns : List (String × Nat × Bool))
   deriving DecidableEq
 
+/-- The spine of an ECMAScript optional expression. Parentheses end a guarded
+region but preserve the property receiver for a following call. -/
+inductive ChainStep (α : Type) where
+  | guard
+  | get (key : α)
+  | call (args : List α)
+  | boundary
+
 mutual
 inductive Expr where
   | undef
@@ -285,11 +306,8 @@ inductive Expr where
   | get (o k : Expr)
     /-- Read from the current prototype of the lexical home object, using the active receiver. -/
   | getSuper (k : Expr)
-    /-- `o?.[k]`: evaluate the receiver once and skip the key on a nullish value. -/
-  | getOptional (o k : Expr)
-    /-- `o?.[k][property]`: carry the optional read's short circuit across one
-    ordinary property access, but do not skip an actual undefined result. -/
-  | getOptionalThen (o k property : Expr)
+    /-- A super property starts with lexical `this` as its call receiver. -/
+  | chain (base : Expr) (steps : List (ChainStep Expr)) (superReceiver : Bool := false)
     /-- `k in o`. -/
   | hasProp (k o : Expr)
   | delete (o k : Expr)
@@ -301,11 +319,7 @@ inductive Expr where
   | call (f : Expr) (args : List Expr)
     /-- `o[k](args)`: the callee is read from `o`, which is `this` in the call. -/
   | callMethod (o k : Expr) (args : List Expr)
-  | callSuper (k : Expr) (args : List Expr) (optional : Bool)
-    /-- `o?.m(args)`: evaluate the receiver once, short circuit a nullish value, and keep the receiver as `this`. -/
-  | callOptionalReceiver (o k : Expr) (args : List Expr)
-    /-- `o.m?.(args)`, optionally followed by a property read within the same chain. -/
-  | callOptionalCallee (o k : Expr) (args : List Expr) (property : Option Expr)
+  | callSuper (k : Expr) (args : List Expr)
   | new (f : Expr) (args : List Expr)
   | prim (p : Prim) (args : List Expr)
   | unary (op : UnOp) (e : Expr)
@@ -585,8 +599,8 @@ def Expr.free : Expr → List Name
   | .derived name self parent members ctor =>
     ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor).filter fun x =>
       !(self && x == name.spelling)
-  | .get o k | .getOptional o k => o.free ++ k.free
-  | .getOptionalThen o k property => o.free ++ k.free ++ property.free
+  | .get o k => o.free ++ k.free
+  | .chain base steps _ => base.free ++ freeChain steps
   | .getSuper k => k.free
   | .hasProp k o => k.free ++ o.free
   | .delete o k => o.free ++ k.free
@@ -595,11 +609,8 @@ def Expr.free : Expr → List Name
   | .assignLogical t _ rhs => t.free ++ rhs.free
   | .update t _ _ => t.free
   | .call f args => f.free ++ freeExprs args
-  | .callMethod o k args | .callOptionalReceiver o k args | .callOptionalCallee o k args none =>
-    o.free ++ (k.free ++ freeExprs args)
-  | .callOptionalCallee o k args (some property) =>
-    o.free ++ (k.free ++ (freeExprs args ++ property.free))
-  | .callSuper k args _ => k.free ++ freeExprs args
+  | .callMethod o k args => o.free ++ (k.free ++ freeExprs args)
+  | .callSuper k args => k.free ++ freeExprs args
   | .new f args => f.free ++ freeExprs args
   | .prim _ args => freeExprs args
   | .unary _ e => e.free
@@ -607,6 +618,11 @@ def Expr.free : Expr → List Name
   | .logical _ a b => a.free ++ b.free
   | .cond c t e => c.free ++ (t.free ++ e.free)
   | .seq a b => a.free ++ b.free
+def freeChain : List (ChainStep Expr) → List Name
+  | [] => []
+  | .guard :: steps | .boundary :: steps => freeChain steps
+  | .get key :: steps => key.free ++ freeChain steps
+  | .call args :: steps => freeExprs args ++ freeChain steps
 def Target.free : Target → List Name
   | .var x | .frozen x => [x]
   | .member o k => o.free ++ k.free

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -106,18 +107,18 @@ type SessionList struct {
 // getSession reads a Session of the named incarnation from EnvironmentService, the Session Dispatcher and the History
 // Service. A Session that neither its session nor its history ties to that incarnation is refused as not found, so a
 // grant on one Sandbox reads no other's Sessions.
-func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs) (SessionState, error) {
+func (e *Executor) getSession(ctx context.Context, backend backendClients, args contract.SessionTarget) (SessionState, error) {
 	ctx, cancel, err := e.sessionReadContext(ctx)
 	if err != nil {
 		return SessionState{}, err
 	}
 	defer cancel()
-	environment, session, summary, err := e.sessionForRead(ctx, args.Sandbox, args.SessionID)
+	environment, session, summary, err := e.sessionForRead(ctx, backend, args.Sandbox, args.SessionID.String())
 	if err != nil {
 		return SessionState{}, err
 	}
-	listed, err := e.dispatcher.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{
-		Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: args.SessionID}},
+	listed, err := backend.dispatcher.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{
+		Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: args.SessionID.String()}},
 	})
 	if err != nil {
 		return SessionState{}, readError("Session Dispatcher", err)
@@ -126,7 +127,7 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 	recent := dispatches[max(0, len(dispatches)-contract.RecentDispatches):]
 	var history map[string]*CommandHistory
 	if summary != nil && len(recent) > 0 {
-		history, err = e.commandHistory(ctx, args.SessionID, summary.GetCommittedCursor(), recent)
+		history, err = e.commandHistory(ctx, backend, args.SessionID.String(), summary.GetCommittedCursor(), recent)
 		if err != nil {
 			return SessionState{}, err
 		}
@@ -166,7 +167,7 @@ func (e *Executor) getSession(ctx context.Context, args contract.GetSessionArgs)
 // commandHistory starts before every listed admission. Clamp to the known committed prefix because
 // the Dispatcher may acknowledge a runner admission before History has ingested it. Without an
 // admission cursor, only a read from zero covers any outcome already recorded for that command.
-func (e *Executor) commandHistory(ctx context.Context, sessionID string, committed uint64, dispatches []*dispatcherpb.Dispatch) (map[string]*CommandHistory, error) {
+func (e *Executor) commandHistory(ctx context.Context, backend backendClients, sessionID string, committed uint64, dispatches []*dispatcherpb.Dispatch) (map[string]*CommandHistory, error) {
 	after := committed
 	result := make(map[string]*CommandHistory, len(dispatches))
 	for _, dispatch := range dispatches {
@@ -177,7 +178,7 @@ func (e *Executor) commandHistory(ctx context.Context, sessionID string, committ
 			after = 0
 		}
 	}
-	stream, err := e.history.FollowSession(ctx, &historypb.FollowSessionRequest{
+	stream, err := backend.history.FollowSession(ctx, &historypb.FollowSessionRequest{
 		SessionId: sessionID,
 		Start:     &historypb.FollowSessionRequest_AfterCursor{AfterCursor: after},
 		Kinds: []historypb.EventKind{
@@ -231,8 +232,8 @@ func (e *Executor) commandHistory(ctx context.Context, sessionID string, committ
 
 // listSessions reads the Sessions the History Service records for the named incarnation, which it finds by UID alone:
 // a Sandbox deleted since keeps its Sessions there.
-func (e *Executor) listSessions(ctx context.Context, args contract.ListSessionsArgs) (SessionList, error) {
-	found, err := e.history.FindSessions(ctx, &historypb.FindSessionsRequest{
+func (e *Executor) listSessions(ctx context.Context, backend backendClients, args contract.ListSessionsArgs) (SessionList, error) {
+	found, err := backend.history.FindSessions(ctx, &historypb.FindSessionsRequest{
 		Sandbox: &historypb.FindSessionsRequest_SandboxUid{SandboxUid: string(args.Sandbox.UID)},
 	})
 	if err != nil {
@@ -244,7 +245,7 @@ func (e *Executor) listSessions(ctx context.Context, args contract.ListSessionsA
 	}
 	list := SessionList{Sessions: make([]SessionListing, 0, len(ids))}
 	for batch := range slices.Chunk(ids, summaryBatch) {
-		read, err := e.history.BatchGetSessionSummaries(ctx, &historypb.BatchGetSessionSummariesRequest{SessionIds: batch})
+		read, err := backend.history.BatchGetSessionSummaries(ctx, &historypb.BatchGetSessionSummariesRequest{SessionIds: batch})
 		if err != nil {
 			return SessionList{}, readError("History Service", err)
 		}
@@ -305,20 +306,20 @@ func timeOf(timestamp *timestamppb.Timestamp) *time.Time {
 // readError is a failed read as the attempt's outcome. A read has no effect, so its outcome is never unknown: it
 // failed, and the caller may ask again.
 func readError(service string, err error) error {
-	return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the %s: %v", service, err)
+	return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED, "reading the %s: %v", service, err)
 }
 
 // sessionForRead ties both authorities' evidence to the live Sandbox incarnation before reading history.
-func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, sessionID string) (*environmentpb.EnvironmentDescriptor, *dispatcherpb.GetSessionResponse, *historypb.SessionSummary, error) {
-	environment, err := e.requireSandbox(ctx, ref)
+func (e *Executor) sessionForRead(ctx context.Context, backend backendClients, ref contract.SandboxRef, sessionID string) (*environmentpb.EnvironmentDescriptor, *dispatcherpb.GetSessionResponse, *historypb.SessionSummary, error) {
+	environment, err := e.requireSandbox(ctx, backend, ref)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	session, err := e.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID})
+	session, err := backend.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID})
 	if err != nil && status.Code(err) != codes.NotFound {
 		return nil, nil, nil, readError("Session Dispatcher", err)
 	}
-	summary, err := e.history.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID})
+	summary, err := backend.history.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID})
 	if err != nil && status.Code(err) != codes.NotFound {
 		return nil, nil, nil, readError("History Service", err)
 	}
@@ -332,7 +333,7 @@ func (e *Executor) sessionForRead(ctx context.Context, ref contract.SandboxRef, 
 		tied = append(tied, *written.Uid)
 	}
 	if len(tied) == 0 || slices.ContainsFunc(tied, func(uid string) bool { return uid != string(ref.UID) }) {
-		return nil, nil, nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "no Session %s of Sandbox %q incarnation %s is known",
+		return nil, nil, nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND, "no Session %s of Sandbox %q incarnation %s is known",
 			sessionID, ref.Name, ref.UID)
 	}
 	return environment, session, summary, nil

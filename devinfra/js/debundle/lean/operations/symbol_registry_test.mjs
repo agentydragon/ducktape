@@ -17,7 +17,9 @@ function run(flags, moves, expectedExit) {
     JSON.stringify(moves.map(([unit, target]) => ({ source: "entry.mjs", target, units: [unit] })))
   );
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
+  const result = spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], {
+    encoding: "utf8",
+  });
   assert.ifError(result.error);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   return { verdict: JSON.parse(result.stdout), out };
@@ -40,13 +42,13 @@ for (const [name, moves] of [
   ],
   ["the second registration alone", [[2, "portal.mjs"]]],
 ]) {
-  test(`${name} move ahead of the prologue only under standard-globals`, () => {
+  test(`${name} move ahead of the prologue only under ecmascript`, () => {
     // The global `Symbol` or its `for` may have been replaced by earlier code.
     const refused = run([], moves, 1);
     assert.match(refused.verdict.reason, /may throw ahead of units it follows in the source/);
     assert.equal(existsSync(refused.out), false);
 
-    const { verdict, out } = run(["--host-promise", "standard-globals"], moves, 0);
+    const { verdict, out } = run(["--host-promise", "ecmascript"], moves, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", ...moves.map(([, target]) => target)].toSorted());
     copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
     assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
@@ -54,6 +56,6 @@ for (const [name, moves] of [
 }
 
 test("a key converted by user code does not move ahead", () => {
-  const { verdict } = run(["--host-promise", "standard-globals"], [[3, "converted.mjs"]], 1);
+  const { verdict } = run(["--host-promise", "ecmascript"], [[3, "converted.mjs"]], 1);
   assert.match(verdict.reason, /unit 3 may throw ahead of units it follows in the source/);
 });

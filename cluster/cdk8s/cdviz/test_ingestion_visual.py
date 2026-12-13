@@ -26,8 +26,8 @@ from docker.models.containers import Container
 from playwright.async_api import Route, async_playwright, expect
 from psycopg import sql
 from python.runfiles import Runfiles
+from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.network import Network
-from testcontainers.postgres import PostgresContainer
 
 from cluster.cdk8s.cdviz import feedback_fixture
 from devinfra.oci.oci import load_oci_image
@@ -65,16 +65,16 @@ def _diagnostic(message: str) -> None:
         stream.write(message + "\n")
 
 
-def _database_url(address: str, role: str, password: str, database: str = "cdviz") -> str:
-    return f"postgresql://{quote(role)}:{quote(password)}@{address}/{database}?sslmode=disable"
+def _database_url(address: str, role: str, password: str) -> str:
+    return f"postgresql://{quote(role)}:{quote(password)}@{address}/cdviz?sslmode=disable"
 
 
 def _timestamp(minute: int, delta: int) -> str:
     return (_FROZEN + timedelta(minutes=minute + delta)).isoformat().replace("+00:00", "Z")
 
 
-def _setup_database(address: str) -> None:
-    with psycopg.connect(_database_url(address, "postgres", "postgres", "postgres"), autocommit=True) as admin:
+def _setup_database(admin_url: str) -> None:
+    with psycopg.connect(admin_url, sslmode="disable", autocommit=True) as admin:
         for role, password in (
             ("cdviz", _OWNER_PASSWORD),
             ("cdviz_collector", _COLLECTOR_PASSWORD),
@@ -87,8 +87,7 @@ def _setup_database(address: str) -> None:
         admin.execute("CREATE DATABASE cdviz OWNER cdviz TEMPLATE template0")
 
     # CNPG's Database CR creates TimescaleDB as postgres before migration runs as cdviz.
-    extension_url = _database_url(address, "postgres", "postgres")
-    with psycopg.connect(extension_url, autocommit=True) as admin:
+    with psycopg.connect(admin_url, dbname="cdviz", sslmode="disable", autocommit=True) as admin:
         admin.execute("CREATE EXTENSION timescaledb")
 
 
@@ -420,9 +419,9 @@ async def test_cdviz_webhook_ingestion_and_dashboards(tmp_path: Path, test_outpu
             log_threads.append(
                 stream_container_logs(postgres.get_wrapped_container(), undeclared_outputs_dir() / "cdviz-db.log")
             )
-            database_address = f"{postgres.get_container_host_ip()}:{postgres.get_exposed_port(5432)}"
+            database_address = f"{postgres.get_container_host_ip()}:{postgres.get_exposed_port(postgres.port)}"
             _stage("creating roles, database, and Timescale extension")
-            _setup_database(database_address)
+            _setup_database(postgres.get_connection_url(driver=None))
             owner_url = _database_url(database_address, "cdviz", _OWNER_PASSWORD)
             reader_url = _database_url(database_address, "cdviz_reader", _READER_PASSWORD)
             _stage("running pinned migration as non-superuser cdviz")

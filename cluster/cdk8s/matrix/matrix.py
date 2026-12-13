@@ -66,11 +66,7 @@ SYNAPSE_HTTP = ServiceRef(
     ),
 )
 _ELEMENT = "element-web"
-_ELEMENT_HTTP = ServiceRef(
-    name=_ELEMENT,
-    port=Port(name="http", number=80),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _ELEMENT),)),
-)
+_ELEMENT_HTTP = ServiceRef.for_app(namespace=NAMESPACE, name=_ELEMENT, port=Port(name="http", number=80))
 _ELEMENT_CONFIG_MAP = "element-web-config"
 SOPS_FILES = (
     "synapse-signing-key.sops.yaml",

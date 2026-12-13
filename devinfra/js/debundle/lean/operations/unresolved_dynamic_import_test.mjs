@@ -25,9 +25,12 @@ const value = 6;
 export function load() { return import("../outside.mjs"); }
 console.log("value", value);
 `;
-  const { entry, out, result } = run("deferred-import", source, [
-    { source: "entry.mjs", target: "value.mjs", units: [0] },
-  ]);
+  const { entry, out, result } = run(
+    "deferred-import",
+    source,
+    [{ source: "entry.mjs", target: "value.mjs", units: [0] }],
+    { flags: ["--placement-only"] }
+  );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "value.mjs"]);
@@ -45,7 +48,9 @@ const load = () => import("../outside.mjs");
 load();
 console.log("unreachable");
 `;
-  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }]);
+  const { result } = run("reached-import", source, [{ source: "entry.mjs", target: "value.mjs", units: [0] }], {
+    flags: ["--placement-only"],
+  });
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
@@ -86,7 +91,7 @@ const load = () => import("@fixture/diagram");
 load();
 `,
     [{ source: "entry.mjs", target: "loaders/loader.mjs", units: [0] }],
-    { flags: emptyMap }
+    { flags: ["--placement-only", ...emptyMap] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);

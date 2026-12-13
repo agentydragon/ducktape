@@ -25,6 +25,7 @@ from agentplane.environments.settings import (
     EnvironmentService,
     IdentityClaimsEnabled,
     RecordStore,
+    ResourceMetrics,
     RuntimeProxy,
     Settings,
 )
@@ -61,6 +62,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -110,13 +112,23 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
+    action_service_profiles = (
+        frozenset({ACTIONS_URI}) if "environment_service" in actions.service_profile_peers(env) else frozenset()
+    )
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
-        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}) | orchestration,
+        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI})
+        | orchestration
+        | action_service_profiles,
         service_managers=frozenset({APP_URI}),
         service_launchers=orchestration,
-        service_operators=operator_service_callers,
+        service_operators=operator_service_callers
+        | (
+            frozenset({ACTIONS_URI})
+            if (actions.ENVIRONMENTS_GROUP, "resume") in actions.service_profile_actions(env)
+            else frozenset()
+        ),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
@@ -130,9 +142,9 @@ def environment_service_authority(
     )
 
 
-def action_delegation_actor(env: Environment) -> ServiceAccountRef | None:
-    """The Action account that owns optional environment management and Session groups."""
-    if env.actions.orchestration_v1 is None and env.actions.session_delegation is None:
+def environment_service_delegation_actor(env: Environment) -> ServiceAccountRef | None:
+    """The Action account allowed to forward caller Identity to the Environment Service."""
+    if not actions.environment_service_delegation_enabled(env):
         return None
     return ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
 
@@ -284,6 +296,13 @@ class SandboxController(Construct):
                 executor_callers=(CENTRAL_SAMPLER_URI,) if env.central_sampler is not None else (),
             ),
             runtime_catalog=env.runtime_catalog,
+            resource_metrics=(
+                ResourceMetrics(
+                    url=f"{mimir.GATEWAY_URL}/prometheus", request_timeout_seconds=3, max_sample_age_seconds=150
+                )
+                if env.resource_metrics_enabled
+                else None
+            ),
             template_writers=tuple(sorted(template_writers)),
         )
         environments_settings = Settings(
@@ -336,11 +355,13 @@ class SandboxController(Construct):
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             environments.egress(),
             policy_controller.tls_service(namespace).egress(),
-            database.egress(namespace),
+            database.egress(self.env),
             EgressRule.to_endpoints(
                 environment_sandbox.pods(namespace).cilium, environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
             ),
         ]
+        if self.env.resource_metrics_enabled:
+            outbound.append(mimir.GATEWAY.egress())
         NetworkPolicy(
             self,
             "environments-network-policy",

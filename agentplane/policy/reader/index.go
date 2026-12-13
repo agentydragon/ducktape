@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 type (
@@ -29,7 +28,7 @@ type Index[R any] struct {
 	// expiries fire a change at each binding's expiresAt, when it stops granting with no event.
 	expiries map[string]*time.Timer
 	// identities holds the UID of each live Identity in the policy namespace, by name.
-	identities map[string]types.UID
+	identities map[string]string
 	// Keep the last observed identities through a watch outage for egress revocation checks.
 	identitiesStale bool
 	changed         chan struct{}
@@ -42,7 +41,7 @@ func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), ext
 		catalog:    resolution.New(ruleType, parse, extraTypes...),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
-		identities: map[string]types.UID{},
+		identities: map[string]string{},
 		changed:    make(chan struct{}),
 		now:        time.Now,
 	}
@@ -177,7 +176,7 @@ func (i *Index[R]) PutIdentity(identity auth.Identity) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	i.identities[identity.Name] = types.UID(identity.UID)
+	i.identities[identity.Name] = identity.UID
 }
 
 func (i *Index[R]) DeleteIdentity(name string) {
@@ -200,15 +199,12 @@ type ServiceAccount policyapi.ServiceAccountRef
 //
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
 // same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
-// become an unowned, name-following grant. A declarative binding without Identity ownership follows
-// the subject name.
+// become an unowned, name-following grant. A subject UID fences declarative bindings independently of ownership.
+// Legacy bindings without either pin still follow the name during migration.
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
-type Identity struct {
-	Name string
-	UID  types.UID
-}
+type Identity auth.Identity
 
 func (ServiceAccount) subject() {}
 func (Identity) subject()       {}
@@ -255,8 +251,9 @@ func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 	var granted []Grant[R]
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
-		for _, setName := range i.bindings[name].Spec.PolicySets {
-			if set, ok := i.catalog.Get(setName); ok && len(set.Rules) > 0 {
+		spec := i.bindings[name].Spec
+		for _, set := range i.catalog.ResolvePinned(spec.PolicySets, spec.PolicySetUIDs).Sets {
+			if len(set.Rules) > 0 {
 				sets = append(sets, set)
 			}
 		}
@@ -284,7 +281,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
-		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.Resolve(binding.Spec.PolicySets)})
+		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.ResolvePinned(binding.Spec.PolicySets, binding.Spec.PolicySetUIDs)})
 	}
 	return found
 }
@@ -309,7 +306,8 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 	case ServiceAccount:
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
-		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
+		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) ||
+			bound.Identity.UID != "" && bound.Identity.UID != subject.UID {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale
@@ -323,7 +321,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 				}
 			}
 		}
-		return ownerUID == "" || ownerUID == string(subject.UID)
+		return ownerUID == "" || ownerUID == subject.UID
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))
 	}

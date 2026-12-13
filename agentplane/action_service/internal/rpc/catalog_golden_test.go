@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -18,7 +19,9 @@ var executorKindNames = map[action_servicepb.ExecutorKind]string{
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DELEGATION: "session_delegation",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",
 }
 
 // The explicit view expectations cover settings accepted by both catalog construction and the API projection.
@@ -113,4 +116,28 @@ func normalized(t *testing.T, value any) any {
 		t.Fatal(err)
 	}
 	return decoded
+}
+
+func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
+	for key, want := range map[string]action_servicepb.ExecutorKind{
+		"environments": action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		"sessions":     action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
+		"history":      action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
+	} {
+		groups, err := parseCatalog(fmt.Sprintf(`%s:
+  title: Service
+  description: Service actions
+  executor: {kind: %s, description: RPC}
+`, key, executorKindNames[want]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		views, err := groupViews(groups, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(views) != 1 || views[0].GetExecutorKind() != want {
+			t.Errorf("%s: got %v, want %v", key, views, want)
+		}
+	}
 }

@@ -1,5 +1,9 @@
-import Std
-import Selector.Source
+module
+
+public import Std
+public import Selector.Source
+
+@[expose] public section
 
 /-!
 # Selector candidate decisions
@@ -62,7 +66,7 @@ structure Narrowed where
 
 abbrev Result := Except Rejection Narrowed
 
-private def unique [BEq α] [Hashable α] (items : Array α) : Array α := Id.run do
+def unique [BEq α] [Hashable α] (items : Array α) : Array α := Id.run do
   let mut seen : Std.HashSet α := {}
   let mut result := #[]
   for item in items do
@@ -71,10 +75,10 @@ private def unique [BEq α] [Hashable α] (items : Array α) : Array α := Id.ru
       result := result.push item
   return result
 
-private def freeBinding (row : Row) (name : String) : Option String :=
+def freeBinding (row : Row) (name : String) : Option String :=
   row.free.lookup name
 
-private def initialAgrees (row : Row) (reference : Reference) : Bool :=
+def initialAgrees (row : Row) (reference : Reference) : Bool :=
   match reference.referent with
   | .fixed binding => freeBinding row reference.name == some binding
   | .projected .. => (freeBinding row reference.name).isSome
@@ -150,7 +154,7 @@ def narrow (entity : Entity) : Result := do
   return { rows, unreferencedRows := before }
 
 /-- An export is settled when every remaining row gives it the same binding. -/
-private def settled (results : Array Result) (entity position : Nat) : Option String := do
+def settled (results : Array Result) (entity position : Nat) : Option String := do
   let .ok result ← results[entity]? | none
   let first ← result.rows[0]?
   let binding ← (← first.places[position]?).binding
@@ -158,7 +162,7 @@ private def settled (results : Array Result) (entity position : Nat) : Option St
     some binding
   else none
 
-private def agrees (stable : Array (Array (Option String))) (row : Row) (reference : Reference) : Bool :=
+def agrees (stable : Array (Array (Option String))) (row : Row) (reference : Reference) : Bool :=
   match reference.referent with
   | .projected entity position =>
     match stable[entity]?.bind (fun entries => (entries[position]?).bind id) with
@@ -168,7 +172,7 @@ private def agrees (stable : Array (Array (Option String))) (row : Row) (referen
 
 /-- One simultaneous round. Reading the previous round ensures entity order
 cannot affect the outcome. Each changing round removes at least one row. -/
-private def round (entities : Array Entity) (results : Array Result) : Array Result :=
+def round (entities : Array Entity) (results : Array Result) : Array Result :=
   let stable := entities.mapIdx fun index entity =>
     entity.exports.mapIdx fun position _ => settled results index position
   results.mapIdx fun index result => do
@@ -181,7 +185,7 @@ private def round (entities : Array Entity) (results : Array Result) : Array Res
       if conflicts.isEmpty then throw .noMatch else throw (.conflict conflicts)
     return { narrowed with rows }
 
-private def sameResult (a b : Result) : Bool :=
+def sameResult (a b : Result) : Bool :=
   match a, b with
   | .ok x, .ok y => x == y
   | .error x, .error y => x == y
@@ -228,7 +232,7 @@ def decisions (entity : Entity) (result : Result) : Array Decision :=
       | [place] => .resolved place byReferences
       | _ => .ambiguous candidates
 
-private def firstResolved (outcomes : Array (Array Decision)) (index : Nat) : Option Place := do
+def firstResolved (outcomes : Array (Array Decision)) (index : Nat) : Option Place := do
   let group ← outcomes[index]?
   match (group[0]? : Option Decision) with
   | some (Decision.resolved place _) => some place
@@ -251,3 +255,5 @@ def collisions (entities : Array Entity) (outcomes : Array (Array Decision)) : A
   return found
 
 end Selector.Resolution
+
+end

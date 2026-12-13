@@ -9,7 +9,7 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -201,7 +201,6 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	}
 	defer stop()
 	for {
-		generation := rows.Generation()
 		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
 		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
 			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
@@ -216,12 +215,10 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 		}); err != nil {
 			return err
 		}
-		for rows.Generation() == generation {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-reconnected:
-			}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-reconnected:
 		}
 	}
 }
@@ -236,7 +233,7 @@ func observedSandbox(obj any) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	name := pod.Labels[sandboxapi.SandboxLabel]
+	name := pod.Labels[reference.SandboxLabel]
 	return name, name != ""
 }
 
@@ -248,8 +245,10 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.target, grpc.WithTransportCredentials(creds), grpc.WithNoProxy(),
-		grpc.WithDisableRetry(), observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption())
+	conn, err := grpc.NewClient(destination.target, observability.GRPCClientOptions(creds,
+		grpc.WithNoProxy(),
+		grpc.WithDisableRetry(),
+	)...)
 	if err != nil {
 		return err
 	}

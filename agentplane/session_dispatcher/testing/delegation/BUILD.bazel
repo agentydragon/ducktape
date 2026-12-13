@@ -1,0 +1,25 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "delegation",
+    testonly = True,
+    srcs = ["dispatcher.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/testing/delegation",
+    visibility = ["//agentplane/mcp_edge/cmd:__pkg__"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/postgres/migrate",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/session_dispatcher/dispatcher",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/session_dispatcher/migrations",
+        "//agentplane/testing/grpcserver",
+        "//agentplane/testing/postgres",
+        "@io_k8s_apimachinery//pkg/util/sets",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials",
+    ],
+)

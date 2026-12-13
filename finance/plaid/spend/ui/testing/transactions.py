@@ -9,7 +9,11 @@ from finance.plaid.spend.transaction_views import project_transactions
 
 
 def view(period: TransactionPeriodId = PeriodId.ROLLING_30D) -> SpendTransactionsView:
-    scenario = dashboard.scenario()
+    return project_ledger(period, transaction_ids=None)
+
+
+def project_ledger(period: TransactionPeriodId, *, transaction_ids: set[str] | None) -> SpendTransactionsView:
+    scenario = dashboard.scenario(transaction_ids=transaction_ids)
     card_ids = {card.account_id for card in scenario.configuration.cards if card.enabled}
     card_transactions = [transaction for transaction in scenario.transactions if transaction.account_id in card_ids]
     return project_transactions(
