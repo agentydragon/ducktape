@@ -12,6 +12,19 @@ export const target: z.ZodObject<{ name: z.ZodString; namespace: z.ZodString; ui
   uid: name,
 });
 export const sessionId: z.ZodObject<{ session_id: z.ZodString }> = z.object({ session_id: name });
+
+export const sessionSpec: z.ZodObject<{
+  harness: z.ZodString;
+  model: z.ZodString;
+  cwd: z.ZodString;
+  reasoning_effort: z.ZodOptional<z.ZodString>;
+}> = z.strictObject({ harness: name, model: name, cwd: name, reasoning_effort: name.optional() });
+
+export const materialization: z.ZodType<{ materialization?: string | undefined; reason?: string | undefined }> =
+  z.object({ materialization: name.optional(), reason: z.string().optional() });
+export const sessionRecord: z.ZodType<{ session_id: string; status?: z.infer<typeof materialization> | undefined }> =
+  sessionId.extend({ status: materialization.optional() });
+
 export const dispatch: z.ZodObject<{
   session_id: z.ZodString;
   state: z.ZodOptional<z.ZodString>;

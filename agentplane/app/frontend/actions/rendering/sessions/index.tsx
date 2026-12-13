@@ -1,79 +1,47 @@
 import { Stack, Text } from "@mantine/core";
 import { z } from "zod";
 
-import { dispatch, name, target, sessionId, presentation, compactSessionRead } from "../session_action_presentation";
-import { DispatchDetails, EnvironmentName, SessionLink, sentence } from "../session_widgets";
+import {
+  dispatch,
+  name,
+  target,
+  sessionId,
+  sessionRecord,
+  sessionSpec,
+  presentation,
+  compactSessionRead,
+} from "../session_action_presentation";
+import { DispatchDetails, EnvironmentName, SessionLink, SessionRecord, SessionSetup } from "../session_widgets";
 import { definePreview } from "../entry";
 import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
 import { sessionReads } from "../../schemas/session_reads";
-import { ShellCommandView } from "../../../ui/shell_command_view";
 import { TextBlock } from "../../../ui/text_block";
 
 const dispatchResult = defineResultPreview(z.object({ dispatch }), ({ result }) => (
   <DispatchDetails value={result.dispatch} />
 ));
 
-const sessionSpec = z.strictObject({ harness: name, model: name, cwd: name, reasoning_effort: name.optional() });
 const createSession = definePreview(
   sessionId.strict().extend({
     target: target.strict(),
     spec: sessionSpec,
-    setup_script: z.string().nullable().optional(),
+    setup_script: z.string().nullish(),
     additional_instructions: z.string().optional(),
   }),
   ({ args }) => (
     <Stack gap="xs">
       <EnvironmentName value={args.target} />
-      <Text size="sm">
-        {sentence(args.spec.harness.replace(/^HARNESS_/, ""))} · {args.spec.model}
-        {args.spec.reasoning_effort && ` · ${args.spec.reasoning_effort} effort`}
-      </Text>
-      <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-        Working directory {args.spec.cwd}
-      </Text>
-      {args.setup_script && (
-        <ShellCommandView command={args.setup_script} notes={["Runs before the Session starts"]} surface="framed" />
-      )}
-      {args.additional_instructions && (
-        <TextBlock heading="Standing instructions" format="prose" text={args.additional_instructions} />
-      )}
-      <Text size="sm" c="dimmed">
-        Creates a Session without starting a turn.
-      </Text>
-    </Stack>
-  )
-);
-const materialization = z.object({ materialization: name.optional(), reason: z.string().optional() });
-const createdSession = defineResultPreview(
-  z.object({ session: z.object({ session_id: name, status: materialization.optional() }) }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <Text size="sm">
-        Session created
-        {result.session.status?.materialization &&
-          ` · ${sentence(result.session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
-      </Text>
-      {result.session.status?.reason && <Text size="sm">{result.session.status.reason}</Text>}
-      <SessionLink id={result.session.session_id} />
+      <SessionSetup spec={args.spec} setupScript={args.setup_script} instructions={args.additional_instructions} />
     </Stack>
   )
 );
 
-const sessionRecord = defineResultPreview(
-  z.object({ session: z.object({ session_id: name, status: materialization.optional() }) }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <Text size="sm">
-        Dispatcher Session record
-        {result.session.status?.materialization &&
-          ` · ${sentence(result.session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
-      </Text>
-      {result.session.status?.reason && <Text size="sm">{result.session.status.reason}</Text>}
-      <SessionLink id={result.session.session_id} />
-    </Stack>
-  )
-);
+function sessionResult(label: string) {
+  return defineResultPreview(z.object({ session: sessionRecord }), ({ result }) => (
+    <SessionRecord session={result.session} label={label} />
+  ));
+}
 
 const dispatchLookup = defineResultPreview(
   z.object({ dispatch: dispatch.extend({ command_id: name }) }),
@@ -129,8 +97,11 @@ const sessionCommand = sessionId.strict().extend({ command_id: name });
 const targetedCommand = sessionCommand.extend({ target: target.strict() });
 
 const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
-  ["create", presentation("Create Session", createSession, createdSession)],
-  ["get_session", compactSessionRead("Read Dispatcher Session", sessionLookup, sessionRecord)],
+  ["create", presentation("Create Session", createSession, sessionResult("Session created"))],
+  [
+    "get_session",
+    compactSessionRead("Read Dispatcher Session", sessionLookup, sessionResult("Dispatcher Session record")),
+  ],
   ["list_sessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
   ["get_dispatch", compactSessionRead("Read input delivery", dispatchLookupArgs, dispatchLookup)],
   [

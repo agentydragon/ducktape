@@ -7,8 +7,24 @@ import { TextBlock } from "../../ui/text_block";
 import { definePreview } from "./entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
-import { compactNativeRead, dispatch, name, presentation } from "./session_action_presentation";
-import { DispatchDetails, SessionLink, TurnList, sentence, sessionTurn } from "./session_widgets";
+import {
+  compactNativeRead,
+  dispatch,
+  materialization,
+  name,
+  presentation,
+  sessionRecord,
+  sessionSpec,
+} from "./session_action_presentation";
+import {
+  DispatchDetails,
+  SessionLink,
+  SessionRecord,
+  SessionSetup,
+  TurnList,
+  sentence,
+  sessionTurn,
+} from "./session_widgets";
 
 const sandbox = z.strictObject({ name, uid: name });
 const sandboxArgs = z.strictObject({ sandbox });
@@ -142,50 +158,19 @@ const presets = defineResultPreview(
 
 const createSession = definePreview(
   sessionArgs.extend({
-    spec: z.strictObject({
-      harness: name,
-      model: name,
-      cwd: name,
-      reasoning_effort: name.optional(),
-      instructions: z.string().optional(),
-    }),
+    spec: sessionSpec.extend({ instructions: z.string().optional() }),
     setup_script: z.string().nullish(),
   }),
   ({ args }) => (
     <Stack gap="xs">
       <Text size="sm">Sandbox {args.sandbox.name}</Text>
-      <Text size="sm">
-        {sentence(args.spec.harness.replace(/^HARNESS_/, ""))} · {args.spec.model}
-        {args.spec.reasoning_effort && ` · ${args.spec.reasoning_effort} effort`}
-      </Text>
-      <Text size="sm">Working directory {args.spec.cwd}</Text>
-      {args.setup_script && (
-        <ShellCommandView command={args.setup_script} notes={["Runs before the Session starts"]} surface="framed" />
-      )}
-      {args.spec.instructions && (
-        <TextBlock heading="Standing instructions" text={args.spec.instructions} format="prose" />
-      )}
-      <Text size="sm" c="dimmed">
-        Creates a Session without starting a turn.
-      </Text>
+      <SessionSetup spec={args.spec} setupScript={args.setup_script} instructions={args.spec.instructions} />
     </Stack>
   )
 );
-const materialization = z.object({ materialization: name.optional(), reason: z.string().optional() });
-const created = defineResultPreview(
-  z.object({ session_id: name, status: materialization.optional() }),
-  ({ result }) => (
-    <Stack gap={4}>
-      <Text size="sm">
-        Session created
-        {result.status?.materialization &&
-          ` · ${sentence(result.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
-      </Text>
-      {result.status?.reason && <Text size="sm">{result.status.reason}</Text>}
-      <SessionLink id={result.session_id} />
-    </Stack>
-  )
-);
+const created = defineResultPreview(sessionRecord, ({ result }) => (
+  <SessionRecord session={result} label="Session created" />
+));
 
 const dispatchResult = defineResultPreview(dispatch, ({ result }) => <DispatchDetails value={result} />);
 const listing = z.object({
