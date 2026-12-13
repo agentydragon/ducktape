@@ -1582,6 +1582,38 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_graph_retained_reply",
+    srcs = ["Operations/GraphRetainedReply.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_graph_retained_reply_axioms_test",
+    modules = ["Operations.GraphRetainedReply"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.apply_retainedReplies",
+    ],
+    deps = [":operations_graph_retained_reply"],
+)
+
+executable_test(
+    name = "operations_graph_retained_reply_test",
+    src = "Operations/GraphRetainedReplyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_retained_reply",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_retained_witness",
     srcs = ["Operations/RetainedWitness.lean"],
     module_system = True,
