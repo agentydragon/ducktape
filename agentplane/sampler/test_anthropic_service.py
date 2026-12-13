@@ -27,6 +27,7 @@ from agentplane.sampler.settings import (
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
+    SamplerTestClient,
     create_request,
     service,
     submit_input,
@@ -141,7 +142,7 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
         )
 
 
-async def assert_reconstructed_request(stub: Any, request_id: str, expected: dict[str, Any]) -> None:
+async def assert_reconstructed_request(stub: SamplerTestClient, request_id: str, expected: dict[str, Any]) -> None:
     request = sampler_admin_pb2.ReadProviderRequestRequest(session_id=SESSION_ID, request_id=request_id)
     chunks = [chunk async for chunk in stub.admin.ReadProviderRequest(request, timeout=10)]
     assert chunks[0].metadata.request_id == request_id
@@ -173,7 +174,7 @@ async def test_anthropic_group_switch_replays_signed_window(
         request.session_id = SESSION_ID
         request.spec.model = ROUTE
         request.spec.reasoning_effort = "low"
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=SESSION_ID, command_id="seed", text="Remember violet.", timeout_s=10)
         async with await endpoint.next() as exchange:
             seed = exchange.request.body
@@ -200,7 +201,7 @@ async def test_anthropic_group_switch_replays_signed_window(
                 )
             await wait_for_command(stub, SESSION_ID, "compact", sampler_pb2.COMMAND_OUTCOME_APPLIED)
             expected = [summary]
-        await stub.ChangeModel(
+        await stub.harness_host.ChangeModel(
             harness_host_pb2.ChangeModelRequest(session_id=SESSION_ID, command_id="switch", model="replacement")
         )
         await submit_input(stub, session_id=SESSION_ID, command_id="recall", text="Which color?", timeout_s=10)
@@ -224,7 +225,7 @@ async def test_anthropic_truncated_stream_retries_without_committing_partial_dat
         request.session_id = SESSION_ID
         request.spec.model = ROUTE
         request.spec.reasoning_effort = "low"
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
 
         if operation == "failed_compaction":
             await submit_input(

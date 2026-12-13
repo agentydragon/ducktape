@@ -231,7 +231,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request)
+        await stub.harness_host.CreateSession(request)
         await submit_input(stub, session_id=request.session_id, command_id="first", text="Start", timeout_s=None)
         if failure == "invalid_wait":
             async with await endpoint.next() as exchange:
@@ -362,7 +362,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
-            await stub.CreateSession(request)
+            await stub.harness_host.CreateSession(request)
             await submit_input(
                 stub, session_id=request.session_id, command_id="read-recovery", text="Run one command.", timeout_s=None
             )
@@ -411,7 +411,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
-            await stub.CreateSession(request)
+            await stub.harness_host.CreateSession(request)
             await submit_input(
                 stub,
                 session_id=request.session_id,
@@ -514,7 +514,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
-            await stub.CreateSession(request)
+            await stub.harness_host.CreateSession(request)
             await submit_input(
                 stub,
                 session_id=request.session_id,
@@ -561,7 +561,7 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
         config.direct_executor_target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
-            await stub.CreateSession(request)
+            await stub.harness_host.CreateSession(request)
             await submit_input(
                 stub,
                 session_id=request.session_id,
@@ -616,7 +616,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
     config.logs = host_logs
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request)
+        await stub.harness_host.CreateSession(request)
         await submit_input(
             stub, session_id=request.session_id, command_id="recover-start", text="Start the operation.", timeout_s=None
         )
@@ -710,7 +710,7 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
     )
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request)
+        await stub.harness_host.CreateSession(request)
         await submit_input(
             stub,
             session_id=request.session_id,

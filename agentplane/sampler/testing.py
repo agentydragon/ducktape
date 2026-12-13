@@ -43,9 +43,6 @@ class SamplerTestClient:
     target: str
     client_tls: ClientTLS
 
-    def __getattr__(self, method: str) -> Any:
-        return getattr(self.harness_host, method)
-
 
 class Endpoint(ModelEndpoint[Request]):
     @override

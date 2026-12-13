@@ -210,7 +210,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
     resumed_marker = f"ANTHROPIC_RESUMED_{uuid4().hex}"
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,
@@ -221,7 +221,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         )
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert any(token in text for text in first.assistant_text), first.assistant_text
-        await stub.ChangeReasoningEffort(
+        await stub.harness_host.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
                 session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
             ),
@@ -431,7 +431,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
     markers = [f"ANTHROPIC_CACHE_TURN_{index}_{uuid4().hex}" for index in range(1, 4)]
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub, request.session_id, "cache-first", f"{markers[0]}: reply READY.", timeout_s=FOLLOW_SECONDS
         )
@@ -441,7 +441,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
 
-        await stub.ChangeReasoningEffort(
+        await stub.harness_host.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
                 session_id=request.session_id, command_id="cache-effort-change", effort="high"
             ),
@@ -515,7 +515,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     stable_filler = "stable maple reference " * 2048
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,

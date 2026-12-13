@@ -80,14 +80,14 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
         request = create_request(tmp_path)
         request.spec.model = "unknown-model"
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
-            await stub.CreateSession(request, timeout=10)
+            await stub.harness_host.CreateSession(request, timeout=10)
         assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
         request.spec.model = "restricted-model"
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
-            await stub.CreateSession(request, timeout=10)
+            await stub.harness_host.CreateSession(request, timeout=10)
         assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
         request.spec.model = "test-model"
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="hold-turn", text="Wait for the response.", timeout_s=10
         )
@@ -99,47 +99,47 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
                 ("other-provider-model", grpc.StatusCode.FAILED_PRECONDITION),
             ):
                 with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                    await stub.ChangeModel(
+                    await stub.harness_host.ChangeModel(
                         harness_host_pb2.ChangeModelRequest(
                             session_id=request.session_id, command_id=model, model=model
                         ),
                         timeout=10,
                     )
                 assert rejected.value.code() == code
-            await stub.ChangeModel(
+            await stub.harness_host.ChangeModel(
                 harness_host_pb2.ChangeModelRequest(
                     session_id=request.session_id, command_id="compatible", model="compatible-model"
                 ),
                 timeout=10,
             )
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.ChangeReasoningEffort(
+                await stub.harness_host.ChangeReasoningEffort(
                     harness_host_pb2.ChangeReasoningEffortRequest(
                         session_id=request.session_id, command_id="unsupported-effort", effort="high"
                     ),
                     timeout=10,
                 )
             assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-            await stub.ChangeModel(
+            await stub.harness_host.ChangeModel(
                 harness_host_pb2.ChangeModelRequest(
                     session_id=request.session_id, command_id="restore-model", model="test-model"
                 ),
                 timeout=10,
             )
-            await stub.ChangeReasoningEffort(
+            await stub.harness_host.ChangeReasoningEffort(
                 harness_host_pb2.ChangeReasoningEffortRequest(
                     session_id=request.session_id, command_id="high-effort", effort="high"
                 ),
                 timeout=10,
             )
-            await stub.ChangeModel(
+            await stub.harness_host.ChangeModel(
                 harness_host_pb2.ChangeModelRequest(
                     session_id=request.session_id, command_id="restricted", model="restricted-model"
                 ),
                 timeout=10,
             )
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.ChangeModel(
+                await stub.harness_host.ChangeModel(
                     harness_host_pb2.ChangeModelRequest(
                         session_id=request.session_id, command_id="incompatible-effort", model="compatible-model"
                     ),
@@ -157,7 +157,7 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
             )
         assert (await turn_completed(stub, SESSION_ID, "hold-turn")).status == event_pb2.TURN_STATUS_COMPLETED
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
-            await stub.ChangeModel(
+            await stub.harness_host.ChangeModel(
                 harness_host_pb2.ChangeModelRequest(
                     session_id=request.session_id, command_id="after-reasoning", model="other-provider-model"
                 ),
@@ -165,7 +165,7 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
             )
         assert rejected.value.code() == grpc.StatusCode.FAILED_PRECONDITION
         # A route alias for the same provider model still accepts retained continuation.
-        await stub.ChangeModel(
+        await stub.harness_host.ChangeModel(
             harness_host_pb2.ChangeModelRequest(
                 session_id=request.session_id, command_id="same-provider-model", model="test-model"
             ),
@@ -195,7 +195,7 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
         second = create_request(tmp_path)
         second.session_id = "ad901ef2-5cf6-443a-b456-f15fa74c9b07"
         for request in (first, second):
-            await stub.CreateSession(request, timeout=10)
+            await stub.harness_host.CreateSession(request, timeout=10)
 
         async def run_cell(session_id: str, command_id: str, source: str, expected: str) -> int:
             await submit_input(
@@ -239,13 +239,13 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
         sampled_inputs.append(items)
 
     async with service(config) as stub:
-        opened = await stub.CreateSession(create_request(tmp_path), timeout=10)
+        opened = await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
         assert opened.attached.session_id == SESSION_ID
         request = harness_host_pb2.SubmitInputRequest(
             session_id=SESSION_ID, command_id="first", text="Exercise execution. " * 100
         )
-        first = await stub.SubmitInput(request, timeout=10)
-        assert await stub.SubmitInput(request, timeout=10) == first
+        first = await stub.harness_host.SubmitInput(request, timeout=10)
+        assert await stub.harness_host.SubmitInput(request, timeout=10) == first
         async with await endpoint.next() as exchange:
             record_input(exchange.request.body)
             await exchange.send(
@@ -369,7 +369,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
         )
     # Independent runtime instance resumes canonical context and idempotent receipts.
     async with service(config) as stub:
-        assert await stub.SubmitInput(request, timeout=10) == first
+        assert await stub.harness_host.SubmitInput(request, timeout=10) == first
         await submit_input(stub, session_id=SESSION_ID, command_id="after", text="After compaction", timeout_s=10)
         async with await endpoint.next() as exchange:
             items = exchange.request.body["input"]
@@ -397,7 +397,7 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
     endpoint: Endpoint, config: Settings, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
-        await stub.CreateSession(create_request(tmp_path), timeout=10)
+        await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
         for metadata, expected in (
             ((("authorization", "Bearer recreated-account-token"),), grpc.StatusCode.UNAUTHENTICATED),
         ):
@@ -415,9 +415,9 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
             interrupt = harness_host_pb2.InterruptTurnRequest(
                 session_id=SESSION_ID, command_id="interrupt", turn_id="active"
             )
-            receipt = await stub.InterruptTurn(interrupt, timeout=10)
+            receipt = await stub.harness_host.InterruptTurn(interrupt, timeout=10)
             assert (await turn_completed(stub, SESSION_ID, "active")).status == event_pb2.TURN_STATUS_INTERRUPTED
-        assert await stub.InterruptTurn(interrupt, timeout=10) == receipt
+        assert await stub.harness_host.InterruptTurn(interrupt, timeout=10) == receipt
         with pytest.raises(grpc.aio.AioRpcError) as error:
             await submit_input(
                 stub, session_id=SESSION_ID, command_id="interrupt", text="different payload", timeout_s=10
@@ -434,7 +434,7 @@ async def test_nested_command_inherits_executor_environment(
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="env", text="Show the environment.", timeout_s=10
         )
@@ -462,7 +462,7 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="think", text="Think, then answer.", timeout_s=10
         )
@@ -500,11 +500,11 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
     async with AsyncExitStack() as active:
         stub = await active.enter_async_context(service(config))
         request = create_request(tmp_path)
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         command = harness_host_pb2.SubmitInputRequest(
             session_id=request.session_id, command_id="lost", text="Provider outcome will be lost"
         )
-        receipt = await stub.SubmitInput(command, timeout=10)
+        receipt = await stub.harness_host.SubmitInput(command, timeout=10)
         async with await endpoint.next():
             intents = await store.intents()
             assert len(intents) == 1
@@ -522,7 +522,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
             sampler_admin_pb2.GetSessionRequest(session_id=request.session_id), timeout=10
         )
         assert not snapshot.blocked
-        assert await stub.SubmitInput(command, timeout=10) == receipt
+        assert await stub.harness_host.SubmitInput(command, timeout=10) == receipt
     snapshots = {intent.id: intent for intent in await store.intents()}
     assert len(snapshots) == 2
     abandoned = snapshots[intent_id].result
@@ -537,7 +537,7 @@ async def test_interrupt_admission_survives_unavailable_executor(
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="remote", text="Start a supervised process", timeout_s=10
         )
@@ -560,7 +560,7 @@ async def test_interrupt_admission_survives_unavailable_executor(
             interrupt = harness_host_pb2.InterruptTurnRequest(
                 session_id=request.session_id, command_id="remote-interrupt", turn_id="remote"
             )
-            receipt = await stub.InterruptTurn(interrupt, timeout=10)
+            receipt = await stub.harness_host.InterruptTurn(interrupt, timeout=10)
             assert receipt.admission.event.command_admitted.command.interrupt_turn.turn_id == "remote"
             assert (await turn_completed(stub, SESSION_ID, "remote")).status == event_pb2.TURN_STATUS_INTERRUPTED
         session = await stub.admin.GetSession(
@@ -579,7 +579,7 @@ async def test_restart_settles_live_javascript_and_continues(
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="yielded", text="Retain a live JS cell", timeout_s=10
         )
@@ -632,7 +632,7 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
     request = create_request(tmp_path)
     async with service(config) as stub:
         try:
-            await stub.CreateSession(request, timeout=10)
+            await stub.harness_host.CreateSession(request, timeout=10)
             await submit_input(
                 stub,
                 session_id=request.session_id,
@@ -714,7 +714,7 @@ async def test_unpolled_process_exit_releases_capacity_and_retains_output(
     second.session_id = "11111111-1111-4111-8111-111111111111"
     async with service(config) as stub:
         for session in (request, second):
-            await stub.CreateSession(session, timeout=10)
+            await stub.harness_host.CreateSession(session, timeout=10)
         await submit_input(
             stub,
             session_id=request.session_id,
@@ -806,7 +806,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
     release = tmp_path / "release-unknown-custom-process"
     process_id: int | None = None
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub,
             session_id=request.session_id,
@@ -918,7 +918,7 @@ async def test_unknown_json_function_call_returns_function_output(
     request = create_request(tmp_path)
     request.spec.reasoning_effort = ""
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub,
             session_id=request.session_id,
@@ -1005,7 +1005,7 @@ async def test_chat_completions_tool_round_trip(
     reasoning = "Think through the tool call."
     public_progress = "Checking the result."
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="chat", text=user_text, timeout_s=10)
         call_chunk = {
             "id": "chat-tool",
@@ -1032,7 +1032,7 @@ async def test_chat_completions_tool_round_trip(
 
         async with await endpoint.next() as exchange:
             with pytest.raises(grpc.aio.AioRpcError) as rejected:
-                await stub.ChangeModel(
+                await stub.harness_host.ChangeModel(
                     harness_host_pb2.ChangeModelRequest(
                         session_id=request.session_id, command_id="active-switch", model="replacement"
                     ),
@@ -1164,7 +1164,7 @@ async def test_chat_completions_tool_round_trip(
         assert metadata.url.endswith("/v1/chat/completions")
         assert json.loads(body) == continued
 
-        await stub.ChangeModel(
+        await stub.harness_host.ChangeModel(
             harness_host_pb2.ChangeModelRequest(
                 session_id=request.session_id, command_id="switch", model="replacement"
             ),
@@ -1219,7 +1219,7 @@ async def test_chat_completions_compaction(
     old_reasoning = "Reasoning from the older prefix."
     recent = "Long user request. " * 300 if overlong else "Keep this request verbatim."
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="old", text=old, timeout_s=10)
         async with await endpoint.next() as exchange:
             first_request = exchange.request.body
@@ -1228,7 +1228,7 @@ async def test_chat_completions_compaction(
             await exchange.send(*chat_completion(old_answer, tokens=500, reasoning=old_reasoning))
         assert (await turn_completed(stub, request.session_id, "old")).status == event_pb2.TURN_STATUS_COMPLETED
 
-        await stub.ChangeReasoningEffort(
+        await stub.harness_host.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
                 session_id=request.session_id, command_id="change-effort", effort="low"
             ),
@@ -1321,7 +1321,7 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
     request = create_request(tmp_path)
     request.spec.reasoning_effort = ""
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="standard-json", text="Run a shell command.", timeout_s=10
         )
@@ -1505,7 +1505,7 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="notify", text="Notify from cells.", timeout_s=10
         )
@@ -1559,7 +1559,7 @@ async def test_interrupt_discards_queued_notify_output(
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub,
             session_id=request.session_id,
@@ -1584,7 +1584,7 @@ async def test_interrupt_discards_queued_notify_output(
             async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.01), reraise=True):
                 with attempt:
                     assert await store.queued_notifications(request.session_id) == ["discarded"]
-            await stub.InterruptTurn(
+            await stub.harness_host.InterruptTurn(
                 harness_host_pb2.InterruptTurnRequest(
                     session_id=request.session_id, command_id="interrupt", turn_id="interrupted"
                 ),
@@ -1625,7 +1625,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
     )
     async with service(config) as stub:
         request = create_request(tmp_path)
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="view-image", text="Look at the image.", timeout_s=10
         )
@@ -1655,7 +1655,7 @@ async def test_input_yields_a_running_cell_and_joins_the_turn(
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="steered", text="Run a long cell.", timeout_s=10
         )
