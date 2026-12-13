@@ -191,6 +191,7 @@ ts_library(
     deps = [
         ":entry",
         ":presentation",
+        ":result_entry",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -210,7 +211,6 @@ ts_library(
     deps = [
         ":entry",
         ":gmail_common",
-        ":presentation",
         ":result_entry",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

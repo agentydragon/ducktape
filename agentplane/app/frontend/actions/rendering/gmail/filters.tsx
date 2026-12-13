@@ -3,11 +3,10 @@ import type { JSX } from "react";
 import { z } from "zod";
 
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps, useCompactPane } from "../entry";
-import { expandsForRejectedArguments } from "../presentation";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   EmailField,
-  emptyArguments,
+  settingsList,
   gmail,
   GmailLink,
   idArguments,
@@ -156,15 +155,7 @@ const filtersView = defineResultPreview(filtersResult, ({ result }) => (
 ));
 
 export const filterRenderers: readonly GmailRenderer[] = [
-  [
-    "filters_list",
-    {
-      pane: { collapsed: null },
-      details: { arguments: { schema: emptyArguments, render: () => null }, result: filtersView },
-      compactCardExpands: expandsForRejectedArguments(emptyArguments),
-      offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
-    },
-  ],
+  ["filters_list", settingsList(filtersView)],
   [
     "filters_get",
     {

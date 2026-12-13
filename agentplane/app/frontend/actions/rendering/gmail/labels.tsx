@@ -8,7 +8,7 @@ import { defineResultPreview, type ResultPreviewProps } from "../result_entry";
 import {
   type GmailRenderer,
   EmailField,
-  emptyArguments,
+  settingsList,
   gmail,
   GmailLink,
   idArguments,
@@ -198,15 +198,7 @@ const labelsView = defineResultPreview(labelsResult, ({ result }) => (
 ));
 
 export const labelRenderers: readonly GmailRenderer[] = [
-  [
-    "labels_list",
-    {
-      pane: { collapsed: null },
-      details: { arguments: { schema: emptyArguments, render: () => null }, result: labelsView },
-      compactCardExpands: expandsForRejectedArguments(emptyArguments),
-      offersCardDecisionButtons: (args) => emptyArguments.safeParse(args).success,
-    },
-  ],
+  ["labels_list", settingsList(labelsView)],
   [
     "labels_get",
     {
