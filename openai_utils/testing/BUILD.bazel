@@ -8,9 +8,6 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//openai_utils:client_factory",
-        "//openai_utils:model",
-        "@pypi//httpx2",
-        "@pypi//openai",
         "@pypi//pytest",
     ],
 )
