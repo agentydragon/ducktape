@@ -61,16 +61,11 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
     have exactHolds := exactRun ▸ next.layout.holds
     exact baseline ▸ exactHolds
   have exportsPreserved : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    have preserved : PreservesPublicExports next.before.modules next.installed next.layout.installed :=
-      next.preservesPublicExports
-    rw [context.1, baseline] at preserved
-    exact preserved
+    rw [← context.1, ← baseline]
+    exact next.preservesPublicExports
   obtain ⟨target, targetTrace⟩ := StartupTrace.transfer runs admittedNext source trace
-  have originalMemberNext : original ∈ next.before.modules := by
-    rw [context.1]
-    exact originalMember
   obtain ⟨published, targetResolved, sameCells⟩ :=
-    exportsPreserved source target original originalMemberNext cells resolved
+    exportsPreserved source target original originalMember cells resolved
   refine ⟨installed, ?_⟩
   refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member, targetTrace, ?_, rfl⟩
   cases ending with
