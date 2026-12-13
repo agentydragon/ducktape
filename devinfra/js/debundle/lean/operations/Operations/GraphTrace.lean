@@ -44,7 +44,8 @@ theorem StartupTrace.transfer {ps before after w display fuel final ending}
   | ok result =>
     cases result
     obtain ⟨_, done⟩ := trace
-    obtain ⟨target, complete⟩ := certifiedStartup runs admitted (traceProgram_normal source done)
+    let matched := certifiedStartup runs admitted (traceProgram_normal source done)
+    obtain ⟨target, complete⟩ := matched.trace
     exact ⟨target, (unitsOf target.linked).length, complete⟩
   | error value =>
     obtain ⟨_, _, failed⟩ := trace
