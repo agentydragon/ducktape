@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 const fixture = path.join(import.meta.dirname, "fixtures/writable_global/entry.mjs");
 const source = readFileSync(fixture, "utf8");
@@ -16,27 +15,32 @@ function evaluate(profile) {
 }
 
 // Every module gets a fresh realm. Even a successful import can replace a Node global.
+const probe = path.join(process.env.TEST_TMPDIR, "probe.mjs");
+writeFileSync(
+  probe,
+  `try {
+    await import("./entry.mjs");
+    console.log("normal");
+  } catch (error) {
+    console.log(error instanceof Error ? error.name : typeof error + ":" + error);
+  }`
+);
+
 function compare(text, expected) {
   writeFileSync(entry, text);
-  const native = execFileSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `try {
-        await import(${JSON.stringify(pathToFileURL(entry).href)});
-        console.log("normal");
-      } catch (error) {
-        console.log(error instanceof Error ? error.name : typeof error + ":" + error);
-      }`,
-    ],
-    { encoding: "utf8" }
-  ).trim();
+  const native = execFileSync(process.execPath, [probe], { encoding: "utf8" }).trim();
   assert.equal(native, expected, text);
   const result = evaluate();
   assert.equal(result.end, expected === "normal" ? "normal" : "throw", JSON.stringify(result));
   assert.equal(result.detail, expected === "normal" ? "" : native, text);
 }
+
+compare(
+  `const bytes = new Uint8Array(2);
+   Uint8Array.prototype[2] = 9;
+   if (bytes[0] !== 0 || 1 / bytes[0] < 0 || bytes[2] !== undefined || 2 in bytes) throw "bad backing";`,
+  "normal"
+);
 
 compare(source, "normal");
 compare(source + "\nsaved(1);", "TypeError");

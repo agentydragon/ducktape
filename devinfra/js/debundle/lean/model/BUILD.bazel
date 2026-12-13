@@ -223,7 +223,10 @@ executable_test(
     name = "typed_array_metadata_state_test",
     src = "TypedArrayMetadataStateTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 test_runner(
@@ -424,7 +427,10 @@ test_runner(
     name = "inherited_typed_array_write_runner",
     src = "InheritedTypedArrayWriteTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
 )
 
 js_test(
@@ -852,6 +858,7 @@ executable_test(
     deps = [
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
 
