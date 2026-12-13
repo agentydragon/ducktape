@@ -142,8 +142,20 @@ type lab struct {
 }
 
 var keyCredential = resources.Credential{
-	Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
+	UID: testCredentialUID("key"), Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
 	Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
+}
+
+func testCredentialUID(name string) string { return "test-credential-" + name }
+
+func testPolicySetUID(name string) types.UID { return types.UID("test-policy-set-" + name) }
+
+func testPolicySetUIDs(names []string) map[string]string {
+	uids := make(map[string]string, len(names))
+	for _, name := range names {
+		uids[name] = string(testPolicySetUID(name))
+	}
+	return uids
 }
 
 // failWatch makes kind's list or watch fail, as an unreachable API server does.
@@ -243,7 +255,7 @@ func (l *lab) seedEgress() {
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
 	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key", UID: keyCredential.UID},
 		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
 	})
 }
@@ -278,12 +290,13 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 // allow grants runner exactly rules, replacing what it was granted.
 func (l *lab) allow(rules ...policyapi.Rule) {
 	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "egress", Namespace: policyNamespace}, Spec: policyapi.PolicySetSpec{Rules: rules},
+		ObjectMeta: metav1.ObjectMeta{Name: "egress", Namespace: policyNamespace, UID: testPolicySetUID("egress")}, Spec: policyapi.PolicySetSpec{Rules: rules},
 	})
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}, PolicySets: []string{"egress"},
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySets: []string{"egress"}, PolicySetUIDs: testPolicySetUIDs([]string{"egress"}),
 		},
 	})
 }

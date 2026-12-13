@@ -32,7 +32,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	const retainedPath = "/api/v1/namespaces/retained/configmaps"
 	const event = "{\"type\":\"BOOKMARK\",\"object\":{\"metadata\":{\"resourceVersion\":\"1\"}}}\n"
 	const replicas = 2
-	if _, err := l.policy.Manager().CreateEgressCredential(t.Context(), &policypb.CreateEgressCredentialRequest{
+	credentialResponse, err := l.policy.Manager().CreateEgressCredential(t.Context(), &policypb.CreateEgressCredentialRequest{
 		Name: account,
 		Spec: &policypb.EgressCredentialSpec{
 			Description: "test Kubernetes account",
@@ -41,14 +41,23 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 			}},
 			Targets: []*policypb.EgressCredentialSpec_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
 		},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(revokedPath, account)}})
-	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(retainedPath, account)}})
+	credentialUID := credentialResponse.GetRecord().GetIdentity().GetUid()
+	revocableRule := rule(revokedPath, account)
+	revocableRule.CredentialRef.UID = credentialUID
+	retainedRule := rule(retainedPath, account)
+	retainedRule.CredentialRef.UID = credentialUID
+	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{revocableRule}})
+	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{retainedRule}})
 	identity := l.workload.Subject.Identity
-	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}}
-	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{Subject: subject, PolicySets: []string{"retained"}})
+	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}
+	retainedSet := l.policy.DatabasePolicySet(t, "retained")
+	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{
+		Subject: subject, PolicySets: []string{"retained"}, PolicySetUIDs: map[string]string{"retained": string(retainedSet.UID)},
+	})
 	l.policy.GrantIdentityPolicy(t, identity, "retained", "revocable")
 
 	type watch struct {
@@ -177,7 +186,9 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		})
 	}
 	set := l.policy.DatabasePolicySet(t, "revocable")
-	set.Spec.Rules[0] = rule("/other", account)
+	updatedRule := rule("/other", account)
+	updatedRule.CredentialRef.UID = set.Spec.Rules[0].CredentialRef.UID
+	set.Spec.Rules[0] = updatedRule
 	revocation, stopRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
 	defer stopRevocation()
 	l.policy.UpdateDatabasePolicySet(t, set)
@@ -227,14 +238,14 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 }
 
-func TestActiveRequestRevokedWhenLegacyCredentialNameGetsANewUID(t *testing.T) {
+func TestActiveRequestRevokedWhenPinnedCredentialUIDChanges(t *testing.T) {
 	l := newLab(t)
 	credential := keyCredential
 	credential.UID = "00000000-0000-4000-8000-000000000001"
 	l.index.PutCredential(credential)
-	// During rollout a legacy ref can admit with either observed UID. The running request
-	// still belongs to the incarnation whose credential it used.
-	l.allow(rule("/watch", credential.Name))
+	watchRule := rule("/watch", credential.Name)
+	watchRule.CredentialRef.UID = credential.UID
+	l.allow(watchRule)
 	canceled := make(chan struct{})
 	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		defer close(canceled)
@@ -297,8 +308,9 @@ func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}},
-			PolicySets: []string{"egress"}, ExpiresAt: &metav1.Time{Time: expires},
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySets: []string{"egress"}, PolicySetUIDs: testPolicySetUIDs([]string{"egress"}),
+			ExpiresAt: &metav1.Time{Time: expires},
 		},
 	})
 	failWatch(l, reader.PolicyBindings)
