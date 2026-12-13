@@ -54,6 +54,7 @@ js_test(
     name = "initializer_effects_test",
     data = [
         "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
@@ -2020,8 +2021,16 @@ lean_library(
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
+)
+
+lean_proof_test(
+    name = "dense_reference_axioms_test",
+    modules = ["Operations.Reference"],
+    required_theorems = ["EsmSplit.Approaches.Operations.nativeIteration_sealed"],
+    deps = [":operations_reference"],
 )
 
 executable_test(

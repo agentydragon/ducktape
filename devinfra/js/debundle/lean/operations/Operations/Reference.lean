@@ -3,6 +3,7 @@ module
 import Operations.UnitTrace
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json
 
@@ -72,12 +73,38 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) (displ
 def referenceFuel : Nat :=
   100000
 
+/-- Enforce the two heap seals required by the native iteration premise. -/
+theorem nativeIteration_sealed (base : World) :
+    HostPromise.Worlds [.nativeArrayIteration]
+      {base with sealed := [(arrayProto.index, "native-array-iteration"),
+        (arrayIteratorProto.index, "native-array-iteration")]} := by
+  intro q h
+  obtain rfl := List.mem_singleton.mp h
+  exact ⟨rfl, rfl⟩
+
+/-- A stable read table cannot establish a heap seal. For a checked closed
+spread schedule, run with both native iterator seals enforced from the start.
+The linked descriptor check is part of denseDepth?; the trace must still
+complete normally in this very world. Never override another seal. -/
+private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (base : World) :
+    (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
+  | [.nativeArrayIteration] =>
+    let units := unitsOf link.linked
+    if base.sealed.isEmpty &&
+        (PrefixProjection.denseDepth? [.nativeArrayIteration] link.ready units).isSome then
+      some ⟨_, nativeIteration_sealed base⟩
+    else none
+  | _ => none
+
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
     (base : World := referenceWorld) (display : Display := []) : ReferenceRun promises p display :=
   let premises := HostPromise.premisesFor promises
-  let world := premises.specialize base
+  let ⟨world, admission⟩ : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
+    match denseWorld? link base promises with
+    | some ⟨w, hw⟩ => ⟨w, .ok ⟨hw⟩⟩
+    | none => ⟨premises.specialize base, HostPromise.admitObservations (premises.satisfied_specialize base) promises⟩
   let linked := link.forWorld world display
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
@@ -86,7 +113,7 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
   match trace : traceUnits referenceFuel 0 units linked.ready with
   | .normal _ final =>
     result .normal do
-      let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_specialize base) promises
+      let ⟨admitted⟩ ← admission
       return ⟨⟨world, referenceFuel, final, admitted, traceProgram_normal linked trace⟩⟩
   | .stopped position _ unit reason =>
     let stopped (stop : Stop) := result (.stopped stop unit.id position)
