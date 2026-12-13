@@ -11,9 +11,9 @@ py_library(
     srcs = ["long_term_corporate.py"],
     deps = [
         "//finance/augur/model:bond_fund",
-        "//finance/augur/study/trinity:evidence_snapshot",
         "//finance/evidence:loading",
         "//finance/evidence:sources",
+        "//finance/scraper:http_fetch",
         "@pypi//numpy",
         "@pypi//polars",
     ],
@@ -37,7 +37,7 @@ py_test(
         ":long_term_corporate",
         "//:conftest",
         "//finance/augur:conftest",
-        "//finance/augur/study/trinity:evidence_snapshot",
+        "//finance/scraper:http_fetch",
         "@pypi//numpy",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -50,6 +50,7 @@ py_test(
     deps = [
         ":long_term_corporate",
         "//:conftest",
+        "//finance:calendar_months",
         "//finance/augur:conftest",
         "//finance/evidence:loading",
         "//finance/evidence:sources",

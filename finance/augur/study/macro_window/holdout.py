@@ -44,7 +44,6 @@ from more_itertools import map_reduce
 from numpyro import distributions as dist
 
 from finance.augur.fit.scoring import gaussian_crps, joint_log_density
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.augur.x.models.macro_var import (
     MACRO_STATE_NAMES,
     MacroStatePath,
@@ -55,6 +54,7 @@ from finance.augur.x.models.macro_var import (
 )
 from finance.augur.x.models.structural_macro import MINIMUM_MONTHS
 from finance.augur.x.models.structural_macro_fit import LONG_RECORD_MACRO_SOURCES, load_long_record_macro_var_levels
+from finance.scraper.http_fetch import write_sources
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +222,7 @@ async def long_record_state_path() -> MacroStatePath:
 
     with tempfile.TemporaryDirectory() as directory:
         evidence_dir = Path(directory)
-        await snapshot_evidence(evidence_dir, LONG_RECORD_MACRO_SOURCES)
+        await write_sources(evidence_dir, LONG_RECORD_MACRO_SOURCES)
         levels = load_long_record_macro_var_levels(evidence_dir)
     return macro_state_path(
         short_rate_percent=levels.short_rate_percent,

@@ -10,37 +10,69 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
+
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
-type fakeThreadScopeStore struct {
-	mu       sync.Mutex
-	scope    string
-	hasScope bool
+type fakeHistory struct {
+	summary   *historypb.SessionSummary
+	err       error
+	sessionID string
 }
 
-func newFakeThreadScopeStore(scope string, hasScope bool) *fakeThreadScopeStore {
-	return &fakeThreadScopeStore{scope: scope, hasScope: hasScope}
+func (h *fakeHistory) GetSessionSummary(_ context.Context, r *historypb.GetSessionSummaryRequest, _ ...grpc.CallOption) (*historypb.SessionSummary, error) {
+	h.sessionID = r.GetSessionId()
+	return h.summary, h.err
 }
 
-func (s *fakeThreadScopeStore) CurrentEpoch(context.Context, string) (string, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.scope, s.hasScope, nil
-}
-
-func mustElectricProxy(t *testing.T, client *http.Client, serverURL string, store ThreadEpochStore) *ElectricProxy {
+func mustElectricHandler(t *testing.T, client *http.Client, serverURL string, history HistoryReader) http.Handler {
 	t.Helper()
-	proxy, err := NewElectricProxy(client, serverURL, store)
+	proxy, err := NewElectricProxy(client, serverURL, history)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return proxy
+	return proxy.Handler()
+}
+
+func TestElectricRequiresCurrentHistoryProjection(t *testing.T) {
+	const threadID = "00000000-0000-0000-0000-000000abcdef"
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("unavailable thread reached Electric")
+	}))
+	defer server.Close()
+	for _, test := range []struct {
+		name    string
+		summary *historypb.SessionSummary
+		err     error
+		want    int
+	}{
+		{"not materialized", &historypb.SessionSummary{}, nil, http.StatusGone},
+		{"unknown session", nil, status.Error(codes.NotFound, "missing"), http.StatusGone},
+		{"unavailable", nil, status.Error(codes.Unavailable, "offline"), http.StatusInternalServerError},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			history := &fakeHistory{summary: test.summary, err: test.err}
+			handler := mustElectricHandler(t, server.Client(), server.URL, history)
+			// An empty requested epoch must not match an absent optional field.
+			request := httptest.NewRequest(http.MethodGet, "/threads/"+strings.ToUpper(threadID)+"/sync/entities?projection_epoch=", nil)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if got := history.sessionID; got != threadID {
+				t.Errorf("History session = %q, want %q", got, threadID)
+			}
+			if response.Code != test.want {
+				t.Errorf("status = %d, want %d", response.Code, test.want)
+			}
+		})
+	}
 }
 
 func TestElectricEntityForwardPinsThreadAndStreamsFilteredResponse(t *testing.T) {
-	const threadID = "00000000-0000-0000-0000-000000000001"
+	const threadID = "00000000-0000-0000-0000-000000abcdef"
 	const epoch = "projection-7"
 	var seenQuery url.Values
 	var seenHeaders http.Header
@@ -59,12 +91,11 @@ func TestElectricEntityForwardPinsThreadAndStreamsFilteredResponse(t *testing.T)
 		_, _ = io.WriteString(w, "streamed electric body")
 	}))
 	defer server.Close()
-	store := newFakeThreadScopeStore(epoch, true)
-	mux := http.NewServeMux()
-	mustElectricProxy(t, server.Client(), server.URL, store).Register(mux)
+	history := &fakeHistory{summary: &historypb.SessionSummary{ProjectionEpoch: new(epoch)}}
+	mux := mustElectricHandler(t, server.Client(), server.URL, history)
 
 	request := httptest.NewRequest(http.MethodGet,
-		"/threads/"+threadID+"/sync/entities?projection_epoch="+epoch+"&offset=now&handle=h&live=true&live_sse=true&experimental_live_sse=true&cursor=c&expired_handle=old&cache-buster=b&log=changes_only",
+		"/threads/"+strings.ToUpper(threadID)+"/sync/entities?projection_epoch="+epoch+"&offset=now&handle=h&live=true&live_sse=true&experimental_live_sse=true&cursor=c&expired_handle=old&cache-buster=b&log=changes_only",
 		nil)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Electric-Protocol-Version", "1.0")
@@ -73,6 +104,9 @@ func TestElectricEntityForwardPinsThreadAndStreamsFilteredResponse(t *testing.T)
 	response := httptest.NewRecorder()
 	mux.ServeHTTP(response, request)
 
+	if history.sessionID != threadID {
+		t.Fatalf("History looked up %q, want %q", history.sessionID, threadID)
+	}
 	if response.Code != http.StatusPartialContent || response.Body.String() != "streamed electric body" {
 		t.Fatalf("response = %d %q", response.Code, response.Body.String())
 	}
@@ -134,9 +168,8 @@ func TestElectricSubsetIsValidatedAndForwarded(t *testing.T) {
 		w.WriteHeader(http.StatusNotModified)
 	}))
 	defer server.Close()
-	store := newFakeThreadScopeStore(epoch, true)
-	mux := http.NewServeMux()
-	mustElectricProxy(t, server.Client(), server.URL, store).Register(mux)
+	history := &fakeHistory{summary: &historypb.SessionSummary{ProjectionEpoch: new(epoch)}}
+	mux := mustElectricHandler(t, server.Client(), server.URL, history)
 	for _, test := range []struct{ where, value string }{
 		{"entity_index < $1", "40"},
 		{"entity_kind = 'command' AND entity_id = ANY($1)", `{selected-command,"id-with-comma,quote\\\""}`},
@@ -179,9 +212,8 @@ func TestElectricChunksPinsFieldAndAcceptsBoundedBodySubset(t *testing.T) {
 		_, _ = io.WriteString(w, "[]")
 	}))
 	defer server.Close()
-	store := newFakeThreadScopeStore(epoch, true)
-	mux := http.NewServeMux()
-	mustElectricProxy(t, server.Client(), server.URL, store).Register(mux)
+	history := &fakeHistory{summary: &historypb.SessionSummary{ProjectionEpoch: new(epoch)}}
+	mux := mustElectricHandler(t, server.Client(), server.URL, history)
 	where := "(owner_id = $1 AND generation = $2) OR (owner_id = $3 AND generation = $4)"
 	body := `{"where":"` + where + `","params":{"1":"item-a","2":"4","3":"item-b","4":"5"}}`
 	request := httptest.NewRequest(http.MethodPost,
@@ -206,9 +238,8 @@ func TestElectricRejectsUnpinnedRequestsBeforeUpstream(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
 	defer server.Close()
-	store := newFakeThreadScopeStore(epoch, true)
-	mux := http.NewServeMux()
-	mustElectricProxy(t, server.Client(), server.URL, store).Register(mux)
+	history := &fakeHistory{summary: &historypb.SessionSummary{ProjectionEpoch: new(epoch)}}
+	mux := mustElectricHandler(t, server.Client(), server.URL, history)
 	for _, test := range []struct {
 		name string
 		path string
@@ -264,9 +295,8 @@ func TestSubsetLimitsAndRequestSize(t *testing.T) {
 	}
 
 	const threadID = "00000000-0000-0000-0000-000000000007"
-	store := newFakeThreadScopeStore("epoch", true)
-	mux := http.NewServeMux()
-	mustElectricProxy(t, nil, "https://electric.invalid", store).Register(mux)
+	history := &fakeHistory{summary: &historypb.SessionSummary{ProjectionEpoch: new("epoch")}}
+	mux := mustElectricHandler(t, nil, "https://electric.invalid", history)
 	largeBody := `{"where":"` + strings.Repeat("x", MaxSubsetRequestBytes) + `"}`
 	request := httptest.NewRequest(http.MethodPost,
 		"/threads/"+threadID+"/sync/entities?projection_epoch=epoch", strings.NewReader(largeBody))

@@ -22,8 +22,6 @@ go_library(
         "//agentplane/app/internal/auth/session",
         "//agentplane/app/internal/electricproxy",
         "//agentplane/app/internal/federation",
-        "//agentplane/app/internal/historyclient",
-        "//agentplane/app/internal/historydata",
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/httpapi/operator",
         "//agentplane/app/internal/httpapi/sessions",
