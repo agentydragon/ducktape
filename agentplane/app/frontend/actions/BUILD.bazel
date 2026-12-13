@@ -37,6 +37,7 @@ ts_library(
         "schemas/github/delete_file.ts",
         "schemas/github/push_files.ts",
         "schemas/github/search_pull_requests.ts",
+        "schemas/github/titles.ts",
         "schemas/github/update_pull_request.ts",
         "schemas/github/update_pull_request_branch.ts",
     ],
