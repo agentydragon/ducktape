@@ -28,10 +28,9 @@ JavaScript exposes a spelling only through `Function.prototype.name` (of a
 function or class named by its binding), `Function.prototype.toString` and
 error message text. CoreJS reads the `name` of a function or class named by a
 module-scope binding from the state's display table (`State.display`), and
-every certificate holds under every table, so a rename changes no proof. The
-names that opaque code gives keep their spelling (`.fixed`), so `check`
-refuses a binding that opaque code may name; see
-`operations/plans/binding_identities.md`.
+the schedule certificate relates programs under the same table. Startup uses
+the original spelling. Keep that spelling at every binding-derived name site,
+even if the function or class is never called during startup.
 -/
 
 namespace EsmSplit.Approaches.Operations
@@ -250,6 +249,7 @@ inductive RenameRefusal.Category where
   | unchanged
   /-- Opaque code may give a function or class the binding's spelling as its `name`. -/
   | opaqueName
+  | observableName
   | inlineExport
   | shorthandProperty
   | unknownSyntax
@@ -265,6 +265,7 @@ def RenameRefusal.Category.toString : RenameRefusal.Category → String
   | .invalidName => "invalid-name"
   | .unchanged => "unchanged"
   | .opaqueName => "opaque-name"
+  | .observableName => "observable-name"
   | .inlineExport => "inline-export"
   | .shorthandProperty => "shorthand-property"
   | .unknownSyntax => "unknown-syntax"
@@ -286,7 +287,8 @@ def opaqueMeans (modules : List CoreJS.Module) (x : String) : Bool :=
 `holds unit` says whether the named module currently holds the source unit.
 `opaqueCode x` says whether opaque code of the original module can mean `x` (`opaqueMeans`). -/
 def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames : Renames)
-    (holds : Nat → Bool) (opaqueCode : String → Bool) : Except RenameRefusal String := do
+    (holds : Nat → Bool) (opaqueCode : String → Bool)
+    (previewNames := false) : Except RenameRefusal String := do
   let refuse {α : Type} (category : RenameRefusal.Category) (reason : String) : Except RenameRefusal α :=
     throw { category, reason }
   let some x := renames.identity? op.binding
@@ -315,6 +317,9 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
   -- Returning to the original spelling needs no new check: the input prints it.
   if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to)) then
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
+  if !previewNames && facts.named.contains x then
+    refuse .observableName
+      s!"`{op.binding}` supplies the observable name of a function or class; cannot certify a change to `{op.to}`"
   return x
 
 /-- A temporary spelling is neither an original name nor shared by two
@@ -378,14 +383,18 @@ theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFa
   unfold Renames.set
   split <;> simp only [List.mem_cons, List.mem_filter] <;> grind
 
-/-- In a body, assigning an anonymous function or class to a module binding
-can give it the target's spelling as its observable name. An accepted rename
-preserves the display of every such target recorded by the scan. -/
-theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts : RenameFacts}
+/-- Module names are scoped to one original file, even after its declarations
+move to several workers. Both declaration sites and later assignments matter. -/
+def RenameFacts.suppliesName (facts : RenameFacts) (target : String) : Prop :=
+  facts.named.contains target ∨ facts.namedInBody.contains target
+
+/-- Changing the printer table leaves every scanned function/class name intact. -/
+theorem RenameOperation.check_preserves_name {op : RenameOperation} {facts : RenameFacts}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x target : String}
     (accepted : op.check facts r holds opaqueCode = .ok x)
-    (named : facts.namedInBody.contains target) :
+    (named : facts.suppliesName target) :
     (r.set x op.to).display target = r.display target := by
+  unfold RenameFacts.suppliesName at named
   rw [Renames.display_set]
   split
   · subst target
@@ -395,8 +404,18 @@ theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts 
       have refusal (reason : RenameRefusal) :
           (throw reason : Except RenameRefusal Unit) = .error reason := rfl
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
-      grind
+      rcases named with h | h <;> grind (splits := 24)
   · rfl
+
+/-- In a body, assigning an anonymous function or class to a module binding
+can give it the target's spelling as its observable name. An accepted rename
+preserves the display of every such target recorded by the scan. -/
+theorem RenameOperation.check_preserves_body_name {op : RenameOperation} {facts : RenameFacts}
+    {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x target : String}
+    (accepted : op.check facts r holds opaqueCode = .ok x)
+    (named : facts.namedInBody.contains target) :
+    (r.set x op.to).display target = r.display target := by
+  exact check_preserves_name accepted (.inr named)
 
 /-- At a body assignment `task = () => ...`, the resolved module target
 supplies the inferred name. The scan step provides the guard's premise. -/

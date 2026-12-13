@@ -174,6 +174,7 @@ private structure ReportSink where
   placementOnly : Bool
   reportExchanges : Bool
   startup : IO.Ref (Option Json)
+  unsafeNameChanges : IO.Ref (Array Json)
   referenceDeployment : Option WindowDeployment
 
 private def normalEvidence {ps before after}
@@ -522,9 +523,22 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (← IO.ofExcept (explainLog (applyAll (leveled (·.layout.strength) (·.apply · existing)) (init, #[]) operations)))
     -- Renames are numbered after the moves, one per move even in a batch.
     let claims := Resolved.renameClaims renames
-    let state ← ofLog refusal (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
-      (rename claims state next).mapError fun (why : RenameRefusal) =>
-        { operation := resolved.length + i + 1, refusal := Refusal.ofReason why.reason })
+    let mut state := state
+    for (next, i) in renames.zipIdx do
+      let number := resolved.length + i + 1
+      let checked := rename claims state next
+      -- Only an explicit authored placement preview can display uncertified
+      -- names. Deployment replay can certify startup even in placement mode.
+      let result ← match checked with
+        | .error why => do
+          if guarantees.placementOnly && guarantees.referenceDeployment.isNone &&
+              why.category == .observableName then
+            guarantees.unsafeNameChanges.modify (·.push (renameRefusal number next why))
+            pure (state.rename facts next.operation (previewNames := true))
+          else pure checked
+        | .ok _ => pure checked
+      state ← ofLog refusal (result.mapError fun why =>
+        { operation := number, refusal := Refusal.ofReason why.reason })
     state.report guarantees (numberLevels (acceptedNumbers operations.length []) found)
     return ← publish state
   -- The state also holds each refused owner and its refusal, for later explanations.
@@ -753,10 +767,11 @@ def main (args : List String) : IO UInt32 := do
   let { keepGoing, host, emptyMap, .. } := flagged
   let standIns := flagged.placementOnly && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
+  let unsafeNameChanges ← IO.mkRef #[]
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, referenceDeployment }
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, unsafeNameChanges, referenceDeployment }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
@@ -772,6 +787,8 @@ def main (args : List String) : IO UInt32 := do
       | some diagnostics => [("selectorFailure", diagnostics)]
     let fields := fields ++ selectorFailureFields
     let fields := if converted.isEmpty then fields else fields ++ [("moves", .arr (converted.map (·.toJson)).toArray)]
+    let unsafeNames ← unsafeNameChanges.get
+    let fields := if unsafeNames.isEmpty then fields else fields ++ [("unsafeNameChanges", .arr unsafeNames)]
     let renames ← renamed.get
     let fields := if renames.isEmpty then fields else fields ++ [("renames", .arr (renames.map (·.toJson)).toArray)]
     let checked ← kept.get

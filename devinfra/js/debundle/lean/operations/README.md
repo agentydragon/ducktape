@@ -1133,6 +1133,7 @@ by kind:
 
 | `category`                            | The rename check refused because                                  |
 | ------------------------------------- | ----------------------------------------------------------------- |
+| `observable-name`                     | the binding supplies a function or class name                     |
 | `opaque-name`                         | opaque code may name a function or class after the binding        |
 | `collision`                           | the readable name already names a binding or global of the module |
 | `duplicate-name`                      | another member of the same chunk claims the readable name         |
@@ -1672,13 +1673,18 @@ function that writes it. Its consumer sees the same values in both trees.
 
 JavaScript exposes a binding's spelling as the `name` of a function or class
 named after it, in `Function.prototype.toString`, and in engine error text.
-CoreJS reads such a `name` from the display table (`State.display`), and every
-certificate holds under every table. A rename therefore changes the `name`
-in the model as in JavaScript: the guarantee compares the output with the
-input under the output's display table. It equals the input as spelled only
-if the input does not depend on those names. The
-[named rename fixture](fixtures/rename_named/) renames a function, a class, an
-arrow and an assigned function; its consumer sees the new `name`s. A
+CoreJS relates layouts under a common display table. Both reference and
+deployment startup use the original spelling. Operations therefore refuses
+to rename a binding that supplies a function or class name, including the
+[named rename fixture](fixtures/rename_named/). For example, renaming
+`const task = () => 1` changes `task.name` and can turn normal startup into
+a throw. Renaming `const task = function fixed() {}` keeps the name `fixed`.
+
+For browser comparison, an atomic authored `--placement-only --renames=on`
+preview without a deployment can print these names. Its `unsafeNameChanges`
+lists the affected operations and reasons. Such a preview can change behavior
+and has no startup certificate. This exception does not apply to request logs,
+keep-going runs or deployment replay. A
 function's source text shows the new spelling, like a rewritten `import()`
 specifier; CoreJS ends a run that calls `Function.prototype.toString` as
 `unknown`, outside the guarantee. A refusal names the operation. The check

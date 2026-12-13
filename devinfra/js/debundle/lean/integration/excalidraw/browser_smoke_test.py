@@ -663,6 +663,17 @@ def operations_preview(editor_source: Path, runfiles: Runfiles) -> tuple[dict[st
         if binding != readable
     }
     assert renames == requested_renames
+    assert "certificateStartup" not in stock
+    changes = stock["unsafeNameChanges"]
+    assert changes[0]["operation"] == 408
+    for change in changes:
+        assert change["category"] == "observable-name"
+        request = change["request"]
+        assert requested_renames[request["module"], request["binding"]] == request["to"]
+    assert len(changes) == 1394
+    assert len({change["operation"] for change in changes}) == len(changes)
+    for change in changes:
+        assert change["request"] == stock["renames"][change["operation"] - len(moves) - 1]
     actual = {(move["chunk"], move["owner"]): set(move["units"]) for move in moves}
     assert len(actual) == len(moves), "duplicate accepted owner"
     modules = spec / "modules"

@@ -282,3 +282,87 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.equal(swapped.verdict.status, "rejected");
   assert.equal(existsSync(swapped.out), false);
 });
+
+test("authored startup uses unchanged callable names in both reference and deployment checks", async () => {
+  const dir = path.join(tmp, "authored-names");
+  mkdirSync(path.join(dir, "modules/main"), { recursive: true });
+  const spec = path.join(dir, "config.yaml");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode:
+  main: {kind: inline_in_entry}
+import_order:
+  main: [handler]
+`
+  );
+  const entry = path.join(dir, "main.js");
+  const deployment = path.join(dir, "window.json");
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+  const owner = path.join(dir, "modules/main/handler.yaml");
+  writeFileSync(
+    owner,
+    `members:
+  - name: processItem
+    selector:
+      binding: { name: handler, kind: variable_declarator }
+`
+  );
+  for (const profile of ["reference", "deployment", "placement-deployment", "diagnostic"]) {
+    const flags = profile.endsWith("deployment") ? ["--lower-all", "--deployment", deployment] : [];
+    if (profile === "placement-deployment" || profile === "diagnostic") flags.unshift("--placement-only");
+    for (const [which, init] of [
+      ["inferred", "function () {}"],
+      ["fixed", "function handler() {}"],
+    ]) {
+      writeFileSync(entry, `const handler = ${init}; if (handler.name !== "handler") throw 7; export { handler };`);
+      const out = path.join(dir, profile + which);
+      const result = spawnSync(
+        process.env.OPERATIONS,
+        [
+          ...flags,
+          "--renames=on",
+          "--spec-config",
+          spec,
+          "--modules-root",
+          path.join(dir, "modules"),
+          "--chunk",
+          "main=main.js",
+          entry,
+          out,
+        ],
+        { encoding: "utf8" }
+      );
+      assert.ifError(result.error);
+      const verdict = JSON.parse(result.stdout);
+      if (profile === "diagnostic") {
+        assert.equal(result.status, 0, result.stdout);
+        assert.equal(verdict.certificateStartup, undefined);
+        if (which === "inferred") {
+          assert.deepEqual(
+            verdict.unsafeNameChanges.map((r) => r.category),
+            ["observable-name"]
+          );
+          assert.deepEqual(verdict.unsafeNameChanges[0].request, verdict.renames[0]);
+          await assert.rejects(load(out, "main.js"), (error) => error === 7);
+        } else {
+          assert.equal(verdict.unsafeNameChanges, undefined);
+          assert.equal((await load(out, "main.js")).handler.name, "handler");
+        }
+      } else if (which === "inferred") {
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(verdict.reason, /handler.*observable name/);
+        assert.equal(verdict.certificateStartup, undefined);
+        assert.equal(existsSync(out), false);
+      } else {
+        assert.equal(result.status, 0, result.stdout);
+        assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+        if (profile.endsWith("deployment")) assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
+        assert.match(readFileSync(path.join(out, "main/handler.mjs"), "utf8"), /const processItem = function handler/);
+        assert.equal((await load(out, "main.js")).handler.name, "handler");
+      }
+    }
+  }
+});

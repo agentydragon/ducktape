@@ -50,9 +50,12 @@ private def oneExtraction : IO Unit := do
   refuse prior caller ("import './foreign.mjs'; " ++ provider) "changed provider imports"
   refuse prior (caller.replace "factory, initialize" "otherFactory as factory, initialize") provider
     "unchanged existing requests"
-  let renamed ← IO.ofExcept ((state.apply (.rename ⟨"factory.mjs", "factory", "make"⟩) []).mapError (·.reason))
+  -- Keep the function's explicit name while changing its binding and import.
+  let named := "function fixed() { return 42; }"
+  let explicit ← IO.ofExcept (stock (original.replace "() => 42" named))
+  let renamed ← IO.ofExcept ((explicit.apply (.rename ⟨"factory.mjs", "factory", "make"⟩) []).mapError (·.reason))
   let namedCaller := (caller.replace "factory, initialize" "make, initialize").replace "factory, result" "make as factory, result"
-  let namedProvider := provider.replace "factory" "make"
+  let namedProvider := (provider.replace "() => 42" named).replace "factory" "make"
   let _ ← IO.ofExcept (check (ReadbackContext.ofGraph renamed) namedCaller namedProvider)
 
   let templateSite := " var tagged = factory`raw`;"

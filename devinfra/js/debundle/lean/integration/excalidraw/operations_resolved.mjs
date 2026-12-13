@@ -51,12 +51,25 @@ const args = [
   path.join(bundle, "main.js"),
   output,
 ];
+function execute(argv) {
+  const result = spawnSync(process.env.OPERATIONS, argv, { encoding: "utf8", maxBuffer: 1 << 30 });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return { result, verdict: JSON.parse(result.stdout) };
+}
+if (publication) {
+  const { result, verdict } = execute(args);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /^operation 408: `n` supplies the observable name .* `commonJS`$/);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(output), false);
+  // Keep the full strict deployment checkpoint with the original spellings.
+  args[0] = "--renames=off";
+}
 const start = performance.now();
-const result = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8", maxBuffer: 1 << 30 });
+const { result, verdict } = execute(args);
 const elapsedMs = Math.round(performance.now() - start);
-assert.ifError(result.error);
-assert.equal(result.signal, null, result.stderr);
-const verdict = JSON.parse(result.stdout);
 if (publication) {
   assert.equal(verdict.reference.world, "deployment");
   assert.deepEqual(verdict.deployment, JSON.parse(readFileSync(deployment, "utf8")));

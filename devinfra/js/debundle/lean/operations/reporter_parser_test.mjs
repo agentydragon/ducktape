@@ -50,15 +50,16 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
   writeFileSync(
     path.join(dir, entry),
     "\n".repeat(round * 7) +
+      'const msg = "missing";\n' +
       "function registration() { return new Error().stack; }\n" +
-      'function requireElement(side) { if (side === "load") return import("./sibling.mjs"); if (side) throw new Error("missing"); throw new Error("missing"); }\n' +
+      'function requireElement(side) { if (side === "load") return import("./sibling.mjs"); if (side) throw new Error(msg); throw new Error(msg); }\n' +
       "export { registration, requireElement };\n"
   );
   writeFileSync(
     operations,
     JSON.stringify([
-      { op: "rename", module: entry, binding: "requireElement", to: "findElement" },
-      { source: entry, target: worker, units: [1] },
+      { op: "rename", module: entry, binding: "msg", to: "missingElementMessage" },
+      { source: entry, target: worker, units: [0, 2] },
     ])
   );
   const out = path.join(root, "out-" + round);
@@ -70,6 +71,7 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
   writeFileSync(path.join(out, "sibling.mjs"), readFileSync(path.join(dir, "sibling.mjs")));
   const moved = await import(pathToFileURL(path.join(out, entry)).href);
   assert.equal((await moved.requireElement("load")).value, "sibling");
+  assert.match(readFileSync(path.join(out, worker), "utf8"), /new Error\(missingElementMessage\)/);
   const map = report.frameMap;
   const deployment = { source: (m) => artifact(dir, m), output: (m) => artifact(out, m) };
   const run = (candidate) => observe(out, (p) => reporterParser(p, candidate, deployment));
