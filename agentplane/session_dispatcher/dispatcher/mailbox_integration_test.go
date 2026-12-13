@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -22,12 +21,13 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -344,32 +344,23 @@ func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
 	}
 	httpServer := httptest.NewServer(mux)
 	t.Cleanup(httpServer.Close)
-	firstFrame := func(path string) json.RawMessage {
+	firstFrame := func(path string, frame proto.Message) {
 		t.Helper()
 		response, err := (&http.Client{Timeout: 10 * time.Second}).Get(httpServer.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("%s: HTTP status = %d", path, response.StatusCode)
-		}
-		var envelope struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-			t.Fatal(err)
-		}
-		return envelope.Result
+		grpcstream.Gateway(t, response).Read(frame)
 	}
 	entry := &dispatcherpb.WatchMailboxResponse{}
-	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0"), entry); err != nil ||
-		entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
-		t.Fatalf("entries frame: %v %v", entry, err)
+	firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0", entry)
+	if entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
+		t.Fatalf("entries frame: %v", entry)
 	}
 	current := &dispatcherpb.WatchMailboxStatusResponse{}
-	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/status:watch"), current); err != nil ||
-		current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
-		t.Fatalf("status frame: %v %v", current, err)
+	firstFrame("/v1/sessions/"+session+"/mailbox/status:watch", current)
+	if current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
+		t.Fatalf("status frame: %v", current)
 	}
 }

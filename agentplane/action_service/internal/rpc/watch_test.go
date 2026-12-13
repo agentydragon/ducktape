@@ -1,8 +1,6 @@
 package rpc
 
 import (
-	"bufio"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -15,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type setStream = grpc.ServerStreamingClient[action_servicepb.WatchActionRequestsResponse]
@@ -265,22 +262,11 @@ func TestTheHTTPFacadeStreamsAWatchAsLinesOfJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	lines := bufio.NewScanner(response.Body)
-	var got []*action_servicepb.WatchActionRequestResponse
-	for lines.Scan() {
-		var line struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
-			t.Fatalf("line %s: %v", lines.Bytes(), err)
-		}
-		frame := &action_servicepb.WatchActionRequestResponse{}
-		if err := protojson.Unmarshal(line.Result, frame); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, frame)
-	}
-	if response.StatusCode != http.StatusOK || len(got) != 1 || got[0].GetActionRequest().GetId() != denied.ID.String() {
-		t.Errorf("%d %v", response.StatusCode, got)
+	stream := grpcstream.Gateway(t, response)
+	frame := &action_servicepb.WatchActionRequestResponse{}
+	stream.Read(frame)
+	stream.WantEnd()
+	if frame.GetActionRequest().GetId() != denied.ID.String() {
+		t.Errorf("receipt %v, want request %s", frame, denied.ID)
 	}
 }

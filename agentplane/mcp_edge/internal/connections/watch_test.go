@@ -1,9 +1,7 @@
 package connections
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -171,28 +169,12 @@ func TestTheHTTPFacadeServesTheConnectionsAsJSON(t *testing.T) {
 	}
 
 	watched := call(http.MethodGet, "/v1/operator/connections:watch", nil)
-	if watched.StatusCode != http.StatusOK {
-		t.Fatalf("watch: %d", watched.StatusCode)
-	}
-	// The watch never ends by itself: read the snapshot, a line of JSON per frame.
-	lines := bufio.NewScanner(watched.Body)
-	var frames []*pb.WatchConnectionsResponse
-	for len(frames) < 2 && lines.Scan() {
-		var line struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
-			t.Fatalf("line %s: %v", lines.Bytes(), err)
-		}
-		frame := &pb.WatchConnectionsResponse{}
-		if err := protojson.Unmarshal(line.Result, frame); err != nil {
-			t.Fatal(err)
-		}
-		frames = append(frames, frame)
-	}
-	if len(frames) != 2 || len(frames[0].GetSnapshot().GetConnections()) != 1 ||
-		frames[0].GetSnapshot().GetConnections()[0].GetDisplayName() != "test-renamed-over-http" ||
-		frames[1].GetSnapshotComplete() == nil {
-		t.Errorf("frames %v, %v", frames, lines.Err())
+	stream := grpcstream.Gateway(t, watched)
+	first, second := &pb.WatchConnectionsResponse{}, &pb.WatchConnectionsResponse{}
+	stream.Read(first)
+	stream.Read(second)
+	connections := first.GetSnapshot().GetConnections()
+	if len(connections) != 1 || connections[0].GetDisplayName() != "test-renamed-over-http" || second.GetSnapshotComplete() == nil {
+		t.Errorf("frames %v, %v", first, second)
 	}
 }
