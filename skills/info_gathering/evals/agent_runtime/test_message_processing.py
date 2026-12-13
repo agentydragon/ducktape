@@ -40,7 +40,7 @@ async def test_process_message_adds_to_transcript(noop_agent) -> None:
 async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
     """Local tool results follow all output items, including text after a call."""
 
-    @EchoMock.mock()
+    @EchoMock
     def mock(m: EchoMock):
         yield
         yield [m.make_item_reasoning(), m.echo_call("hi"), m.assistant_text("done")]
@@ -62,7 +62,7 @@ async def test_mixed_reasoning_fc_ordering(mcp_tool_provider_echo) -> None:
 async def test_reasoning_and_call_ids_survive_multiple_turns(mcp_tool_provider_echo) -> None:
     """Test that reasoning items are properly threaded with their function calls across turns."""
 
-    @DecoratorMock.mock()
+    @DecoratorMock
     def mock(m: DecoratorMock):
         # Create function calls with explicit id and status to verify preservation
         fc1 = FunctionCallItem(

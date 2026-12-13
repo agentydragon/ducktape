@@ -15,7 +15,7 @@ from skills.info_gathering.evals.agent_runtime.testing.mcp.responses import Echo
     "message", [SystemMessage.text("test: use echo"), UserMessage.text("say hello")], ids=["system", "user"]
 )
 async def test_agent_mcp_echo(mcp_tool_provider_echo, message) -> None:
-    @EchoMock.mock()
+    @EchoMock
     def mock(m: EchoMock):
         request = yield
         assert request.tool_choice == "required"

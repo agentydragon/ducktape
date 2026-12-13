@@ -63,7 +63,7 @@ def validation_server() -> ValidationServer:
 
 
 async def test_tool_error_continues_turn(validation_server) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def mock(m: DecoratorMock):
         yield
         error = yield from raw_tool_roundtrip(
@@ -89,7 +89,7 @@ async def test_tool_error_continues_turn(validation_server) -> None:
     [('{"text": "unterminated string', "Invalid JSON"), ('["not", "an", "object"]', "must be a JSON object")],
 )
 async def test_bad_arguments_do_not_block_other_calls(mcp_tool_provider_echo, arguments: str, error: str) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def client(m: DecoratorMock) -> PlayGen:
         yield None
         retry = yield [
@@ -113,7 +113,7 @@ async def test_bad_arguments_do_not_block_other_calls(mcp_tool_provider_echo, ar
 async def test_supplied_output_prevents_execution_and_survives_replay(
     mcp_tool_provider_echo, output_first: bool
 ) -> None:
-    @DecoratorMock.mock()
+    @DecoratorMock
     def client(m: DecoratorMock) -> PlayGen:
         yield None
         call = m.tool_call(ECHO_TOOL_NAME, {"text": "do not run"}, call_id="supplied")
