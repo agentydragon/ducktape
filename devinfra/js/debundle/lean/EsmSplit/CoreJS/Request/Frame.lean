@@ -267,6 +267,7 @@ theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
       first
       | exact ⟨trivial, hs⟩
       | exact hs
+  case symbol id => cases id <;> exact hs
   case obj a =>
     simp only [toW]
     split

@@ -53,6 +53,7 @@ js_test(
 js_test(
     name = "initializer_effects_test",
     data = [
+        "check_move.mjs",
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
@@ -164,6 +165,16 @@ js_test(
         "FIXTURES": "snapshot,alias",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
+)
+
+js_test(
+    name = "regexp_exec_test",
+    data = [
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "regexp_exec_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
 js_test(

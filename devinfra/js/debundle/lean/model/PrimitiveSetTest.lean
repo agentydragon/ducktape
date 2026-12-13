@@ -167,7 +167,7 @@ def main : IO Unit := do
     newSet [array]
   let replacedIterator : M World.probe Val := do
     let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
-    setProp (callFn 30) array (.wellKnownSymbol .iterator) .undef
+    setProp (callFn 30) array (.symbol (.wellKnown .iterator)) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
