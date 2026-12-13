@@ -1194,6 +1194,26 @@ lean_library(
     deps = [":corejs_reachability"],
 )
 
+lean_proof_test(
+    name = "corejs_frame_outcomes_axioms_test",
+    allow_empty = True,
+    modules = [
+        "EsmSplit.CoreJS.OpaqueFrame",
+        "EsmSplit.CoreJS.Request.Frame",
+    ],
+    required_theorems = [
+        "CoreJS.Res.Abrupt",
+        "CoreJS.M.bind_abrupt",
+        "CoreJS.Res.Preserves.attempt",
+        "CoreJS.Frames.request",
+        "CoreJS.Res.Accessible.bind",
+        "CoreJS.Res.Accessible.attempt",
+        "CoreJS.ReachFrame.framesAt",
+        "CoreJS.ReachFrame.request",
+    ],
+    deps = [":corejs_request_frame"],
+)
+
 lean_library(
     name = "corejs_runtime_ecmascript_native_calls",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/NativeCalls.lean"],
