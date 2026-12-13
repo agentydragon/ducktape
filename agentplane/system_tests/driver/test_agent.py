@@ -10,8 +10,9 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
+from agentplane.environments.v1 import environment_service_pb2
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, event_pb2, session_pb2
+from agentplane.proto import command_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import agent as agent_module
@@ -26,9 +27,9 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
     await Agent.create(
         client,
         create_autospec(SessionDispatcherClient, instance=True),
-        sandbox="test-sandbox",
-        sandbox_uid=sandbox_uid,
-        identity_name="test-identity",
+        sandbox=environment_service_pb2.EnvironmentDescriptor(
+            target=identity_pb2.EnvironmentTarget(name="test-sandbox", uid=sandbox_uid), identity_name="test-identity"
+        ),
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
     )
@@ -56,6 +57,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
     assert first == retry
     assert first.args[0] == "test-sandbox"
     assert first.kwargs["sandbox_uid"] == "00000000-0000-4000-8000-000000000001"
+    assert first.kwargs["identity_name"] == "test-identity"
     assert isinstance(first.args[1], UUID)
     assert first.kwargs["overrides"]["model"] == "test-model"
     assert first.kwargs["overrides"]["placement"]["environmentHosted"] == {

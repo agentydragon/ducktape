@@ -204,9 +204,7 @@ async def codex_tool_oom(
             agent = await Agent.create(
                 client,
                 dispatcher,
-                sandbox=view.target.name,
-                sandbox_uid=view.target.uid,
-                identity_name=view.identity_name,
+                sandbox=view,
                 harness=session_pb2.HARNESS_CODEX,
                 model=offered_model,
                 cwd=VM_WORKING_DIRECTORY,
