@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -47,14 +48,26 @@ for (const [kind, statement, mode, expected = { output: "", exports: { a: 2 } }]
 }
 
 // The Node realm supplies TypeError and the ECMAScript promise resolves String.
-// The reference world cannot call String yet, so only Node observes the throw.
-test("retained throw: strict startup stops at String, Node throws TypeError", () => {
+test("retained throw: strict startup refuses the throw, both Node modules throw TypeError", () => {
   const { entry, operation, out } = stageMove("const a = 2; throw new TypeError(String(a)); export { a };", [0]);
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
-  const preview = previewAfterRefusal([...flags, entry, operation, out], {
-    level: "all-outcomes",
-    reason: "unimplemented host function String",
-  });
+  const args = [...flags, entry, operation];
+  const strict = strictRefusal([...args, out + "-strict"]);
+  assert.equal(strict.referenceErrorRealm, "node");
+  assert.ok(strict.hostPromises.some(({ id }) => id === "ecmascript"));
+  assert.equal(strict.guarantee, "all-outcomes");
+  assert.equal(strict.reference.end, "threw");
+  assert.equal(strict.reference.position, 1);
+  assert.equal(strict.reason, "reference startup threw at schedule position 1");
+
+  // Only the existing placement preview emits a module for comparison in Node.
+  const preview = JSON.parse(execFileSync(process.env.OPERATIONS, ["--placement-only", ...args, out]));
+  assert.equal(preview.status, "accepted");
+  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.certificateStartup, undefined);
+  assert.equal(preview.guarantee, strict.guarantee);
+  assert.deepEqual(preview.guarantees, strict.guarantees);
+  assert.deepEqual(preview.reference, strict.reference);
   assert.equal(preview.referenceErrorRealm, "node");
   assert.ok(preview.hostPromises.some(({ id }) => id === "ecmascript"));
   assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "moved.mjs"]);

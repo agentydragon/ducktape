@@ -30,7 +30,7 @@ const kinds = [
     "object literal that calls",
     "const b = { x: a, y: String(a) };",
     "console.log(b);",
-    { reason: "unimplemented host function String", flags: intrinsics },
+    { ...objectLog, flags: intrinsics },
   ],
   ["function expression", "const f = function () { return a + 1; };", "console.log(f());"],
   ["async arrow", "const f = async () => a + 1;", "f().then(console.log);"],
