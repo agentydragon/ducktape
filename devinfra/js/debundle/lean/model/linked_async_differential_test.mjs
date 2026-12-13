@@ -123,5 +123,4 @@ assert.deepEqual(model(memo, "memo-call"), {
   trace: ["lookup", "call"],
   receiverSeen: true,
   callbackSeen: true,
-  queue: [1],
 });

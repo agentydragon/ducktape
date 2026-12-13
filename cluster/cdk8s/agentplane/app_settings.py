@@ -77,6 +77,7 @@ _PUBLIC_CODER_INSTRUCTIONS = "\n\n".join(
 _PICKER_PROVIDER_NAMES = {
     Provider.ANTHROPIC_API: "Anthropic API",
     Provider.CHATGPT: "ChatGPT",
+    Provider.OPENAI: "OpenAI API",
     Provider.ANTIGRAVITY: "Google Antigravity",
     Provider.OLLAMA: "cluster Ollama",
     Provider.TABBYAPI: "TabbyAPI",

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { checkMove, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "nested_member_read");
 const twoHop = path.join(import.meta.dirname, "fixtures", "two_hop_member_read");
@@ -30,26 +31,6 @@ test("move object and array literals reading record properties ahead of a host c
   copyFileSync(consumer, emittedConsumer);
   assert.deepEqual(observeModule(emittedConsumer, host), original);
 });
-
-function stageMove(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const operation = path.join(tmp, "move.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return { entry, operation, out };
-}
-
-function checkMove(source, units, expectedExit, flags = []) {
-  const { entry, operation, out } = stageMove(source, units);
-  const verdict = run([...flags, entry, operation, out], expectedExit);
-  if (expectedExit === 1) {
-    assert.equal(verdict.refusal.operation, 1);
-    assert.equal(existsSync(out), false);
-  }
-  return verdict;
-}
 
 test("move a const array reading two own data properties from a const record", () => {
   const input = path.join(twoHop, "entry.mjs");

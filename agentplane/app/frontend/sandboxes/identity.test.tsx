@@ -11,11 +11,12 @@ import { EnvironmentIdentity } from "./identity";
 
 const calls = vi.hoisted(() => ({
   get: vi.fn(async () => null as string | null),
-  set: vi.fn(async (_target: unknown, _name: string | null) => {}),
+  set: vi.fn(async (_target: unknown, _identity: { name: string; uid: string } | null) => {}),
+  identities: [{ identity: { name: "next-identity", uid: "next-uid" } }],
 }));
 vi.mock("./client", () => ({ getEnvironmentIdentityRecord: calls.get, setEnvironmentIdentity: calls.set }));
 vi.mock("../policy/watch", () => ({
-  useIdentities: () => ({ identities: [{ identity: { name: "next-identity" } }], error: null }),
+  useIdentities: () => ({ identities: calls.identities, error: null }),
 }));
 
 function sandbox(stopped: boolean) {
@@ -47,6 +48,7 @@ afterEach(async () => {
   await cleanupMounted();
   calls.get.mockClear();
   calls.set.mockReset();
+  calls.identities = [{ identity: { name: "next-identity", uid: "next-uid" } }];
 });
 
 it("shows the requested identity and checked credential without a running change control", async () => {
@@ -71,8 +73,38 @@ it("warns before a stopped change and preserves an admission refusal after the s
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity");
   if (!button) throw new Error("missing change button");
   await act(async () => button.click());
-  expect(calls.set).toHaveBeenCalledWith(expect.objectContaining({ uid: "box-uid" }), "next-identity");
+  expect(calls.set).toHaveBeenCalledWith(expect.objectContaining({ uid: "box-uid" }), {
+    name: "next-identity",
+    uid: "next-uid",
+  });
   await rerender(<EnvironmentIdentity sandbox={sandbox(false)} />);
   expect(identityField(container)).toBeNull();
   expect(container.textContent).toContain("spec.identity changes only while nothing runs");
+});
+
+it("requires explicitly selecting a same-name replacement before rebinding", async () => {
+  const descriptor = sandbox(true);
+  const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={descriptor} />);
+  await selectNext(container);
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity")!;
+  expect(button.disabled).toBe(false);
+  calls.identities = [{ identity: { name: "next-identity", uid: "replacement-uid" } }];
+  await rerender(<EnvironmentIdentity sandbox={descriptor} />);
+  expect(button.disabled).toBe(true);
+  expect(container.textContent).toContain("Choose the current Identity again.");
+  await selectNext(container);
+  await act(async () => button.click());
+  expect(calls.set).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ uid: "box-uid" }), {
+    name: "next-identity",
+    uid: "replacement-uid",
+  });
+});
+
+it("can still clear a legacy binding without a verified UID", async () => {
+  const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} />);
+  const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear Identity selection"]')!;
+  await act(async () => clear.click());
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity")!;
+  await act(async () => button.click());
+  expect(calls.set).toHaveBeenCalledWith(expect.objectContaining({ uid: "box-uid" }), null);
 });

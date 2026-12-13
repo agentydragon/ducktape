@@ -1,7 +1,12 @@
-import EditorInit.RegistrationWorld
-import NativeJs.ConstructorSites
-import Operations.GraphTrace
-import Operations.Reference
+module
+
+public import EditorInit.RegistrationWorld
+public import NativeJs.ConstructorSites
+public import Operations.GraphTrace
+public import Operations.Reference
+
+public section
+
 
 open CoreJS EsmSplit.Approaches.Operations
 open Lean (Json)
@@ -77,7 +82,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let prefixTrace := traceUnits referenceFuel 0 (units.take count) ready
   let .normal _ initialized := prefixTrace | do
     let why := match prefixTrace with
-      | .stopped _ _ _ (.unknown reason) => reason
+      | .stopped _ _ _ (.unknown reason) => reason.message
       | _ => "abrupt completion or exhausted fuel"
     throw (IO.userError s!"registration stopped: {why}")
   let attached ← IO.ofExcept (registry initialized)
@@ -85,7 +90,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let report ← IO.ofExcept (graph.reportTrace units traced)
   let ending := match traced with
     | .normal .. => "normal"
-    | .stopped _ _ _ (.unknown why) => why
+    | .stopped _ _ _ (.unknown why) => why.message
     | .stopped _ _ _ (.threw _) => "throw"
     | .stopped _ _ _ .fuel => "fuel"
     | .stopped _ _ _ (.violated why) => s!"violated {why}"
@@ -96,3 +101,5 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
     ("nextOrdinal", Lean.toJson (report.failed.map (·.ordinal.toNat)))]
 
 end EditorInit.Registration
+
+end

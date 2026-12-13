@@ -9,6 +9,7 @@ go_library(
         "dispatch_page.go",
         "dispatch_workset.go",
         "execution.go",
+        "historical_thread.go",
         "mailbox.go",
         "mailbox_notice.go",
         "retention.go",

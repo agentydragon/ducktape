@@ -10,6 +10,10 @@ func TestContentIDsIgnoreObjectOrderAndPreserveNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Existing sampler_content references must still resolve after codec changes.
+	if first.ID != "1c9e52c10e1944d6c1edcd6329bfcee7c62b1a413d1e0e4a8d14c66c814f275e" {
+		t.Fatalf("provider-content/v1 ID changed to %s", first.ID)
+	}
 	reordered, err := CanonicalContent(ContentKind("fixture/item"), []byte(`{ "nested": {"a":1,"b":2}, "extra":900719925474099312345,"type":"message"}`))
 	if err != nil {
 		t.Fatal(err)

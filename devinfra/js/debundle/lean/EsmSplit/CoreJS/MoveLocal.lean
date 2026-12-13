@@ -214,10 +214,10 @@ theorem Local.seq {α β : Type} {m : M W α} {k : M W β} (hm : Local r R m) (h
     Local r R (m >>= fun _ => k) :=
   hm.bind' fun _ => hk
 
-theorem local_getObj {a : Addr} (ha : a.region = r) : Local r R (getObj a : M W Obj) := by
+theorem local_getNonProxyObj {a : Addr} (ha : a.region = r) : Local r R (getNonProxyObj a : M W Obj) := by
   refine Local.of_view fun s t o s' hst h => ?_
-  obtain ⟨present, ordinary, rfl⟩ := getObj_ok h
-  exact ⟨rfl, by simp [getObj, ← hst.objAt ha, present, ordinary]⟩
+  obtain ⟨present, ordinary, rfl⟩ := getNonProxyObj_ok h
+  exact ⟨rfl, by simp [getNonProxyObj, ← hst.objAt ha, present, ordinary]⟩
 
 /-- A step that looks at the state: local if what it does depends only on what region `r` sees. -/
 theorem local_getState_bind {α : Type} {g : State W → M W α}
@@ -342,7 +342,7 @@ theorem local_setCell {c : Addr} (hc : c.region = r) (v : Val) :
 theorem local_defineOwn {a : Addr} (ha : a.region = r) (k : PropertyKey) (d : Desc) :
     Local r R (defineOwn a k d : M W Unit) := by
   unfold defineOwn
-  refine (local_getObj ha).bind' fun o => ?_
+  refine (local_getNonProxyObj ha).bind' fun o => ?_
   split
   · exact local_throwErr _ _
   split
@@ -868,14 +868,14 @@ theorem SeesObjects.put_other {r q : Nat} {s : State W} (hq : q ≠ r)
 
 /-- Inspecting the object itself reads that one heap record, including its descriptors.
 Invoking a getter or following its prototype would need its own footprint. -/
-theorem localWithObjects_getObj (a : Addr) :
-    LocalWithObjects r (fun _ => False) (· = a) (getObj a : M W Obj) := by
+theorem localWithObjects_getNonProxyObj (a : Addr) :
+    LocalWithObjects r (fun _ => False) (· = a) (getNonProxyObj a : M W Obj) := by
   intro s t o s' view run
   have same := view.objectsAgree a rfl
   obtain ⟨H, C, hs, ht⟩ := Local.same view.toSees
-  obtain ⟨present, ordinary, rfl⟩ := getObj_ok run
+  obtain ⟨present, ordinary, rfl⟩ := getNonProxyObj_ok run
   have other := same.symm.trans present
-  exact ⟨H, C, hs, by rw [← ht]; simp [getObj, other, ordinary]⟩
+  exact ⟨H, C, hs, by rw [← ht]; simp [getNonProxyObj, other, ordinary]⟩
 
 /-- Two successful computations commute if neither reads objects or bindings
 in the region the other replaces. Both can inspect the same third object. -/

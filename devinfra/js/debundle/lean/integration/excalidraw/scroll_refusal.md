@@ -28,6 +28,5 @@ on success, or hiding the callback's effects.
 The Node control moves the independent scroll arrow across wrapper creation.
 Both orders start with zero callback calls and execute the body once on
 load. Evaluating a wrapper that calls the callback eagerly distinguishes
-the two orders. The shared CoreJS model proves successful commutation for
-the corresponding linked wrapper shape.
-[CoreJS wrapper proof](../../x/corejs_research/CoreJSResearch/WrapperLinked.lean)
+the two orders. The retired `WrapperLinked` experiment proved successful
+commutation for the corresponding linked wrapper shape.

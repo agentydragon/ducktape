@@ -8,3 +8,13 @@ source_matches:
           element.versionNonce = randomInteger(), element.updated = getUpdatedTimestamp(), element
         ), DECLARATORS_AFTER;
     bindings: [mutateElement, newElementWith, bumpVersion]
+
+imports:
+  - module: packages/excalidraw/element/transformhandles
+  - module: packages/excalidraw/scene/scene
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/scene/shapecache
+  - module: packages/excalidraw/points
+  - module: packages/excalidraw/random
+  - chunk: editor

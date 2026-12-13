@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -112,7 +114,7 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 	stage := resource.Status.StopStage
 	incarnated := resource.Status.Incarnation != nil
 	if resource.DeletionTimestamp != nil && !resource.DeletionTimestamp.IsZero() {
-		if meta.IsStatusConditionTrue(resource.Status.Conditions, sandboxapi.ConditionQuiesced) || stage == sandboxapi.StopStageDeleting {
+		if meta.IsStatusConditionTrue(resource.Status.Conditions, sandboxapi.ConditionQuiesced) || stage == observedstate.StopStageDeleting {
 			return phaseTearDown
 		}
 		return phaseQuiescing
@@ -129,10 +131,10 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 	if resource.Status.OperatingMode != sandboxapi.OperatingModeSuspended {
 		return ""
 	}
-	if !incarnated || stage == sandboxapi.StopStageStopped {
+	if !incarnated || stage == observedstate.StopStageStopped {
 		return modeSuspended
 	}
-	if stage == sandboxapi.StopStageQuiescing {
+	if stage == observedstate.StopStageQuiescing {
 		return phaseQuiescing
 	}
 	return phaseSuspend
@@ -206,7 +208,7 @@ func podIsReadyForSandbox(pod *corev1.Pod, sandbox sandboxView) bool {
 	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
 	// Sandbox carries its UID label.
 	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
-		return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name
+		return pod.Labels[reference.SandboxLabel] == sandbox.identity.Name
 	}
-	return pod.Labels[sandboxapi.SandboxLabel] == sandbox.identity.Name && pod.Labels[sandboxapi.SandboxUIDLabel] == sandbox.identity.Uid
+	return pod.Labels[reference.SandboxLabel] == sandbox.identity.Name && pod.Labels[reference.SandboxUIDLabel] == sandbox.identity.Uid
 }

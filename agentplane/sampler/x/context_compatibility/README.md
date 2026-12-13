@@ -1,5 +1,7 @@
 # Provider context replay
 
+The [2026-12-08 GPT-6 Luna probe](../../../../docs/codex_subscription_openai_api_transfer.md) found exact stateless history and opaque compaction recall in both directions between the paid OpenAI API and the Codex subscription route. Its controlled prompt-cache reads did not cross those surfaces. This is live route evidence, not a change to a sampler model group.
+
 ## Claude Messages
 
 The staging sampler's native Messages group contains the direct Anthropic API routes for Haiku 5.5, Sonnet 5.5, Opus 5.5, and Fable 5.2. All four use the same organization connection, adaptive thinking, strict prefix binding and signed on-demand compaction. Anthropic documents that a model switch can replay the original messages. The receiving model may ignore thinking signed by another model for that turn. A model that supports on-demand compaction can consume another such model’s signed summary. [Preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking) · [Compaction and model changes](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks)

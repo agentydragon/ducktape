@@ -473,7 +473,7 @@ func TestAnAdmittedSessionWithoutEventsGetsAnEmptyViewFromItsAttachment(t *testi
 }
 
 // removeEntries leaves the Session's history as a cleanup migration does: the entries deleted, their cursors removed.
-func removeEntries(t *testing.T, db *sql.DB, sessionID uuid.UUID, ranges ...storage.CursorRange) {
+func removeEntries(t *testing.T, db *sql.DB, sessionID uuid.UUID, ranges ...*historypb.CursorRange) {
 	t.Helper()
 	for _, removed := range ranges {
 		if _, err := db.Exec("DELETE FROM session_event WHERE session_id = $1 AND cursor BETWEEN $2 AND $3",
@@ -494,7 +494,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 		entries = append(entries, harnessStarted(cursor))
 	}
 	sessionID := f.retained(t, f.history, entries...)
-	removeEntries(t, f.db, sessionID, storage.CursorRange{First: 2, Last: 2}, storage.CursorRange{First: 5, Last: 6})
+	removeEntries(t, f.db, sessionID, &historypb.CursorRange{First: 2, Last: 2}, &historypb.CursorRange{First: 5, Last: 6})
 	lease := f.acquire(t, sessionID)
 
 	// The entries are folded first; the removed cursors after the last of them take a call of their own.
@@ -740,5 +740,22 @@ func TestABatchFetchedBeforeAnotherAdvancedTheFoldIsRefused(t *testing.T) {
 	}
 	if _, through := checkpointOf(t, f.db, sessionID); through != 2 {
 		t.Fatalf("checkpoint through %d, want 2", through)
+	}
+}
+
+func TestSummaryKeepsOpaqueJSON(t *testing.T) {
+	f := newProjectorFixture(t)
+	id := f.retained(t, f.history)
+	attached := `{ "spec" : {"cwd":"a\u0000b"} }`
+	ended := `{ "message" : "a\ud800b" }`
+	if err := withTx(t, f.db, func(tx *sql.Tx) error {
+		s := summary{attached: []byte(attached), end: []byte(ended)}
+		return s.store(t.Context(), tx, id)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.summary(t, id)
+	if string(got.attached) != attached || string(got.end) != ended {
+		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.attached, got.end, attached, ended)
 	}
 }

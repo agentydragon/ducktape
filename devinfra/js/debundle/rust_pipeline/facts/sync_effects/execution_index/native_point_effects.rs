@@ -104,51 +104,6 @@ impl ExecutionIndex {
             )
         {
             for (id, _) in assignments {
-                match id.0.as_ref() {
-                    "TextEncoder" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::TextEncoder);
-                    }
-                    "Error" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Error);
-                    }
-                    "Function" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Function);
-                    }
-                    "Object" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Object);
-                    }
-                    "Array" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Array);
-                    }
-                    "Math" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Math);
-                    }
-                    "RegExp" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::RegExp);
-                    }
-                    "Symbol" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Symbol);
-                    }
-                    "Promise" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Promise);
-                    }
-                    "Map" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Map);
-                    }
-                    "Set" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::Set);
-                    }
-                    "WeakMap" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::WeakMap);
-                    }
-                    "WeakSet" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::WeakSet);
-                    }
-                    "FinalizationRegistry" => {
-                        mutated_intrinsics.insert(NativeIntrinsic::FinalizationRegistry);
-                    }
-                    _ => {}
-                }
                 // Rebinding an unshadowed global-object alias
                 // (`globalThis = other`) leaves every write through that name,
                 // earlier or later, on an unknown receiver.
@@ -159,8 +114,8 @@ impl ExecutionIndex {
                         *root != NativeIntrinsic::GlobalObject
                             || self.census_globals.contains(id.0.as_ref())
                     });
-                if root == Some(NativeIntrinsic::GlobalObject) {
-                    mutated_intrinsics.insert(NativeIntrinsic::GlobalObject);
+                if let Some(root) = root {
+                    mutated_intrinsics.insert(root);
                 }
                 if let Some(root) = root
                     && binding_write_sites.insert((owner, root))

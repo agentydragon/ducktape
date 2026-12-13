@@ -34,14 +34,18 @@ function identity(name: string): Identity {
 function binding(name: string, subject: string): PolicyBinding {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
-    spec: { subject: { identity: { name: subject } }, policySets: ["fake-base"] },
+    subjectIdentityUid: `uid-${subject}`,
+    spec: { subject: { identity: { name: subject, uid: `uid-${subject}` } }, policySets: ["fake-base"] },
   });
 }
 
 function view(identityName: string | null | undefined): JSX.Element {
   return (
     <MemoryRouter>
-      <EnvironmentIdentity identityName={identityName} />
+      <EnvironmentIdentity
+        identityName={identityName}
+        identityUid={identityName ? `uid-${identityName}` : identityName}
+      />
     </MemoryRouter>
   );
 }
@@ -85,7 +89,10 @@ it("reports an environment reference whose identity is missing", async () => {
   await render("deleted-agent");
   expect(container.textContent).toContain("Environment identity is missing");
   expect(container.textContent).toContain("Identity deleted-agent is no longer available.");
-  expect(mocks.resources).toHaveBeenCalledWith(undefined, undefined);
+  expect(mocks.resources).toHaveBeenCalledWith(
+    { case: "identityUid", value: "uid-deleted-agent" },
+    "uid-deleted-agent"
+  );
 });
 
 it("shows the identity's watched policy sets and links to full bindings", async () => {
@@ -97,7 +104,7 @@ it("shows the identity's watched policy sets and links to full bindings", async 
     error: null,
   });
   await render("fake-agent");
-  expect(mocks.resources).toHaveBeenCalledWith({ case: "identity", value: "fake-agent" }, "uid-fake-agent");
+  expect(mocks.resources).toHaveBeenCalledWith({ case: "identityUid", value: "uid-fake-agent" }, "uid-fake-agent");
   expect(container.textContent).toContain("Fake fake-agent");
   const summary = container.querySelector('ul[aria-label="Effective policy sets"]');
   expect(summary?.textContent).toContain("fake-base");

@@ -6,7 +6,8 @@ The aspect py_binary launcher is a bash script that sets up a venv and
 exec's the Python interpreter, so the base image must provide /bin/bash.
 """
 
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer")
+load("@aspect_rules_py//py:defs.bzl", "py_binary", "py_image_layer")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:providers.bzl", "PackageSymlinkInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
@@ -53,6 +54,69 @@ def py_image_env(binary_name = None, extra_env = {}):
         env["PATH"] = "{}:/usr/local/bin:/usr/bin:/bin".format(venv_bin)
     env.update(extra_env)
     return env
+
+def py_oci_image(
+        name,
+        module,
+        binary_name = None,
+        data = [],
+        layer_name = "layers",
+        uid = "1000",
+        title = None,
+        local_repo = None,
+        load_visibility = None,
+        visibility = None):
+    """Package one local Python module on Debian slim, running as its layer owner.
+
+    The launcher creates the venv under the runfiles tree at startup. Keep the
+    layer owner, group and runtime user together so that directory stays writable.
+
+    Args:
+        name: Image target.
+        module: Local library name. The launcher runs <module>.py as __main__.
+        binary_name: Launcher target and executable name. Defaults to <module>_bin.
+        data: Extra runfiles for the launcher, such as a frontend bundle.
+        layer_name: Target name for the Python layers.
+        uid: Numeric user and group ID as a string.
+        title: Optional OCI title.
+        local_repo: When set, declare a local <repo>:latest loader. The target
+            replaces the image suffix with load (e.g. server_image -> server_load).
+        load_visibility: Visibility of the optional loader.
+        visibility: Image visibility.
+    """
+    binary_name = binary_name or module + "_bin"
+    py_binary(
+        name = binary_name,
+        data = data,
+        main = module + ".py",
+        deps = [":" + module],
+    )
+    py_image_layer(
+        name = layer_name,
+        binary = ":" + binary_name,
+        group = uid,
+        owner = uid,
+    )
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"}
+    if title:
+        labels["org.opencontainers.image.title"] = title
+    oci_image(
+        name = name,
+        base = "@debian_trixie_slim_linux_amd64",
+        entrypoint = py_image_entrypoint(binary_name),
+        env = py_image_env(binary_name = binary_name),
+        labels = labels,
+        tars = [":" + layer_name],
+        user = uid + ":" + uid,
+        visibility = visibility,
+    )
+    if local_repo:
+        oci_load(
+            name = name.removesuffix("image") + "load",
+            image = ":" + name,
+            repo_tags = [local_repo + ":latest"],
+            visibility = load_visibility,
+        )
 
 _PY_TOOLCHAIN_TYPE = "@bazel_tools//tools/python:toolchain_type"
 

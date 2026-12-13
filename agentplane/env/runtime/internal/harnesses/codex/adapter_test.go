@@ -110,8 +110,6 @@ func TestDecodeCodexItemPreservesUnknownRawPayload(t *testing.T) {
 	}
 }
 
-func newAdapterTestHost() *adaptertest.Host { return adaptertest.NewHost() }
-
 type adapterHandshakeHost struct {
 	*adaptertest.Host
 	requests []json.RawMessage
@@ -157,7 +155,7 @@ func codexTurnStartResponse(t *testing.T, requestID, turnID string) json.RawMess
 
 func TestCodexLateTurnStartResponseWaitsForDeliveredInput(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host)
 	if err := adapter.Submit(ctx, "input-1", "hello"); err != nil {
 		t.Fatalf("Submit error = %v", err)
@@ -202,7 +200,7 @@ func TestCodexLateTurnStartResponseWaitsForDeliveredInput(t *testing.T) {
 
 func TestCodexRecoveryReplaysJournaledLateTurnStartResponse(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	host.SessionState.ActiveTurnID = ""
 	requestID := "agentplane-prior-request"
 	command := &commandpb.Command{CommandId: "input-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}
@@ -239,7 +237,7 @@ func TestCodexRecoveryReplaysJournaledLateTurnStartResponse(t *testing.T) {
 
 func TestCodexInputItemBeforeLostResponseUnblocksWithoutLosingLateResponse(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host)
 	if err := adapter.Submit(ctx, "input-1", "hello"); err != nil {
 		t.Fatal(err)
@@ -267,7 +265,7 @@ func TestCodexInputItemBeforeLostResponseUnblocksWithoutLosingLateResponse(t *te
 
 func TestCodexAcceptedJoinedInputStaysUnconfirmedOnInterrupt(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host).(*codexAdapter)
 	if err := adapter.Submit(ctx, "input-1", "hello"); err != nil {
 		t.Fatal(err)
@@ -287,7 +285,7 @@ func TestCodexAcceptedJoinedInputStaysUnconfirmedOnInterrupt(t *testing.T) {
 func TestCodexRecoveryTracksOnlyInputsSentWithClientID(t *testing.T) {
 	for _, clientID := range []string{"input-1", ""} {
 		t.Run(fmt.Sprintf("clientID=%q", clientID), func(t *testing.T) {
-			host := newAdapterTestHost()
+			host := adaptertest.NewHost()
 			command := &commandpb.Command{CommandId: "input-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}
 			host.JournalState.Requests = []harness.NativeRequest{{ID: "request", Kind: harness.CodexTurnStart, Commands: []harness.CommandRecord{{Command: command, DispatchPlanned: true}}}}
 			line := fmt.Sprintf(`{"id":"request","method":"turn/start","params":{"threadId":"thread-root","clientUserMessageId":%q}}`, clientID)
@@ -306,63 +304,49 @@ func TestCodexRecoveryTracksOnlyInputsSentWithClientID(t *testing.T) {
 	}
 }
 
-type inputHistoryHost struct {
-	*adaptertest.Host
-	pages []string
-}
-
-func (h *inputHistoryHost) RequestNativeHandshake(_ context.Context, raw json.RawMessage, matches func(json.RawMessage) bool) (harness.NativeReceipt, error) {
-	var request struct {
-		ID     string `json:"id"`
-		Method string `json:"method"`
-	}
-	if err := json.Unmarshal(raw, &request); err != nil {
-		return harness.NativeReceipt{}, err
-	}
-	if request.Method != "thread/items/list" || len(h.pages) == 0 {
-		return harness.NativeReceipt{}, errors.New("unexpected history request")
-	}
-	page := h.pages[0]
-	h.pages = h.pages[1:]
-	response := json.RawMessage(fmt.Sprintf(`{"id":%q,%s}`, request.ID, page))
-	if !matches(response) {
-		return harness.NativeReceipt{}, errors.New("history response did not match")
-	}
-	return harness.NativeReceipt{Frame: response, Sequence: 42}, nil
-}
-
 func TestCodexInputRecoveryRequiresExactClientIDAndCompleteHistory(t *testing.T) {
 	item := `{"turnId":"turn-1","item":{"type":"userMessage","id":"item-1","clientId":"input-1","content":[{"type":"text","text":"hello"}]}}`
 	for _, tc := range []struct {
-		name    string
-		pages   []string
-		want    int
-		wantErr bool
+		name       string
+		pages      []string
+		wantSource uint64
+		wantErr    bool
 	}{
 		{"exact ID", []string{`"result":{"data":[` + item + `],"nextCursor":null}`}, 1, false},
-		{"second page", []string{`"result":{"data":[],"nextCursor":"next"}`, `"result":{"data":[` + item + `],"nextCursor":null}`}, 1, false},
+		{"middle page", []string{`"result":{"data":[],"nextCursor":"next"}`, `"result":{"data":[` + item + `],"nextCursor":"last"}`, `"result":{"data":[]}`}, 2, false},
 		{"legacy no ID", []string{`"result":{"data":[{"turnId":"turn-1","item":{"type":"userMessage","id":"item-1","clientId":null,"content":[{"type":"text","text":"hello"}]}}]}`}, 0, false},
 		{"different ID", []string{`"result":{"data":[{"turnId":"turn-1","item":{"type":"userMessage","id":"item-1","clientId":"other","content":[{"type":"text","text":"hello"}]}}]}`}, 0, false},
 		{"different content", []string{`"result":{"data":[{"turnId":"turn-1","item":{"type":"userMessage","id":"item-1","clientId":"input-1","content":[{"type":"text","text":"different"}]}}]}`}, 0, false},
 		{"duplicate ID", []string{`"result":{"data":[` + item + `,` + item + `]}`}, 0, false},
+		{"duplicate on later page", []string{`"result":{"data":[` + item + `],"nextCursor":"next"}`, `"result":{"data":[` + item + `]}`}, 0, false},
+		{"repeated cursor", []string{`"result":{"data":[` + item + `],"nextCursor":"next"}`, `"result":{"data":[],"nextCursor":"next"}`}, 0, true},
 		{"partial history", []string{`"result":{"data":[` + item + `],"nextCursor":"next"}`, `"error":{"code":-32603,"message":"unavailable"}`}, 0, true},
 		{"compaction", []string{`"result":{"data":[` + item + `,{"turnId":"turn-1","item":{"type":"contextCompaction","id":"compact"}}]}`}, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			host := &inputHistoryHost{Host: newAdapterTestHost(), pages: tc.pages}
+			adapter, host := newHistoryAdapter(nil, tc.pages...)
 			command := &commandpb.Command{CommandId: "input-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}
 			host.JournalState.Requests = []harness.NativeRequest{{ID: "request", Kind: harness.CodexTurnStart, Commands: []harness.CommandRecord{{Command: command, DispatchPlanned: true}}}}
-			mode := protocol.Paginated
-			adapter := New(host).(*codexAdapter)
-			adapter.historyMode = &mode
 			err := adapter.RecoverInputs(context.Background())
-			if (err != nil) != tc.wantErr || len(host.Confirmations) != tc.want {
-				t.Fatalf("error=%v confirmations=%+v", err, host.Confirmations)
+			for _, req := range host.requests {
+				if req.TurnID != nil || req.ThreadID != host.SessionState.NativeSessionID {
+					t.Fatalf("input recovery must search the whole thread: %+v", req)
+				}
+			}
+			if (err != nil) != tc.wantErr || len(host.requests) != len(tc.pages) {
+				t.Fatalf("error=%v history requests=%+v", err, host.requests)
 			}
 			if len(host.NativeWrites) != 0 {
 				t.Fatalf("history recovery replayed an input: %s", host.NativeWrites)
 			}
-			if tc.want == 1 && (host.Confirmations[0].Value.TurnID != "turn-1" || host.Confirmations[0].Sources[0] != 42) {
+			if tc.wantSource == 0 {
+				if len(host.Confirmations) != 0 {
+					t.Fatalf("unexpected confirmations: %+v", host.Confirmations)
+				}
+				return
+			}
+			if len(host.Confirmations) != 1 || host.Confirmations[0].Value.TurnID != "turn-1" ||
+				!slices.Equal(host.Confirmations[0].Sources, []uint64{tc.wantSource}) {
 				t.Fatalf("lost history provenance: %+v", host.Confirmations)
 			}
 		})
@@ -371,7 +355,7 @@ func TestCodexInputRecoveryRequiresExactClientIDAndCompleteHistory(t *testing.T)
 
 func TestCodexHandshakeAndUnsupportedServerRequest(t *testing.T) {
 	ctx := context.Background()
-	base := newAdapterTestHost()
+	base := adaptertest.NewHost()
 	base.SessionState.Resuming = false
 	base.SessionState.ReasoningEffort = "high"
 	base.SessionState.Environment = map[string]string{"AGENTPLANE_SESSION_ID": "test-session"}
@@ -415,7 +399,7 @@ func TestCodexHandshakeAndUnsupportedServerRequest(t *testing.T) {
 
 func TestCodexHandshakeOmitsUnspecifiedReasoningEffort(t *testing.T) {
 	ctx := context.Background()
-	base := newAdapterTestHost()
+	base := adaptertest.NewHost()
 	base.SessionState.Resuming = false
 	base.SessionState.ReasoningEffort = ""
 	host := &adapterHandshakeHost{Host: base}
@@ -447,7 +431,7 @@ func TestCodexSubmitOmitsUnspecifiedEffortAndPreservesSelectedEffort(t *testing.
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
-			base := newAdapterTestHost()
+			base := adaptertest.NewHost()
 			base.SessionState.Resuming = false
 			base.SessionState.ReasoningEffort = test.sessionEffort
 			host := &adapterHandshakeHost{Host: base}
@@ -489,7 +473,7 @@ func TestCodexSubmitOmitsUnspecifiedEffortAndPreservesSelectedEffort(t *testing.
 
 func TestCodexIgnoresChildFramesAndKeepsUnknownItemFields(t *testing.T) {
 	ctx := context.Background()
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	adapter := New(host)
 	childFrame := json.RawMessage(`{"method":"item/completed","params":{"threadId":"child-thread","turnId":"child-turn","item":{"type":"agentMessage","id":"child-item","text":"CHILD_ONLY"}}}`)
 	childBefore := append(json.RawMessage(nil), childFrame...)
@@ -527,7 +511,7 @@ func TestCodexIgnoresChildFramesAndKeepsUnknownItemFields(t *testing.T) {
 }
 
 func TestCodexStartReplyBeforeNotificationUnblocksDispatch(t *testing.T) {
-	host := newAdapterTestHost()
+	host := adaptertest.NewHost()
 	host.SessionState.ActiveTurnID = ""
 	// This is the actual journal response before the native turn/started notification arrives.
 	host.JournalState.TurnEventsError = fmt.Errorf("%w %q", harness.ErrUnknownRecoveryTurn, "new-turn")

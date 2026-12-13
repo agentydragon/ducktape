@@ -28,7 +28,7 @@ func main() {
 		return
 	}
 	if len(os.Args) != 1 {
-		slog.Error("invalid Agentplane app command line", "error", "only --migrate-only is supported")
+		slog.Error("invalid Agentplane app command line", "error", "expected no arguments or --migrate-only")
 		os.Exit(1)
 	}
 	config, err := settings.Load()

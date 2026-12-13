@@ -1,17 +1,21 @@
-import EsmSplit.CoreJS.ClassOrigin
-import EsmSplit.CoreJS.ClassParents
-import EsmSplit.CoreJS.DenseArraySpread
-import EsmSplit.CoreJS.EvaluatorFrame
-import EsmSplit.CoreJS.FactoryFrame
-import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedCells
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.Move
-import EsmSplit.CoreJS.PropertyReadFootprint
-import EsmSplit.CoreJS.RecordOrigin
-import EsmSplit.CoreJS.SetConstructorFrame
-import EsmSplit.CoreJS.StringInitializer
+module
+
+public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.DenseArraySpread
+public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.FactoryFrame
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.PropertyReadFootprint
+public import EsmSplit.CoreJS.RecordOrigin
+public import EsmSplit.CoreJS.SetConstructorFrame
+public import EsmSplit.CoreJS.StringInitializer
+
+public section
 
 /-! After a schedule check fails, prove selected own reads against the two
 actual linked prefixes. The replacements exist only in the scheduling proof.
@@ -145,12 +149,15 @@ private theorem Holds.extend {s t : State w} (h : Holds p s) (ext : Extends s t)
 private theorem Holds.afterGlobalRead {s t : State w} (h : Holds p s)
     (read : readObservedRef (.binding name) s = .ok v t) : Holds p t := by
   cases observed : w.hostRef (.binding name) s.world.state with
-  | none => simp [readObservedRef, M.bind_apply, readHostRef, World.observeRef, observed] at read
+  | none => simp [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed] at read
   | some pair =>
     obtain ⟨value, state⟩ := pair
-    simp only [readObservedRef, M.bind_apply, readHostRef, World.observeRef, observed] at read
-    obtain ⟨_, rfl⟩ := Res.ok.inj read
-    exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩
+    simp only [readObservedRef, M.bind_apply, readHostRef, worldAnswer, World.observeRef, observed, pure] at read
+    cases functionToString : (value.val == .host IntrinsicName.functionPrototypeToString) <;>
+      simp only [functionToString, Bool.false_eq_true, ↓reduceIte] at read
+    all_goals (
+      obtain ⟨_, rfl⟩ := Res.ok.inj read
+      exact ⟨h.live, h.entry, h.roots, h.setBinding, h.native⟩)
 
 private theorem read_own {s : State w} (receiver : evalExpr (n + 1) env e s = .ok (.obj a) s)
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
@@ -175,7 +182,7 @@ private theorem read_absent_padded {s : State w} (h : Holds p s) (lk : env.vars.
     have base : evalExpr (n + 1) env (.var x) s = .ok (.obj a) s := read
     have name : evalExpr (n + 1) env (.str (.text key)) s = .ok (.str key) s := rfl
     rw [evalExpr]
-    simp only [M.bind_apply, base, name, (miss.observe (callFn (n + 1))).1]
+    simp only [M.bind_apply, base, name, (miss.observe (by decide) (callFn (n + 1))).1]
     rfl
 
 private theorem evalExpr_doublePadded {e : Expr} (lit : e.literalValue? = some v) :
@@ -309,7 +316,7 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
       obtain ⟨_, read, a, o, rfl, obj, proto, noView, ordinary, own, _⟩ := h.read lk fact
       have miss : AbsentProperty s a objectProto key :=
         ⟨⟨o, obj, proto, noView, ordinary, own key absent.1⟩, (h.roots key absent.2).1⟩
-      exact evalMembership read (miss.observe (callFn (n + 1))).2 n⟩
+      exact evalMembership read (miss.observe (by decide) (callFn (n + 1))).2 n⟩
   let ⟨literal, ⟨field⟩⟩ ← found? (fs.lookup key)
   let ⟨v, ⟨lit⟩⟩ ← found? literal.literalValue?
   return ⟨true, by
@@ -322,7 +329,8 @@ private def membership? (p : Facts) (env : Env) (key : String) (x : Name) :
       have enough := State.objectCount_pos_of_objAt obj
       cases count : s.objectCount with
       | zero => simp [count] at enough
-      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, count, ordinary, propertyAt, obj, own, pure]
+      | succ n => simp [findProp, proxyLookup, findOnPrototype, proxyLookupStep, hostConstructorLookup,
+          hostConstructorLookupStep, count, ordinary, propertyAt, obj, own, pure]
     exact evalMembership read present n⟩
 
 /-- A receiver needs one evaluator step for its variable and one for each
@@ -1255,7 +1263,7 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
 private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
   ∀ c ∈ bases, ClassBinding c s
 
-private def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
+def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
   match factory with
   | none => True
   | some f => f.Holds s

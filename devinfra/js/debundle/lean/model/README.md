@@ -70,6 +70,44 @@ units accepted alone and units surviving dependency/unknown-code filtering.
 Those counts measure admission; use the required family executions above for
 runtime coverage.
 
+## `Reflect.get`
+
+[`test262_proxy_get_test`](BUILD.bazel) runs five unmodified Test262 Proxy `[[Get]]` cases
+through the Lean native JavaScript parser, CoreJS lowering, and interpreter. Node runs the same
+sources in strict and non-strict scripts as a reference. [Bzlmod](../../../../bazel/artifacts.MODULE.bazel)
+fetches one archive at a [pinned Test262 revision](https://github.com/tc39/test262/tree/a0d14da652463c0e3f2c8503d0f164a39ba6787d/test/built-ins/Proxy/get)
+and verifies its SHA-256 digest. The subset covers trap arguments and receiver,
+a thrown trap result, returned trap values, forwarding when `get` is absent, and getter receiver
+propagation through a proxy prototype. The shared minimal harness supplies `assert`,
+`assert.sameValue`, and `assert.throws` for the selected cases. This is bounded positive conformance
+coverage, not a general Test262 runner; it does not cover other Proxy internal methods or
+script-global behavior.
+
+[`reflect_get_differential_test`](BUILD.bazel) compares the model and Node for
+inherited getters, an explicit receiver, an omitted receiver versus explicit
+`undefined`, a proxy in the prototype chain, an own property shadowing that
+proxy, a getter's thrown sentinel, and target validation before key conversion.
+
+The implementation follows the [ECMA-262 `Reflect.get` algorithm](https://tc39.es/ecma262/#sec-reflect.get):
+it rejects a non-object target before converting the key, converts supported
+primitive keys, uses the target as receiver only when the third argument is
+absent, then performs `[[Get]]`. That read runs inherited getters with the
+receiver and uses a proxy `get` trap at the first proxy in the target's
+prototype walk, including its target invariant check.
+
+The supported domain is modeled heap objects and their modeled prototypes,
+with property keys that convert without running JavaScript. Object keys that
+need `ToPrimitive`, and opaque host or engine-error targets, stop as unknown.
+`Reflect.ownKeys`, `Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`
+forward through one Proxy when `ownKeys` lookup returns null or undefined.
+An active trap runs with the handler as receiver and the target as its argument.
+CoreJS reads its array-like result in order, checking each key's type immediately
+and checking duplicates after the last read. It then checks required keys against
+the current target, including exact membership for frozen targets. Exceptions
+propagate from lookup, invocation and result reads. Object length coercions,
+lists over 1024 entries and invariants on nested Proxy, function or integer-view
+targets stop as unknown. See the [Node differential](proxy_own_keys_differential_test.mjs).
+
 Opaque scripts observe the requests `readVar`, `writeVar`, `initVar`, `get`, `set`,
 `delete`, `has`, `call`, `construct`, `newObject`, `newFunction` and `prim` through Node
 output and completion. `done` and `throw` are exercised exits. `keys` has a separate
@@ -140,24 +178,78 @@ lexical blocks, intervening allocations and mutations on the original inputs.
 For a timeout, inspect `progress.log` in Bazel's undeclared outputs. It records
 Node case labels, CoreJS batches, and module-order subprocess boundaries.
 
-### Async instance methods
+### Async calls
 
-The linked method driver runs a public, noncomputed instance method with one
-discarded await or final `return await`. It resolves the actual method object,
-passes the property-call receiver to the existing async turn, and keeps the
-activation's lexical cells and receiver when it queues the continuation. A
-const initializer or standalone module statement can call the method directly.
-The continuation sees the state at resume time. A returned primitive was
-evaluated before suspension. An awaited object still requires thenable
-semantics. This driver is an evaluator test route; it does not grant split
-certificates.
+`linked_async_differential_test` compares linked functions and arrows with
+Node: synchronous side effects, fulfillment, rejection identity, lexical
+captures and prototypes. It also checks refusal of unsupported `await`
+and thenable resolution. A saved member call checks the getter, receiver
+and callback after replacing `Promise.prototype.then`. This exercises
+ordinary property lookup and dispatch, without a job queue.
 
-The saved `await_in_instance_class_field_is_allowed` class already lowers
-as a class with a deferred async method. The exact `c.run().then(...)` reaches
-that body and the empty-profile operand lowerer refuses the ambient
-`Promise` lookup in `return await Promise.resolve("ok")`. The Node control
-changes the output of the original through a replacement of
-`Promise.resolve`, so recognizing the spelling cannot justify substituting
-the intrinsic. A larger rule needs the actual ambient binding, ordinary
-property lookup and callable replacement, and then the Promise/thenable and
-queue operations that execution reaches. The original remains uncertified.
+## `Reflect.set`
+
+[`reflect_set_differential_test`](BUILD.bazel) compares the model with Node for
+the default and explicit receiver, an inherited setter, a rejected getter-only
+write, an explicit `undefined` receiver, a rejecting Proxy, strict assignment
+through that Proxy, a throwing setter, and target validation before key
+conversion. The Node control also checks that strict assignment throws a
+`TypeError`.
+
+The modeled path follows the `Reflect.set` target check, key conversion,
+receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
+property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
+targets and keys whose conversion would execute JavaScript remain outside this
+path.
+
+[`test262_proxy_set_test`](BUILD.bazel) reuses the pinned Test262 archive and the
+shared parser/model harness from the `[[Get]]` subset. Six cases check trap
+arguments and receiver, forwarding when `set` is absent, abrupt trap completion,
+Boolean `false` and `undefined` trap results through `Reflect.set`, and the
+permitted invariant branch for a configurable, non-writable target property.
+The rejecting invariant branch for a non-configurable, non-writable property
+remains outside this JavaScript-level subset: CoreJS cannot inspect the host
+`TypeError` value used by Test262's `assert.throws`. The existing
+[`proxy_set_test`](BUILD.bazel) checks that rejection directly in the model.
+The subset does not cover every falsey trap result or all descriptor invariant
+branches, and it is not general Test262 coverage.
+
+## Test262 execution
+
+The shared runner executes each selected case as strict code with
+`corejs --ast-ecmascript`. Ambient names resolve through the standalone ECMAScript
+world, which runs the modeled built-ins and rejects recordings. Node runs the
+strict and sloppy controls separately. [`ast_ecmascript_test`](BUILD.bazel)
+checks that only the ordinary `--ast` replay can satisfy a deliberately incorrect
+assertion using a recorded result, and that missing entropy stops execution
+even inside a catch clause.
+
+[`test262_string_codepoint_at_test`](BUILD.bazel) runs two pinned
+`String.prototype.codePointAt` cases through that path: `return-utf16-decode.js`
+checks valid surrogate-pair decoding, and `return-single-code-unit.js` checks
+ordinary code units plus isolated lead and trail surrogates. Node runs the same
+sources as an independent strict/sloppy reference. Object-valued index coercion
+remains unsupported.
+
+The shared runner labels parser/CoreJS `unknown` results and unrecorded host calls
+as `unsupported`; these still fail for every selected case. Node control failures
+and broken parser/CoreJS invocations are reported as `harness error`. If Node's
+strict and sloppy controls pass but CoreJS throws or returns another completion,
+the runner reports a `genuine mismatch`. The
+[`test262_conformance_diagnostics_test`](BUILD.bazel) checks these categories.
+
+[`test262_object_define_property_test`](BUILD.bazel) reuses the same pinned
+archive, parser, and minimal harness for four unmodified ordinary-object cases.
+They check configurable data-to-accessor and accessor-to-data changes, including
+the resulting default attributes, plus the permitted `set: undefined` and
+`get: undefined` updates on non-configurable accessors. Rejections that require
+Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
+model still treats engine-error identity and properties as unknown.
+
+[`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
+pinned Test262 archive. The optional-binding case checks that a throw from a
+bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
+retains its value through loop and catch completion. `S12.14_A18_T6.js` checks
+that a caught ordinary object retains its properties and that mutation through
+the catch binding reaches the original object. The subset does not inspect
+engine-error properties or assert identity for an Error object.

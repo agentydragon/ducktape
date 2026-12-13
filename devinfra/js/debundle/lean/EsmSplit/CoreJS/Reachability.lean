@@ -59,10 +59,15 @@ def PromiseSlot.nodes : PromiseSlot → List HeapNode
 def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
   [.obj p.target, .obj p.handler]
 
+@[simp] def Obj.internalNodes (o : Obj) : List HeapNode :=
+  o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
+    o.promise.toList.flatMap PromiseSlot.nodes ++
+    o.mapValueCursor.toList.flatMap (fun cursor => cursor.source.toList.map HeapNode.obj) ++
+    o.proxy.toList.flatMap ProxySlots.nodes
+
 def Obj.nodes (o : Obj) : List HeapNode :=
   o.proto.toList.map HeapNode.obj ++ o.props.flatMap (fun p => p.2.nodes) ++
-    o.code.toList.flatMap Code.nodes ++
-    (o.promise.toList.flatMap PromiseSlot.nodes ++ o.proxy.toList.flatMap ProxySlots.nodes)
+    o.code.toList.flatMap Code.nodes ++ o.internalNodes
 
 /-- Test capture cells in place. Opaque hoists often share long capture lists. -/
 def Code.allNodes (code : Code) (p : HeapNode → Bool) : Bool :=
@@ -82,8 +87,10 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
   o.proto.toList.all (p ∘ HeapNode.obj) &&
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
-    (o.promise.toList.all (fun slot => slot.nodes.all p) &&
-      o.proxy.toList.all (fun proxy => proxy.nodes.all p))
+    o.mapData.toList.all (fun entries => entries.all fun entry => entry.2.nodes.all p) &&
+    o.promise.toList.all (fun slot => slot.nodes.all p) &&
+    o.mapValueCursor.toList.all (fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) &&
+    o.proxy.toList.all (fun proxy => proxy.nodes.all p)
 
 private theorem Obj.allNodes_eq (o : Obj) (p : HeapNode → Bool) :
     o.allNodes p = o.nodes.all p := by
@@ -289,9 +296,11 @@ private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
   generalize o.proto.toList.all (p ∘ HeapNode.obj) = a
   generalize (o.props.all fun prop => prop.2.nodes.all p) = b
   generalize (o.code.toList.all fun code => code.allNodes p) = c
-  generalize ((o.promise.toList.all fun slot => slot.nodes.all p) &&
-    (o.proxy.toList.all fun proxy => proxy.nodes.all p)) = d
-  cases a <;> cases b <;> cases c <;> cases d <;> rfl
+  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = d
+  generalize (o.mapData.toList.all fun entries => entries.all fun entry => entry.2.nodes.all p) = e
+  generalize (o.mapValueCursor.toList.all fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) = f
+  generalize (o.proxy.toList.all fun proxy => proxy.nodes.all p) = g
+  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;> cases g <;> rfl
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}
     (hc : o.opaqueCells? = some cells) :
@@ -455,6 +464,14 @@ theorem State.cellAt_assign_other (s : State W) (a : Addr) (v : Val) (c : Addr) 
     (s.assign a v).cellAt c = s.cellAt c :=
   cellAt_modify s a _ c hne
 
+theorem State.assign_writable (s : State W) (a : Addr) (v : Val) (c : Addr)
+    (h : Writable s c) : Writable (s.assign a v) c := by
+  obtain ⟨old, found⟩ := h
+  by_cases same : c = a
+  · subst c
+    exact ⟨v, by simp [State.cellAt_assign_self, found]⟩
+  · exact ⟨old, (State.cellAt_assign_other _ _ _ _ same).trans found⟩
+
 /-- Writing a reachable value into a reachable binding keeps the same closed envelope. -/
 theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
     (h : Access cells A s) (a : Addr) (v : Val) (hv : SafeVal A v) :
@@ -479,7 +496,8 @@ theorem Access.assign {cells : List (Option Addr)} {A : HeapNode → Prop} {s : 
 theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → Prop} (away : Away r R A)
     {a : Addr} (ha : A (.cell a)) (s : State W) (v : Val) : Preserves r R s (s.assign a v) := by
   have har : a.region ≠ r := away.region _ ha
-  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h⟩
+  refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h,
+    State.assign_writable s a v, ⟨rfl, by simp [State.assign]⟩⟩
   · simp [State.assign, Array.getElem?_modify, har]
   · apply State.cellAt_assign_other
     intro hca

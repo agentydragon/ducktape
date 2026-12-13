@@ -7,13 +7,9 @@ from x.wt.server.rpc import RpcError, ServiceDependencies, Stream, rpc
 from x.wt.server.types import DiscoveredWorktree
 from x.wt.server.worktree_ids import make_worktree_id, parse_worktree_id
 from x.wt.server.worktree_index import WorktreeIndex
-from x.wt.server.worktree_service import WorktreeService
 from x.wt.shared.constants import MAIN_WORKTREE_DISPLAY_NAME
 from x.wt.shared.protocol import (
     ErrorCodes,
-    HookOutputEvent,
-    HookRunResult,
-    HookStream,
     ProgressEvent,
     ProgressOperation,
     WorktreeCreateParams,
@@ -105,15 +101,10 @@ async def worktree_create(
 
     post = None
     if config.post_creation_script:
-        # run_post_creation_script is async; we stream via the same writer
-        async def _sink(name: str, data: str) -> None:
-            ev = HookOutputEvent(stream=(HookStream.STDOUT if name == "stdout" else HookStream.STDERR), output=data)
-            stream.emit(ev)
-
-        post = await WorktreeService.run_post_creation_script(
-            str(config.post_creation_script),
+        post = await svc.run_post_creation_script(
+            config.post_creation_script,
             worktree_path,
-            _sink,
+            stream.emit,
             deadline=config.post_creation_timeout.total_seconds(),
         )
 
@@ -123,7 +114,7 @@ async def worktree_create(
         absolute_path=worktree_path,
         branch_name=branch_name,
         success=True,
-        post_hook=(HookRunResult(**post) if post else None),
+        post_hook=post,
     )
 
 

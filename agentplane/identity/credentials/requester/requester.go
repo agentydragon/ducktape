@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -129,7 +129,7 @@ func sandboxOf(record *workloadapi.WorkloadCredential) *Sandbox {
 }
 
 func (s Sandbox) labels() map[string]string {
-	return map[string]string{sandboxapi.SandboxLabel: s.Name, sandboxapi.SandboxUIDLabel: string(s.UID)}
+	return map[string]string{reference.SandboxLabel: s.Name, reference.SandboxUIDLabel: string(s.UID)}
 }
 
 // Unowned is a record no object owns, which lives until it is revoked. The requester writes Labels
@@ -372,7 +372,7 @@ func checkOwner(owner Owner) error {
 		if len(holder.Labels) == 0 {
 			return errors.New("an unowned record needs the labels that tell it from another's")
 		}
-		for _, label := range []string{UnownedLabel, sandboxapi.SandboxLabel, sandboxapi.SandboxUIDLabel} {
+		for _, label := range []string{UnownedLabel, reference.SandboxLabel, reference.SandboxUIDLabel} {
 			if _, reserved := holder.Labels[label]; reserved {
 				return fmt.Errorf("label %s is the requester's", label)
 			}
@@ -390,7 +390,7 @@ func holds(record *workloadapi.WorkloadCredential, holder Holder) bool {
 		sandbox := sandboxOf(record)
 		return sandbox != nil && *sandbox == holder
 	case Unowned:
-		if record.Labels[UnownedLabel] != "true" || record.Labels[sandboxapi.SandboxUIDLabel] != "" {
+		if record.Labels[UnownedLabel] != "true" || record.Labels[reference.SandboxUIDLabel] != "" {
 			return false
 		}
 		for key, value := range holder.Labels {

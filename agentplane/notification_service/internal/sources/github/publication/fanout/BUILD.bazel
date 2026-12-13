@@ -5,6 +5,8 @@ package(default_visibility = ["//agentplane/notification_service:__subpackages__
 go_library(
     name = "fanout",
     srcs = [
+        "branch_entries.go",
+        "branch_schedule.go",
         "commit_entries.go",
         "coordinator.go",
         "deliveries.go",
@@ -40,11 +42,13 @@ go_test(
         "github_commit_integration_test.go",
         "github_fixture_test.go",
         "github_ingest_integration_test.go",
+        "github_matching_equivalence_integration_test.go",
         "github_matching_integration_test.go",
         "github_mergeability_integration_test.go",
         "github_mergeability_retention_integration_test.go",
         "github_pr_state_integration_test.go",
         "github_record_integration_test.go",
+        "github_routing_integration_test.go",
         "github_snapshot_integration_test.go",
         "github_status_projection_integration_test.go",
         "github_subscribe_integration_test.go",

@@ -19,7 +19,7 @@ import {
   type McpServerLinkage,
   type McpServerLinkageChunk,
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
-import { followActionGroups } from "../client";
+import { followMcpActionGroups } from "../client";
 import { mcpLifecycleLabel, mcpUnavailableReasonLabel } from "../presentation";
 import { TimeAgo } from "../../ui/time_ago";
 import { disconnectMcpLinkage, followMcpLinkages, startMcpLinkage } from "./mcp_linkage_client";
@@ -196,7 +196,7 @@ function HealthDetail({ health }: { health: McpHealth }): JSX.Element | null {
 
 export function McpServers(): JSX.Element {
   const linkages = useWatchCollection(LINKAGES, followMcpLinkages, linkageChunk);
-  const health = useWatchCollection(GROUPS, followActionGroups, groupChunk);
+  const health = useWatchCollection(GROUPS, followMcpActionGroups, groupChunk);
   const [busy, setBusy] = useState<{ serverId: string; operation: "link" | "disconnect" } | null>(null);
   const [error, setError] = useState<string | null>(null);
 

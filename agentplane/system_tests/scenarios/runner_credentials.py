@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import json
 from uuid import uuid4
 
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -18,56 +16,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.driver.workload_registrations import live_registration
-
-_RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
-# agentplane/identity/credentials/issuer: the labels it stamps on a record's Certificate and Secret.
-_RECORD_UID_LABEL = "agentplane.allegedly.works/workload-credential-uid"
-_CREDENTIAL_ID_LABEL = "agentplane.allegedly.works/workload-credential-id"
-
-
-async def _identity(cluster: Cluster, pod_name: str) -> tuple[str, str]:
-    pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
-    metadata = pod["metadata"]
-    labels = metadata["labels"]
-    return (metadata["uid"], labels[_RUNNER_CREDENTIAL_LABEL])
-
-
-async def _ready_certificate(cluster: Cluster, sandbox_name: str, credential_id: str, namespace: str) -> None:
-    """The Sandbox's registration issued `credential_id`, and cert-manager signed exactly its URI."""
-    with tracer.start_as_current_span("system_test.pki.runner_certificate"):
-        record = await live_registration(cluster, sandbox_name)
-        status = record["status"]
-        assert status["credentialID"] == credential_id, status
-        assert status["uri"] == f"spiffe://agentplane/{namespace}/{sandbox_name}/{credential_id}", status
-        assert status["acceptedBinding"] == record["spec"]["binding"], record
-        assert any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]), status
-        name = status["secretName"]
-        certificate = json.loads(await cluster.kubectl("get", "certificate", name, "-o", "json"))
-        spec = certificate["spec"]
-        assert spec["secretName"] == name
-        assert spec["uris"] == [status["uri"]]
-        assert set(spec["usages"]) == {"digital signature", "server auth", "client auth"}
-        assert any(
-            condition["type"] == "Ready" and condition["status"] == "True"
-            for condition in certificate["status"]["conditions"]
-        )
-        secret = json.loads(await cluster.kubectl("get", "secret", name, "-o", "json"))
-        assert secret["metadata"]["annotations"]["cert-manager.io/certificate-name"] == name
-        assert secret["metadata"]["labels"][_RECORD_UID_LABEL] == record["metadata"]["uid"]
-        assert secret["metadata"]["labels"][_CREDENTIAL_ID_LABEL] == credential_id
-        requests = json.loads(await cluster.kubectl("get", "certificaterequests", "-o", "json"))["items"]
-        issued = [
-            request
-            for request in requests
-            if any(owner["uid"] == certificate["metadata"]["uid"] for owner in request["metadata"]["ownerReferences"])
-            and any(
-                c["type"] == "Ready" and c["status"] == "True" for c in request.get("status", {}).get("conditions", [])
-            )
-        ]
-        assert len(issued) == 1
-        assert any(c["type"] == "Approved" and c["status"] == "True" for c in issued[0]["status"]["conditions"])
-        assert base64.b64decode(issued[0]["status"]["certificate"]) == base64.b64decode(secret["data"]["tls.crt"])
+from agentplane.system_tests.scenarios import runner_identity
 
 
 async def _wait_suspended(client: Client, target: identity_pb2.EnvironmentTarget) -> None:
@@ -115,8 +64,8 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(
 ) -> None:
     view = await sandbox(f"systest-runner-pod-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
-    old_pod_uid, old_credential_id = await _identity(cluster, view.kubernetes_diagnostics.pod.name)
-    await _ready_certificate(cluster, view.target.name, old_credential_id, view.target.namespace)
+    old_pod_uid, old_credential_id = await runner_identity.identity(cluster, view.kubernetes_diagnostics.pod.name)
+    await runner_identity.assert_certificate_issued(cluster, view.target.name, old_credential_id, view.target.namespace)
 
     agent = await _open_agent(client, dispatcher, view, harness, offered_model)
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
@@ -138,10 +87,12 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(
     resumed = await wait_until_running(client, view.target)
     assert resumed.target.uid == view.target.uid
     assert resumed.kubernetes_diagnostics.HasField("pod")
-    new_pod_uid, new_credential_id = await _identity(cluster, resumed.kubernetes_diagnostics.pod.name)
+    new_pod_uid, new_credential_id = await runner_identity.identity(cluster, resumed.kubernetes_diagnostics.pod.name)
     assert new_pod_uid != old_pod_uid
     assert new_credential_id != old_credential_id
-    await _ready_certificate(cluster, resumed.target.name, new_credential_id, resumed.target.namespace)
+    await runner_identity.assert_certificate_issued(
+        cluster, resumed.target.name, new_credential_id, resumed.target.namespace
+    )
 
     resumed_model = scripted.model(resumed.kubernetes_diagnostics.pod.name, harness)
     turn, history_after, recall = await scripted_turn_with_admission_and_history(
@@ -159,20 +110,6 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(
     history_before_serialized = [entry.SerializeToString() for entry in history_before]
     assert [entry.SerializeToString() for entry in history_after[: len(history_before)]] == history_before_serialized
     assert len(history_after) > len(history_before)
-
-
-async def check_vm_runner_certificate(
-    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
-) -> tuple[str, str]:
-    assert view.kubernetes_diagnostics.HasField("pod")
-    identity = await _identity(cluster, view.kubernetes_diagnostics.pod.name)
-    _, credential_id = identity
-    await _ready_certificate(cluster, view.target.name, credential_id, view.target.namespace)
-    return identity
-
-
-async def assert_vm_runner_identity_unchanged(cluster: Cluster, pod_name: str, identity: tuple[str, str]) -> None:
-    assert await _identity(cluster, pod_name) == identity
 
 
 # gazelle:include_dep @pypi//protobuf

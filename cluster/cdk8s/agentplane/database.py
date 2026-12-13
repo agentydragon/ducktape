@@ -14,6 +14,8 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManagedRolesEnsure,
     ClusterSpecManagedRolesPasswordSecret,
     ClusterSpecPostgresql,
+    ClusterSpecPrimaryUpdateMethod,
+    ClusterSpecResources,
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
@@ -27,23 +29,18 @@ from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule
-
-_CLUSTER_NAME = "postgres"
 
 _ELECTRIC_ROLE = "electric"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
     """The environment's shared Cluster."""
-    return cnpg.PostgresRef.generated(name=_CLUSTER_NAME, namespace=env.namespace)
+    return cnpg.PostgresRef.generated(name="postgres", namespace=env.namespace)
 
 
-def egress(namespace: str) -> CiliumNetworkPolicySpecEgress:
+def egress(env: Environment) -> CiliumNetworkPolicySpecEgress:
     """A client's rule reaching the environment's shared Cluster."""
-    return EgressRule.to_endpoints(
-        {"k8s:io.kubernetes.pod.namespace": namespace, "k8s:cnpg.io/cluster": _CLUSTER_NAME}, cnpg.PORT.number
-    )
+    return postgres(env).rw.k8s_egress()
 
 
 def _role_credentials(
@@ -73,6 +70,8 @@ class DbProps:
     # Node selector, storage class, and control-plane tolerance are selected together.
     profile: ClusterPlacement
     size: str = "5Gi"
+    resources: ClusterSpecResources | None = None
+    primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None
     resize_in_use_volumes: bool | None = None
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
@@ -122,6 +121,8 @@ class Db(Construct):
             instances=props.instances,
             profile=props.profile,
             size=props.size,
+            resources=props.resources,
+            primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
             # Electric's WAL-loss recovery purges every shape, then stays unready while
             # rebuilding its replication pipeline. Keep a bounded outage budget below the

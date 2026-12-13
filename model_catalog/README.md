@@ -22,6 +22,10 @@ interprets `chatgpt/` as its built-in provider during request preprocessing,
 before resolving configured routes; that prefix can initiate interactive login
 and block the proxy event loop.
 
+Direct OpenAI API routes use the separate `openai/` provider prefix, even when the
+upstream model slug matches a ChatGPT-subscription route. Keep their serving facts
+and key authorization separate by account.
+
 Account means whose credentials/account serve a model, not its manufacturer. Shape
 means the outbound wire, not the client's endpoint. Unknown facts remain unknown;
 comments retain the provenance of published, measured, or configured limits. A

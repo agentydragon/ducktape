@@ -373,17 +373,17 @@ Held until one is chosen:
 ### Kubernetes declarations and live records
 
 - **Crossplane declarations.** GitOps declares `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes
-  account and grant intent, and `EgressCredential` through the Agentplane provider in
-  `agentplane.m.allegedly.works`. The provider uses PolicyService; these declarations are not the
-  authoritative records.
-- **Sandbox.** A native `Sandbox` CR. EnvironmentService owns the app-facing management operations,
+  account and grant intent, `EgressCredential`, standing workload registrations and
+  `EnvironmentTemplate` through the Agentplane provider in `agentplane.m.allegedly.works`. The
+  provider writes records through PolicyService or EnvironmentService.
+- **Sandbox.** A row in the Environments database. EnvironmentService owns management operations,
   the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
-  wake/resume. The Sandbox's policy binding is a PolicyService record, not a Kubernetes child.
+  wake/resume. Policy bindings are PolicyService records.
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
   offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
   disposable on its own while the state PVC and metadata stay with the history (09:42).
-- **Sandbox children** (Pod or VM, state and workspace PVCs, ServiceAccount). Owned by the Sandbox
-  and removed with it; both PVCs survive suspension.
+- **Sandbox resources** (Pod or VM, state and workspace PVCs). The controller finds and deletes
+  them by Sandbox UID label; both PVCs survive suspension.
 - **Workload credentials.** Registrations and their issuer status live in PolicyService's
   PostgreSQL database (since 2026-12-05); the issuer realizes each as a cert-manager Certificate and
   Secret. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
@@ -404,27 +404,25 @@ Held until one is chosen:
 - **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
   egress credential definition and workload registration records. The Crossplane declarations reconcile through
   PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
-  and presentation rules, not secret material. `Sandbox` records remain Kubernetes-backed today.
-- **Which Sandbox wrote a Session.** History records the namespace, name, and controller-owned Sandbox UID
-  from the Sandbox's own ServiceAccount, which its runner authenticates as; it checks that UID on every
-  push and keeps the globally unique Session ID
+  and presentation rules, not secret material.
+- **Which Sandbox wrote a Session.** History records the Sandbox namespace, name and UID as writer
+  provenance. The runner authenticates with its workload SVID, resolved through PolicyService;
+  History checks its accepted binding and keeps the globally unique Session ID
   key ([History README](../history_service/README.md#session-writer-and-execution-sandbox)).
 - **Thread** (the app's link and metadata for a Session). The app database, keyed by Session ID with
   no Sandbox column. The app carries the recorded History UID in Thread views, filters Sandbox pages by
   UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the
   recorded placement.
-- **Commands and Sessions.** The `session_dispatcher` database, served by the Runner
-  Gateway (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
+- **Commands and Sessions.** The `session_dispatcher` database, served by the Session Dispatcher
+  (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
   addressed by Session ID, retain their exact required Sandbox placement, and survive that
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
   ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
-- **Inbox entries, peer messages, notices, subscriptions.** The Notification database; entries
-  stay readable after a retirement, which is an explicit API call, and a deleted Environment only
-  postpones delivery. The service split stays unscheduled;
-  the operator may revisit the service with later "refactors/splits/reshuffles" (2026-10-17 04:18).
-- **Action requests, Decisions, connections** (Actions database), **egress admission decisions**
-  (egress database), **launch presets** (app configuration, with a label and a compact annotation on
+- **Inbox entries, peer messages and notices** live in Dispatcher Session mailboxes. Notification
+  subscriptions and provider processing state live in the Notification database.
+- **Action requests and Decisions** (Actions database), **Connections and external OAuth state**
+  (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration, with a label and a compact annotation on
   the Sandbox). Nothing proposed.
 - **Runner journal.** One SQLite file per Session on the Sandbox's state volume; History is the
   retained copy once the runner pushes it. Nothing proposed.

@@ -9,7 +9,7 @@ import pytest_bazel
 
 from devinfra.ci.pr_mergeability import SourceRevisionError
 from devinfra.ci.precommit_file_selection import main, needs_ansible_roles, prepare_changed_files
-from testing.git_repo import configure_git_author, git, init_git_repo
+from testing.git_repo import configure_git_author, git, init_git_repo, ref_oid
 
 
 @dataclass(frozen=True)
@@ -38,10 +38,10 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PullRequestChec
     git(origin, "mv", "old-name.txt", "new-name.txt")
     git(origin, "add", "--all")
     git(origin, "commit", "-m", "PR")
-    head_sha = git(origin, "rev-parse", "HEAD").strip()
+    head_sha = ref_oid(origin)
     git(origin, "switch", "-c", "tested-merge", "devel")
     git(origin, "merge", "--no-ff", "pr", "-m", "test merge")
-    merge_sha = git(origin, "rev-parse", "HEAD").strip()
+    merge_sha = ref_oid(origin)
     path = tmp_path / "checkout"
     git(origin, "clone", "--depth=2", "--no-single-branch", "--branch=tested-merge", origin.as_uri(), str(path))
     configure_git_author(path)
@@ -117,10 +117,10 @@ def test_unknown_selection_keeps_ansible_roles() -> None:
 def test_empty_pr_diff_is_known_and_has_no_ansible_roles(checkout: PullRequestCheckout, tmp_path: Path) -> None:
     git(checkout.path, "switch", "-c", "empty-pr")
     git(checkout.path, "commit", "--allow-empty", "-m", "empty PR")
-    head_sha = git(checkout.path, "rev-parse", "HEAD").strip()
+    head_sha = ref_oid(checkout.path)
     git(checkout.path, "switch", "--detach", checkout.merge_sha)
     git(checkout.path, "merge", "--no-ff", "empty-pr", "-m", "empty test merge")
-    merge_sha = git(checkout.path, "rev-parse", "HEAD").strip()
+    merge_sha = ref_oid(checkout.path)
     changed_files = tmp_path / "changed-files"
 
     needs_roles, paths = prepare_changed_files(

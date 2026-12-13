@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
@@ -16,8 +16,6 @@ go_library(
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/threads",
-        "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_grpc_ecosystem_grpc_gateway_v2//runtime",
@@ -26,17 +24,5 @@ go_library(
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",
-    ],
-)
-
-go_test(
-    name = "handler_test",
-    srcs = ["handler_test.go"],
-    embed = [":threads"],
-    deps = [
-        "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/proto:session_go_proto",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "@org_golang_google_protobuf//proto",
     ],
 )

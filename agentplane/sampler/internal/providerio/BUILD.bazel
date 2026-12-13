@@ -6,11 +6,13 @@ go_library(
     name = "providerio",
     srcs = [
         "errors.go",
+        "http.go",
+        "sse.go",
         "timeouts.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio",
     deps = [
-        "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/protocol",
     ],
 )
@@ -20,7 +22,6 @@ go_test(
     srcs = ["providerio_test.go"],
     embed = [":providerio"],
     deps = [
-        "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/protocol",
         "//agentplane/testing/httptransport",
     ],

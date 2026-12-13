@@ -6,6 +6,7 @@ import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import type { PolicySet } from "../../../policy/v1/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { TimeAgo } from "../ui/time_ago";
+import { hasVisibleEgressResolution } from "./metadata";
 import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 
 export interface SetBinding {
@@ -39,7 +40,7 @@ function PolicySetRules({
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
             rules[{index}] · {policyRuleTitle(rule)}
-            {rule.type === "egress" && ` · ${egressLabel(index)}`}
+            {hasVisibleEgressResolution(rule.type) && ` · ${egressLabel(index)}`}
           </Text>
           <PolicyRuleRenderer rule={rule} credentials={credentials} />
         </Stack>
@@ -220,7 +221,7 @@ export function PolicySetBadge({
                     {diagnostic}
                   </Text>
                 )}
-                {policySet.spec?.rules.some((rule) => rule.type === "egress") && (
+                {policySet.spec?.rules.some((rule) => hasVisibleEgressResolution(rule.type)) && (
                   <Text size="xs" c="dimmed">
                     Egress catalog diagnostics do not verify credentials, proxy propagation, or access for a particular
                     request.

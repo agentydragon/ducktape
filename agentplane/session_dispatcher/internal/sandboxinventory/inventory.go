@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
@@ -307,7 +307,7 @@ func (i *Inventory) SandboxExists(ctx context.Context, sandbox dispatcher.Sandbo
 	return found, err
 }
 
-// GetExecutionIdentity returns the live Identity the exact Sandbox names. A Sandbox being deleted has none.
+// GetExecutionIdentity returns the exact Identity bound to the Sandbox, if still live.
 func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
 	environment, found, err := i.GetEnvironment(ctx, sandbox)
 	if err != nil || !found || environment.GetObservedState().GetDeletionRequestedAt() != nil {
@@ -315,6 +315,9 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher
 	}
 	if environment.IdentityName == nil {
 		return nil, true, nil
+	}
+	if environment.GetIdentityUid() == "" {
+		return nil, false, nil
 	}
 	// The binding names an Identity in the Sandbox's namespace, while identities serves the configured policy
 	// namespace. Assumption: the two are the same namespace, as staging renders them; name and UID still match exactly.
@@ -328,6 +331,9 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher
 	}
 	if uid == "" {
 		return nil, false, fmt.Errorf("Identity %q has no UID", name)
+	}
+	if uid != environment.GetIdentityUid() {
+		return nil, false, nil
 	}
 	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
 }
@@ -363,13 +369,13 @@ func sandboxSnapshot(environment *environmentpb.EnvironmentDescriptor) dispatche
 		Deleting:       state.GetDeletionRequestedAt() != nil,
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),
 		WakeGeneration: environment.GetActions().GetWakeGeneration(),
-		ManualStop:     state.GetSuspendedBy() == string(sandboxapi.SuspendedByRequested),
+		ManualStop:     state.GetSuspendedBy() == string(observedstate.SuspendedByRequested),
 		Incarnation:    state.GetRuntimeIncarnationUid(),
 		ReadyDetail:    fmt.Sprintf("Readiness=%s/%s: %s", readiness.GetState(), readiness.GetReason(), readiness.GetDetail()),
 	}
 	if readiness.GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		view.Blocker = "sandbox_not_ready"
-		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(sandboxapi.StopStageStopped) {
+		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(observedstate.StopStageStopped) {
 			view.Blocker = "sandbox_suspended"
 		}
 	}

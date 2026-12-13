@@ -88,9 +88,35 @@ values must stay out of inline fields. The role does not grant reads on Kubernet
 access to an OpenTofu state backend. It also excludes ConfigMaps, Pod logs, Pod exec, and `nodes/proxy`;
 the apiserver authorization review subresources allow `create` only to query permissions and persist
 no object.
-Static agent identities on the shared binding receive it directly. Managed public-coder,
-finance-agent, and Haku sandboxes select it through their presets. The generator is the
-resource-list source of truth.
+
+The role also reads the LINSTOR/Piraeus control-plane mirror in the cluster-scoped
+`internal.linstor.linbit.com` group: resource and volume registrations, the layer records that tie
+a registration to its DRBD and storage layers, the storage pools registered on each node, and the
+per-node satellite capacity and fail flag. That settles "registered on a different node" and
+"storage pool not registered on this node" from the API alone. Reaching the layer records needs
+`layerresourceids`, because `layer_resource_id` is the only cross-reference between them and the
+registrations; that kind also names the layer kind, parent, suffix and suspended flag.
+
+The mirror holds the controller database, so it settles where LINSTOR believes a volume lives and
+says nothing about whether the host has the device. Measured on the live cluster,
+`layerdrbdresources` carries only `al_stripes`, `al_stripe_size`, `flags`, `layer_resource_id`,
+`node_id` and `peer_slots`, and `layerdrbdvolumes` only `layer_resource_id` and `vlm_nr`; the
+expected minor number is in `layerdrbdvolumedefinitions.vlm_minor_nr`, and no kind in the group
+exposes a device path, connection state or disk state. A volume the database lists on a node that
+cannot stat `/dev/drbdN` is only half diagnosed by these reads. The rest lives in the LINSTOR
+satellite and CSI node logs, which
+[the namespace classification](../cdk8s/namespace_access.py) reaches by classifying
+`piraeus-datastore` as `agent-readable-logs`.
+
+Credential-bearing kinds in that group stay excluded: `authtokens`, `s3remotes`, `ebsremotes` and
+`linstorremotes` mirror credentials, `keyvaluestore` and `propscontainers` hold arbitrary
+controller properties, `layerluksvolumes` carries a Secret reference, and
+`layerdrbdresourcedefinitions` holds the DRBD shared secret as an inline plaintext value on every
+resource definition rather than as a Secret reference. Kinds that are neither secret-bearing nor
+needed to diagnose a volume stay out as well: `resourcegroups`, the cache, bcache and writecache
+layer kinds, `nodenetinterfaces`, and the scheduler and bookkeeping kinds. Static agent identities
+on the shared binding receive it directly. Managed public-coder, finance-agent, and Haku sandboxes
+select it through their presets. The generator is the resource-list source of truth.
 
 ### 3. Cross-namespace read
 
@@ -216,7 +242,7 @@ ServiceAccounts nothing runs as. The egress proxy acts as one by impersonation, 
 An agent reaches an account only through an `egress` rule naming the account's
 `kubernetesServiceAccount` `EgressCredential`. The account's roles come from `ServiceAccountGrant`s
 of `KubernetesRoleSet`s, or it is a temporary `ManagedServiceAccount`
-([Policy Controller SPEC](../../agentplane/policy_controller/SPEC.md#serviceaccount-grants)).
+([Policy Controller SPEC](../../agentplane/policy_controller/SPEC.md#kubernetes-account-intent)).
 
 **The staging chart always renders shared, per-preset, and standing caller accounts.** The new
 Sandbox Identity launch config selects the shared diagnostics use set and the preset's own
@@ -232,7 +258,7 @@ prove that the launch change has rolled out.
 
 With the catalog switch on (`staging.environment(identity_catalog=True)`, which manifest and RBAC
 tests also render), every Flux `PolicyBinding` names an `Identity` (`claude-ai`, `haku-agent`,
-`public-coder-openclaw`; `haku-ui` and `haku-ci-egress` already do, catalog or not), and each
+`public-coder-openclaw`; `haku-ui` and `haku-gitlab-ci-egress` already do, catalog or not), and each
 assignable set's Kubernetes rules become a same-named `KubernetesRoleSet`. The chart renders a
 ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
 

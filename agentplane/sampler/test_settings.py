@@ -172,6 +172,8 @@ def test_provider_phase_budgets_are_optional_and_independent() -> None:
 
 def test_provider_attempt_policy_overrides() -> None:
     policy = {
+        "provider_batch_events": 32,
+        "provider_read_buffer_bytes": 8192,
         "provider_progress_lease_coalescing_seconds": 7,
         "provider_retry_initial_backoff_seconds": 2,
         "provider_retry_max_backoff_seconds": 40,
@@ -180,6 +182,10 @@ def test_provider_attempt_policy_overrides() -> None:
     }
     assert Settings.model_validate({**settings_data(), **policy}).model_dump(include=set(policy)) == policy
     for invalid in (
+        {"provider_batch_events": 0},
+        {"provider_batch_events": 4097},
+        {"provider_read_buffer_bytes": 15},
+        {"provider_read_buffer_bytes": (1 << 20) + 1},
         {"provider_progress_lease_coalescing_seconds": 0},
         {"provider_progress_lease_coalescing_seconds": MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS},
         {"provider_retry_initial_backoff_seconds": 31},

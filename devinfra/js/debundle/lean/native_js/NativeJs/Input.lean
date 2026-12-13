@@ -14,8 +14,9 @@ structure ResolvedSourceWithConstructorOffsets where
 def resolveSource (source : String) (identifierSpans := false) : Except String ResolvedProgram :=
   parse source identifierSpans >>= resolve
 
-def resolveSourceWithConstructorOffsets (source : String) : Except String ResolvedSourceWithConstructorOffsets := do
-  let (parsed, constructorOffsets) ← parseWithConstructorOffsets source
+def resolveSourceWithConstructorOffsets (source : String) (identifierSpans := false) :
+    Except String ResolvedSourceWithConstructorOffsets := do
+  let (parsed, constructorOffsets) ← parseWithConstructorOffsets source identifierSpans
   let resolved ← resolve parsed
   return { resolved, constructorOffsets }
 
@@ -26,15 +27,15 @@ private def readSource (path : System.FilePath) : IO String := do
   return source
 
 /-- Decode the bytes that supply the typed tree and its source spans. -/
-def readModule (path : System.FilePath) : IO ResolvedProgram := do
+def readModule (path : System.FilePath) (identifierSpans := false) : IO ResolvedProgram := do
   let source ← readSource path
-  IO.ofExcept ((resolveSource source).mapError fun why => s!"{path}: {why}")
+  IO.ofExcept ((resolveSource source identifierSpans).mapError fun why => s!"{path}: {why}")
 
 /-- Decode and record constructor offsets in one parser pass. -/
-def readModuleWithConstructorOffsets (path : System.FilePath) :
+def readModuleWithConstructorOffsets (path : System.FilePath) (identifierSpans := false) :
     IO ResolvedSourceWithConstructorOffsets := do
   let source ← readSource path
-  IO.ofExcept ((resolveSourceWithConstructorOffsets source).mapError fun why => s!"{path}: {why}")
+  IO.ofExcept ((resolveSourceWithConstructorOffsets source identifierSpans).mapError fun why => s!"{path}: {why}")
 
 end NativeJs
 

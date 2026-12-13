@@ -180,10 +180,7 @@ async def submit_exact_input(
 ) -> session_dispatcher_pb2.SubmitInputResponse:
     """Submit one command only to the expected exact Sandbox placement."""
     submitted: session_dispatcher_pb2.SubmitInputResponse = await deployed.dispatcher.SubmitInput(
-        session_dispatcher_pb2.SubmitInputRequest(
-            session_id=session_id, expected_sandbox_uid=deployed.sandbox_uid, command_id=command_id, text=text
-        ),
-        timeout=15,
+        session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text), timeout=15
     )
     return submitted
 

@@ -3,15 +3,15 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { acorn } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { parseModule } from "../../native_js/parse_module.mjs";
 
 const source = "main.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle, "missing esbuild output directory");
 const entry = path.join(bundle, source);
 const bytes = readFileSync(entry);
-const { ast } = parseModule(bytes.toString(), acorn.parse);
+const ast = parseModule(entry);
 
 // Match strokeEllipseWithRotation in the v0.18.1 renderer's interactiveScene.ts.
 // The minifier emits the three calls as one comma expression.

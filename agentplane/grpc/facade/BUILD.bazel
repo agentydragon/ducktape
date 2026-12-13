@@ -6,7 +6,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/grpc/facade",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "@com_github_grpc_ecosystem_grpc_gateway_v2//runtime",

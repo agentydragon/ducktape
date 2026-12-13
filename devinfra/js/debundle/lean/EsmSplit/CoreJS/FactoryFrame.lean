@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.Scope
+module
+
+public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.Scope
+
+@[expose] public section
 
 /-! A direct call of a reached ordinary closure can allocate in the caller's
 region while storing callbacks whose captures reach other regions. -/
@@ -185,8 +189,8 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
   cases evaluated : evalArgs (n + 1) env args s with
   | ok vs mid =>
     rw [evaluated] at keeps
-    have get : getObj factory.addr mid = .ok o mid := by
-      simp [getObj, keeps.objs _ _ atObj, ordinary]
+    have get : getNonProxyObj factory.addr mid = .ok o mid := by
+      simp [getNonProxyObj, keeps.objs _ _ atObj, ordinary]
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
       keeps.objs _ _ atObj, Option.bind_some, ordinary, pure_bind, get, M.bind_apply, code]
     rfl

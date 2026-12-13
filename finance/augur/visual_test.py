@@ -407,6 +407,15 @@ async def _capture_page(view: VisualPage) -> None:
     await view.capture(full_page=True, animations="disabled", scale="css")
 
 
+async def _capture_results_workspace(view: VisualPage) -> None:
+    await view.page.evaluate("() => window.scrollTo(0, 0)")
+    await view.capture(
+        target=view.page.get_by_role("region", name="Cash projection workspace", exact=True),
+        scale="css",
+        animations="disabled",
+    )
+
+
 async def test_product_cash_runway(view: VisualPage, augur_server: str) -> None:
     await view.page.goto(f"{augur_server}/product?n=32", wait_until="domcontentloaded", timeout=60_000)
     await _wait_for_product_page(view.page)
@@ -434,13 +443,13 @@ async def test_product_distribution_multi(comparison_view: VisualPage) -> None:
 async def test_product_scenario_candles(comparison_view: VisualPage) -> None:
     await _show_candles(comparison_view.page)
     await _wait_for_product_chart_geometry(comparison_view.page)
-    await _capture_page(comparison_view)
+    await _capture_results_workspace(comparison_view)
 
 
 async def test_product_scenario_focus(comparison_view: VisualPage) -> None:
     await _focus_active_scenario(comparison_view.page)
     await _wait_for_product_chart_geometry(comparison_view.page)
-    await _capture_page(comparison_view)
+    await _capture_results_workspace(comparison_view)
 
 
 async def test_product_distribution_failures(view: VisualPage, augur_server: str) -> None:

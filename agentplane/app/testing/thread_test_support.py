@@ -29,12 +29,11 @@ class ThreadHTTP:
         response.raise_for_status()
 
     async def archive(self, thread_id: UUID) -> None:
-        request = app_service_pb2.ThreadMetadataTarget(thread_id=str(thread_id))
-        response = await self.http.post(f"/upstream/app/v1/threads/{thread_id}/archive", json=MessageToDict(request))
+        response = await self.http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:archive", json={})
         response.raise_for_status()
 
     async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
-        params = {"include_archived": "true", "limit": "200"}
+        params = {"limit": "200"}
         threads: list[ThreadMetadata] = []
         while True:
             response = await self.http.get("/upstream/app/v1/threads", params=params)

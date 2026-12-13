@@ -9,5 +9,5 @@ import (
 type SessionExecution struct{ Identity *identitypb.Identity }
 
 func (s *Session) Execution() SessionExecution {
-	return SessionExecution{Identity: proto.Clone(s.ExecutionIdentity).(*identitypb.Identity)}
+	return SessionExecution{Identity: proto.CloneOf(s.ExecutionIdentity)}
 }

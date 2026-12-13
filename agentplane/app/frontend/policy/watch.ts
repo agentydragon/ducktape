@@ -37,8 +37,8 @@ function selectorQuery(selector: BindingSelector): URLSearchParams {
         "subject.namespace": selector.value.namespace,
         "subject.name": selector.value.name,
       });
-    case "identity":
-      return new URLSearchParams({ identity: selector.value });
+    case "identityUid":
+      return new URLSearchParams({ identityUid: selector.value });
     case "everyIdentity":
       return new URLSearchParams({ everyIdentity: "true" });
     case "everyBinding":

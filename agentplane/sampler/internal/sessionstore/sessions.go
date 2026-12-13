@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"strings"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -18,6 +19,23 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+// NewConfiguration derives the durable executor binding from a HarnessHost request.
+// Only the first successful Executor OpenSession establishes the incarnation fence.
+func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace string) (*sessionconfig.Configuration, error) {
+	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if environment.GetName() == "" || environment.GetUid() == "" {
+		return nil, protocol.ErrInvalid
+	}
+	return &sessionconfig.Configuration{
+		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
+		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
+		Executor: &identitypb.SandboxDestination{
+			Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()},
+			Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()},
+		},
+	}, nil
+}
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
 	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || ownerKey == "" || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
@@ -63,7 +81,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			// The incarnation is a mutable Executor binding, not immutable admission data.
 			// Creation retries remain identical after the first open establishes the fence.
 			previous.ExpectedIncarnationUid = ""
-			admission := proto.Clone(request).(*sessionconfig.Configuration)
+			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
@@ -88,8 +106,8 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		if platformInstructions != nil {
 			instructions = sessioninstructions.Compose(*platformInstructions, request.GetSessionId(), instructions)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,pending,stopped,
-			executor_session,transcript_control,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,NULL,FALSE,NULL,'{}',$2,NULL,$3)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,stopped,
+			executor_session,transcript_control,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,FALSE,NULL,'{}',$2,NULL,$3)`,
 			conversationID, instructions, api); err != nil {
 			return err
 		}
@@ -179,8 +197,8 @@ func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instance
 	})
 }
 
-// ExecutionIdentity reads the execution Identity from the retained launch request.
-func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
+// Decode a fresh copy so callers can overlay live state without changing the retained launch.
+func (session *Session) configurationWithIdentity() (*sessionconfig.Configuration, error) {
 	if session == nil {
 		return nil, protocol.ErrInvalid
 	}
@@ -192,22 +210,27 @@ func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
 	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
 		return nil, protocol.ErrInvalid
 	}
-	return cloneExecutionIdentity(identity), nil
+	return request, nil
 }
 
-func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
-	if session == nil {
-		return nil, protocol.ErrInvalid
-	}
-	request := &sessionconfig.Configuration{}
-	if err := proto.Unmarshal(session.Configuration, request); err != nil {
-		return nil, fmt.Errorf("decode stored session configuration: %w", err)
-	}
-	identity, err := session.ExecutionIdentity()
+// ExecutionIdentity reads the execution Identity from the retained launch request.
+func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
+	request, err := session.configurationWithIdentity()
 	if err != nil {
 		return nil, err
 	}
-	spec := proto.Clone(request.GetSpec()).(*sessionpb.SessionSpec)
+	return request.GetExecutionIdentity(), nil
+}
+
+func Describe(session *Session) (*sampleradminpb.GetSessionResponse, error) {
+	request, err := session.configurationWithIdentity()
+	if err != nil {
+		return nil, err
+	}
+	spec := request.GetSpec()
+	if spec == nil {
+		return nil, protocol.ErrInvalid
+	}
 	spec.Model, spec.ReasoningEffort = session.Model, session.Effort
 	state := sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	if session.Blocked || session.SetupState == sessionpb.SetupState_SETUP_STATE_RUNNING {
@@ -222,7 +245,7 @@ func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
 	attached := &sessionpb.Attached{
 		SessionId: session.ID, Spec: spec, LastCursor: session.Cursor,
 		HarnessState: state, SetupState: session.SetupState, LaunchOutcome: outcome,
-		ExecutionIdentity: identity,
+		ExecutionIdentity: request.GetExecutionIdentity(),
 	}
 	if session.ActiveTurn != nil {
 		attached.ActiveTurnId = *session.ActiveTurn
@@ -236,18 +259,11 @@ func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
 	if session.BlockedReason != nil {
 		blockedReason = *session.BlockedReason
 	}
-	return &samplerpb.GetSessionResponse{
+	return &sampleradminpb.GetSessionResponse{
 		Attached: attached, Executor: request.GetExecutor(),
 		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Blocked: session.Blocked,
 		BlockedReason: blockedReason,
 	}, nil
-}
-
-func cloneExecutionIdentity(identity *identitypb.Identity) *identitypb.Identity {
-	if identity == nil {
-		return nil
-	}
-	return proto.Clone(identity).(*identitypb.Identity)
 }
 
 // Service owners use a separate column; a certificate never supplies an account UID.

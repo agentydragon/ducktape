@@ -1,4 +1,3 @@
-import socket
 import traceback
 from datetime import UTC, datetime
 
@@ -9,6 +8,7 @@ import respx
 
 from aiquota.remote import QUOTAS_PATH, QuotaAPIClient
 from aiquota.render.view_model import AllQuotasView
+from util.net import listen_tcp
 
 if __name__ == "__main__":
     pytest_bazel.main()
@@ -30,10 +30,8 @@ async def test_fetches_normalized_quotas_with_bearer_token() -> None:
 async def test_invalid_authorization_header_is_redacted(token: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     # HTTPX connects before h11 validates the header. No server response is needed.
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    with listen_tcp() as listener:
+        url = f"http://{listener.host}:{listener.port}"
         with pytest.raises(httpx.LocalProtocolError, match="Check the remote API URL and bearer token") as error:
             await QuotaAPIClient(url, token).fetch()
 

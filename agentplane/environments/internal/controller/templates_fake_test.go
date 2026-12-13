@@ -11,13 +11,14 @@ import (
 // testTemplates is the template store of a test's controller: no notices, and each read a copy, as from the database.
 type testTemplates map[string]recordstore.Template
 
-func (s testTemplates) Template(_ context.Context, name string) (recordstore.Template, error) {
-	template, ok := s[name]
-	if !ok {
-		return recordstore.Template{}, recordstore.ErrTemplateNotFound
+func (s testTemplates) TemplateByUID(_ context.Context, uid string) (recordstore.Template, error) {
+	for _, template := range s {
+		if template.UID.String() == uid {
+			template.Spec = *template.Spec.DeepCopy()
+			return template, nil
+		}
 	}
-	template.Spec = *template.Spec.DeepCopy()
-	return template, nil
+	return recordstore.Template{}, recordstore.ErrTemplateNotFound
 }
 
 func (s testTemplates) TemplateNames(context.Context) ([]string, error) {
@@ -34,7 +35,7 @@ type hookedTemplates struct {
 	beforeRead func()
 }
 
-func (s hookedTemplates) Template(ctx context.Context, name string) (recordstore.Template, error) {
+func (s hookedTemplates) TemplateByUID(ctx context.Context, uid string) (recordstore.Template, error) {
 	s.beforeRead()
-	return s.testTemplates.Template(ctx, name)
+	return s.testTemplates.TemplateByUID(ctx, uid)
 }

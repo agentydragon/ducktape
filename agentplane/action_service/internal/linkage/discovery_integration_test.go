@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 // answer is what a fake MCP server or authorization server answers at a path; every other path answers 404.
@@ -192,7 +192,7 @@ func TestAServerWhoseMetadataCannotBeUsedCannotBeLinked(t *testing.T) {
 	f := newFixture(t)
 	silent := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(silent.Close)
-	unreachable := "http://" + nettest.RefusingAddress(t)
+	unreachable := "http://" + listenertest.RefusingAddress(t)
 	for name, server := range map[string]linkage.Server{
 		"no metadata and no configured endpoints": {
 			ServerID: testServer, ServerURL: silent.URL + "/mcp",

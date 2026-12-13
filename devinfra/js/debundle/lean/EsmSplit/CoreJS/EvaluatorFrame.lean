@@ -212,7 +212,11 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
             (fun fs => prev.fields cells env a fs safe ha) fs
       · intro cells
-        exact callFn_reachFrame_of_steps away (intrinsic _) objectRoot (intrinsic _) regexpRoot object convo
+        exact callFn_reachFrame_of_steps away (prev.call cells) (intrinsic _) objectRoot (intrinsic _)
+          regexpRoot object convo
+          (fun args safe => reachFrame_reflectedGetWith away (callFn n) (prev.call cells) args safe)
+          (fun args safe =>
+            reachFrame_reflectedSetWith away (callFn n) (prev.call cells) args safe)
           (fun args safe =>
             reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
               (intrinsic _) intrinsic .defineProperties args safe)
@@ -310,27 +314,51 @@ private theorem execStmt_preservesOutside (n : Nat) (env : Env) (st : Stmt) (s :
 properties of sealed objects outside its allocation region. Throws retain
 both facts when an opaque request or catch handler resumes evaluation. -/
 theorem execStmt_preservesLiveAndSealed (n : Nat) (env : Env) (st : Stmt) (s : State W) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t =>
+    Res.StateOutcome
+      (fun t =>
       (∀ a, (s.cellAt a).isSome → (t.cellAt a).isSome) ∧
         ∀ a, a.region ≠ s.region → W.sealedBy a ≠ none →
           (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot
-    | .fuel | .violated _ => True := by
+      ) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact ⟨post.live, post.sealedProps⟩ | trivial
+  exact post.mapState fun _ framed => ⟨framed.live, framed.sealedProps⟩
+
+private theorem runUnits_preservesStores {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) :
+    (∀ a, Writable s a → Writable t a) ∧
+      t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact ⟨fun _ h => h, rfl, rfl⟩
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, next, step, rest⟩ := bind_ok run
+    obtain ⟨middle, ran, rfl⟩ := runUnit_ok step
+    obtain ⟨_, frame⟩ := execStmt_preservesOutside n env stmt { s with region := id + 1 }
+    rw [ran] at frame
+    obtain ⟨writable, heap, cells⟩ := ih rest
+    exact ⟨fun a ha => writable a (frame.writable a ha),
+      heap.trans frame.regions.1, cells.trans frame.regions.2⟩
+
+/-- Completing any linked prefix keeps each already writable binding writable. -/
+theorem runUnits_preservesWritable {n : Nat} {s t : State W} {units : List LinkedUnit} {a : Addr}
+    (run : runUnits n units s = .ok () t) (writable : Writable s a) : Writable t a :=
+  (runUnits_preservesStores run).1 a writable
+
+/-- A linked prefix can allocate inside existing rows. The region counts come from linking. -/
+theorem runUnits_preservesRegionCounts {n : Nat} {s t : State W} {units : List LinkedUnit}
+    (run : runUnits n units s = .ok () t) : t.heap.size = s.heap.size ∧ t.cells.size = s.cells.size :=
+  (runUnits_preservesStores run).2
 
 /-- Once checked at the linked state, a promised root key stays absent in
 every stateful statement outcome, including across opaque callback requests. -/
 theorem execStmt_preservesRootOwnAbsent (n : Nat) (env : Env) (st : Stmt) (s : State W)
     {key : PropertyKey} {promise : String} (active : s.region ≠ 0)
     (offered : (key, promise) ∈ W.absentRootKeys) (absent : s.RootOwnAbsent key) :
-    match execStmt n env st s with
-    | .ok _ t | .throw _ t | .unknown _ t => t.RootOwnAbsent key
-    | .fuel | .violated _ => True := by
+    Res.StateOutcome (fun t => t.RootOwnAbsent key) (execStmt n env st s) := by
   obtain ⟨_, post⟩ := execStmt_preservesOutside n env st s
-  cases run : execStmt n env st s <;> rw [run] at post
-  all_goals first | exact post.rootOwnAbsent active key promise offered absent | trivial
+  exact post.mapState fun t framed => framed.rootOwnAbsent active key promise offered absent
 
 end CoreJS
 

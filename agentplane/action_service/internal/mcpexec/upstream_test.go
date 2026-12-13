@@ -25,6 +25,7 @@ type upstream struct {
 	down atomic.Bool
 	// listing, while set, holds the next tools/list request until the test releases it.
 	listing atomic.Pointer[gate]
+	lists   atomic.Int32
 	// ended counts the requests that ended a session: streamable HTTP's DELETE.
 	ended atomic.Int32
 
@@ -49,8 +50,9 @@ func newUpstream(t *testing.T, server *mcp.Server, options *mcp.StreamableHTTPOp
 			http.Error(w, "the test upstream is down", http.StatusServiceUnavailable)
 			return
 		}
-		if held := u.listing.Load(); held != nil && method(t, r) == "tools/list" && u.listing.CompareAndSwap(held, nil) {
-			if !held.hold(r.Context()) {
+		if method(t, r) == "tools/list" {
+			u.lists.Add(1)
+			if held := u.listing.Swap(nil); held != nil && !held.hold(r.Context()) {
 				return
 			}
 		}

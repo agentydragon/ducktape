@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -66,7 +68,7 @@ func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
-		if err := r.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{sandboxapi.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
+		if err := r.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
@@ -86,5 +88,5 @@ func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.San
 }
 
 func deleting(kind, name string) *unready {
-	return &unready{reason: "Deleting", stage: sandboxapi.StopStageDeleting, message: fmt.Sprintf("%s %s is being deleted", kind, name)}
+	return &unready{reason: "Deleting", stage: observedstate.StopStageDeleting, message: fmt.Sprintf("%s %s is being deleted", kind, name)}
 }

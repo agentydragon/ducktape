@@ -104,13 +104,11 @@ The [`model` coverage matrix](../model/README.md) and
 [`effects` tests](../effects/README.md) describe executable evidence.
 Passing those tests is not a footprint soundness proof.
 
-For a flat `var` object pattern with a named RHS, the conditional
-[`DataProjection.declaration_commutes_at`](../x/corejs_research/CoreJSResearch/DataProjection.lean)
-covers the entire CoreJS block, including receiver capture, getter-free reads and
-writes to each target. Its premises require the resolved binding and the actual
-own data descriptors in the state at the crossing, with the other unit local to
-a separate region. The ordinary checker still needs a proof that the preceding
-units establish and preserve those premises before it can use this theorem.
+For a flat `var` object pattern with a named RHS, the retired
+`DataProjection` proof needed the resolved binding and actual own data
+descriptors at the crossing, with the other unit local to a separate
+region. A checker would also have to prove that preceding units establish
+and preserve these premises.
 
 ## Implementation boundaries and milestones
 

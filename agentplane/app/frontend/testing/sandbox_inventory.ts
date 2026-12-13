@@ -21,7 +21,7 @@ function visualSandbox(
   if (!target?.namespace || !target.name || !target.uid) throw new Error("Visual Environment needs an exact target");
   const base = testSandbox(target.name, target.uid, target.namespace);
   if (result.executionAccount && !result.executionAccount.uid) result.executionAccount.uid = base.executionAccount!.uid;
-  result.observedState!.readiness = create(ReadinessSchema, {
+  result.observedState!.readiness ??= create(ReadinessSchema, {
     state: ready ? ReadinessState.READY : ReadinessState.NOT_READY,
     reason: ready ? "PodReady" : "NotReady",
   });
@@ -53,6 +53,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         phase: SandboxPhase.RUNNING,
       },
       identityName: "sandbox-policy-identity",
+      identityUid: "identity-sandbox-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
         sandboxStatus: {
@@ -93,6 +94,11 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
   visualSandbox({
     target: { name: "pending-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000c3d4", namespace: "agentplane-visual" },
     observedState: {
+      readiness: {
+        state: ReadinessState.NOT_READY,
+        reason: "PodPending",
+        detail: "Waiting for the sandbox Pod to become ready",
+      },
       createdAt: timestampFromDate(new Date(ago(2 * 60_000))),
       operatingMode: OperatingMode.RUNNING,
       phase: SandboxPhase.RUNNING,
@@ -183,6 +189,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       stopStage: "Stopped",
     },
     identityName: "referenced-identity",
+    identityUid: "identity-referenced-identity",
     executionAccount: { account: { namespace: "agentplane-visual", name: "suspended-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {

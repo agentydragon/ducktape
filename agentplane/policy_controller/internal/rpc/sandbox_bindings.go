@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -26,7 +26,7 @@ import (
 // a retry resolves, or for a keyed grant, the binding an earlier call may have created.
 var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
 
-func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identity identityRecord) error {
+func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identityUID uuid.UUID) error {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
 			return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
@@ -35,11 +35,7 @@ func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.Po
 		binding.Spec.ExpiresAt = &converted
 	}
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		expected, err := uuid.Parse(identity.UID)
-		if err != nil {
-			return errIdentityNotFound
-		}
-		return insertBinding(tx, binding, expected)
+		return insertBinding(tx, binding, identityUID)
 	})
 	if errors.Is(err, identitystore.ErrPolicyExists) {
 		return errBindingNameTaken
@@ -61,14 +57,20 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 	meta := newPolicyMeta(binding.Namespace, name)
 	binding.Name, binding.UID, binding.Generation = meta.Name, meta.UID, meta.Generation
 	binding.CreationTimestamp = meta.CreationTimestamp
+	if err := pinBinding(tx, &binding.Spec, nil); err != nil {
+		return err
+	}
 	record, err := recordObject(binding, identitystore.Binding)
 	if err != nil {
 		return err
 	}
 	if binding.Spec.Subject.Identity != nil {
-		uid, err := tx.Identity(binding.Spec.Subject.Identity.Name, expected)
+		uid, err := parseRecordUID(binding.Spec.Subject.Identity.UID)
 		if err != nil {
 			return err
+		}
+		if expected != uuid.Nil && uid != expected {
+			return identitystore.ErrChanged
 		}
 		record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
 		record.IdentityOwned = binding.OwnedByIdentity(types.UID(uid.String()))
@@ -130,13 +132,13 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
 	ownedBySandbox := false
 	for _, owner := range binding.OwnerReferences {
-		if owner.Kind != sandboxapi.SandboxKind {
+		if owner.Kind != reference.SandboxKind {
 			continue
 		}
 		if owner.Controller != nil && *owner.Controller {
 			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
 		}
-		if owner.APIVersion != sandboxapi.GroupVersion.String() || owner.Name != target.Name || string(owner.UID) != target.Uid {
+		if owner.APIVersion != reference.SandboxAPIVersion || owner.Name != target.Name || string(owner.UID) != target.Uid {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
 		ownedBySandbox = true
@@ -167,7 +169,7 @@ func (s *Service) requestTarget(namespace, name, uid string) (*identitypb.Enviro
 }
 
 func validSandboxName(name string) error {
-	if !sandboxapi.IsValidSandboxName(name) {
+	if !reference.IsValidSandboxName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	return nil
@@ -175,25 +177,18 @@ func validSandboxName(name string) error {
 
 // sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
-func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identityRecord, error) {
+func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
 	sandbox, err := s.sandbox(ctx, target.GetNamespace(), target.GetName(), target.GetUid())
 	if err != nil {
-		return identityRecord{}, err
+		return identitystore.Record{}, err
 	}
 	if sandbox.deleting {
-		return identityRecord{}, errSandboxNotFound
+		return identitystore.Record{}, errSandboxNotFound
 	}
 	if sandbox.identity == "" {
-		return identityRecord{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
+		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
 	}
-	identity, err := s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
-	if err != nil {
-		return identityRecord{}, err
-	}
-	if identity.DeletionRequested != nil {
-		return identityRecord{}, status.Error(codes.FailedPrecondition, "the Sandbox's Identity is being deleted")
-	}
-	return identity, nil
+	return s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {

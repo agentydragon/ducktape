@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { acorn, eslintScope } from "../../frontend/parser.mjs";
-import { parseModule, topLevelStatements } from "../../frontend/scope_metadata.mjs";
 
 const entry = "chunk-X4ON7R5K.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -15,22 +14,23 @@ assert.equal(
   createHash("sha256").update(bytes).digest("hex"),
   "385d6b35fb88d57a77c6e3b6e85fbf21cd308fc75ce139da2cf0103f414cba92"
 );
-const units = topLevelStatements(parseModule(bytes.toString(), acorn.parse, eslintScope).ast);
-assert.equal(units.length, 73);
-const { node } = units[72];
-assert.equal(node.type, "ExportNamedDeclaration");
-assert.equal(node.source, null);
-assert.deepEqual(
-  node.specifiers.map(({ local, exported }) => [local.name, exported.name]),
-  [
-    ["Z", "a"],
-    ["L", "b"],
-    ["is", "c"],
-  ]
-);
+
+// Move an independent class ahead of two subclasses in the complete chunk.
+const request = path.join(process.env.TEST_TMPDIR, "move.json");
+const out = path.join(process.env.TEST_TMPDIR, "split");
+const target = "prefix.mjs";
+writeFileSync(request, JSON.stringify([{ source: entry, target, units: [0, 1, 2, 3, 4, 5, 6, 7, 10] }]));
+const run = spawnSync(process.env.OPERATIONS, ["--placement-only", source, request, out], { encoding: "utf8" });
+assert.ifError(run.error);
+assert.equal(run.status, 0, run.stdout + run.stderr);
+const verdict = JSON.parse(run.stdout);
+assert.equal(verdict.status, "accepted");
+assert.equal(verdict.guarantee, "up-to-stop");
+assert.equal(verdict.reference.end, "normal");
+assert.deepEqual(verdict.modules.toSorted(), [entry, target]);
 
 const wrapper = "vendor/roughjs.js";
-async function loadGraph(viaWrapper) {
+async function loadGraph(root, viaWrapper) {
   const context = vm.createContext({});
   const effects = [];
   // Use a stateful supplied random function to observe the order of actual public calls.
@@ -43,7 +43,7 @@ async function loadGraph(viaWrapper) {
   function module(route) {
     if (modules.has(route)) return modules.get(route);
     assert(!route.startsWith("../") && !path.isAbsolute(route));
-    const file = path.join(bundle, route);
+    const file = path.join(root, route);
     const m = new vm.SourceTextModule(readFileSync(file, "utf8"), { context, identifier: route });
     modules.set(route, m);
     return m;
@@ -64,8 +64,8 @@ async function loadGraph(viaWrapper) {
   return { publicModule, effects, routes: [...modules.keys()].sort() };
 }
 
-async function observe(viaWrapper) {
-  const { publicModule: api, effects, routes } = await loadGraph(viaWrapper);
+async function observe(root, viaWrapper = false) {
+  const { publicModule: api, effects, routes } = await loadGraph(root, viaWrapper);
   const random = new api.a(123);
   assert.equal(random.constructor, api.a);
   const gen = api.c.generator({ options: { seed: 123 } });
@@ -73,6 +73,7 @@ async function observe(viaWrapper) {
   assert.equal(Object.getPrototypeOf(gen), api.b.prototype);
   const drawOptions = { seed: 123, fill: "#090", fillStyle: "zigzag" };
   const rectangle = gen.rectangle(1, 2, 13, 17, drawOptions);
+  assert.equal(Object.getPrototypeOf(rectangle.options.randomizer), api.a.prototype);
   assert(rectangle.sets.some(({ type }) => type === "fillSketch"));
   const methods = [
     "save",
@@ -109,18 +110,18 @@ async function observe(viaWrapper) {
   };
 }
 
-const direct = await observe(false);
-const throughFacade = await observe(true);
+const direct = await observe(bundle);
+const throughFacade = await observe(bundle, true);
+const split = await observe(out);
 assert.deepEqual(direct.routes, [entry]);
+assert.deepEqual(split.routes, [entry, target]);
+assert.deepEqual(split.values, direct.values);
+assert.deepEqual(split.effects, direct.effects);
 assert.deepEqual(throughFacade.routes, ["chunk-BLPUKQJE.js", entry, wrapper]);
 assert.deepEqual(throughFacade.values, direct.values);
 assert.deepEqual(throughFacade.effects, direct.effects);
 assert.deepEqual(throughFacade.publicFunctions, direct.publicFunctions);
 writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "outcomes.json"),
-  JSON.stringify(
-    { originalUnits: units.length, terminalExports: node.specifiers.length, direct, throughFacade },
-    null,
-    2
-  )
+  JSON.stringify({ direct, throughFacade, split }, null, 2)
 );

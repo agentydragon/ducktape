@@ -59,7 +59,7 @@ fn transformed_dynamic_eval_scope_is_incomplete() {
             vec![logical_module("a_reader", &[Member::new("read")])],
         )
         .with_unassigned_mode(unassigned_mode_inline())
-        .with_admission_overrides(&["a1_eval"]),
+        .with_admission_overrides(&[AdmissionCheck::A1Eval]),
     );
     assert_preserved_entry_output(&fixture, "2\n");
     let report = fixture.global_resolution();

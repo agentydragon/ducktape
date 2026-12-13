@@ -38,11 +38,7 @@ async def get_registry_identity(request: Request, admin_db: RegistryDb) -> Reque
     if not authorization:
         return AnonymousIdentity()
 
-    parsed = parse_credentials(authorization)
-    if not parsed:
-        raise HTTPException(status_code=401, detail="Invalid authorization format")
-
-    username, password = parsed
+    username, password = parse_credentials(authorization)
     agent_run_id = await validate_postgres_credentials_async(username, password, admin_db.config)
     if agent_run_id is None:
         role: Role = EvaluatorRole() if username == "evaluator" else AdminRole()

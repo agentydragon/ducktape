@@ -155,10 +155,17 @@ func (w *decisionWindows) follow(ctx context.Context, state *subjectWindow) {
 			if err != nil {
 				return err
 			}
-			if err := validateWindowRecords(state.subject, records); err != nil {
+			if err := validateWindowRecords(notificationSubject(state.subject), records); err != nil {
 				return err
 			}
-			w.apply(state, records, false)
+			// Notifications use the name so older writers can still wake new readers.
+			// Only forward records from the requested incarnation.
+			if id, ok := state.subject.(decision.Identity); ok && id.UID != "" {
+				records = slices.DeleteFunc(records, func(r decision.Record) bool { return r.Subject != id })
+			}
+			if len(records) > 0 {
+				w.apply(state, records, false)
+			}
 		case history.Heartbeat:
 			if err := w.verifyReadable(ctx); err != nil {
 				return err
@@ -289,8 +296,19 @@ func boundedWindow(previous, added []decision.Record, window history.Window) []d
 	return current
 }
 
+// Notifications identify a name, while a snapshot can request one incarnation.
+func notificationSubject(subject decision.Subject) decision.Subject {
+	if id, ok := subject.(decision.Identity); ok {
+		return decision.Identity{Name: id.Name}
+	}
+	return subject
+}
+
 func validateWindowRecords(subject decision.Subject, records []decision.Record) error {
 	for _, record := range records {
+		if id, ok := subject.(decision.Identity); ok && id.UID == "" && notificationSubject(record.Subject) == id {
+			continue
+		}
 		if record.Subject != subject {
 			return fmt.Errorf("decision feed returned an event for a different subject")
 		}

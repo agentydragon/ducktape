@@ -19,9 +19,77 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the final layout against the original at every fuel bound and simulates the original entry through normal return. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
-The verdict reports `mode: "certified-startup"`. The stock CLI uses the reference world. Deployment runners can supply a witness in their own modeled world. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
+The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint covers synchronous module initialization, including calls made during it. Later client calls and queued jobs need their own checkpoints.
+
+When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
+
+Pass `--report-exchanges` to replay the entire adjacent exchange script when the
+layout reached that check and earned a weaker guarantee. In
+`allOutcomesFailure.exchangeInventory`, `checked` counts attempted exchanges and
+`refusals` lists unit ID pairs in the order the checker tried them. `units` gives
+those IDs' locations in the original and final schedules. Each step after the
+first refusal assumes the earlier requested exchanges, so a later refusal can
+change when one of those exchanges is repaired. The strict publication gate
+uses only a complete proof.
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](certified_startup_test.mjs)
+
+## Window deployment configuration
+
+Pass a versioned JSON file as a leading flag to run the startup check in a configured Window.
+
+```sh
+bb run //devinfra/js/debundle/lean:operations -- --deployment deployment.json entry.mjs operations.json out
+```
+
+```json
+{
+  "version": 1,
+  "profile": "window",
+  "origin": "https://editor.example",
+  "devicePixelRatio": 1.25,
+  "navigator": {
+    "userAgent": "ExampleBrowser/1.0",
+    "platform": "Linux x86_64"
+  },
+  "features": {
+    "workerType": "undefined",
+    "clipboard": false,
+    "topLevel": true,
+    "openFilePicker": true
+  }
+}
+```
+
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. Omitted observations remain unanswered, and the configured profile supplies the shared Window startup identities. Unknown fields and mistyped values are refused before publication.
+
+For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching synchronous observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
+
+The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn synchronous completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
+
+`features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
+
+Use `features.windowPresence` for additional Window property presence checks,
+for example `{"netscape": false, "ResizeObserver": true}`. These booleans answer
+the `in` operator and property reads still use the underlying model. Unknown
+properties that were omitted stay unanswered. A negative `in` excludes both
+own and inherited values, so that key cannot appear in `startup.windowStrings`.
+An undefined read alone is consistent with either presence or absence.
+
+`features.openFilePicker` answers `"showOpenFilePicker" in window`.
+`features.clipboard` accepts a boolean for presence of `navigator.clipboard`, or
+an object with `available` and optional presence observations for `readText`,
+`writeText`, `write`, `item` (on Window), and `toBlob` (on the canvas prototype).
+`features.outsideEvent` supplies an undefined `window.event` when the entry runs
+outside event dispatch.
+
+The optional `dom` object supplies `windowInterfaces` as an array of interface
+names and `documentPresence` and `inlineStylePresence` as boolean maps. Set
+`nativeReplaceChildren` when the deployment supplies the native
+`Element.prototype.replaceChildren` identity. These observations answer
+startup probes and property reads through the shared DOM model.
+
+The verdict records the file's settings under `deployment` and identifies this world under `reference.world` and, on certified startup, `certificateStartup.world`. These settings supply the startup witness. Explicit [host promises](#host-promises) govern the scope of the equivalence proof and appear under `hostPromises`.
 
 ## Checked state transitions
 
@@ -108,9 +176,10 @@ receiver and argument order.
 `{"op": "batch", "moves": [<move>, …]}` applies its moves in order as one
 transition. Each move is planned as on its own: its selection, target and
 `importOrder` are checked against the layout the earlier moves leave. The
-linked graph is checked once, after the last move, with the checks a single
-move runs (`GraphState.check`: `checkLinkedMoveNaming`, then each original
-module's public cells). Every graph move is checked against the original
+linked graph is checked once, after the last move.
+[`GraphState.check`](Operations/Graph.lean) calls
+[`checkMoveNaming`](Operations/Schedule.lean) for the schedule, then checks
+each original module's public cells. Every graph move is checked against the original
 program, not the previous state, so a batch has the guarantee of its moves one
 at a time: `Preserves` from the original graph to the final layout, in every
 world that satisfies the [host profile](#host-promises)'s stable intrinsics
@@ -187,11 +256,15 @@ is the message a strict run prints after `operation N:`.
 | 2    | `partial`  | the accepted operations; `refused` is nonempty                                   |
 | 1    | `rejected` | nothing: the input, log or output was refused (`reason`), or every operation was |
 
-**Soundness.** A refused operation never changes the proven state, so the
-result equals the strict run of the log without the refused operations. Each
-step is a pure function from the current state to a new state or a refusal
-(`GraphState.apply`, the import-free `checkedStep`). `applyKeepGoing` keeps the
-input state on a refusal, and nothing outside that value is mutated or cached.
+**Soundness.** For a fixed initial state and step function,
+[`applyKeepGoing_replay`](Operations/Graph.lean) proves that strict replay of
+the reported one-based positions recovers the whole state, including the
+levels recorded by the request-file CLI. A refusal leaves that state unchanged.
+On the graph path, `GraphState.applyKeepGoing_orderedLinks` recovers the
+original and final installed programs' ordered links when the retained layout
+has the ordered tag. Equal runs from an initializer exchange alone do not
+give that tag. The authored-spec converter has its own loop, described below.
+
 Every check compares the current layout with the original program, never with
 an earlier operation. An operation that depends on a skipped one is checked
 against the state without it and refused, never reinterpreted. A move from or
@@ -220,8 +293,8 @@ expression statements from an import-free input. A `let` moves
 with its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
-`undefined` at link time. The initializer executes at the declaration's
-original point in the checked schedule. A bare `var x;` leaves any previous
+`undefined` at link time. The initializer writes to that binding when its
+declaration runs. A bare `var x;` leaves any previous
 write to `x` intact. A move can include a supported initializer such as an
 array, a property read, or a call, and must keep writers with their binding.
 For an import-free input, the planner still requires one declaring unit per name.
@@ -239,16 +312,27 @@ See [Uncaught exceptions](#uncaught-exceptions).
 When the source contains a computed or opaque initializer, a closure, or
 a retained expression, `if`, block, or `try` statement, each move checks
 the linked evaluation order. Lean brings each requested unit forward across
-its intervening neighbors. It can exchange two `const` initializers when both
-write distinct linked cells and each is a primitive literal or numeric
-arithmetic on proved numbers. Each exchange checks the reads in the prefix
+its intervening neighbors. It can exchange `const`, `let` and `var`
+initializers that write distinct linked cells when each is a primitive literal
+or numeric arithmetic on proved numbers. A `var` initializer needs a writable
+cell from linking. Each exchange checks the reads in the prefix
 where they would execute, then passes the same state to the remaining units.
 The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
 same order in one move and in two successive moves. Its Node consumer observes
-the same startup call and exported result in both layouts.
+the same startup call and exported result in both layouts. The
+[var exchange fixture](fixtures/var_exchange/) exercises mixed declaration
+kinds and a refused early read of a `var` cell.
 
-When no such exchange applies, Lean can still run an allocation-only
-declaration (see below) ahead of any units, including effectful or opaque ones.
+A function expression can cross a closed primitive initializer in either direction
+when each declaration writes its own region. Creating the function captures live
+cell addresses, so even a function that will read the other binding can move.
+Its object, prototype and any self-binding get the same addresses under its original
+unit identity. Calling the function during initialization can read the binding
+immediately, as the [eager-call refusal](fixtures/initializer_exchange/eager.mjs) shows.
+
+A **pivot** is a unit the checker moves ahead of a group of other units.
+When no such exchange applies, an allocation-only declaration can still
+serve as a pivot, even across effectful or opaque units.
 Lean proves that it cannot throw where it now runs, so it cannot suppress an
 effect the source runs first
 ([`QuietAhead.lean`](../EsmSplit/CoreJS/QuietAhead.lean),
@@ -259,7 +343,7 @@ literals with string keys and classes whose static fields read no binding,
 and every binding it reads or writes is initialized at that point. Other
 declarations stay in order. Each object and
 binding it allocates lives in its statement's own region
-([`Value.lean`](../EsmSplit/CoreJS/Value.lean)), so allocation order does
+([`State.lean`](../EsmSplit/CoreJS/State.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
 any stored pointer reaches that region, for example a hoisted function that
 reads the binding. It also refuses if a crossed or earlier unit captures a
@@ -649,9 +733,9 @@ Pass the original JavaScript entry to the same command for both kinds of input:
 operations consumer.mjs operations.json OUT
 ```
 
-Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
-each `ImportDeclaration` with the linker's module resolver, then asks Node to
-read and parse newly reached files. Side-effect, named and default imports use
+The [Lean frontend](../native_js/README.md) parses the entry and resolves its
+bindings. Operations follows each `ImportDeclaration` through the linker's
+module resolver and parses newly reached files. Side-effect, named and default imports use
 paths relative to each importer. These paths must stay inside the entry
 directory and name regular `.mjs` or `.js` dependencies. Shared dependencies
 are read once. The host must load every file as an ES module in both trees.
@@ -729,13 +813,19 @@ runs in source order as a separate opaque unit with its own captured cells.
 The captured member is read from the current world. A present field key can
 therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
-[Pinned runtime and cache test](../integration/excalidraw/bounds_cache_write_test.mjs)
+[Field helper and cache regression](../integration/excalidraw/bounds_cache_write_test.mjs)
 
-Operations collects typed stand-in summaries in Lean when the source parser is Lean. The native
-resolver refuses direct `eval` in stand-in modules. With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, summaries
-default to Acorn through the Node helper. Set `DEBUNDLE_LEAN_STAND_IN_FRONTEND=acorn` or
-`DEBUNDLE_LEAN_STAND_IN_FRONTEND=native` to select the summary frontend independently.
-`--lower-all` lowers every module instead.
+Operations collects typed stand-in summaries in Lean. The resolver refuses
+direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
+
+An ordered layout relates the two installed CoreJS programs, including
+any stand-ins. In the [BigInt example](static_graph_test.mjs), the placement
+check reports `all-outcomes` for a move that keeps the provider first. The
+reference world stops at that provider before the moved unit runs. The
+[ordered graph test](Operations/MoveTest.lean) checks that both installations
+contain the opaque provider and that deployment startup refuses the graph.
+Certified mode and `--placement-only --lower-all` both reject the BigInt
+literal during decoding.
 
 **Premise (stand-ins).** The JavaScript evaluation of an untouched module,
 including later calls of its functions, is one of the behaviors a world can
@@ -1041,11 +1131,11 @@ the moves were checked as one batch. Renames commute with moves, so
 this equals renaming after each owner's move. A refused move's members are not
 renamed. Accepted renames appear in the verdict's `renames`.
 
-`--renames=on|off` defaults to `on` with `--keep-going` and `off` without.
-A strict authored-spec run refuses on the first refused rename. With
-`--keep-going`, each refused rename is reported and the rest are published.
-`--renames=on` without `--keep-going` refuses the run on the first refused
-rename. `--renames` is accepted with `--spec-config`.
+`--spec-config` accepts `--renames=on|off`. Renames default to `on` with
+`--keep-going` and `off` without it. With `--renames=on` and no `--keep-going`,
+the first refused rename stops the run. With [`--keep-going`](#keep-going-past-refusals),
+Operations reports each refused rename and publishes the remaining changes
+only if the surviving layout passes the publication checks.
 
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
@@ -1218,6 +1308,20 @@ against the original (`Strength`); `guarantees` lists it per accepted move or ba
 | `up-to-stop`   | `Preserves` and `StopEquivalent`                              | linked pivot moves and capture-group rotations        |
 | `endings`      | `Preserves` only                                              | a rotation whose units are not all proven to complete |
 
+Two moves can both establish `all-outcomes` and give Lean clients different
+evidence. In the [linked schedule test](Operations/GraphTraceTest.lean),
+moving an inert `var` declaration past two initializers keeps the executable
+order. The checker returns `OrderedLinks` for the original and split programs,
+even when exchanges are allowed. Reversing the two independent initializers
+requires an exact exchange. It proves equal runs without preserving order.
+
+With exchanges disabled, the same reversal fails at executable position 0.
+The checker's `scheduleDifference` identifies the two unit IDs. Restoring
+the original order and importing the other provider's cell as `a` gives a
+binding mismatch at position 2, even though both cells hold `7`. These
+positions count only executable units, starting at zero. Both checks refuse
+the changed capture.
+
 A capture-group rotation ([capture group test](capture_group_test.mjs)) reaches
 `up-to-stop` when every rotated unit passes the completion check and the units
 before the group cannot reach their regions: the group then never stops, so a
@@ -1281,6 +1385,13 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
   loop's turns and the call depth, so an endless loop or recursion stops here in
   about 0.1 s.
 
+When a host reference goes unanswered, `cause` stays `reference-world` and
+`reference.unansweredHostRef` identifies the request: a `binding` with a
+`name`, a `property` with a `receiver` and `key`, or `import-meta` with a `key`.
+Other stops omit this field. An unanswered lookup does not establish that
+the binding is absent. For example, an answer of `"undefined"` to `typeof x`
+allows evaluation to continue but does not supply a value for a later read of `x`.
+
 Fuel does not bound the total work of nested finite loops (a 1000 × 1000 nest
 takes about 10 s), so the run also has a wall-clock budget,
 `--reference-budget-ms N` (default 20000). A run that exceeds it reports
@@ -1290,20 +1401,20 @@ verdict depends on timing; below it, it does not.
 The reference world ([`Reference.lean`](Operations/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
 example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
-Without a matching premise the world declines the read. It also declines host
-function calls and all opaque code, including whole
-[stand-ins](#untouched-modules-as-opaque-stand-ins) and the individual opaque
-initializers in a selectively lowered field-helper provider. It is the cheapest honest
-world: it never invents a result, so its run is a prefix of such a browser's run.
-Running stand-ins as JavaScript would need a world that executes their source.
+Without a matching premise the world declines ambient reads. It runs the
+modeled integer typed arrays with little-endian backing memory and answers
+native requests with an implemented reference model. It declines opaque code, including
+whole [stand-ins](#untouched-modules-as-opaque-stand-ins) and individual
+initializers in a selectively lowered field-helper provider. Running stand-ins
+as JavaScript would need a world that executes their source.
 
 Coverage follows the stand-in premise's reading (i) ([SPEC § Acceptance](../SPEC.md#acceptance)):
 a faithful world runs a stand-in as its JavaScript and calls back the lowered
 functions it is handed, so it stops no later than the first stop on that path.
 The reference world declines each opaque unit, so it stops at or before the
 faithful world's first stop. The reported prefix is therefore a lower bound on
-the prefix a faithful world covers: `before-stop` is covered in every faithful
-world, while `after-stop` may be covered in one that runs further.
+the prefix covered by worlds that agree with the reference execution through
+that stop. An `after-stop` unit may be covered in a world that runs further.
 
 Each `guarantees` entry gets a `coverage`: `covered` when the run returns normally,
 `before-stop` when every moved unit completes before it, `after-stop` when none
@@ -1326,10 +1437,30 @@ guarantee is weakened. Refused: an unknown id; a promise given twice,
 directly or through an implication; two promises that fix one host read to
 different results.
 
-| Promise                                                    | Statement                                                                                                                                                        | What it admits                                                                                                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ecmascript`](../EsmSplit/CoreJS/ECMAScriptPremises.lean) | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
-| [`window-startup`](../EsmSplit/CoreJS/WindowPremises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
+| Promise                                                                 | Statement                                                                                                                                                        | What it admits                                                                                                                           |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
+| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
+
+A modeled deployment can extend its executable world with
+[`WindowEnvironment`](../EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean): the top window,
+viewport scale, current-event observation, Navigator strings, Worker type and clipboard capabilities
+that one deployment measured. A read it does not state stays with the underlying world. Its stable
+reads are given as `HostPremises`, so a page built from the environment satisfies them. It is not a
+host promise: a placement is still proved against the promises its spec invocation declares, and the
+Excalidraw fixture rechecks its choices against Chromium.
+
+`--host-promise window-property-undefined:<name>` promises that reading
+`window.<name>` yields `undefined` without side effects during initialization.
+This covers the property read. Presence tests and ambient binding lookups
+have their own observations.
+
+`--host-promise typeof-undefined:<name>` supplies the effect-free ambient
+observation that `typeof <name>` returns `"undefined"` throughout initialization.
+Repeat the flag to name each such observation the deployment supports. Other
+ambient names, direct binding reads, and locally declared bindings keep their
+ordinary semantics. The fixed `--host-promise typeof-require-undefined` spelling
+supplies the same observation for `require`.
 
 `--host-promise ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
@@ -1343,7 +1474,7 @@ See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 The value of `%Math%.PI` is not a premise. ECMAScript defines it as a
 non-writable, non-configurable data property holding π, so CoreJS defines that
-read (`intrinsicConstant?` in [`Value.lean`](../EsmSplit/CoreJS/Value.lean)):
+read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
 For example, `ecmascript` supplies both the `Math` binding and an effect-free read of `%Math%.min`.
 A deployment can select just those two observations with `--host-promise native-math-min`.
@@ -1522,16 +1653,10 @@ harness that runs a deeper output passes `--stack-size` (e.g.
 
 ## Output printer
 
-The Bazel `operations` launcher ships the Lean core. Use `//devinfra/js/debundle/lean:operations_with_node`
-when selecting the Node printer, Acorn frontend, or Acorn output audit.
-
-Operations uses the Lean printer by default when it parses JavaScript in Lean. The printer emits
-generated imports and export lists and uses source ranges to retain the original spelling of
-executable statements and declarators. Binding renames and rebased dynamic import requests apply to
-those ranges. The staged-output checker verifies the generated JavaScript before publication.
-
-With `DEBUNDLE_LEAN_JS_FRONTEND=acorn`, the default printer is `node`. Set
-`DEBUNDLE_LEAN_OUTPUT_PRINTER=node` or `DEBUNDLE_LEAN_OUTPUT_PRINTER=native` to select a printer explicitly.
+The Lean printer emits generated imports and export lists. It uses source
+ranges to retain the spelling of executable statements and declarators,
+applying binding renames and rebasing dynamic import requests within those
+ranges. Lean reparses and checks the staged JavaScript before publication.
 
 ## Renaming bindings
 

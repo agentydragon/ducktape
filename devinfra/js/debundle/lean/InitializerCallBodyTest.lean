@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.CoreJS.InitializerCallBody
 
 open CoreJS CoreJS.InitializerCallBody
@@ -101,7 +103,7 @@ private def hostCall : IO Unit := do
   require (t.world.handed == #[⟨3, 0⟩]) "wrapper changed what the host received"
   require (readResult t == none) "unsupported call incorrectly initialized the result"
 
-def main : IO Unit := do
+public def main : IO Unit := do
   normal
   abrupt
   hostCall

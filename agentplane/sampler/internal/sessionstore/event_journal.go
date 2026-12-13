@@ -47,6 +47,11 @@ type journalFrame struct {
 }
 
 func readJournalRange(ctx context.Context, q journalQueryer, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
+	if tx, ok := q.(*sql.Tx); ok {
+		if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
+			return nil, err
+		}
+	}
 	frames, err := journalFrames(ctx, q, sessionID, first, last)
 	if err != nil {
 		return nil, err

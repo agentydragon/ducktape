@@ -6,20 +6,22 @@ load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle", "
 
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
-    ("environments", "session_delegation", "environmentsPresentationGroup", "session_delegation", 1),
+    ("environments", "environments/index", "environmentsPresentationGroup", "environments", 1),
     ("github", "github/index", "githubPresentationGroup", "github", 4),
     ("gmail", "gmail", "gmailPresentationGroup", "gmail", 1),
     ("google_calendar", "google_calendar", "googleCalendarPresentationGroup", "google_calendar", 1),
     ("grocy_sf", "grocy", "grocyPresentationGroup", "grocy", 3),
+    ("history", "history/index", "historyPresentationGroup", "history", 1),
     ("home_assistant", "home_assistant/group", "homeAssistantPresentationGroup", "home_assistant_group", 5),
     ("kubernetes_admin", "kubernetes_admin/index", "kubernetesAdminPresentationGroup", "kubernetes_admin", 2),
     ("orchestration_v1", "orchestration", "orchestrationPresentationGroup", "orchestration", 1),
     ("sandbox", "sandbox", "sandboxPresentationGroup", "sandbox", 1),
-    ("sessions", "session_delegation", "sessionsPresentationGroup", "session_delegation", 1),
+    ("sessions", "sessions/index", "sessionsPresentationGroup", "sessions", 1),
     ("ssh", "ssh/index", "sshPresentationGroup", "ssh", 1),
     ("tana", "tana", "tanaPresentationGroup", "tana", 1),
 ]
-VISUAL_ACTION_GROUPS = [group for group, _, _, _, _ in _GROUPS]
+_CONTRACT_NAMESPACES = {"gmail": "contract:gmail", "grocy_sf": "contract:grocy", "github": "contract:github", "tana": "contract:tana", "google_calendar": "contract:google_calendar"}
+VISUAL_ACTION_GROUPS = [_CONTRACT_NAMESPACES.get(group, group) for group, _, _, _, _ in _GROUPS]
 
 def visual_group_bundles():
     """Create independent browser entry points with the same host components as the App."""
@@ -40,7 +42,7 @@ def visual_group_bundles():
             output_dir = group,
             deps = [":visual_harness", "//agentplane/app/frontend/actions/rendering:" + target],
         )
-    for directory in VISUAL_ACTION_GROUPS + ["operation"]:
+    for directory in [group for group, _, _, _, _ in _GROUPS] + ["card", "operation"]:
         copy_file(
             name = directory + "_index",
             src = "//agentplane/app/frontend/testing:visual_index_html",

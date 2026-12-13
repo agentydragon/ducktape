@@ -7,7 +7,7 @@ import pytest
 
 from agentplane.env.config import EnvironmentRuntimeControl
 from agentplane.history_service.testing.fixtures import history_policy_controllers as policy_controllers
-from agentplane.net.peertls.config import MTLS, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import APP_URI, MTLS, SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -81,9 +81,7 @@ def runtime_client(gateway_service: DispatcherProcess) -> SandboxControlClient:
 @pytest.fixture
 async def dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[SessionDispatcherClient]:
     async with SessionDispatcherClient.connect(
-        gateway_service.target,
-        request_timeout_s=10,
-        channel_credentials=gateway_service.service_credentials("spiffe://agentplane/app"),
+        gateway_service.target, request_timeout_s=10, channel_credentials=gateway_service.service_credentials(APP_URI)
     ) as client:
         yield client
 

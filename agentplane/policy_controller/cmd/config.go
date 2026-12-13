@@ -86,7 +86,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
 	c := defaultConfig()
-	if err := configfile.DecodeKnownFieldsFile(path, &c); err != nil {
+	if err := configfile.DecodeFile(path, &c); err != nil {
 		var pathError *os.PathError
 		switch {
 		case errors.As(err, &pathError):

@@ -6,6 +6,7 @@ import { type JSX, type ReactNode, useState } from "react";
 import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
 import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
+import { hasVisibleEgressResolution } from "./metadata";
 
 const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
 
@@ -68,6 +69,12 @@ function schemaConstraints(schema: JsonObject): string[] {
   return COMMON_SCHEMA_KEYWORDS.flatMap((keyword) =>
     schema[keyword] === undefined ? [] : [`${keyword}: ${JSON.stringify(schema[keyword])}`]
   );
+}
+
+function actionExecutionProfileScope(rule: Rule): string {
+  const id = rule.policy?.executionProfileId;
+  if (id) return `Execution profile · ${id}`;
+  return "Unprofiled requests only";
 }
 
 function JsonSchemaSummary({ schema }: { schema: JsonObject | null }): JSX.Element {
@@ -154,6 +161,10 @@ function limitSummary(value: string, truncated: boolean): LimitedText {
   return { value: `${value.slice(0, maxLength - 1)}…`, truncated: true };
 }
 
+function postgresIdentifierLabel(value: string): string {
+  return value === "" || /\s/.test(value) ? (JSON.stringify(value) ?? '""') : value;
+}
+
 function actionScope(actions: Record<string, ListValue>): LimitedText {
   let truncated = false;
   const groups = Object.entries(actions)
@@ -194,6 +205,22 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
       );
       return { type: "Egress", scope: scope.value, truncated: scope.truncated };
     }
+    case "postgres": {
+      const postgres = rule.postgres;
+      if (!postgres) {
+        return {
+          type: "PostgreSQL",
+          scope: "Unsupported schema; JSON fallback in expanded details.",
+          truncated: true,
+        };
+      }
+      const databases = limitList(postgres.databases.map(postgresIdentifierLabel));
+      const scope = limitSummary(
+        `Host ${postgres.host}; port ${postgres.port}; role ${postgresIdentifierLabel(postgres.username)}; databases ${databases.value}; private-address checks ${postgres.clusterInternal ? "lifted for this host" : "remain in force"}; credential ${rule.credentialRef?.name ?? "not configured"}`,
+        databases.truncated
+      );
+      return { type: "PostgreSQL", scope: scope.value, truncated: scope.truncated };
+    }
     case "action_auto_approve": {
       const policy = rule.policy;
       if (!policy)
@@ -203,29 +230,36 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
           truncated: true,
         };
       const actions = actionScope(policy.actions);
+      const executionProfile = actionExecutionProfileScope(rule);
+      const profileType = policy.executionProfileId ? ` · ${executionProfile}` : "";
+      const withProfile = (scope: string) => `${executionProfile}; ${scope}`;
       switch (policy.type) {
         case "exact_actions":
           return {
-            type: "Action auto-approval · exact Actions",
-            scope: `Actions ${actions.value}; exact names only, arguments do not narrow this policy`,
+            type: `Action auto-approval · exact Actions${profileType}`,
+            scope: withProfile(`Actions ${actions.value}; exact names only, arguments do not narrow this policy`),
             truncated: actions.truncated,
           };
         case "argument_schema":
           return {
-            type: "Action auto-approval · argument schema",
-            scope: `Actions ${actions.value}; argument JSON Schema is shown in expanded details`,
+            type: `Action auto-approval · argument schema${profileType}`,
+            scope: withProfile(`Actions ${actions.value}; argument JSON Schema is shown in expanded details`),
             truncated: actions.truncated,
           };
         case "github_repository":
           return {
-            type: "Action auto-approval · GitHub repository",
-            scope: `Actions ${actions.value}; repository ${policy.owner || "owner not configured"}/${policy.repository || "repository not configured"}; GitHub repository matching rules apply`,
+            type: `Action auto-approval · GitHub repository${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; repository ${policy.owner || "owner not configured"}/${policy.repository || "repository not configured"}; GitHub repository matching rules apply`
+            ),
             truncated: actions.truncated,
           };
         case "github_public_repository":
           return {
-            type: "Action auto-approval · GitHub public repository",
-            scope: `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`,
+            type: `Action auto-approval · GitHub public repository${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; target must pass the unauthenticated public-repository lookup`
+            ),
             truncated: actions.truncated,
           };
         case "home_assistant_entity_control": {
@@ -234,15 +268,17 @@ function summarizeRule(rule: Rule): { type: string; scope: string; truncated: bo
             .map(([entity, services]) => `${entity}: ${policyList(services, "no services")}`);
           const limitedEntities = limitList(entities);
           return {
-            type: "Action auto-approval · Home Assistant entities",
-            scope: `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`,
+            type: `Action auto-approval · Home Assistant entities${profileType}`,
+            scope: withProfile(
+              `Actions ${actions.value}; entities ${limitedEntities.value}; requires one configured entity and service, without retargeting data`
+            ),
             truncated: actions.truncated || limitedEntities.truncated,
           };
         }
         default:
           return {
-            type: "Action auto-approval · unsupported policy type",
-            scope: `${policy.type}; JSON fallback in expanded details.`,
+            type: `Action auto-approval · unsupported policy type${profileType}`,
+            scope: withProfile(`${policy.type}; JSON fallback in expanded details.`),
             truncated: true,
           };
       }
@@ -468,6 +504,22 @@ function renderActionPolicyDetails({ rule }: { rule: Rule }): JSX.Element | null
   }
 }
 
+function PrivateAddressDetail({
+  clusterInternal,
+  hostScope,
+}: {
+  clusterInternal: boolean;
+  hostScope: "this host" | "these hosts";
+}): JSX.Element {
+  return (
+    <Detail label="Private-address handling">
+      {clusterInternal
+        ? `Private-address refusal is lifted for ${hostScope}; loopback and link-local remain refused.`
+        : "Private-address refusal remains in force."}
+    </Detail>
+  );
+}
+
 function renderRuleDetails({
   rule,
   credentials,
@@ -482,16 +534,35 @@ function renderRuleDetails({
           <Detail label="Hosts">{valueList(rule.hosts, "none configured")}</Detail>
           <Detail label="HTTP methods">{valueList(rule.methods, "any method")}</Detail>
           <Detail label="Paths">{valueList(rule.paths, "any path")}</Detail>
-          <Detail label="Private-address handling">
-            {rule.clusterInternal
-              ? "Private-address refusal is lifted for these hosts; loopback and link-local remain refused."
-              : "Private-address refusal remains in force."}
-          </Detail>
+          <PrivateAddressDetail clusterInternal={rule.clusterInternal} hostScope="these hosts" />
           <CredentialDetails name={rule.credentialRef?.name} credentials={credentials} />
         </Stack>
       );
-    case "action_auto_approve":
-      return renderActionPolicyDetails({ rule });
+    case "postgres": {
+      const postgres = rule.postgres;
+      if (!postgres) return null;
+      return (
+        <Stack gap="xs">
+          <Detail label="PostgreSQL host">{postgres.host}</Detail>
+          <Detail label="Port">{postgres.port}</Detail>
+          <Detail label="Login role">{postgresIdentifierLabel(postgres.username)}</Detail>
+          <Detail label="Databases">
+            {valueList(postgres.databases.map(postgresIdentifierLabel), "none configured")}
+          </Detail>
+          <PrivateAddressDetail clusterInternal={postgres.clusterInternal} hostScope="this host" />
+          <CredentialDetails name={rule.credentialRef?.name} credentials={credentials} />
+        </Stack>
+      );
+    }
+    case "action_auto_approve": {
+      const details = renderActionPolicyDetails({ rule });
+      return details === null ? null : (
+        <Stack gap="xs">
+          <Detail label="Execution profile match">{actionExecutionProfileScope(rule)}</Detail>
+          {details}
+        </Stack>
+      );
+    }
     case "session_inbox_access": {
       const targets = rule.targets;
       return (
@@ -683,7 +754,7 @@ export function PolicyRulePreview({
           Scope shortened; expand the PolicySet for all configured fields.
         </Text>
       )}
-      {rule.type === "egress" && egressResolution !== undefined && (
+      {hasVisibleEgressResolution(rule.type) && egressResolution !== undefined && (
         <Text size="xs" c="dimmed">
           {egressResolution}
         </Text>

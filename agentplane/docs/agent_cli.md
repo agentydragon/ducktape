@@ -8,10 +8,10 @@ waits, and exit status. `agentplane --help` is what an
 agent reads first; each command's `--help` says what it wraps and the exit codes that matter.
 For the end-to-end child Session workflow, read the Actions
 [Session delegation guide](../action_service/docs/agents/session_delegation.md) with
-`agentplane actions guide session_delegation` or MCP `get_guide(name="session_delegation")`.
+`agentplane guide /actions/session_delegation.md` or MCP `get_guide(path="/actions/session_delegation.md")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
-authority (the Sandbox's ServiceAccount, through the proxy) and differ in what the caller has to write.
+authority (the Sandbox's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
 The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
 guides describe workflows; live service APIs determine available operations and schemas. The older
 hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
@@ -31,54 +31,54 @@ configuration is absent exits `2` naming the missing
 variables and leaves the others usable. Output, configuration, errors and exit codes are shared by every
 group, so another service joins as one more group under them.
 
-| Command                                                                                                                                                                                           | Request                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `actions groups`                                                                                                                                                                                  | `ActionService.ListActionGroups`                             |
-| `actions list [GROUP]`                                                                                                                                                                            | the same, one Action per line                                |
-| `actions show GROUP/ACTION`                                                                                                                                                                       | `ActionService.GetAction`                                    |
-| `actions policy`                                                                                                                                                                                  | `ActionService.GetActionPolicy`                              |
-| `actions guide [NAME]`                                                                                                                                                                            | bundled Action Service workflow guidance; no service call    |
-| `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                    | `SubmitActionRequest`, then optional watch                   |
-| `actions get {ID \| --key KEY}`                                                                                                                                                                   | `GetActionRequest` or `ListActionRequests` by key            |
-| `actions result {ID \| --key KEY}`                                                                                                                                                                | watch to terminal, then the stored result                    |
-| `actions wait {ID \| --key KEY} [--until decision\|terminal]`                                                                                                                                     | `GetActionRequest` and `WatchActionRequest`                  |
-| `actions requests [--state STATE]...`                                                                                                                                                             | `ListActionRequests`, paged                                  |
-| `actions events ID [--after SEQUENCE]`                                                                                                                                                            | `ListActionRequestEvents`, paged                             |
-| `actions cancel ID`                                                                                                                                                                               | `CancelActionRequest`                                        |
-| `session-dispatcher create SESSION_ID --sandbox NAME --sandbox-uid UID --identity NAME --identity-uid UID --spec JSON\|@FILE\|- [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcher.CreateSession`                            |
-| `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                          | `SessionDispatcher.SubmitInput`                              |
-| `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                             | `SessionDispatcher.ListSessions`                             |
-| `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                      | `SessionDispatcher.GetDispatch`                              |
-| `session-dispatcher cancel-input COMMAND_ID`                                                                                                                                                      | `SessionDispatcher.CancelDispatch`                           |
-| `session-dispatcher interrupt-turn SESSION_ID --command-id ID --turn-id ID`                                                                                                                       | `SessionDispatcher.InterruptTurn`                            |
-| `history get-session-summary SESSION_ID`                                                                                                                                                          | `HistoryService.GetSessionSummary`                           |
-| `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                             | `HistoryService.ReadSessionEvents`                           |
-| `environments list [--limit N] [--after TOKEN]`                                                                                                                                                   | `EnvironmentService.ListEnvironments`                        |
-| `environments get NAMESPACE NAME UID`                                                                                                                                                             | `EnvironmentService.GetEnvironment`                          |
-| `environments resume NAMESPACE NAME UID --resume-token TOKEN`                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                       |
-| `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                          | `Notifications.CreateSubscription`                           |
-| `notifications subscribe create --request-file FILE\|-`                                                                                                                                           | `Notifications.CreateSubscription` from protobuf JSON        |
-| `notifications guide [subscriptions\|inbox\|github\|messages]`                                                                                                                                    | bundled workflow guide                                       |
-| `notifications inbox get SESSION_ID`                                                                                                                                                              | `SessionDispatcher.GetMailboxStatus`                         |
-| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                | `SessionDispatcher.ReadMailbox`, one page                    |
-| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                                                             | `SessionDispatcher.AcknowledgeMailbox`                       |
-| `notifications subscriptions`                                                                                                                                                                     | `Notifications.ListSubscriptions`, paged                     |
-| `notifications subscription ID`                                                                                                                                                                   | `Notifications.GetSubscription`                              |
-| `notifications renew ID [--lifetime-days N]`                                                                                                                                                      | `GetSubscription`, then `RenewSubscription` with its version |
-| `notifications cancel ID`                                                                                                                                                                         | `Notifications.CancelSubscription`                           |
-| `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                              | `SessionDispatcher.AppendMailboxMessage`                     |
-| `notifications message ID`                                                                                                                                                                        | `SessionDispatcher.GetMailboxMessage`                        |
-| `egress rules`                                                                                                                                                                                    | `EgressRules.GetRules`                                       |
+| Command                                                                                                                                                                                                 | Request                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `actions groups`                                                                                                                                                                                        | `ActionService.ListActionGroups`                                     |
+| `actions list [GROUP]`                                                                                                                                                                                  | the same, one Action per line                                        |
+| `actions show GROUP/ACTION`                                                                                                                                                                             | `ActionService.GetAction`                                            |
+| `actions policy`                                                                                                                                                                                        | `ActionService.GetActionPolicy`                                      |
+| `guide [PATH]`                                                                                                                                                                                          | Read `/index.md` or a listed Markdown path from the docs service.    |
+| `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                          | `SubmitActionRequest`, then optional watch                           |
+| `actions get {ID \| --key KEY}`                                                                                                                                                                         | `GetActionRequest` or `ListActionRequests` by key                    |
+| `actions result {ID \| --key KEY}`                                                                                                                                                                      | watch to terminal, then the stored result                            |
+| `actions wait {ID \| --key KEY} [--until decision\|terminal]`                                                                                                                                           | `GetActionRequest` and `WatchActionRequest`                          |
+| `actions requests [--state STATE]...`                                                                                                                                                                   | `ListActionRequests`, paged                                          |
+| `actions events ID [--after SEQUENCE]`                                                                                                                                                                  | `ListActionRequestEvents`, paged                                     |
+| `actions cancel ID`                                                                                                                                                                                     | `CancelActionRequest`                                                |
+| `session-dispatcher create SESSION_ID --sandbox NAME --spec JSON\|@FILE\|- [--sandbox-uid UID] [--identity NAME [--identity-uid UID]] [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcher.CreateSession` and optional Environment discovery |
+| `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                                | `SessionDispatcher.SubmitInput`                                      |
+| `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                                   | `SessionDispatcher.ListSessions`                                     |
+| `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                            | `SessionDispatcher.GetDispatch`                                      |
+| `session-dispatcher cancel-input COMMAND_ID`                                                                                                                                                            | `SessionDispatcher.CancelDispatch`                                   |
+| `session-dispatcher interrupt-turn SESSION_ID --command-id ID --turn-id ID`                                                                                                                             | `SessionDispatcher.InterruptTurn`                                    |
+| `history get-session-summary SESSION_ID`                                                                                                                                                                | `HistoryService.GetSessionSummary`                                   |
+| `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                   | `HistoryService.ReadSessionEvents`                                   |
+| `environments list [--limit N] [--after TOKEN]`                                                                                                                                                         | `EnvironmentService.ListEnvironments`                                |
+| `environments get {NAME \| [NAMESPACE] NAME UID}`                                                                                                                                                       | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
+| `environments resume [NAMESPACE] NAME UID --resume-token TOKEN`                                                                                                                                         | `EnvironmentService.ResumeEnvironment`                               |
+| `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                                | `Notifications.CreateSubscription`                                   |
+| `notifications subscribe create --request-file FILE\|-`                                                                                                                                                 | `Notifications.CreateSubscription` from protobuf JSON                |
+| `notifications inbox get SESSION_ID`                                                                                                                                                                    | `SessionDispatcher.GetMailboxStatus`                                 |
+| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                      | `SessionDispatcher.ReadMailbox`, one page                            |
+| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                                                                   | `SessionDispatcher.AcknowledgeMailbox`                               |
+| `notifications subscriptions`                                                                                                                                                                           | `Notifications.ListSubscriptions`, paged                             |
+| `notifications subscription ID`                                                                                                                                                                         | `Notifications.GetSubscription`                                      |
+| `notifications renew ID [--lifetime-days N]`                                                                                                                                                            | `GetSubscription`, then `RenewSubscription` with its version         |
+| `notifications cancel ID`                                                                                                                                                                               | `Notifications.CancelSubscription`                                   |
+| `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                                    | `SessionDispatcher.AppendMailboxMessage`                             |
+| `notifications message ID`                                                                                                                                                                              | `SessionDispatcher.GetMailboxMessage`                                |
+| `egress rules`                                                                                                                                                                                          | `EgressRules.GetRules`                                               |
 
 Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
 
 `environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
 `AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
-`get` is an immediate current-state read: it reports readiness and resume eligibility as observed, and never
-waits or resumes. Watch-based wait adapters are future work. Use the fresh descriptor's
-`resume_eligibility`, `wake_generation`, and opaque `resume_token` before calling
-`resume` with the exact namespace/name/UID. The token is a precondition, not authority; the backend
-rechecks current caller policy and state. `REQUESTED` means desired running state was accepted, not
+`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get NAME UID`
+to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
+`resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
+`resume NAME UID`. The exact-target forms also accept the existing leading namespace. The token
+checks the observed generation, and the backend independently checks current caller policy.
+`REQUESTED` means desired running state was accepted, not
 readiness. Follow with another `get` to refresh observed readiness before issuing new work. The CLI
 does not retry a resume mutation; an uncertain reply exits `14` (`execution_unknown`) so the caller
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.
@@ -86,19 +86,24 @@ It never replays earlier input or exec.
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get` Action
+`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
-command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; a Sandbox reads its own
-with `egress rules` (text `identity  NAME  UID`, or `--json | jq .identity`). The Dispatcher
-refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For composite Session reads and input
-observation, use `agentplane actions guide session_delegation`.
+command ID.
 
-Input observation retains the opaque Dispatcher watch cursor inside its caller-held observation token,
-including checkpoints received before a disconnect or wait deadline. A missing live receipt is looked
-up through the watch so retained deletion tombstones remain observable. If deletion coverage expired,
-the client clears the Dispatch cursor and takes a fresh snapshot; `dispatch.kind` remains `partial`
-with an `OUT_OF_RANGE` source error even after a successful resync. A fresh snapshot cannot recover a
-deletion whose tombstone was pruned.
+`create --sandbox NAME --spec SPEC` uses EnvironmentService to discover the target and its pinned
+acting Identity. Include a placement kind in the spec, such as
+`{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
+the selected harness and model. An existing UID in the spec or `--sandbox-uid` pins the exact
+Sandbox. `--identity NAME` checks the expected binding, and adding `--identity-uid UID` pins the
+Identity. If you provide both exact UIDs, the CLI only calls the Dispatcher. The Dispatcher checks
+placement and Identity under current caller authority. The CLI shows the UIDs it resolved. If you
+retry a create after reconciling an uncertain reply, reuse the original UIDs and Session ID.
+Send model input separately. For Session reads and turn waits, use
+`agentplane guide /actions/session_delegation.md`.
+
+`sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
+deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
+delivered. Retained conversation answers separately through `history__read_turns`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History
@@ -114,8 +119,11 @@ and `nextPageToken`. Ordering is ascending Session UUID, with current reads rath
 snapshot. Deleted Session records remain absent even if History is retained. This does not discover
 environment-free central Sessions.
 
-Dispatcher authorizes callers against the retained Session principal. History separately scopes reads
-to the caller's exact Identity. The CLI supplies no additional grant or identity.
+Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
+to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
+outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+look for an offered service profile and `agentplane guide /actions/session_delegation.md` for the read workflow.
 
 Left out on purpose:
 
@@ -171,8 +179,8 @@ Left out on purpose:
   paging and prompting do not depend on one. The CLI never prompts.
 - **stdout carries the answer, stderr the diagnostics.** After an error (exit `1`-`5` or `15`) stdout is
   empty, except for `wait`, `result` and `submit --wait` ending in exit `3` ([Waiting](#waiting)). The
-  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, observation
-  snapshot, or cancellation result.
+  outcome exits (`10`-`14`, `16`, `17`) print what the command answered: the receipt, Action result,
+  or cancellation result.
 - **`get`** prints the receipt and exits `0` whatever its state. **`submit`** without `--wait` prints
   the receipt and exits `0` once the request is recorded, whatever its state.
 - **`result`** prints the stored `execution.result` when the Action succeeded: the tool's own answer
@@ -183,9 +191,9 @@ Left out on purpose:
 
 ## Configuration and credentials
 
-The CLI reads the environment of the harness and of every command it runs. There are no config files and
-no discovery calls, so no command depends on a service it does not talk to. Actions and Sessions use
-generated gRPC over HTTP/2, as do Egress and Notifications.
+The CLI reads its service configuration from environment variables. Commands that discover an
+Environment, including Session creation with missing UIDs, use the EnvironmentService URL. Actions,
+Sessions, Environments, Egress, and Notifications use generated gRPC over HTTP/2.
 
 | Variable                                                                                                                                                                                                                  | Value                                                                                                            |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -217,9 +225,10 @@ Credential scope:
   RPC. Sandbox SVID routes need no bearer. The CLI never
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
-- Authority is the Sandbox's ServiceAccount, substituted by the egress proxy or the direct sidecar route,
-  as appropriate ([workload authentication](workload_authentication.md)). `actions policy` names
-  that account in `subject`.
+- First-party service calls use the Sandbox's bound Identity via its workload SVID
+  ([workload authentication](workload_authentication.md)). `actions policy` reports that Identity.
+  A separately granted Kubernetes credential lets the egress proxy impersonate its named
+  ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.
 - Variable names avoid `TOKEN`, `KEY` and `SECRET`, which a harness that filters credential-looking
   names might drop.

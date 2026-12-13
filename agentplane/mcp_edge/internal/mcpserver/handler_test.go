@@ -515,3 +515,23 @@ func TestRequestActionWaitsForTheResultItsToolAnswered(t *testing.T) {
 		t.Errorf("answer = %v (error %v), want the stored one", result.Content, result.IsError)
 	}
 }
+
+func TestReceiptRejectsOnlySelectedMalformedFields(t *testing.T) {
+	request := testRequest(pb.ActionState(999))
+	request.Id = "broken-id"
+	if _, err := receiptResult(request, []string{"version"}); err != nil {
+		t.Fatalf("version-only receipt: %v", err)
+	}
+	for _, tc := range []struct {
+		fields []string
+		want   string
+	}{
+		{[]string{"id", "state"}, "broken-id"},
+		{[]string{"state", "id"}, "ACTION_STATE_999"},
+	} {
+		result, err := receiptResult(request, tc.fields)
+		if result != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("fields %v: got %v, %v, want error naming %s", tc.fields, result, err, tc.want)
+		}
+	}
+}

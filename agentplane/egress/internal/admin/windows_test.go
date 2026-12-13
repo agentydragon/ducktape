@@ -189,3 +189,32 @@ func TestFailedWaiterCleanupPreservesReplacementWindow(t *testing.T) {
 func windowTestRecord(subject decision.Subject, at time.Time) decision.Record {
 	return decision.Record{EventID: uuid.New(), At: at, Subject: subject}
 }
+
+func TestExactIdentityWindowFiltersNameNotifications(t *testing.T) {
+	id := decision.Identity{Name: "builder", UID: "current"}
+	now := time.Now()
+	current := windowTestRecord(id, now)
+	previous := windowTestRecord(decision.Identity{Name: id.Name, UID: "prior"}, now)
+	legacy := windowTestRecord(decision.Identity{Name: id.Name}, now)
+	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous, legacy.EventID: legacy}}
+	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
+	windows := newDecisionWindows(decisions, changes)
+	subscriber, _, err := windows.subscribe(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.unsubscribe(id, subscriber)
+	changed := <-changes.callbacks
+	if err := changed(history.Events{EventIDs: []uuid.UUID{previous.EventID, legacy.EventID, current.EventID}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case update := <-subscriber.updates:
+		added := update.delta.GetAdded()
+		if len(added) != 1 || added[0].GetIdentityUid() != id.UID || added[0].GetEventId() != current.EventID.String() {
+			t.Fatalf("unexpected delta: %v", update.delta)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing exact Identity update")
+	}
+}

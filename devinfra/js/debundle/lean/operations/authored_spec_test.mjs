@@ -10,12 +10,11 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { flags = [], selectorFlags = [] } = {}) {
+function run(name, { entry = source, flags = ["--placement-only"], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [
-      "--placement-only",
       ...flags,
       "--spec-config",
       config,
@@ -24,7 +23,7 @@ function run(name, { flags = [], selectorFlags = [] } = {}) {
       "--chunk",
       "main=main.js",
       ...selectorFlags,
-      source,
+      entry,
       out,
     ],
     { encoding: "utf8" }
@@ -83,7 +82,7 @@ test("authored selectors resolve in Lean and preserve the input module's behavio
 });
 
 test("authored keep-going publishes accepted moves and reports a refused rename", () => {
-  const { out, status, verdict } = run("keep-going", { flags: ["--keep-going"] });
+  const { out, status, verdict } = run("keep-going", { flags: ["--placement-only", "--keep-going"] });
   assert.equal(status, 2, JSON.stringify(verdict));
   assert.equal(verdict.status, "partial");
   assert.deepEqual(
@@ -93,6 +92,112 @@ test("authored keep-going publishes accepted moves and reports a refused rename"
   assert.ok(verdict.renames.length > 0);
   assert.ok(verdict.refused.some(({ category }) => category === "collision"));
   assert.ok(existsSync(path.join(out, "main/geometry/size.mjs")));
+});
+
+test("a string read implies Window presence, but an undefined read does not", () => {
+  const deployment = path.join(tmp, "presence.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, mode, startup, expected) => {
+    const features = { windowPresence: { mode } };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
+    writeFileSync(entry, declarations + `if (("mode" in self) !== ${mode} || window.mode !== ${expected}) throw 1;`);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const string = { windowStrings: { mode: "demo" } };
+  const undef = { windowUndefined: ["mode"] };
+  for (const { status, verdict } of [
+    check("present-string", true, string, '"demo"'),
+    check("absent-undefined", false, undef, "undefined"),
+    check("present-undefined", true, undef, "undefined"),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+  }
+  const { status, verdict, out } = check("absent-string", false, string, '"demo"');
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.match(verdict.reason, /startup\.windowStrings: mode is absent from Window/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("a Window startup property cannot be both a string and undefined", () => {
+  const deployment = path.join(tmp, "deployment.json");
+  const entry = path.join(tmp, "main.js");
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  const check = (name, startup, expected) => {
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    writeFileSync(entry, declarations + `if (window.mode !== ${expected}) throw 1;`);
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const windowStrings = { mode: "demo" };
+  const windowUndefined = ["mode"];
+  for (const { status, verdict } of [
+    check("string", { windowStrings, windowUndefined: ["other"] }, '"demo"'),
+    check("undefined", { windowUndefined }, "undefined"),
+  ]) {
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.reference.end, "normal");
+  }
+  const { status, verdict, out } = check("conflict", { windowStrings, windowUndefined }, "undefined");
+  assert.equal(status, 1);
+  assert.match(verdict.reason, /startup\.windowUndefined: mode also has a value in startup\.windowStrings/);
+  assert.equal(verdict.reference, undefined);
+  assert.equal(existsSync(out), false);
+});
+
+test("Window profile and feature values cannot silently mask startup data", () => {
+  const deployment = path.join(tmp, "masked.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  const check = (name, startup) => {
+    const features = { outsideEvent: true };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", features, startup }));
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  for (const [result, reason] of [
+    [check("identity", { windowUndefined: ["document"] }), /startup\.windowUndefined: document conflicts/],
+    [check("masked", { windowStrings: { event: "click" } }), /startup\.windowStrings: event conflicts/],
+  ]) {
+    assert.equal(result.status, 1);
+    assert.match(result.verdict.reason, reason);
+    assert.equal(existsSync(result.out), false);
+  }
+  const consistent = check("same", { windowUndefined: ["event"] });
+  assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+});
+
+test("typeof-only startup evidence cannot override a known global binding", () => {
+  const deployment = path.join(tmp, "binding.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(entry, readFileSync(source, "utf8").replace('console.log("start");', ""));
+  const check = (name) => {
+    const startup = { undefinedGlobals: [name] };
+    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
+    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment] });
+  };
+  const { status, verdict, out } = check("document");
+  assert.equal(status, 1);
+  assert.match(verdict.reason, /startup\.undefinedGlobals: document has a non-undefined startup binding/);
+  assert.equal(existsSync(out), false);
+  const unanswered = check("optionalShim");
+  assert.equal(unanswered.status, 0, JSON.stringify(unanswered.verdict));
+});
+
+test("a model stop blocks certified publication after a rename collision", () => {
+  const entry = path.join(tmp, "main.js");
+  // Keep the moved declarations in order and stop in the retained entry.
+  const declarations = readFileSync(source, "utf8").replace('console.log("start");', "");
+  writeFileSync(entry, declarations + "\nconst items = [1]; items.length = 0;");
+  const { out, status, verdict } = run("stopped", { entry, flags: ["--keep-going"] });
+  assert.equal(status, 1, JSON.stringify(verdict));
+  assert.equal(verdict.status, "rejected");
+  assert.ok(verdict.renames.length > 0);
+  assert.ok(verdict.refused.some(({ category }) => category === "collision"));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "model");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
 test("sequential authored steps publish the same modules as one batch", () => {

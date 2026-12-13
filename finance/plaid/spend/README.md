@@ -151,8 +151,9 @@ each view. Private reports call the same preparation and disposition functions a
 
 ## Shared card configuration
 
-The private policy file follows `SpendConfiguration` in [`configuration.py`](configuration.py). Its `cards` list is required;
-`allowance` is optional and can be omitted to disable the allowance.
+The private policy file follows `SpendConfiguration` in [`configuration.py`](configuration.py). It requires `time_zone`
+and a `cards` list even if you omit `allowance` to disable it. See the [synthetic policy](example-spend-policy.yaml)
+for a complete example.
 
 Use `null` for an optional limit or threshold. The service validates this file at startup and reads it from
 `/etc/plaid-spend/spend-policy.yaml`. Until the policy Secret exists, the pod cannot start; a missing or invalid file

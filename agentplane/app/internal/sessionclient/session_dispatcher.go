@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"google.golang.org/grpc"
 )
 
 // SessionDispatcherConfig controls one fresh, non-retrying connection per unary
@@ -35,36 +35,27 @@ func NewSessionDispatcherClient(config SessionDispatcherConfig) (*SessionDispatc
 	return &SessionDispatcherClient{config: config}, nil
 }
 
-func (c *SessionDispatcherClient) connection(ctx context.Context, call func(context.Context, dispatcherpb.SessionDispatcherClient) error) error {
-	conn, err := bearer.Dial(c.config.Target, c.config.TokenFile, c.config.Timeout, c.config.TLS)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	return call(ctx, dispatcherpb.NewSessionDispatcherClient(conn))
+func (c *SessionDispatcherClient) dial() (*grpc.ClientConn, error) {
+	return bearer.Dial(c.config.Target, c.config.TokenFile, c.config.Timeout, c.config.TLS)
 }
 
 // CreateSession calls the durable, idempotent Session RPC exactly once.
 // DEADLINE_EXCEEDED means callers must reconcile or retry with the same Session ID.
 func (c *SessionDispatcherClient) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
-	var response *dispatcherpb.CreateSessionResponse
-	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
-		var err error
-		response, err = client.CreateSession(ctx, request)
-		return err
-	})
-	return response, err
+	conn, err := c.dial()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	return dispatcherpb.NewSessionDispatcherClient(conn).CreateSession(ctx, request)
 }
 
-// GetSession reads the Dispatcher's current activity projection once for App mutation policy.
+// GetSession checks the Session before accessing operator notices.
 func (c *SessionDispatcherClient) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	var response *dispatcherpb.GetSessionResponse
-	err := c.connection(ctx, func(ctx context.Context, client dispatcherpb.SessionDispatcherClient) error {
-		var err error
-		response, err = client.GetSession(ctx, request)
-		return err
-	})
-	return response, err
+	conn, err := c.dial()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	return dispatcherpb.NewSessionDispatcherClient(conn).GetSession(ctx, request)
 }
-
-var _ SessionDispatcher = (*SessionDispatcherClient)(nil)

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 
 	"github.com/google/uuid"
 )
@@ -545,6 +546,7 @@ func (m *Manager) write(host *Process, ctx context.Context, payload []byte) erro
 		m.fail(host, errors.New("code-mode host write timed out"))
 	})
 	defer timer.Stop()
+	samplermetrics.RequestStart(ctx)
 	if err := writeHostFrame(host.Stdin(), payload); err != nil {
 		m.fail(host, fmt.Errorf("write code-mode host frame: %w", err))
 		return err

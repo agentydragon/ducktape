@@ -1,17 +1,12 @@
+load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -20,6 +15,17 @@ ts_library(
     srcs = ["inbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = ["//agentplane/app/frontend/transport:watch_stream"],
+)
+
+agentplane_vitest_test(
+    name = "inbox_watch_test",
+    srcs = ["inbox_watch.test.ts"],
+    deps = [
+        ":inbox_watch",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/transport:stream_reader",
+    ],
 )
 
 ts_library(
@@ -63,6 +69,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:format_time",
+        "//agentplane/app/frontend/ui:icon_with_badges",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )

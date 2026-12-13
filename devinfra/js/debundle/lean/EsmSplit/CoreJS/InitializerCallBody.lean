@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.HiddenRegion
-import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.Scope
-import EsmSplit.CoreJS.SyntaxMatch
+module
+
+public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.SyntaxMatch
+
+public section
 
 /-! A reached-state rule for invoking an initializer through an already linked
 zero-parameter arrow. The returned expression still evaluates in the
@@ -12,7 +16,7 @@ namespace CoreJS.InitializerCallBody
 
 open LinkedBehavior
 
-private def returnArrow (display : DisplayName) (body : Expr) : Func :=
+def returnArrow (display : DisplayName) (body : Expr) : Func :=
   .mk display .arrow false [] [.ret body]
 
 private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (body : Expr) (n : Nat) :
@@ -33,7 +37,7 @@ private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atOb
     {display : DisplayName} {closed : Env} {body : Expr} {fields}
     (code : o.code = some (.closure (returnArrow display body) closed fields)) (n : Nat) :
     callFn (n + 3) (.obj a) .undef [] s = evalExpr n closed body s := by
-  have get : getObj a s = .ok o s := by simp [getObj, atObj, ordinary]
+  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
   simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure, M.bind_apply, atObj,
     Option.bind_some, ordinary, get, code, returnArrow]
   exact congrFun (arrowRun display closed body n) s

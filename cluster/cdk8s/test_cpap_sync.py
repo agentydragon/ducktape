@@ -6,6 +6,16 @@ from cdk8s import App
 from cluster.cdk8s import cpap_sync
 
 
+def test_sync_uses_gitlab_writer(scratch_app: App) -> None:
+    chart = cpap_sync.chart(scratch_app)
+    job = next(obj.to_json() for obj in chart.api_objects if obj.kind == "CronJob")
+    (sync,) = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    env = {entry["name"]: entry for entry in sync["env"]}
+    for name, key in (("GIT_REPO_URL", "repo_url"), ("GIT_USERNAME", "username"), ("GIT_PASSWORD", "password")):
+        ref = env[name]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("cpap-data-gitlab-writer", key)
+
+
 def test_gateway_listeners_and_ingress(scratch_app: App) -> None:
     chart = cpap_sync.chart(scratch_app)
     objects = {(obj.kind, obj.name): obj for obj in chart.api_objects}

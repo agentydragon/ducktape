@@ -27,7 +27,7 @@ func revisionOf(t *testing.T, store *Store) int64 {
 }
 
 func TestCreateAssignsAUUIDAndBumpsTheRevisionPerChange(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	first, second := create(t, store, "first"), create(t, store, "second")
 	if first.UID == uuid.Nil || first.UID == second.UID || first.Revision != 1 || second.Revision != 2 || revisionOf(t, store) != 2 {
 		t.Fatalf("first %+v, second %+v, counter %d", first, second, revisionOf(t, store))
@@ -45,7 +45,7 @@ func TestCreateAssignsAUUIDAndBumpsTheRevisionPerChange(t *testing.T) {
 }
 
 func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	const callers = 8
 	results := make(chan error, callers)
 	var wg sync.WaitGroup
@@ -72,7 +72,7 @@ func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
 }
 
 func TestIdempotentCreateReturnsTheFirstIdentityAndRefusesAnotherRequest(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	keyed := &Keyed{Key: "launch-1", Digest: "digest-a"}
 	first, err := store.Create(t.Context(), "keyed", "test", keyed)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestIdempotentCreateReturnsTheFirstIdentityAndRefusesAnotherRequest(t *test
 }
 
 func TestConcurrentKeyedRetriesCreateOneIdentity(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	keyed := &Keyed{Key: "launch-1", Digest: "digest"}
 	uids := make(chan uuid.UUID, 6)
 	var wg sync.WaitGroup
@@ -166,7 +166,7 @@ func TestDeleteLeavesATombstoneAndRevisionsSurviveARestart(t *testing.T) {
 }
 
 func TestDeleteRefusesAnotherIncarnation(t *testing.T) {
-	store, _ := openMigrated(t)
+	store := openMigrated(t)
 	plain := create(t, store, "plain")
 	if _, err := store.Delete(t.Context(), "plain", uuid.New(), false); !errors.Is(err, ErrChanged) {
 		t.Fatalf("Delete of another incarnation: %v", err)

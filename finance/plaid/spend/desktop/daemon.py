@@ -15,6 +15,7 @@ import httpx
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
+from httpx_sse import aconnect_sse
 from platformdirs import user_cache_dir
 
 from util.network_monitor import NetworkMonitor
@@ -353,55 +354,30 @@ class PlaidSpendDaemon:
     async def _consume_events(self) -> bool:
         """Consume one stream; return true when a refreshed token should reconnect immediately."""
         token = await self.auth.access_token_for_api()
-        response_context = self.http.stream(
-            "GET",
-            f"{API_URL}/api/v2/events",
-            headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
-        )
-        async with response_context as response:
-            if response.status_code == 401:
+        # A concurrent pace-history request can refresh the token while this connection opens.
+        deadline = self.auth.access_token_expires_at - 30
+        async with aconnect_sse(
+            self.http, "GET", f"{API_URL}/api/v2/events", headers={"Authorization": f"Bearer {token}"}
+        ) as source:
+            if source.response.status_code == 401:
                 await self.auth.access_token_for_api(force_refresh=True)
                 return True
-            response.raise_for_status()
-            if "text/event-stream" not in response.headers.get("content-type", ""):
-                raise RuntimeError("Plaid Spend event endpoint did not return text/event-stream")
-
-            event_name = "message"
-            data_lines: list[str] = []
-            iterator = response.aiter_lines().__aiter__()
-            deadline = self.auth.access_token_expires_at - 30
-            while not self.shutting_down:
-                timeout = max(1.0, deadline - time.monotonic())
-                try:
-                    line = await asyncio.wait_for(iterator.__anext__(), timeout=timeout)
-                except TimeoutError:
-                    # Reconnect before the bearer expires; the next connection obtains
-                    # a fresh access token, including via a rotated refresh token.
-                    return True
-                except StopAsyncIteration:
-                    return False
-
-                if not line:
-                    if data_lines and event_name in ("view", "message"):
-                        payload = json.loads("\n".join(data_lines))
+            source.response.raise_for_status()
+            # Keepalives and view updates must not postpone renewal of this connection's bearer.
+            try:
+                async with asyncio.timeout(max(1.0, deadline - time.monotonic())):
+                    async for event in source.aiter_sse():
+                        if self.shutting_down:
+                            return False
+                        if event.event not in ("view", "message") or not event.data:
+                            continue
+                        payload = event.json()
                         if not _valid_view(payload):
                             raise RuntimeError("Plaid Spend sent an invalid view event")
                         self._set_view(payload)
                         self._set_status("ready", "")
-                    event_name = "message"
-                    data_lines = []
-                    continue
-                if line.startswith(":"):
-                    continue
-                field, separator, value = line.partition(":")
-                if not separator:
-                    value = ""
-                elif value.startswith(" "):
-                    value = value[1:]
-                if field == "event":
-                    event_name = value
-                elif field == "data":
-                    data_lines.append(value)
+            except TimeoutError:
+                return True
         return False
 
     async def close(self) -> None:

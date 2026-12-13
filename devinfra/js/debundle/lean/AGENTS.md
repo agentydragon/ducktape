@@ -2,6 +2,17 @@
 
 The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
+## Testing debundle
+
+For a feature or regression, write the smallest JavaScript input that demonstrates it.
+Run the relevant checker or emitter and assert the expected output, behavior or refusal.
+Keep the fixture independent of third-party packages. Do not search a pinned bundle for
+a convenient expression, copy numbered statements or add parser modes to extract them.
+
+For a library integration test, run the debundler on the real bundle. Require a split,
+then exercise the same public API on the input and emitted entry and compare the results.
+See [the library tests](integration/library_splits/library_split_test.mjs).
+
 ## Lean proof output
 
 Do not commit `#print axioms` commands in split-proof Lean sources. Lean emits each
@@ -17,7 +28,8 @@ a multi-module library in `srcs` order and feeds each compile every earlier modu
 modules: splitting cut one edit's critical path 502 s → 144 s (#20549). Group only what cannot stand alone (e.g. a
 generated source). Missing deps fail the compile; extra deps only delay scheduling.
 
-Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Module names follow file paths
+Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
+include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.
 
 **Module system.** Use the Lean module system for every module, with `module` in the source and

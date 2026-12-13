@@ -27,7 +27,7 @@ function split(input, units, expectedExit) {
   return runSplit(entry, ops, out, expectedExit);
 }
 
-for (const [label, input, units] of [
+for (const [label, input, units, expectedGuarantee = "up-to-stop"] of [
   [
     "a const capturer and its captured const ahead of an effect",
     `${effect} const first = () => second(); const second = () => "v"; console.log(first());`,
@@ -57,13 +57,14 @@ for (const [label, input, units] of [
     "a capturer that stays in order, gathered past an unrequested var",
     `var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
     [0, 2],
+    // The array and closure exchange exactly at each fuel bound.
+    "all-outcomes",
   ],
 ]) {
   test(`move ${label}`, () => {
     const { entry, out, verdict } = split(input, units, 0);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    // Every rotated unit completes, so the rotation also relates runs that stop.
-    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.equal(verdict.guarantee, expectedGuarantee);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
 }

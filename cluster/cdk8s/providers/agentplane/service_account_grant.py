@@ -10,6 +10,9 @@ from agentplane_m_serviceaccountgrant_crds.works.allegedly.m.agentplane import (
     ServiceAccountGrantSpec,
     ServiceAccountGrantSpecForProvider,
     ServiceAccountGrantSpecForProviderServiceAccount,
+    ServiceAccountGrantSpecReferencePolicies,
+    ServiceAccountGrantSpecReferencePoliciesRoleSets,
+    ServiceAccountGrantSpecReferencePoliciesRoleSetsResolve,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -17,8 +20,8 @@ from constructs import Construct
 
 
 class ServiceAccountGrant(_ServiceAccountGrant):
-    """Agentplane's `ServiceAccountGrant`: attaches `role_sets`, which must be in the grant's
-    namespace, to `service_account`. No `expiresAt`: a Flux-owned grant would be recreated."""
+    """Agentplane's `ServiceAccountGrant`: attaches the Git-owned `role_sets` in the grant's
+    namespace to `service_account`. No `expiresAt`: a Flux-owned grant would be recreated."""
 
     def __init__(
         self,
@@ -41,6 +44,14 @@ class ServiceAccountGrant(_ServiceAccountGrant):
                         namespace=namespace, name=service_account.name
                     ),
                     role_sets=[role_set.name for role_set in role_sets],
-                )
+                ),
+                reference_policies=ServiceAccountGrantSpecReferencePolicies(
+                    role_sets={
+                        role_set.name: ServiceAccountGrantSpecReferencePoliciesRoleSets(
+                            resolve=ServiceAccountGrantSpecReferencePoliciesRoleSetsResolve.ALWAYS
+                        )
+                        for role_set in role_sets
+                    }
+                ),
             ),
         )

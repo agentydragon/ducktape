@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -13,31 +12,6 @@ import (
 )
 
 const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-print-this@test-database/history"
-
-// requiredFile is a deployment's settings file with every setting that has no default.
-const requiredFile = requiredHead + policyServiceFile + requiredTail
-
-const requiredHead = `rpc:
-  listen_address: 0.0.0.0:8080
-  tls: {cert_file: /test/history.crt, key_file: /test/history.key}
-  auth:
-    - mode: spiffe
-      ca_file: /test/workload-ca.crt
-`
-
-const policyServiceFile = `policy_service:
-  target: test-policy-controller:8443
-  tls:
-    ca_file: /test/workload-ca.crt
-    server_uri: spiffe://agentplane/policy-controller
-    cert_file: /test/history.crt
-    key_file: /test/history.key
-    client_uri: spiffe://agentplane/history-ingress
-`
-
-const requiredTail = `ingress:
-  writer_namespaces: [test-agentplane]
-`
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
@@ -95,40 +69,10 @@ service_delegation:
 }
 
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsHistory(t *testing.T) {
-	block := func(target, clientURI, serverURI string) string {
-		return fmt.Sprintf(`policy_service:
-  target: %q
-  tls:
-    ca_file: /test/workload-ca.crt
-    server_uri: %s
-    cert_file: /test/history.crt
-    key_file: /test/history.key
-    client_uri: %s
-`, target, serverURI, clientURI)
-	}
-	history, policy := peertls.HistoryIngressURI, peertls.PolicyControllerURI
-	for _, tc := range []struct {
-		name     string
-		settings string
-		valid    bool
-	}{
-		{"absent", "", false},
-		{"complete", block("test-policy-controller:8443", history, policy), true},
-		{"no target", block("", history, policy), false},
-		{"another caller identity", block("test-policy-controller:8443", peertls.AppURI, policy), false},
-		{"another server", block("test-policy-controller:8443", history, peertls.ActionsURI), false},
-		{"no client SVID", "policy_service:\n  target: test-policy-controller:8443\n  tls:\n    ca_file: /test/workload-ca.crt\n    server_uri: " + policy + "\n", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadTestConfig(t, requiredHead+tc.settings+requiredTail)
-			if tc.valid && (err != nil || c.PolicyService.Target != "test-policy-controller:8443") {
-				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
-			}
-			if !tc.valid && err == nil {
-				t.Fatal("loadConfig accepted an incomplete policy_service")
-			}
-		})
-	}
+	configtest.CheckPolicyService(t, peertls.HistoryIngressURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
+		c, err := loadTestConfig(t, requiredHead+block+requiredTail)
+		return c.PolicyService.Target, err
+	})
 }
 
 func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
@@ -182,7 +126,6 @@ func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown key":                      requiredFile + "bogus: 1\n",
 		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
 		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
 		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
@@ -256,5 +199,11 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	c.Ingress.EventBlockTargetBytesByKind["TYPO"] = 100
 	if _, err := c.Ingress.packers(); err == nil {
 		t.Fatal("accepted unknown event kind")
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+		t.Fatal(err)
 	}
 }

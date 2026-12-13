@@ -1,8 +1,12 @@
-import EsmSplit.CoreJS.InitializerCallBody
-import EsmSplit.CoreJS.KeptPivot
-import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.Split
+module
+
+public import EsmSplit.CoreJS.InitializerCallBody
+public import EsmSplit.CoreJS.KeptPivot
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.Split
+
+public section
 
 /-! Compose a private initializer call with the real linked startup schedule.
 The helper's declaration runs before the original initializer site. The
@@ -74,7 +78,7 @@ private theorem runUnits_atZero {w : World} {n : Nat} (units : List LinkedUnit)
   obtain ⟨_, _, rfl⟩ := runUnit_ok step
   rfl
 
-private def runWithPivotFuel (regular pivot : Nat) (before : List LinkedUnit)
+def runWithPivotFuel (regular pivot : Nat) (before : List LinkedUnit)
     (site : LinkedUnit) (after : List LinkedUnit) : M w Unit := do
   runUnits regular before
   let _ ← runUnit pivot site.env site.id site.stmt
@@ -268,13 +272,13 @@ private def providerRows (unit : LinkedUnit) :
 
 /-- The observable result discards the generated row, including on a throw
 or model stop. Fuel exhaustion does not establish an outcome. -/
-def EndsWithoutRow (w : World) (display : Display) (p : Program) (q : Nat) (r : Res w Unit) : Prop :=
+@[expose] def EndsWithoutRow (w : World) (display : Display) (p : Program) (q : Nat) (r : Res w Unit) : Prop :=
   ∃ n, (runProgram w display n p).put q #[] #[] = r ∧ r ≠ .fuel
 
 /-- Selected original modules must retain their public names and linked
 live binding cells. The caller supplies the captured module paths, since
 generated owners can themselves acquire new private exports. -/
-def PreservesOriginalExports (source candidate : Program) (originalModules : List String) : Prop :=
+@[expose] def PreservesOriginalExports (source candidate : Program) (originalModules : List String) : Prop :=
   ∀ {w : World} {display : Display} (before : CheckedLink source w display)
     (after : CheckedLink candidate w display) (name : String), name ∈ originalModules →
       ∃ a b, EntryExports.resolve name before.linked = .ok a ∧

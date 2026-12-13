@@ -15,7 +15,7 @@ export type CollectionFrame<T, S, R> =
 /** A whole-window snapshot followed by strict changes and keepalive frames. */
 export type DeltaCollectionFrame<T> =
   | { case: "snapshot"; value: readonly T[] }
-  | { case: "delta"; value: { added: readonly T[]; removed: readonly string[] } }
+  | { case: "delta"; value: ({ added: readonly T[] } | { upserted: readonly T[] }) & { removed: readonly string[] } }
   | { case: "heartbeat" };
 
 /** How a watched collection keys its items. */
@@ -158,9 +158,9 @@ export class WatchDeltaCollection<T> {
         for (const key of frame.value.removed) {
           if (!this.items.delete(key)) throw new Error(`${kind} removed an unknown key ${key}`);
         }
-        for (const item of frame.value.added) {
+        for (const item of "added" in frame.value ? frame.value.added : frame.value.upserted) {
           const key = this.keyOf(item);
-          if (this.items.has(key)) throw new Error(`Duplicate ${kind} delta key ${key}`);
+          if ("added" in frame.value && this.items.has(key)) throw new Error(`Duplicate ${kind} delta key ${key}`);
           this.items.set(key, item);
         }
         return true;
@@ -190,6 +190,8 @@ export type CollectionWatchHandlers<F> = {
 export type CollectionWatch<T> = {
   /** The last complete collection, kept through a reconnect until the next snapshot completes; null before the first. */
   items: T[] | null;
+  /** The active stream has published its snapshot checkpoint; retained items alone are not current. */
+  current: boolean;
   connection: StreamConnection;
   /** Show a held item's copy read outside the watch, e.g. a mutation's answer. */
   replace: (item: T) => void;
@@ -217,8 +219,10 @@ export function useWatchCollection<T, S, R = never>(
 ): CollectionWatch<T> {
   const [items, setItems] = useState<T[] | null>(null);
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
+  const [checkpoint, setCheckpoint] = useState(false);
   const collection = useRef<WatchCollection<T, R> | null>(null);
   useEffect(() => {
+    setCheckpoint(false);
     if (follow === null) {
       setItems(null);
       return;
@@ -232,16 +236,25 @@ export function useWatchCollection<T, S, R = never>(
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();
+        setCheckpoint(false);
         if (clearOnReconnect) {
           setItems(null);
           setConnection({ phase: "connecting", since: Date.now() });
         }
       },
       onFrame: (frame) => {
-        if (watched.apply(frame, snapshotItems)) setItems(watched.snapshotValues());
+        if (watched.apply(frame, snapshotItems)) {
+          setItems(watched.snapshotValues());
+          if (frame.case === "snapshotComplete") setCheckpoint(true);
+        } else if (frame.case === "reconnectRequired") {
+          setCheckpoint(false);
+        }
       },
       onConnection: (next) => {
-        if (clearOnReconnect && next.phase !== "live") setItems(null);
+        if (next.phase !== "live") {
+          setCheckpoint(false);
+          if (clearOnReconnect) setItems(null);
+        }
         setConnection(next);
       },
     });
@@ -271,7 +284,7 @@ export function useWatchCollection<T, S, R = never>(
     const watched = collection.current;
     setItems(watched?.reset(next) ? watched.snapshotValues() : [...next]);
   }, []);
-  return { items, connection, replace, reset };
+  return { items, current: follow !== null && checkpoint && connection.phase === "live", connection, replace, reset };
 }
 
 export type DeltaCollectionWatch<T> = {
@@ -300,7 +313,7 @@ export function useWatchDeltaCollection<T>(
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();
-        setItems(null);
+        if (clearOnReconnect) setItems(null);
         setConnection({ phase: "connecting", since: Date.now() });
       },
       onFrame: (frame) => {

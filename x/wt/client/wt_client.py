@@ -374,32 +374,26 @@ class WtClient:
 
         raise RuntimeError("Stream ended without receiving JSON-RPC response")
 
-    def _validate_post_hook(self, post: HookRunResult) -> None:
-        """Validate and surface post-creation hook outcome; raise RuntimeError on failure."""
+    @staticmethod
+    def _validate_post_hook(post: HookRunResult) -> None:
+        """Surface a failed hook without printing streamed output twice."""
+        if post.exit_code not in (None, 0):
+            message = f"Post-creation script failed with exit code {post.exit_code}"
+        elif post.error == "timeout":
+            duration = f" after {post.timeout_secs:.1f}s" if post.timeout_secs is not None else ""
+            message = f"Post-creation script timed out{duration}"
+        elif post.error:
+            message = f"Post-creation script error: {post.error}"
+        elif not post.ran:
+            message = "Post-creation script did not run"
+        else:
+            return
 
-        def _echo_io() -> None:
-            out = "\n".join(s for s in [post.stdout, post.stderr] if s)
-            if out.strip():
-                click.echo(out)
-
-        streamed = bool(post.streamed)
-
-        if (ec := post.exit_code) not in (None, 0):
-            if not streamed:
-                _echo_io()
-            raise RuntimeError(f"Post-creation script failed with exit code {ec}")
-        if err := post.error:
-            if not streamed:
-                _echo_io()
-            if err == "timeout":
-                if (ts := post.timeout_secs) is not None:
-                    raise RuntimeError(f"Post-creation script timed out after {ts:.1f}s")
-                raise RuntimeError("Post-creation script timed out")
-            raise RuntimeError(f"Post-creation script error: {err}")
-        if not post.ran:
-            if not streamed:
-                _echo_io()
-            raise RuntimeError("Post-creation script did not run")
+        if not post.streamed:
+            output = "\n".join(text for text in (post.stdout, post.stderr) if text)
+            if output.strip():
+                click.echo(output)
+        raise RuntimeError(message)
 
     async def create_worktree(
         self, name: str, source_wtid: WorktreeID | None = None, source_branch: str | None = None

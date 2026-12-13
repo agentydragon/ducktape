@@ -21,7 +21,7 @@ from cluster.cdk8s.plaid_mcp.secret_copy import copy_secret
 from cluster.cdk8s.pod_policy import harden
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 _NAME = "plaid-mcp"
@@ -30,11 +30,7 @@ _SECRET_MANAGER = "secret-manager"
 _CREDENTIALS = SecretRef(namespace=NAMESPACE, name="plaid-client-credentials")
 _OIDC_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="plaid-link-oidc-config")
 # The link web UI authenticates browser sessions with Authentik OIDC.
-_WEB = ServiceRef(
-    name=_NAME,
-    port=Port(name="http", number=8080),
-    pods=Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", _NAME),)),
-)
+_WEB = ServiceRef.for_app(namespace=NAMESPACE, name=_NAME, port=Port(name="http", number=8080))
 _OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-link/"
 _WEBHOOK_HOST = "plaid-mcp.allegedly.works"
 _WEBHOOK_URL = f"https://{_WEBHOOK_HOST}/webhooks/plaid"

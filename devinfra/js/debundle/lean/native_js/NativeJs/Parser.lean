@@ -850,12 +850,15 @@ private partial def varKind : P VariableKind := do
 private partial def atVariable : P Bool := do
   let t ← look
   if ["var", "let", "const"].any (atToken t) then return true
-  if atToken t "using" then
-    let next ← peekNext
-    return !next.lineBreak && (match next.kind with | .word n => !reserved n | _ => false)
+  let startsBinding (token : Token) :=
+    !token.lineBreak && (match token.kind with | .word n => !reserved n | _ => false)
+  if atToken t "using" then return startsBinding (← peekNext)
   if atToken t "await" then
-    let next ← peekNext
-    return !next.lineBreak && atToken next "using"
+    let (_, afterAwait) ← peekAt false
+    let (usingToken, afterUsing) ← scan afterAwait false
+    if usingToken.lineBreak || !atToken usingToken "using" then return false
+    let (binding, _) ← scan afterUsing false
+    return startsBinding binding
   return false
 
 -- Callers parsing a template can explicitly permit special bare declarators.
@@ -1215,8 +1218,9 @@ def parse (source : String) (identifierSpans := false)
 
 /-- Start of each syntactic constructor expression in lexical order (UTF-16 code units).
 The callee may be arbitrary. In particular this does not identify a realm intrinsic. -/
-def parseWithConstructorOffsets (source : String) : Except String (Program × Array Nat) :=
-  parseSource source false (fun _ => false) (some #[])
+def parseWithConstructorOffsets (source : String) (identifierSpans := false) :
+    Except String (Program × Array Nat) :=
+  parseSource source identifierSpans (fun _ => false) (some #[])
 
 end NativeJs
 

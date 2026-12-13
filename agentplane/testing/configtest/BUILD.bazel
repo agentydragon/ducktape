@@ -3,7 +3,10 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "configtest",
     testonly = True,
-    srcs = ["configtest.go"],
+    srcs = [
+        "configtest.go",
+        "policy_service.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/configtest",
     visibility = [
         "//agentplane/action_service/cmd:__pkg__",
@@ -19,4 +22,5 @@ go_library(
         "//agentplane/policy_controller/cmd:__pkg__",
         "//agentplane/session_dispatcher/internal/app:__pkg__",
     ],
+    deps = ["//agentplane/net/peertls"],
 )

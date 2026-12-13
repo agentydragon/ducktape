@@ -88,7 +88,7 @@ private theorem reachFrame_directProto {r R cells A} (away : Away r R A) {a : Ad
     exact Or.inr (hp b (Option.mem_toList.mp hb))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ props)))
   · exact Or.inl (List.mem_append_left _ (List.mem_append_right _ code))
-  · exact Or.inl (List.mem_append_right _ (List.mem_append.mpr slots))
+  · exact Or.inl (List.mem_append_right _ slots)
 
 theorem evalFields_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env) {a : Addr}
     (ha : A (.obj a)) (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
@@ -409,16 +409,20 @@ private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A)
               cases hm; exact safeVal_obj.1 hproto)
       case host name => exact reachFrame_unknown r R cells A _ _
       all_goals exact reachFrame_typeError _
-    let finish (pp : Option Addr) : M W (Addr × Option Addr) :=
-      match base with
-      | .obj a => pure (a, pp)
-      | _ => unknown "host superclass"
     have finishFrame (pp : Option Addr) (hp : ∀ a ∈ pp, A (.obj a)) :
-      ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a)) (finish pp) := by
-      cases base
+      ReachFrame G r R cells A (fun p => A (.obj p.1) ∧ ∀ a ∈ p.2, A (.obj a)) (finishClassParents (W := W) base pp) := by
+      cases base <;> simp only [finishClassParents]
       case obj a => exact reachFrame_pure r R cells A (a, pp) ⟨safeVal_obj.1 safe, hp⟩
+      case host name =>
+        split
+        · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
+        · split
+          · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
+          · split
+            · exact reachFrame_pure r R cells A _ ⟨intrinsic _, hp⟩
+            · exact reachFrame_unknown r R cells A _ _
       all_goals exact reachFrame_unknown r R cells A _ _
-    cases proto <;> cases base <;> exact parent.bind finishFrame
+    cases proto <;> exact parent.bind finishFrame
 
 private theorem reachFrame_classParents {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (objectRoot : A (.obj objectProto))

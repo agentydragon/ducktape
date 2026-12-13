@@ -13,8 +13,10 @@ from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
-from cluster.cdk8s.agentplane import environment_firecracker, runner_gateway, staging
+from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
+from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, runner_gateway, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.egress import DEFAULT_POLICIES
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
@@ -42,7 +44,8 @@ def rendered(firecracker: environment_firecracker.EnvironmentFirecrackerTemplate
 
 @pytest.fixture(scope="module")
 def runtime(firecracker: environment_firecracker.EnvironmentFirecrackerTemplate) -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(firecracker.configuration.data["environment-runtime.json"]))
+    contract = guest_contract.FIRECRACKER
+    return cast(dict[str, Any], json.loads(firecracker.configuration.data[contract["files"]["runtime_config"]]))
 
 
 def test_firecracker_preserves_host_guest_isolation(
@@ -61,8 +64,25 @@ def test_firecracker_preserves_host_guest_isolation(
     assert host["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": 9092}
     guest_volume = one(volume for volume in pod["volumes"] if volume["name"] == "guest-config")
     assert guest_volume["configMap"]["name"] == firecracker.configuration.name
-    assert runtime["environment"]["block_devices"] == ["/dev/vdd"]
+    contract = guest_contract.FIRECRACKER
+    disks = contract["disks"]
+    assert runtime["environment"]["block_devices"] == [disks["workspace"]["device"]]
     assert runtime["environment"]["executor"]["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
+    assert runtime["state_dir"] == disks["state"]["mount"]
+    assert runtime["workspace_root"] == disks["workspace"]["mount"] == WORKSPACE_ROOT
+    assert WORKSPACE_ROOT == "/state/workspaces"
+    assert runtime["initialization_cwd"] == disks["workspace"]["mount"]
+    assert runtime["harness_environment"]["values"]["HOME"] == f"{disks['state']['mount']}/home"
+    assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{disks['runtime']['mount']}/bin")
+    assert contract["files"]["runtime_config"] in firecracker.configuration.data
+    assert contract["files"]["runtime_environment"] in firecracker.configuration.data
+
+    mounts = {mount["name"]: mount["mountPath"] for mount in host["volumeMounts"]}
+    assert mounts["guest-config"] == disks["config"]["mount"]
+    assert mounts["guest-trust"] == disks["egress_trust"]["mount"]
+    assert runtime["control"]["security"]["tls"]["workload_api_socket"] == (
+        f"unix://{contract['environment_runtime_tls']['runtime_path']}/workload.sock"
+    )
     policy = one(child for child in firecracker.node.find_all() if isinstance(child, NetworkPolicy))
     ingress = one(policy.to_json()["spec"]["ingress"])
     assert set(ingress["fromEntities"]) == {"kube-apiserver", "host"}
@@ -78,17 +98,27 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     config_maps = {child.name: child for child in firecracker.node.find_all() if isinstance(child, ConfigMap)}
     volumes = {v["name"]: v["configMap"]["name"] for v in pod_spec(rendered)["volumes"] if "configMap" in v}
     relay = config_maps[volumes["egress-sidecar-settings"]]
+    legacy_relay = config_maps[volumes["egress-sidecar-settings"].removesuffix("-postgres")]
     launcher = config_maps[volumes["firecracker-settings"]]
     relay_settings = yaml.safe_load(relay.data["settings.yaml"])
+    legacy_relay_settings = yaml.safe_load(legacy_relay.data["settings.yaml"])
     proxy = urlsplit(harness["HTTP_PROXY"])
     assert proxy.hostname == environment_firecracker.GATEWAY
     assert relay_settings["listen_address"] == f"[::]:{proxy.port}"
+    assert relay_settings["postgres_listen_address"] == f"[::]:{POSTGRES_LISTEN_PORT}"
+    routes = relay_settings["workload_routes"].copy()
+    docs = next(host for host, route in routes.items() if route["server_uri"] == "spiffe://agentplane/docs")
+    assert routes.pop(docs)["server_only"] is True
+    assert legacy_relay_settings == {
+        **{k: v for k, v in relay_settings.items() if k != "postgres_listen_address"},
+        "workload_routes": routes,
+    }
     platform = relay_settings["platform_routes"]
     assert {"environments", "history"} <= platform["routes"].keys()
     assert "/agentplane.llm_ingress.v1.ModelConfigService/" in platform["routes"]["model-config"]["service_prefixes"]
     listener = urlsplit(f"//{platform['listen_address']}")
     assert (listener.hostname, listener.port) == ("0.0.0.0", PLATFORM_ROUTES_PORT)
-    assert json.loads(launcher.data["config.json"])["platform_route_ports"] == [listener.port]
+    assert json.loads(launcher.data["config.json"])["platform_route_ports"] == [listener.port, POSTGRES_LISTEN_PORT]
     for url in (
         harness["AGENTPLANE_EGRESS_GRPC_URL"],
         harness["AGENTPLANE_HISTORY_URL"],
@@ -130,7 +160,7 @@ def test_firecracker_launch_presets_use_the_guest_workspace() -> None:
     assert thread.harness == "HARNESS_CODEX"
     runtime = env.runtime_catalog.templates[preset.template]
     assert runtime.workspace_root_enforced
-    assert runtime.workspace_root == "/state/workspaces"
+    assert runtime.workspace_root == WORKSPACE_ROOT
     assert thread.cwd == f"{runtime.workspace_root}/{{session_id}}"
     assert env.actions.orchestration_v1.presets["firecracker"].launch.template == preset.template
 

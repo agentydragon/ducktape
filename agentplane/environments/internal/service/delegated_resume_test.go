@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -51,14 +52,16 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			sandbox.Spec.WakeGeneration = 3
 			sandbox.Spec.WakeOnSend = true
 			sandbox.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn
-			idle := sandboxapi.SuspendedByIdle
+			idle := observedstate.SuspendedByIdle
 			sandbox.Status = sandboxapi.SandboxStatus{
-				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: sandboxapi.StopStageStopped,
+				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
 			objects := readerWithObjects(t, sandbox)
-			policy := newPolicy(t, objects)
+			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
+			sandbox.Spec.Identity.UID = identity.UID
+			objects.record(t, sandbox)
 			other := policy.CreateIdentityAndWait(t, "test-other")
 			rules := access.NewIndex()
 			caller := identity
@@ -150,7 +153,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
 	objects := readerWithObjects(t)
-	policy := newPolicy(t, objects)
+	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:          sandboxclaims.Disabled(),

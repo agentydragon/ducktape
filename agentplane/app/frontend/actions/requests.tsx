@@ -32,6 +32,7 @@ import {
 } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { decideActionById, followActionRequests, getAction, listActionGroups } from "./client";
+import { executionPrincipal } from "./presentation";
 
 export function actionRequestQuery(requestId: string): ReturnType<typeof queryOptions<ActionRequest>> {
   return queryOptions<ActionRequest>({
@@ -79,11 +80,13 @@ export function ActionDecisionButtons({
   onDecide,
   size,
   title,
+  approveDisabled = false,
 }: {
   deciding: boolean;
   onDecide: (verdict: Verdict) => void;
   size: "xs" | "sm";
   title?: string;
+  approveDisabled?: boolean;
 }): JSX.Element {
   const iconSize = size === "sm" ? 15 : 13;
   return (
@@ -108,6 +111,7 @@ export function ActionDecisionButtons({
         color="green"
         leftSection={<IconCheck size={iconSize} aria-hidden="true" />}
         loading={deciding}
+        disabled={approveDisabled}
         onClick={() => onDecide(Verdict.ALLOW)}
       >
         Approve
@@ -254,13 +258,19 @@ export function PendingActionCard({
   onDecide: (request: ActionRequest, verdict: Verdict) => void;
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
+  const principal = executionPrincipal(request);
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
         <ActionCall
           request={request}
           headerActions={
-            <ActionDecisionButtons size="sm" deciding={deciding} onDecide={(verdict) => onDecide(request, verdict)} />
+            <ActionDecisionButtons
+              size="sm"
+              deciding={deciding}
+              approveDisabled={principal?.canApprove === false}
+              onDecide={(verdict) => onDecide(request, verdict)}
+            />
           }
           raw={raw}
           onRawChange={setRaw}

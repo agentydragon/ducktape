@@ -2,8 +2,6 @@
 
 use super::PreparedFixture;
 use super::ast_assertions::declared_bindings_in_source_match;
-use serde::Deserialize;
-use serde::de::value::{Error as DeserializeError, SeqDeserializer};
 use spec::InitializerPurity;
 use spec::annotations::{
     AnonymousStatement, BindingAnnotation, SourceMatch, SourceMatchBinding, SourceMatchClaim,
@@ -634,28 +632,8 @@ pub struct FixtureOpts<'a> {
     /// [`unassigned_mode_per_atomic_group`], or
     /// [`unassigned_mode_coarse_atomic_groups`] to build typical bodies.
     pub unassigned_mode: UnassignedMode,
-    /// Opt into the dataflow-aware S-chain emission in `graph/` for
-    /// this chunk. Default `false` — leaves the strictly-conservative
-    /// adjacent-impure chain. Tests that exercise the relaxation set
-    /// this `true`.
-    pub dataflow_aware_s_chain: bool,
-    /// Author-trusted companion to `dataflow_aware_s_chain`: conservative
-    /// but present dataflow summaries are used instead of global S-chain
-    /// barriers.
-    pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks to disable for this chunk
-    /// (`chunk_analysis_options.<chunk>.admission_overrides`), e.g.
-    /// `&["a1_eval"]`. Default empty — all admission checks enforced.
-    pub admission_overrides: &'a [&'a str],
-    /// Opt into local-property-write effect scoping for this chunk
-    /// (`chunk_analysis_options.<chunk>.local_property_effects`).
-    /// Default `false` — property writes stay globally-ordered side
-    /// effects.
-    pub local_property_effects: bool,
-    /// Author-certified browser-global slots, as `(root, static property)`.
-    pub deferred_global_publications: &'a [(&'a str, &'a str)],
-    /// Independent host-membership nonreentry contract, as root/key pairs.
-    pub non_reentrant_global_membership: &'a [(&'a str, &'a str)],
+    /// Options keyed by analyzed chunk, including non-entry providers.
+    pub chunk_analysis_options: BTreeMap<String, DependencyGraphOptions>,
     pub extra_files: &'a [(&'a str, &'a str)],
     /// Additional input chunks `(snapshot-relative path, source)` listed in
     /// `js-files.txt` alongside the entry chunk. Unlike `extra_files`
@@ -670,37 +648,6 @@ pub struct FixtureOpts<'a> {
     /// `chunk_export_purity` entries as `(defining chunk_id, assertion)`,
     /// built via [`ChunkExportPurityBuilder`]. Default empty.
     pub chunk_export_purity: &'a [(&'a str, spec::ChunkExportPurity)],
-    /// Author-conditioned captured-value inputs keyed by their defining chunk.
-    pub value_inputs: Vec<(String, Vec<spec::input_contracts::ValueInputContract>)>,
-    /// Source-selected native-operation identity premises keyed by provider.
-    pub native_operation_inputs: Vec<(
-        String,
-        Vec<spec::input_contracts::NativeOperationInputContract>,
-    )>,
-    pub initializer_call_effect_inputs: Vec<(
-        String,
-        Vec<spec::input_contracts::InitializerCallEffectInputContract>,
-    )>,
-    /// Exact-site imported primitive-array spread premises keyed by consumer.
-    pub imported_primitive_array_spread_inputs: Vec<(
-        String,
-        Vec<spec::input_contracts::ImportedPrimitiveArraySpreadInputContract>,
-    )>,
-    /// Source-selected exact native callee identity premises keyed by provider.
-    pub native_call_identity_inputs: Vec<(
-        String,
-        Vec<spec::input_contracts::NativeCallIdentityInputContract>,
-    )>,
-    pub argument_inputs: Vec<(String, Vec<spec::input_contracts::ArgumentInputContract>)>,
-    pub no_accessor_install_callables: Vec<(
-        String,
-        Vec<spec::input_contracts::NoAccessorInstallCallableContract>,
-    )>,
-    /// Author-certified commuting source-unit pairs keyed by their chunk.
-    pub commuting_statements: Vec<(
-        String,
-        Vec<spec::input_contracts::CommutingStatementsContract>,
-    )>,
     /// Additional vendor marks keyed by chunk ID, for report and rewrite cases.
     pub vendor_marks: &'a [(&'a str, spec::vendor_marks::VendorMark)],
     /// Keep only `chunk_id` in the materialization artifact while retaining
@@ -732,25 +679,12 @@ impl<'a> FixtureOpts<'a> {
             chunk_renames: None,
             chunk_id: "static/app",
             unassigned_mode: unassigned_mode_catchall_file(None),
-            dataflow_aware_s_chain: false,
-            trusted_dataflow_summaries: false,
-            admission_overrides: &[],
-            local_property_effects: false,
-            deferred_global_publications: &[],
-            non_reentrant_global_membership: &[],
+            chunk_analysis_options: BTreeMap::new(),
             extra_files: &[],
             extra_chunks: &[],
             source_paths: &[],
             extra_chunk_logical_modules: &[],
             chunk_export_purity: &[],
-            value_inputs: Vec::new(),
-            native_operation_inputs: Vec::new(),
-            initializer_call_effect_inputs: Vec::new(),
-            imported_primitive_array_spread_inputs: Vec::new(),
-            native_call_identity_inputs: Vec::new(),
-            argument_inputs: Vec::new(),
-            no_accessor_install_callables: Vec::new(),
-            commuting_statements: Vec::new(),
             vendor_marks: &[],
             prune_other_chunks: false,
             browser_harness: false,
@@ -792,13 +726,45 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
+    fn analysis_for(&mut self, chunk: impl Into<String>) -> &mut DependencyGraphOptions {
+        self.chunk_analysis_options.entry(chunk.into()).or_default()
+    }
+
+    pub fn entry_analysis_mut(&mut self) -> &mut DependencyGraphOptions {
+        self.analysis_for(self.chunk_id)
+    }
+
+    pub fn with_deferred_global_publication(
+        mut self,
+        root: spec::BuiltinGlobalRoot,
+        property: &str,
+    ) -> Self {
+        self.entry_analysis_mut()
+            .deferred_global_publications
+            .entry(root)
+            .or_default()
+            .insert(property.into());
+        self
+    }
+
+    pub fn with_non_reentrant_global_membership(
+        mut self,
+        slots: &[(spec::BuiltinGlobalRoot, &str)],
+    ) -> Self {
+        let membership = &mut self.entry_analysis_mut().non_reentrant_global_membership;
+        for &(root, property) in slots {
+            membership.entry(root).or_default().insert(property.into());
+        }
+        self
+    }
+
     /// Attach source-bound value inputs to one analyzed provider chunk.
     pub fn with_value_inputs(
         mut self,
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::ValueInputContract>,
     ) -> Self {
-        self.value_inputs.push((chunk.into(), inputs));
+        self.analysis_for(chunk).value_inputs = inputs;
         self
     }
 
@@ -808,7 +774,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::NativeOperationInputContract>,
     ) -> Self {
-        self.native_operation_inputs.push((chunk.into(), inputs));
+        self.analysis_for(chunk).native_operation_inputs = inputs;
         self
     }
 
@@ -817,8 +783,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::InitializerCallEffectInputContract>,
     ) -> Self {
-        self.initializer_call_effect_inputs
-            .push((chunk.into(), inputs));
+        self.analysis_for(chunk).initializer_call_effect_inputs = inputs;
         self
     }
 
@@ -827,8 +792,8 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::ImportedPrimitiveArraySpreadInputContract>,
     ) -> Self {
-        self.imported_primitive_array_spread_inputs
-            .push((chunk.into(), inputs));
+        self.analysis_for(chunk)
+            .imported_primitive_array_spread_inputs = inputs;
         self
     }
 
@@ -837,8 +802,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::NativeCallIdentityInputContract>,
     ) -> Self {
-        self.native_call_identity_inputs
-            .push((chunk.into(), inputs));
+        self.analysis_for(chunk).native_call_identity_inputs = inputs;
         self
     }
 
@@ -847,7 +811,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         inputs: Vec<spec::input_contracts::ArgumentInputContract>,
     ) -> Self {
-        self.argument_inputs.push((chunk.into(), inputs));
+        self.analysis_for(chunk).argument_inputs = inputs;
         self
     }
 
@@ -856,8 +820,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         callables: Vec<spec::input_contracts::NoAccessorInstallCallableContract>,
     ) -> Self {
-        self.no_accessor_install_callables
-            .push((chunk.into(), callables));
+        self.analysis_for(chunk).no_accessor_install_callables = callables;
         self
     }
 
@@ -866,7 +829,7 @@ impl<'a> FixtureOpts<'a> {
         chunk: impl Into<String>,
         pairs: Vec<spec::input_contracts::CommutingStatementsContract>,
     ) -> Self {
-        self.commuting_statements.push((chunk.into(), pairs));
+        self.analysis_for(chunk).commuting_statements = pairs;
         self
     }
 
@@ -882,6 +845,11 @@ impl<'a> FixtureOpts<'a> {
 
     pub fn with_host_behavior(mut self, host_behavior: spec::HostBehavior) -> Self {
         self.host_behavior = host_behavior;
+        self
+    }
+
+    pub fn without_synchronous_module_loader(mut self) -> Self {
+        self.host_behavior.synchronous_module_loader = spec::SynchronousModuleLoader::None;
         self
     }
 
@@ -904,10 +872,11 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
-    /// Disable the named admission checks for this chunk via
-    /// `chunk_analysis_options.<chunk>.admission_overrides`.
-    pub fn with_admission_overrides(mut self, overrides: &'a [&'a str]) -> Self {
-        self.admission_overrides = overrides;
+    /// Disable selected admission checks for the entry chunk.
+    pub fn with_admission_overrides(mut self, overrides: &[spec::AdmissionCheck]) -> Self {
+        if !overrides.is_empty() || self.chunk_analysis_options.contains_key(self.chunk_id) {
+            self.entry_analysis_mut().admission_overrides = overrides.to_vec().into();
+        }
         self
     }
 
@@ -915,20 +884,20 @@ impl<'a> FixtureOpts<'a> {
     /// by tests that pin the relaxation; production specs opt in via
     /// `chunk_analysis_options:` in YAML.
     pub fn with_dataflow_aware_s_chain(mut self) -> Self {
-        self.dataflow_aware_s_chain = true;
+        self.entry_analysis_mut().dataflow_aware_s_chain = true;
         self
     }
 
     /// Enable the trusted dataflow-summary opt-in for this chunk.
     pub fn with_trusted_dataflow_summaries(mut self) -> Self {
-        self.trusted_dataflow_summaries = true;
+        self.entry_analysis_mut().trusted_dataflow_summaries = true;
         self
     }
 
     /// Enable local-property-write effect scoping for this chunk (see
     /// the `local_property_effects` field).
     pub fn with_local_property_effects(mut self) -> Self {
-        self.local_property_effects = true;
+        self.entry_analysis_mut().local_property_effects = true;
         self
     }
 
@@ -938,7 +907,7 @@ impl<'a> FixtureOpts<'a> {
         self
     }
 
-    /// Override the default `chunk_id` of `static/app`.
+    /// Set the entry chunk before configuring its analysis or import order.
     pub fn with_chunk_id(mut self, chunk_id: &'a str) -> Self {
         self.chunk_id = chunk_id;
         self
@@ -1300,126 +1269,6 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
         import_order.insert((*extra_chunk).to_string(), authored_import_order(modules));
     }
     import_order.extend(opts.import_order.clone());
-    let mut chunk_analysis_options = if opts.dataflow_aware_s_chain
-        || opts.trusted_dataflow_summaries
-        || opts.local_property_effects
-        || !opts.deferred_global_publications.is_empty()
-        || !opts.non_reentrant_global_membership.is_empty()
-        || !opts.admission_overrides.is_empty()
-        || !opts.native_operation_inputs.is_empty()
-        || !opts.initializer_call_effect_inputs.is_empty()
-        || !opts.imported_primitive_array_spread_inputs.is_empty()
-        || !opts.native_call_identity_inputs.is_empty()
-        || !opts.argument_inputs.is_empty()
-        || !opts.commuting_statements.is_empty()
-    {
-        BTreeMap::from([(
-            chunk_id.to_string(),
-            DependencyGraphOptions {
-                value_inputs: Vec::new(),
-                native_operation_inputs: Vec::new(),
-                initializer_call_effect_inputs: Vec::new(),
-                imported_primitive_array_spread_inputs: Vec::new(),
-                commuting_statements: Vec::new(),
-                native_call_identity_inputs: Vec::new(),
-                argument_inputs: Vec::new(),
-                no_accessor_install_callables: Vec::new(),
-                dataflow_aware_s_chain: opts.dataflow_aware_s_chain,
-                trusted_dataflow_summaries: opts.trusted_dataflow_summaries,
-                local_property_effects: opts.local_property_effects,
-                deferred_global_publications: opts.deferred_global_publications.iter().fold(
-                    BTreeMap::new(),
-                    |mut slots, (root, property)| {
-                        let root = match *root {
-                            "globalThis" => spec::BuiltinGlobalRoot::GlobalThis,
-                            "window" => spec::BuiltinGlobalRoot::Window,
-                            _ => panic!("unsupported fixture global root: {root}"),
-                        };
-                        slots
-                            .entry(root)
-                            .or_insert_with(std::collections::BTreeSet::new)
-                            .insert((*property).to_string());
-                        slots
-                    },
-                ),
-                non_reentrant_global_membership: opts.non_reentrant_global_membership.iter().fold(
-                    BTreeMap::new(),
-                    |mut slots, (root, property)| {
-                        let root = match *root {
-                            "globalThis" => spec::BuiltinGlobalRoot::GlobalThis,
-                            "window" => spec::BuiltinGlobalRoot::Window,
-                            _ => panic!("unsupported fixture global root: {root}"),
-                        };
-                        slots
-                            .entry(root)
-                            .or_insert_with(std::collections::BTreeSet::new)
-                            .insert((*property).to_string());
-                        slots
-                    },
-                ),
-                admission_overrides: spec::AdmissionOverrides::deserialize(SeqDeserializer::<
-                    _,
-                    DeserializeError,
-                >::new(
-                    opts.admission_overrides.iter().copied(),
-                ))
-                .expect("valid admission override names"),
-            },
-        )])
-    } else {
-        BTreeMap::new()
-    };
-    for (chunk, value_inputs) in &opts.value_inputs {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .value_inputs = value_inputs.clone();
-    }
-    for (chunk, native_operation_inputs) in &opts.native_operation_inputs {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .native_operation_inputs = native_operation_inputs.clone();
-    }
-    for (chunk, initializer_call_effect_inputs) in &opts.initializer_call_effect_inputs {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .initializer_call_effect_inputs = initializer_call_effect_inputs.clone();
-    }
-    for (chunk, imported_primitive_array_spread_inputs) in
-        &opts.imported_primitive_array_spread_inputs
-    {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .imported_primitive_array_spread_inputs =
-            imported_primitive_array_spread_inputs.clone();
-    }
-    for (chunk, native_call_identity_inputs) in &opts.native_call_identity_inputs {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .native_call_identity_inputs = native_call_identity_inputs.clone();
-    }
-    for (chunk, argument_inputs) in &opts.argument_inputs {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .argument_inputs = argument_inputs.clone();
-    }
-    for (chunk, callables) in &opts.no_accessor_install_callables {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .no_accessor_install_callables = callables.clone();
-    }
-    for (chunk, commuting_statements) in &opts.commuting_statements {
-        chunk_analysis_options
-            .entry(chunk.clone())
-            .or_insert_with(DependencyGraphOptions::default)
-            .commuting_statements = commuting_statements.clone();
-    }
 
     let chunk_export_purity: BTreeMap<String, spec::ChunkExportPurity> = opts
         .chunk_export_purity
@@ -1445,7 +1294,7 @@ pub(super) fn build_spec(opts: &FixtureOpts<'_>, setup: &PreparedFixture) -> Tra
         chunk_imports: BTreeMap::new(),
         chunk_renames,
         unassigned_mode,
-        chunk_analysis_options,
+        chunk_analysis_options: opts.chunk_analysis_options.clone(),
         chunk_export_purity,
         swap_vendor_chunks: SwapVendorChunksConfig {
             output_manifest_path: Some(setup.out_root.join("reports/vendor_swaps.json")),

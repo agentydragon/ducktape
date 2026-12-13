@@ -1,9 +1,7 @@
 # gazelle:exclude migrations
 
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
-load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 js_library(
@@ -104,7 +102,6 @@ py_library(
     data = ["game_rules.json"],
     visibility = ["//visibility:public"],
     deps = [
-        ":actions",
         ":events",
         ":models",
         ":rng",
@@ -405,37 +402,14 @@ py_test(
 
 # ── OCI image ─────────────────────────────────────────────────────────────────
 
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//study_casino/frontend:bundle"],
-    main = "app.py",
-    deps = [":app"],
-)
-
-py_image_layer(
-    name = "server_layers",
-    binary = ":server_bin",
-    group = "1000",
-    owner = "1000",
-)
-
-oci_image(
+py_oci_image(
     name = "image",
-    base = "@debian_trixie_slim_linux_amd64",
-    entrypoint = py_image_entrypoint("server_bin"),
-    env = py_image_env(binary_name = "server_bin"),
-    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
-    tars = [
-        ":server_layers",
-    ],
-    user = "1000:1000",
+    binary_name = "server_bin",
+    data = ["//study_casino/frontend:bundle"],
+    layer_name = "server_layers",
+    local_repo = "study-casino",
+    module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "load",
-    image = ":image",
-    repo_tags = ["study-casino:latest"],
 )
 
 py_test(
@@ -451,9 +425,10 @@ py_test(
         "//:conftest",
         "//testing:asgi",
         "//testing:mock_oidc",
+        "//testing:oidc_session",
         "@pypi//fastapi",
         "@pypi//httpx",
-        "@pypi//itsdangerous",
+        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//starlette",
@@ -475,10 +450,12 @@ py_library(
     name = "action_mutations",
     srcs = ["action_mutations.py"],
     deps = [
+        ":actions",
         ":credit_award",
         ":events",
         ":games",
         ":models",
+        ":rng",
         ":store",
         "@pypi//sqlalchemy",
     ],
@@ -531,12 +508,14 @@ py_test(
         ":app",
         ":app_fixtures",
         ":conftest",
+        ":events",
         ":games",
         ":models",
         ":rng",
         "//:conftest",
         "@pypi//fastapi",
         "@pypi//httpx",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
     ],

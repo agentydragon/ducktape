@@ -67,10 +67,6 @@ unprivileged): k8s execs `/sw/bin/haku-managed-agent-run` (puts the tool closure
 `entrypoint.sh`) as non-root `haku` with all caps dropped. Pod `fsGroup` must be the `haku` gid so
 the `/workspace` emptyDir is writable.
 
-`tea` is logged in via the `haku-forgejo-tea` Secret at `/home/haku/.config/tea/config.yml`
-(token from `forgejo-token-rotation`, full `haku` Forgejo account privileges; check with
-`tea whoami`).
-
 Tools: fixed `agent_toolset_20260401` (`bash/read/write/edit/glob/grep`) — Plaid via `psql`,
 Google via `curl`, cluster via `kubectl` (in-cluster `haku` SA). Plus two native `mcp_toolset`s
 with Anthropic-side vault auth: `haku-console` (`haku.allegedly.works/mcp`, an endpoint the

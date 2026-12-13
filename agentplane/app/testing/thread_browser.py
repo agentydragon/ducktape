@@ -14,7 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, async_playwright
@@ -41,7 +41,7 @@ from agentplane.history_service.testing.electric_service import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -312,9 +312,44 @@ def replay_after() -> int | None:
     return None
 
 
+type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
+
+
 @pytest.fixture
-def thread_source() -> ReplicationSource:
-    source = ReplicationSource()
+def browser_app(
+    db_url: str,
+    history_service: GoHistoryService,
+    sandbox: SandboxCluster,
+    gateway_access: GatewayAccess,
+    certificate: BrowserCertificate,
+    electric: ElectricService,
+    replay_after: int | None,
+) -> BrowserApp:
+    """Start the app and its HTTP/2 ingress when the test has prepared its sandbox and runner."""
+
+    @asynccontextmanager
+    async def start() -> AsyncIterator[tuple[AppProcess, Ingress]]:
+        async with (
+            app_process(
+                db_url,
+                history_service,
+                sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+                gateway=gateway_access,
+                browser_login=True,
+                certificate=certificate,
+                replay_after=replay_after,
+                electric_url=electric.url,
+            ) as app,
+            http2_proxy(app.url, certificate) as ingress,
+        ):
+            yield app, ingress
+
+    return start()
+
+
+@pytest.fixture
+def thread_source(sandbox: SandboxCluster) -> ReplicationSource:
+    source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-browser-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(
@@ -333,23 +368,30 @@ def thread_source() -> ReplicationSource:
     return source
 
 
+async def create_browser_session(
+    dispatcher: SessionDispatcherClient, thread_id: UUID, source: ReplicationSource, sandbox: SandboxCluster
+) -> None:
+    """Submit the scripted source's spec. Only tests with a running peer wait for acceptance."""
+    await dispatcher.unary(
+        dispatcher.stub.CreateSession,
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=str(thread_id), spec=source.attached.spec, identity=sandbox.execution_identity
+        ),
+    )
+
+
 @pytest.fixture
 def thread_browser_session(
     request: pytest.FixtureRequest,
-    db_url: str,
+    browser_app: BrowserApp,
     store: ThreadHTTP,
     event_logs: SessionHistory,
     content: SessionHistory,
     thread_source: ReplicationSource,
     history: History,
-    history_service: GoHistoryService,
-    replay_after: int | None,
-    electric: ElectricService,
-    certificate: BrowserCertificate,
     sandbox: SandboxCluster,
     gateway_service: DispatcherProcess,
     sandbox_control: SandboxControlClient,
-    gateway_access: GatewayAccess,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> Callable[[Page], AbstractAsyncContextManager[ThreadBrowser]]:
@@ -371,32 +413,9 @@ def thread_browser_session(
         async with (
             scripted_runner(thread_source, sandbox, gateway_service, sandbox_control, tmp_path),
             thread_source.ingesting(history),
-            app_process(
-                db_url,
-                history_service,
-                sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
-                gateway=gateway_access,
-                browser_login=True,
-                certificate=certificate,
-                replay_after=replay_after,
-                electric_url=electric.url,
-            ) as app,
-            http2_proxy(app.url, certificate) as ingress,
+            browser_app as (app, ingress),
         ):
-            exact_spec = session_pb2.SessionSpec()
-            thread_source.attached.spec.placement.environment_hosted.environment.name = SANDBOX
-            thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
-            exact_spec.CopyFrom(thread_source.attached.spec)
-            await session_dispatcher.unary(
-                session_dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(
-                    session_id=str(thread_id),
-                    spec=exact_spec,
-                    identity=identity_pb2.Identity(
-                        name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
-                    ),
-                ),
-            )
+            await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
             await accepted_session(session_dispatcher, thread_id)
             # The operator session the app's relay of the Dispatcher's watch requires.
             record("login_start")

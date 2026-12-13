@@ -135,6 +135,14 @@ func (s *Session) environment() map[string]string {
 	return map[string]string{"AGENTPLANE_SESSION_ID": s.ID()}
 }
 
+// nativeTurnID includes events already applied inside an uncommitted native
+// batch. Readers that need a matching cursor use journal.RecoveryState.
+func (s *Session) nativeTurnID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeTurn
+}
+
 func (s *Session) hostedAdapter() harness.Adapter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -233,10 +241,8 @@ func (s *Session) recover(ctx context.Context) error {
 			return err
 		}
 	}
-	if turn := s.Session().ActiveTurnID; turn != "" {
-		if err := s.completeTurn(ctx, &eventpb.TurnCompleted{TurnId: turn, Status: eventpb.TurnStatus_TURN_STATUS_PROCESS_LOST, Error: "the Environment Runtime restarted while the turn was active"}, nil); err != nil {
-			return err
-		}
+	if err := s.loseActiveTurn(ctx, "the Environment Runtime restarted while the turn was active"); err != nil {
+		return err
 	}
 	commands, err := s.journal.PendingCommandRecords(ctx)
 	if err != nil {
@@ -312,8 +318,14 @@ func (s *Session) halt(ctx context.Context, reason stopReason) {
 			zap.L().Warn("teardown interrupt failed", zap.String("session", s.id), zap.Error(err))
 		}
 		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		for s.Session().ActiveTurnID == turn && process.Running() {
-			if err := s.journal.WaitBeyond(waitCtx, s.journal.RecoveryState().ThroughCursor); err != nil {
+		for waitCtx.Err() == nil && process.Running() {
+			// Read the turn and cursor from one committed checkpoint. A
+			// completion can be durable before apply clears s.activeTurn.
+			checkpoint := s.journal.RecoveryState()
+			if checkpoint.ActiveTurnID != turn || s.journal.SealState() != nil {
+				break
+			}
+			if err := s.journal.WaitBeyond(waitCtx, checkpoint.ThroughCursor); err != nil {
 				break
 			}
 		}

@@ -11,9 +11,9 @@ import (
 
 func TestRepackControllerPausesOnMissingStaleAndThresholdGuards(t *testing.T) {
 	guardPath := filepath.Join(t.TempDir(), "control.json")
-	controller := newRepackController(historyMaintenanceOptions{
+	controller := repackController{options: compactOptions{
 		guardFile: guardPath, guardMaxAge: time.Minute, maxReplicaLagBytes: 100, minFreeBytes: 1000,
-	})
+	}}
 	if reason, err := controller.pauseReason(); err != nil || !strings.Contains(reason, "missing") {
 		t.Fatalf("missing guard: %q, %v", reason, err)
 	}

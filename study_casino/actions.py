@@ -146,9 +146,8 @@ class RouletteActionResult(RouletteOutcome):
 class BlackjackSettlement(BlackjackSettlementOutcome):
     """In-flight settlement returned in the blackjack action response.
 
-    The settlement fields games.py produces, plus `payout_tokens` (merged by
-    `public_blackjack_state`). The persisted `events.BlackjackOutcome` extends
-    the same base with `initial_wager` / `doubled` instead.
+    The response adds `payout_tokens` to the shared settlement fields.
+    The persisted `events.BlackjackOutcome` adds `initial_wager` and `doubled`.
     """
 
     payout_tokens: int

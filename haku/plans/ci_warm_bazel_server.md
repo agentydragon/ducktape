@@ -1,13 +1,13 @@
 # Haku CI: cross-job Bazel caching
 
-**Status: deferred design.** The current haku-ci runner creates an ephemeral, single-job Pod;
-its rootless dind sidecar and `emptyDir` cache end with that Pod. KEDA can run multiple jobs
-concurrently. The current runner topology and security boundary are documented in
-<../../cluster/cdk8s/haku_ci/README.md> (§ Queue autoscaling and Bazel cache locality).
+**Status: deferred design.** The GitLab runner (haku-gitlab-ci) starts an ephemeral Pod per job;
+its `emptyDir` Bazel caches end with that Pod, so only the invocations within one job share them.
+The manager runs up to four jobs concurrently. The runner topology and security boundary are
+documented in <../../cluster/cdk8s/haku_gitlab_ci/README.md>.
 `haku-state` source must remain in-cluster.
 
-A previous design proposed creating a long-lived builder container inside a runner Pod's dind.
-That cannot keep a Bazel server warm across jobs with the current one-job-per-Pod lifecycle.
+A previous design proposed a long-lived builder container inside a runner Pod's Docker daemon.
+That cannot keep a Bazel server warm across jobs with the one-job-per-Pod lifecycle.
 Do not deploy it without choosing an independently managed lifetime and revisiting its isolation.
 
 ## When to investigate
@@ -24,8 +24,8 @@ independently if the runner ever accepts work from a different author or trust d
   results, but does not keep the Bazel server's analysis graph in RAM. Size and place the cache
   for concurrent jobs, node movement and bounded storage.
 - **Persistent builder:** host a separate in-cluster builder and workspace with a warm Bazel server,
-  rather than tying it to a single-use runner Pod. A `docker://` job container starts with a clean
-  process tree, so a Bazel server inside one dies with its job even on a long-lived runner. Define job admission, workspace preparation,
+  rather than tying it to a single-use job Pod. A job container starts with a clean
+  process tree, so a Bazel server inside one dies with its job. Define job admission, workspace preparation,
   concurrency, cleanup, resource limits, image updates, failure recovery and lifecycle ownership.
   A shared Bazel output base cannot serve concurrent invocations without serialization or separate
   output bases; measure the resulting queue cost.

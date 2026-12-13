@@ -28,6 +28,8 @@ for (const [name, modules, output] of [
   ["hoisted", ["entry.mjs", "odd-impl.mjs", "odd.mjs", "parity.mjs"], "odd true\nentry 4 true\n"],
   // The worker's arrow reads the entry's `const` only when called, after it is initialized.
   ["lazy_const", ["describe.mjs", "entry.mjs"], "items: 3\n"],
+  // Moving the factory is safe: the entry calls it after assigning Point.
+  ["constructor", ["entry.mjs", "factory.mjs"], "true\n"],
   // The facade pattern: move the entry body into `main.mjs`, whose exports are
   // free, then peel from it. The cycle joins two workers.
   ["facade", ["describe.mjs", "entry.mjs", "main.mjs"], "items: 3\n"],
@@ -41,9 +43,34 @@ for (const [name, modules, output] of [
   });
 }
 
+test("a moved function observes the same binding from either root of a cycle", () => {
+  const { input, out, result } = split("cycle_root");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.mjs", "reader.mjs", "state.mjs"]);
+  for (const tree of [input, out]) {
+    assert.equal(execute(tree), "ready ready\n");
+    // Starting at state instead runs the snapshot before value is initialized.
+    const early = spawnSync(process.execPath, [path.join(tree, "state.mjs")], { encoding: "utf8" });
+    assert.equal(early.status, 1, early.stderr);
+    assert.match(early.stderr, /ReferenceError: Cannot access 'value' before initialization/);
+  }
+});
+
 test("refuse a cycle that would read a const before its initialization", () => {
   // The worker runs before the entry, so its top-level read of `base` would throw.
   const { out, result } = split("early_read");
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(JSON.parse(result.stdout).reason, /operation 1: .*(throw ahead|source order)/);
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse moving the factory call before its var constructor is assigned", () => {
+  const { out, result } = split("constructor", "eager-call", (input) =>
+    writeFileSync(
+      path.join(input, "operations.json"),
+      JSON.stringify([{ source: "entry.mjs", target: "factory.mjs", units: [0, 2], importOrder: ["entry.mjs"] }])
+    )
+  );
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(JSON.parse(result.stdout).reason, /operation 1: .*(throw ahead|source order)/);
   assert.equal(existsSync(out), false);

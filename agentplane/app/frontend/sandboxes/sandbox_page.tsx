@@ -117,9 +117,11 @@ export function SandboxPage({
     setPendingCreate(attempt);
   }
   const [launching, setLaunching] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState<{ target: EnvironmentTarget; identityName: string } | null>(
-    null
-  );
+  const [confirmingDelete, setConfirmingDelete] = useState<{
+    target: EnvironmentTarget;
+    identityName: string;
+    identityUid?: string;
+  } | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [threadLimit, setThreadLimit] = useState(200);
 
@@ -140,25 +142,34 @@ export function SandboxPage({
     () => (threadUID ? { sandboxUID: threadUID, limit: threadLimit, search: null, includeArchived } : null),
     [threadUID, threadLimit, includeArchived]
   );
-  const threadLive = useThreadsLive(threadRequest, null);
+  const threadLive = useThreadsLive(threadRequest, null, true);
   // Never combine policy or thread data from an old incarnation with its same-name replacement.
   const observation = useEnvironmentWatch(target);
   const sandbox =
     observation.stream.standing === "current" && observation.stream.connection.phase === "live"
       ? observation.environment
       : null;
+  const displayedSandbox = sandbox ?? observation.environment ?? candidate;
   const account = sandbox?.executionAccount?.account;
   const identityName = sandbox?.identityName ?? "";
+  const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
-  const identity = identityName
-    ? (identities.identities?.find((item) => item.identity?.name === identityName) ?? null)
-    : null;
+  const identity =
+    identityName && identityUid
+      ? (identities.identities?.find(
+          (item) => item.identity?.name === identityName && item.identity.uid === identityUid
+        ) ?? null)
+      : null;
+  const langfuseSandboxUrl =
+    langfuseSearch && identityName && identityUid
+      ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
+      : null;
   // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
   // as the delete preflight does, and fence the watch by both resource incarnations. Older
   // ServiceAccount-backed Sandboxes keep their existing selector.
   const policySelector = identityName
-    ? identity?.identity
-      ? { case: "identity" as const, value: identityName }
+    ? identity?.identity?.uid
+      ? { case: "identityUid" as const, value: identity.identity.uid }
       : undefined
     : account
       ? { case: "subject" as const, value: account }
@@ -348,7 +359,7 @@ export function SandboxPage({
     <Stack>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {sandbox && <SandboxStatusTrigger sandbox={sandbox} />}
+          {displayedSandbox && <SandboxStatusTrigger stale={!sandbox} sandbox={displayedSandbox} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
             Sandboxes ›
           </Anchor>
@@ -399,17 +410,9 @@ export function SandboxPage({
                   Find Sandbox traces in Grafana
                 </Menu.Item>
               )}
-              {langfuseSearch && (
-                <Menu.Item
-                  component="a"
-                  href={langfuseSandboxTraceUrl(langfuseSearch, {
-                    namespace: sandbox.executionAccount?.account?.namespace ?? sandbox.target!.namespace,
-                    serviceAccount: sandbox.executionAccount?.account?.name ?? sandbox.target!.name,
-                  })}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Find Sandbox LLM traces in Langfuse
+              {langfuseSandboxUrl && (
+                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
+                  Find Identity LLM traces in Langfuse
                 </Menu.Item>
               )}
               <Menu.Item
@@ -420,6 +423,7 @@ export function SandboxPage({
                   setConfirmingDelete({
                     target: clone(EnvironmentTargetSchema, sandbox.target!),
                     identityName: sandbox.identityName ?? "",
+                    identityUid: sandbox.identityUid,
                   })
                 }
               >
@@ -438,6 +442,7 @@ export function SandboxPage({
         <ConfirmDelete
           target={confirmingDelete.target}
           identityName={confirmingDelete.identityName}
+          identityUid={confirmingDelete.identityUid}
           onCancel={() => setConfirmingDelete(null)}
           onDeleted={() => {
             setConfirmingDelete(null);
@@ -505,9 +510,15 @@ export function SandboxPage({
           {vmConsoleAvailable && <Tabs.Tab value="console">Console</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="egress_log" pt="sm">
-          {target && sandbox?.identityName && (
-            <EgressLog key={`${target.namespace}/${target.name}/${target.uid}`} identity={sandbox.identityName} />
-          )}
+          {target &&
+            identityName &&
+            (identityUid ? (
+              <EgressLog key={`${target.uid}/${identityUid}`} identity={{ name: identityName, uid: identityUid }} />
+            ) : (
+              <Text role="status" size="sm" c="dimmed">
+                The egress log requires a verified Sandbox Identity binding.
+              </Text>
+            ))}
           {sandbox && !sandbox.identityName && (
             <Text role="status" size="sm" c="dimmed">
               This Sandbox has no Identity, so there is no egress log to show.
@@ -516,7 +527,7 @@ export function SandboxPage({
         </Tabs.Panel>
         <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {identityName && (
+            {identity && (
               <Text size="sm">
                 Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
                 it.{" "}
@@ -555,7 +566,14 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {!identityName && <ActionPolicyWatch subject={account} fence={target?.uid} />}
+            {tab === "identity" && target && (
+              <ActionPolicyWatch
+                subject={
+                  identityName ? (identity && identityUid ? { name: identityName, uid: identityUid } : null) : account
+                }
+                fence={target.uid}
+              />
+            )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
@@ -599,6 +617,7 @@ export function SandboxPage({
               <NewThreadForm
                 target={sandbox?.target ?? null}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
+                identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
                 showIdentity={launching}
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}

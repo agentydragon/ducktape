@@ -28,7 +28,7 @@ type bindingExecutor struct {
 }
 
 func (s *bindingExecutor) OpenSession(request *executorpb.OpenSessionRequest, stream grpc.ServerStreamingServer[executorpb.OpenSessionResponse]) error {
-	request = proto.Clone(request).(*executorpb.OpenSessionRequest)
+	request = proto.CloneOf(request)
 	if request.GetScope() == nil {
 		return status.Error(codes.InvalidArgument, "scope is required")
 	}
@@ -48,7 +48,7 @@ type bindingStream struct {
 
 func (s *bindingStream) Send(response *executorpb.OpenSessionResponse) error {
 	if s.incarnationUID != "" {
-		response = proto.Clone(response).(*executorpb.OpenSessionResponse)
+		response = proto.CloneOf(response)
 		response.IncarnationUid = s.incarnationUID
 		s.incarnationUID = ""
 	}
@@ -82,8 +82,8 @@ func main() {
 		log.Fatal(err)
 	}
 	defer connection.Close()
-	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope, _ bool, accept func(context.Context) error) error {
-		return accept(ctx)
+	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+		return nil
 	})
 	if err != nil {
 		log.Fatal(err)

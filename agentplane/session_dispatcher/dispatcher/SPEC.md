@@ -63,6 +63,19 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+### Historical Threads
+
+The App can record an archive decision for a canonical UUID with no Dispatcher Session.
+`ArchiveHistoricalThread` creates or archives the record. `UnarchiveHistoricalThread` retains the
+record and clears its archive mark. Repeating either decision returns the same current state and
+watch position. `ListHistoricalThreads` and `WatchHistoricalThreads` include both states.
+All four RPCs require the direct App service principal. The historical catalog carries no Identity
+or placement and grants no access to History.
+
+A historical Thread and a Session share an exclusive UUID namespace, including after unarchive.
+Only Sessions support commands, admission, mailboxes and delivery. The database enforces exclusion
+across rolling upgrades through a shared primary key claimed when either record commits.
+
 ### Session admission state
 
 The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
@@ -78,9 +91,11 @@ refused `PERMISSION_DENIED`. Both are idempotent.
 - refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`. A retry
   of a command accepted before the close still answers with its original receipt. Mailbox reads and
   watches keep working;
-- holds queued commands: delivery skips the Session, each queued dispatch carries the `SESSION_CLOSED`
-  delivery blocker, and no wake is requested, whatever the wake policy. Cancellation still works.
-  A command already being delivered resolves as it does today;
+- holds queued commands: each queued dispatch carries the `SESSION_CLOSED` delivery blocker, and
+  cancellation still works. The Dispatcher orders close against its authorization to request a Sandbox
+  wake, materialize a Session, or forward a command. An RPC authorized before close may still reach its
+  destination. Delivery records its outcome or preserves the evidence of possible forwarding when it
+  requeues. The Identity claim remains held while the required Environment exists;
 - stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
 - interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
   through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
@@ -88,8 +103,14 @@ refused `PERMISSION_DENIED`. Both are idempotent.
   not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
   stop the host.
 
-`ReopenSession` clears the close and the `SESSION_CLOSED` blockers. Held commands resume in their
-original order and notices resume. Reopening is explicit and does not happen through App unarchive or
+`ArchiveSession` atomically closes admission and marks the Session archived. `UnarchiveSession`
+clears the archive mark without reopening. Reopening an archived Session fails with
+`FAILED_PRECONDITION`; the database also enforces that archived Sessions are closed. Archive and
+unarchive are restricted to the App's service identity, like close and reopen.
+
+`ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
+close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices
+resume. Reopening is explicit and does not happen through App unarchive or
 Sandbox resume.
 
 Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
@@ -219,9 +240,7 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
 - WatchDispatches applies the retained Session read scope to live rows and deletion receipts, authorizes
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
   a filter mismatch returns `INVALID_ARGUMENT`, and a cursor behind retained coverage returns `OUT_OF_RANGE`.
-- Commands name the Session. Dispatcher resolves the exact placement from its Session record. A broker
-  whose grant is scoped to an incarnation supplies `expected_sandbox_uid`; a mismatch is denied before
-  admission or forwarding. The UID is a constraint on authority, not a placement chosen by the caller.
+- Commands name the Session. Dispatcher resolves the exact placement from its Session record.
 - Queued-command admissions recheck caller, Session existence and target Sandbox binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
   prevents Session deletion or owner changes from committing between that check and admission. Exact command
@@ -249,7 +268,6 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   another command's wake authority. Requested and uncertain wake outcomes, and an unexpired rate limit,
   block other downstream wake attempts while the opening remains queued, including after cancellation or
   process restart. A wake call's uncertainty is persisted before calling lifecycle; cancellation retains it.
-  A later observed generation permits reassessing an uncertain wake under the existing generation rule.
 - `Dispatch` and `Session` keep materialization state separate from wake state. `Session.status.materialization`
   maps queued, delivering, admitted, failed and unknown outcomes to
   `SESSION_MATERIALIZATION_WAITING`, `SESSION_MATERIALIZATION_IN_PROGRESS`,
@@ -259,8 +277,8 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
   its observation time, observed generation, optional retry time and structured status details. The shared lifecycle
-  budget charges caller namespace/name/UID plus Sandbox UID and generation. An uncertain patch result is not retried
-  during the same observed generation; a later generation triggers a fresh assessment.
+  budget charges caller namespace/name/UID plus Sandbox UID and generation. After an uncertain patch result,
+  only a strictly newer observed generation permits retrying that wake.
 - Both placements use one HarnessHost client for creation and the four commands. Central delivery
   selects the configured sampler target; hosted delivery selects Environments and sends the exact
   Sandbox routing metadata. Both present the Sessions service SVID.
@@ -279,7 +297,7 @@ Dispatcher certificate admission and exact grants.
 
 Dispatch and Session-opening receipts carry an optional `delivery_blocker` and a typed
 `wake_assessment`, independently of their delivery state. These fields round-trip through durable
-storage, Get/List/Watch and `sessions__observe_input`. A changed assessment is a watch update even
+storage, Get/List/Watch and `sessions__get_dispatch`. A changed assessment is a watch update even
 when delivery state and reason are unchanged. An absent stored assessment reads as
 `WAKE_STATE_NOT_EVALUATED`; this does not claim a wake request was authorized or attempted.
 
@@ -446,9 +464,9 @@ The App retains the cursor with its locally applied command receipts and effecti
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
 missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clears the cursor and starts
 a fresh snapshot, while a visible coverage warning remains: pruned deletion receipts cannot be recovered.
-`session_client.ObserveInput` carries the Dispatch cursor inside its existing observation token. It
-replays retained tombstones when `GetDispatch` no longer has a live row, and preserves an `OUT_OF_RANGE`
-Dispatch source error after resync. Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
+Callers hold the two cursors separately: `sessions/get_dispatch` answers for one command ID from
+the current row or a typed not-found, and `history/wait_for_turn` advances a History cursor of its own.
+Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
 before checkpointing a fresh snapshot, so an interrupted snapshot repeats missing-row reconciliation.
 
 **Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes brief

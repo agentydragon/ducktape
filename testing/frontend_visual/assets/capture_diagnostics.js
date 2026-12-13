@@ -1,4 +1,4 @@
-(targets = null) => {
+(targets = null, extra = null) => {
   if (targets !== null && targets.length !== 1) return { targetCount: targets.length };
   const target = targets?.[0] ?? null;
   const describe = (element) => {
@@ -88,8 +88,20 @@
     targetScrollAncestors,
     scrollables,
   };
-  const rect = diagnostics.target?.rect;
+  let rect = diagnostics.target?.rect;
   if (!rect) return { diagnostics, clip: null };
+
+  if (extra && rect.width && rect.height) {
+    diagnostics.includedRect = extra;
+    const x = Math.min(rect.x, extra.x);
+    const y = Math.min(rect.y, extra.y);
+    rect = {
+      x,
+      y,
+      width: Math.max(rect.x + rect.width, extra.x + extra.width) - x,
+      height: Math.max(rect.y + rect.height, extra.y + extra.height) - y,
+    };
+  }
 
   // The screenshot clip uses document coordinates. Round both edges independently.
   const left = rect.x + diagnostics.viewport.scrollX;

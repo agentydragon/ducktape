@@ -1,21 +1,13 @@
 load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//agentplane/app/frontend/actions:visual_groups.bzl", "VISUAL_ACTION_GROUPS")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
 
-filegroup(
+typed_lint_sources(
     name = "typed_lint_srcs",
-    srcs = glob(
-        [
-            "*.ts",
-            "*.tsx",
-            "**/*.ts",
-            "**/*.tsx",
-        ],
-        allow_empty = True,
-    ),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -32,8 +24,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
+        "//agentplane/app/frontend/actions:presentation",
         "//agentplane/app/frontend/ui:text_block",
     ],
 )
@@ -54,15 +46,17 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":dispatch",
+        ":environments",
         ":github",
         ":gmail",
         ":google_calendar",
         ":grocy",
+        ":history",
         ":home_assistant_group",
         ":kubernetes_admin",
         ":orchestration",
         ":sandbox",
-        ":session_delegation",
+        ":sessions",
         ":ssh",
         ":tana",
     ],
@@ -413,6 +407,7 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
+        ":shell_command_preview",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -438,6 +433,17 @@ agentplane_vitest_test(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/testing:harness",
+    ],
+)
+
+ts_library(
+    name = "shell_command_preview",
+    srcs = ["shell_command_preview.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@tanstack/react-query",
+        "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/ui:shell_command_view",
     ],
 )
 
@@ -474,6 +480,7 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
+        ":shell_command_preview",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -582,7 +589,8 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
-        ":session_delegation",
+        ":session_action_presentation",
+        ":session_widgets",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -593,20 +601,86 @@ ts_library(
 )
 
 ts_library(
-    name = "session_delegation",
-    srcs = ["session_delegation.tsx"],
+    name = "session_action_presentation",
+    srcs = ["session_action_presentation.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":entry",
         ":presentation",
         ":result_entry",
+        "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:presentation",
+    ],
+)
+
+ts_library(
+    name = "session_widgets",
+    srcs = ["session_widgets.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_action_presentation",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/ui:text_block",
+    ],
+)
+
+ts_library(
+    name = "environments",
+    srcs = ["environments/index.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":entry",
+        ":presentation",
+        ":result_entry",
+        ":session_action_presentation",
+        ":session_widgets",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:environment_read_schemas",
+    ],
+)
+
+ts_library(
+    name = "sessions",
+    srcs = ["sessions/index.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":entry",
+        ":presentation",
+        ":result_entry",
+        ":session_action_presentation",
+        ":session_widgets",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:session_read_schemas",
         "//agentplane/app/frontend/ui:shell_command_view",
         "//agentplane/app/frontend/ui:text_block",
+    ],
+)
+
+ts_library(
+    name = "history",
+    srcs = ["history/index.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":entry",
+        ":presentation",
+        ":result_entry",
+        ":session_action_presentation",
+        ":session_widgets",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:session_read_schemas",
     ],
 )
 
@@ -618,6 +692,7 @@ ts_library(
         ":entry",
         ":result_entry",
         "//:node_modules/zod",
+        "//agentplane/app/frontend/actions:presentation",
     ],
 )
 

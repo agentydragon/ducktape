@@ -23,8 +23,15 @@ The integration app is a client of the backend services, never their dependency
 
 ## Settings
 
-Service settings reject unknown keys, and the cdk8s manifests set them: add a setting in code before
-a manifest sets it; remove one from the manifests first and the field after rollout.
+Service settings reject unknown keys by default. Services may opt into ignoring unknown YAML keys
+to support additive settings across overlapping image versions. Keep startup validation for known
+fields, required values, types, and supported modes. Keep the rendered settings model strict so
+manifest generation still catches typos.
+
+Roll out support for a setting before relying on it. An older permissive reader can ignore a new
+key, but cannot implement the behavior it enables. Keep existing settings files compatible with
+strict binaries that can still restart; use a separate ConfigMap when necessary. Remove a setting
+from the manifests before removing the field from strict readers.
 
 Make operational limits such as timeouts, queue capacities and maximum buffer sizes required
 fields in service configuration. Set their values in the deployment and test fixtures, validate
@@ -50,6 +57,21 @@ Deploy with rolling updates and a startup probe covering initialization; schema 
 support overlapping old/new writers or have an explicitly reviewed writer cutover.
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
+
+### PostgreSQL payloads
+
+Do not add or reintroduce `jsonb` columns in Agentplane. Use PostgreSQL `json` for opaque JSON
+from agents, tools, providers, or callers. Store arbitrary bytes in `bytea`. Keep fields that
+SQL must join, filter, order, or constrain in typed columns; derive them separately from the
+retained payload.
+
+PostgreSQL `jsonb` rejects `\u0000` and lone surrogate escapes. In staging, a tool printed
+bytes that included NUL; the sampler failed to save the tool result after the command ran.
+The turn failed with unresolved work, and the next owner had to abandon it without replay.
+The fix required compatibility writes, backfills, and multiple rollout stages.
+See the [sampler rollout notes](sampler/docs/effect_json_rollout.md). Test escaped NUL and lone
+surrogates through storage and readback when changing an opaque JSON boundary. Serializing the
+payload or switching to a PostgreSQL text column does not make literal NUL safe.
 
 ## gRPC services
 

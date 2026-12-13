@@ -1,14 +1,12 @@
 //! Selected-ownership corpus proposals reuse verified program preparation.
 
-use super::support::{
-    graph_for, plan_args, proposal_args, restore_tree, run, run_ok, run_tree_ok,
-    unit_id_for_binding,
-};
-use debundle_e2e_graph_support::json_module_path_for_unit;
+use super::support::{graph_for, plan_args, proposal_args, restore_tree, run, run_ok, run_tree_ok};
+use debundle_e2e_graph_support::{module_path_for_unit, source_unit_for_binding};
 use debundle_e2e_support::{
     TreeFixture, TreeWorkspace, assert_node_output, parse_stdout_json, read_gzip_json, read_tree,
     write_tree_fixture,
 };
+use graph::report::DependencyGraphReport;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -200,12 +198,20 @@ fn selected_corpus_plans_share_preparation_and_apply_as_chunk_local_views() {
         ("beta", graph_for(&reports_root, "beta")),
     ];
     for (chunk, graph_path) in &initial_graphs {
-        let graph: Value = read_gzip_json(graph_path);
-        assert_eq!(graph["import_order"], json!(["kept"]), "{chunk}");
+        let graph: DependencyGraphReport = read_gzip_json(graph_path);
+        assert_eq!(
+            graph
+                .import_order
+                .iter()
+                .map(|path| path.as_str())
+                .collect::<Vec<_>>(),
+            ["kept"],
+            "{chunk}"
+        );
         for binding in ["b", "c"] {
-            let unit = unit_id_for_binding(&graph, binding);
+            let unit = source_unit_for_binding(&graph, binding);
             assert_eq!(
-                json_module_path_for_unit(&graph, &unit),
+                module_path_for_unit(&graph, unit),
                 "kept",
                 "{chunk}:{binding}"
             );
@@ -340,18 +346,18 @@ fn selected_corpus_plans_share_preparation_and_apply_as_chunk_local_views() {
         let output_root = fixture.root.join(format!("after-{chunk}"));
         capture_selected(&fixture.root, &output_root, &view);
         assert_runtime(&output_root, &chunk);
-        let graph_before: Value = read_gzip_json(&graph);
-        let graph_after: Value =
+        let graph_before: DependencyGraphReport = read_gzip_json(&graph);
+        let graph_after: DependencyGraphReport =
             read_gzip_json(&graph_for(&output_root.join("reports/tree"), &chunk));
         for change in plan["changes"].as_array().unwrap() {
             let unit_id = change["unit_id"].as_str().unwrap();
-            assert_ne!(json_module_path_for_unit(&graph_before, unit_id), owner);
-            assert_eq!(json_module_path_for_unit(&graph_after, unit_id), owner);
+            assert_ne!(module_path_for_unit(&graph_before, unit_id), owner);
+            assert_eq!(module_path_for_unit(&graph_after, unit_id), owner);
         }
         for binding in ["b", "c"] {
-            let unit_id = unit_id_for_binding(&graph_after, binding);
+            let unit_id = source_unit_for_binding(&graph_after, binding);
             assert_eq!(
-                json_module_path_for_unit(&graph_after, &unit_id),
+                module_path_for_unit(&graph_after, unit_id),
                 "kept",
                 "{chunk}:{binding}"
             );
@@ -422,16 +428,17 @@ fn corpus_does_not_share_preparation_across_distinct_selected_views() {
         );
     }
 
-    let alpha_graph: Value = read_gzip_json(&graph_for(&graphs_root, "alpha"));
-    let beta_graph: Value = read_gzip_json(&graph_for(&graphs_root.join("beta"), "beta"));
-    let alpha_b = unit_id_for_binding(&alpha_graph, "b");
-    let alpha_c = unit_id_for_binding(&alpha_graph, "c");
-    assert_eq!(json_module_path_for_unit(&alpha_graph, &alpha_b), "kept");
-    assert_ne!(json_module_path_for_unit(&alpha_graph, &alpha_c), "kept");
-    let beta_b = unit_id_for_binding(&beta_graph, "b");
-    let beta_c = unit_id_for_binding(&beta_graph, "c");
-    assert_ne!(json_module_path_for_unit(&beta_graph, &beta_b), "kept");
-    assert_eq!(json_module_path_for_unit(&beta_graph, &beta_c), "kept");
+    let alpha_graph: DependencyGraphReport = read_gzip_json(&graph_for(&graphs_root, "alpha"));
+    let beta_graph: DependencyGraphReport =
+        read_gzip_json(&graph_for(&graphs_root.join("beta"), "beta"));
+    let alpha_b = source_unit_for_binding(&alpha_graph, "b");
+    let alpha_c = source_unit_for_binding(&alpha_graph, "c");
+    assert_eq!(module_path_for_unit(&alpha_graph, alpha_b), "kept");
+    assert_ne!(module_path_for_unit(&alpha_graph, alpha_c), "kept");
+    let beta_b = source_unit_for_binding(&beta_graph, "b");
+    let beta_c = source_unit_for_binding(&beta_graph, "c");
+    assert_ne!(module_path_for_unit(&beta_graph, beta_b), "kept");
+    assert_eq!(module_path_for_unit(&beta_graph, beta_c), "kept");
 
     assert_eq!(read_tree(&fixture.modules), original_modules);
     assert_eq!(fs::read(&fixture.config).unwrap(), original_config);

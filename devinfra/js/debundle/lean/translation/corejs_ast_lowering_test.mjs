@@ -55,10 +55,14 @@ assert.deepEqual(
 );
 
 // Preserve the actual first failure's typed cause when a later unsupported
-// construct appears in the same statement.
+// construct appears in the same statement or a label wraps the failing loop.
 const firstCausePath = file(
   "first-cause.json",
-  JSON.stringify(dumpSource('Object.f(import("later"));', { includeOpaqueCaptures: true }))
+  JSON.stringify(
+    dumpSource('Object.f(import("later")); outer: while (true) { if (stopNow) break outer; }', {
+      includeOpaqueCaptures: true,
+    })
+  )
 );
 const firstCause = JSON.parse(
   execFileSync(process.env.COREJS, ["--lowering-census", firstCausePath], { encoding: "utf8" })
@@ -68,6 +72,11 @@ assert.deepEqual(firstCause.lowering_refusals, [
     unit: 0,
     reason: "unsupported global Object",
     cause: { kind: "unsupported_global", name: "Object" },
+  },
+  {
+    unit: 1,
+    reason: "unsupported global stopNow",
+    cause: { kind: "unsupported_global", name: "stopNow" },
   },
 ]);
 
@@ -209,6 +218,16 @@ for (const [i, source] of unarySources.entries()) {
 // Targeted completions must cross nested loops and switches, and finally must
 // run before the matching label consumes the completion.
 const labelSources = [
+  `const counter = { n: 0, run() {
+    outer: while (this.n < 4) {
+      switch (this.n) {
+        case 1: break;
+        case 2: break outer;
+      }
+      this.n++;
+    }
+  } };
+  counter.run(); throw counter.n;`,
   `let n = 0; outer: while (n < 5) { n++; switch (n) { case 2: switch (n) { case 2: break outer; } } } throw n;`,
   `let n = 0, sum = 0; outer: while (n < 4) { n++; let i = 0; while (i < 2) { i++; if (i === 1) continue outer; sum += 100; } } throw n + sum;`,
   `let n = 0; outer: while (true) { try { break outer; } finally { n = 7; } } throw n;`,

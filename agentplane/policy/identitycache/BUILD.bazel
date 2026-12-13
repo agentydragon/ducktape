@@ -10,7 +10,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/identitycache",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/grpc/rpcerrors",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",

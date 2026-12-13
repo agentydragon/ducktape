@@ -1,4 +1,7 @@
+module
+
 import EsmSplit.CoreJS.LinkedPivotCheck
+meta import EsmSplit.CoreJS.LinkedPivotCheck
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -49,4 +52,4 @@ private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name �
 #guard movedRegionAccessReason 2 (some ⟨17, .wouldBeCrossed⟩) ==
   "unit 17 has access to the moved region of unit 2; unit 2 would move ahead of unit 17"
 
-def main : IO Unit := pure ()
+public def main : IO Unit := pure ()

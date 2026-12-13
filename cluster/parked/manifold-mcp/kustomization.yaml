@@ -4,7 +4,6 @@ resources:
   - namespace.yaml
   - forgejo-images-creds-eso.yaml
   - configmap.yaml
-  - api-key.sops.yaml
   - valkey-kimsufi-instance.yaml
   - deployment.yaml
   - service.yaml

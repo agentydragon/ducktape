@@ -232,14 +232,14 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.CreateSession(t.Context(), proto.Clone(request).(*sessionconfig.Configuration), "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	reopened, err := store.CreateSession(t.Context(), proto.CloneOf(request), "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reopened.ConversationID != opened.ConversationID || !bytes.Equal(reopened.Configuration, opened.Configuration) {
 		t.Fatal("duplicate open replaced the conversation or raw opening")
 	}
-	olderRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
 	if _, err := store.CreateSession(t.Context(), olderRetry, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
@@ -255,12 +255,12 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if after.Instructions == nil || *after.Instructions != *before.Instructions || !bytes.Equal(beforeContext, afterContext) {
 		t.Fatal("duplicate open changed the frozen prompt or conversation context")
 	}
-	changed := proto.Clone(request).(*sessionconfig.Configuration)
+	changed := proto.CloneOf(request)
 	changed.Spec.Instructions = "Fixture replacement briefing."
 	if _, err := store.CreateSession(t.Context(), changed, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed caller briefing error=%v, want ErrConflict", err)
 	}
-	freshRequest := proto.Clone(request).(*sessionconfig.Configuration)
+	freshRequest := proto.CloneOf(request)
 	freshRequest.SessionId = uuid.NewString()
 	fresh, err := store.CreateSession(t.Context(), freshRequest, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
 	if err != nil {
@@ -589,6 +589,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatalf("stale retry recovered twice: %v", err)
 	}
 
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "remote effects may have occurred")
 	for _, intentID := range []string{cellIntent, toolIntent, executorIntent} {
 		result, err := intentResultForDB(t, store, intentID)
 		if err != nil {
@@ -662,6 +663,30 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 }
 
+func assertRecoveredToolFailure(t *testing.T, store *Store, sessionID, callID, want string) {
+	t.Helper()
+	entries, err := store.Events(t.Context(), sessionID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		event := entry.GetEvent()
+		completed := event.GetItemCompleted()
+		if completed.GetItemId() != callID || completed.GetTool() == nil {
+			continue
+		}
+		count++
+		tool := completed.GetTool()
+		if tool.GetSucceeded() || !strings.Contains(tool.GetOutput(), want) || len(event.GetSourceSequences()) != 0 {
+			t.Fatalf("unexpected recovered completion for %s: %v", callID, event)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d tool completions for %s, want one", count, callID)
+	}
+}
+
 func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
@@ -726,6 +751,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	if !strings.Contains(string(output), reason) || !strings.Contains(string(output), "No runtime or executor operation was dispatched") {
 		t.Fatalf("misleading output: %s", output)
 	}
+	assertRecoveredToolFailure(t, store, session.ID, call.CallID, reason)
 	var status string
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM sampler_process WHERE id='other-process'`).Scan(&status); err != nil {
 		t.Fatal(err)
@@ -926,7 +952,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	}
 	// Corrupt only the fixture request to prove recovery checks the intent kind as well
 	// as the durable pending ID, rather than clearing a mismatched pointer.
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"') WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET effect_kind='compaction', request_json=jsonb_set(request_json::jsonb,'{kind}','"compaction"')::json WHERE id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
@@ -971,6 +997,28 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 				t.Fatalf("unsupported %s boundary recovered: %v", kind, err)
 			}
 		})
+	}
+}
+
+func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	host := uuid.NewString()
+	if err := store.StampCodeHostInstance(t.Context(), owner, host); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
+		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
+	}
+	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
+		t.Fatal("host loss must load the retained transcript before modifying it")
 	}
 }
 
@@ -1047,6 +1095,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, encoding); err != nil || changed {
 				t.Fatalf("host loss notice duplicated: changed=%v err=%v", changed, err)
 			}
+			assertRecoveredToolFailure(t, store, session.ID, "lost-host-call", "before this call was dispatched")
 			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); err != nil {
 				t.Fatal(err)
 			}
@@ -1203,6 +1252,14 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 				}
 				return
 			}
+			var retainedRequest, retainedResult []byte
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
+				Scan(&retainedRequest, &retainedResult); err != nil {
+				t.Fatal(err)
+			}
+			if string(retainedRequest) != `{"kind":"sampling"}` || !bytes.Contains(retainedResult, []byte(`"automatic_replay":false`)) {
+				t.Fatalf("retained abandoned attempt: request=%s, result=%s", retainedRequest, retainedResult)
+			}
 			result, err := intentResultForDB(t, store, intentID)
 			if err != nil || result["status"] != string(IntentResultAbandoned) || result["output_committed"] != false || result["provider_completion_unknown"] != true {
 				t.Fatalf("abandoned sampling result=%v err=%v", result, err)
@@ -1294,7 +1351,8 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.FinishTool(t.Context(), successor, toolIntent, map[string]any{"success": false}, calls[0], []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}); err != nil {
+	toolResult := ToolResult{Success: new(false), Output: []protocol.ContentPart{{Type: "input_text", Text: "unsupported"}}}
+	if err := store.FinishTool(t.Context(), successor, toolIntent, calls[0], toolResult); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || !changed {
@@ -1473,6 +1531,17 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 	if err != nil || command == nil || command.ID != "after" {
 		t.Fatalf("next command=%+v err=%v", command, err)
 	}
+	// A late completion for the compact command must leave the new input active.
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "compact", TurnCompact); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "missing", TurnCompact); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("unknown command completion: %v", err)
+	}
+	active, err := store.GetSession(t.Context(), session.ID, "")
+	if err != nil || active.ActiveCommand == nil || *active.ActiveCommand != "after" {
+		t.Fatalf("late completion displaced the active input: session=%+v err=%v", active, err)
+	}
 }
 
 func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
@@ -1495,6 +1564,13 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
+	}
+	var result string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_interrupt WHERE id=$1`, requests[0]).Scan(&result); err != nil {
+		t.Fatal(err)
+	}
+	if result != `{"reason":"target turn ended","status":"not_applied","turn_result":"done"}` {
+		t.Fatalf("unexpected stored late interrupt: %s", result)
 	}
 	response, err := store.GetCommand(t.Context(), session.ID, "interrupt-1")
 	if err != nil {
@@ -1545,6 +1621,40 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 	}
 }
 
+func TestInterruptOutputRetainsRawJSON(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	for _, output := range []json.RawMessage{json.RawMessage(`"a\u0000b"`), json.RawMessage(`"a\ud800b"`)} {
+		intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := map[string]any{"cleanup_complete": true, "output": output}
+		if err := store.AcknowledgeInterrupt(t.Context(), owner, []string{request}, result); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []*sql.Row{
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_interrupt WHERE id=$1`, request),
+			store.DB().QueryRowContext(t.Context(), `SELECT result_json, result_json IS NOT NULL FROM sampler_intent WHERE id=$1`, intent),
+		} {
+			var wire []byte
+			var settled bool
+			if err := row.Scan(&wire, &settled); err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Output json.RawMessage
+			}
+			if err := json.Unmarshal(wire, &got); err != nil || !settled || string(got.Output) != string(output) {
+				t.Fatalf("interrupt result %s settled=%t err=%v, want output %s", wire, settled, err, output)
+			}
+		}
+	}
+}
+
 func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
@@ -1563,6 +1673,13 @@ func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
 	}
 	if conversation.Pending == nil || conversation.Pending.Kind != PendingIntentInterrupt {
 		t.Fatalf("incomplete interrupt did not persist a blocking intent: %v", conversation.Pending)
+	}
+	var request string
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, conversation.Pending.ID).Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`{"kind":"interrupt","requests":[%q]}`, requestID); request != want {
+		t.Fatalf("interrupt intent request = %s, want %s", request, want)
 	}
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); !errors.As(err, new(*protocol.UnknownEffectError)) {
 		t.Fatalf("incomplete interrupt allowed a new effect: %v", err)
@@ -1621,7 +1738,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					t.Fatalf("turn settlement left current-generation interrupts pending: %v err=%v", pending, err)
 				}
 				var unresolved int
-				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
+				if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM sampler_interrupt WHERE conversation_id=$1 AND result_json IS NULL`, session.ConversationID).Scan(&unresolved); err != nil || unresolved != 0 {
 					t.Fatalf("turn settlement left interrupt rows unresolved: count=%d err=%v", unresolved, err)
 				}
 				for _, commandID := range []string{"interrupt-one", "interrupt-two"} {
@@ -1850,7 +1967,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var result map[string]any
@@ -1864,7 +1981,7 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var request map[string]any
@@ -1873,6 +1990,16 @@ func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, 
 		return nil, err
 	}
 	return request, nil
+}
+
+func TestDescribeRejectsMissingStoredSpec(t *testing.T) {
+	wire, err := proto.Marshal(&sessionconfig.Configuration{ExecutionIdentity: fixtureExecutionIdentity()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Describe(&Session{Configuration: wire}); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("description without stored spec: %v", err)
+	}
 }
 
 func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
@@ -1896,7 +2023,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSpec := proto.Clone(spec).(*sessionpb.SessionSpec)
+	wantSpec := proto.CloneOf(spec)
 	wantSpec.Model = "updated-model"
 	if !proto.Equal(response.GetAttached().GetSpec(), wantSpec) ||
 		!proto.Equal(response.GetExecutor(), executor) ||
@@ -2028,7 +2155,10 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
-	admitInput(t, store, session.ID, "steer-a", "steering text")
+	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
+	for _, input := range steering {
+		admitInput(t, store, session.ID, input.commandID, input.text)
+	}
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}, "fixture-account", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -2062,33 +2192,26 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected, err := responses.Message("user", "steering text")
-	if err != nil {
-		t.Fatal(err)
+	items := testsupport.ResponsesItems(t, conversation.Transcript)
+	if len(items) < len(steering) {
+		t.Fatalf("missing steering inputs in transcript: %v", items)
 	}
-	// Stored and freshly built items serialize their keys in different orders.
-	normalized := func(item responses.Item) string {
-		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
-			t.Fatal(err)
-		}
-		encoded, err := json.Marshal(fields)
+	for i, input := range steering {
+		index := len(items) - len(steering) + i
+		expected, err := responses.Message("user", input.text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(encoded)
-	}
-	items := testsupport.ResponsesItems(t, conversation.Transcript)
-	if got, want := normalized(items[len(items)-1]), normalized(expected); got != want {
-		t.Fatalf("last conversation item=%s, want %s", got, want)
-	}
-	if origin := conversation.Transcript.OriginAt(len(items) - 1); origin != (protocol.RecordOrigin{
-		Kind: protocol.RecordOriginUserInput, SourceID: "steer-a",
-	}) {
-		t.Fatalf("steering input did not reference its durable command: %+v", origin)
+		if got, want := wiretest.MustMarshalJSON(t, items[index]), wiretest.MustMarshalJSON(t, expected); !sameJSONValue(got, want) {
+			t.Fatalf("conversation item %d=%s, want %s", index, got, want)
+		}
+		if origin := conversation.Transcript.OriginAt(index); origin != (protocol.RecordOrigin{Kind: protocol.RecordOriginUserInput, SourceID: input.commandID}) {
+			t.Fatalf("steering input %s origin=%+v", input.commandID, origin)
+		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
 		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
 		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
@@ -2100,17 +2223,20 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := false
+	var confirmed []userInput
 	for _, entry := range entries {
-		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil && message.GetHarnessMessageId() == "steer-a" {
-			joined = message.GetTurnId() == "turn-1" && message.GetText() == "steering text"
+		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil {
+			if message.GetTurnId() != "turn-1" || !slices.Equal(message.GetOriginCommandIds(), []string{message.GetHarnessMessageId()}) {
+				t.Fatalf("wrong turn or command for confirmed input: %v", message)
+			}
+			confirmed = append(confirmed, userInput{message.GetHarnessMessageId(), message.GetText()})
 		}
-		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() == "steer-a" {
-			t.Fatal("steering input started its own turn")
+		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
+			t.Fatalf("steering input started its own turn: %v", turn)
 		}
 	}
-	if !joined {
-		t.Fatal("steering input was not confirmed into the active turn")
+	if want := append([]userInput{{"turn-1", "start"}}, steering...); !slices.Equal(confirmed, want) {
+		t.Fatalf("confirmed inputs=%v, want %v", confirmed, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
@@ -2169,7 +2295,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	missingIdentityRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	missingIdentityRetry := proto.CloneOf(request)
 	missingIdentityRetry.ExecutionIdentity = nil
 	if _, err := store.CreateSession(t.Context(), missingIdentityRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
@@ -2201,7 +2327,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	legacyRetry := proto.Clone(request).(*sessionconfig.Configuration)
+	legacyRetry := proto.CloneOf(request)
 	legacyRetry.ProtoReflect().SetUnknown(retiredExecutionPrincipalWire())
 	if _, err := store.CreateSession(t.Context(), legacyRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retired execution_principal retry error=%v, want conflict", err)
@@ -2232,7 +2358,7 @@ func TestStoreRetryConflictsOnRetiredSessionRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retiredRouting := proto.Clone(request).(*sessionconfig.Configuration)
+	retiredRouting := proto.CloneOf(request)
 	retiredRouting.Spec.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
 	if _, err := openStoreSession(t, store, retiredRouting, "fixture-account", protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retry with retired routing metadata error=%v, want conflict", err)
@@ -2314,7 +2440,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	}
 	// An old Dispatcher can still supply its creation-time UID; omission is also idempotent.
 	for _, expected := range []string{"", "dispatcher-incarnation"} {
-		retry := proto.Clone(request).(*sessionconfig.Configuration)
+		retry := proto.CloneOf(request)
 		retry.ExpectedIncarnationUid = expected
 		duplicate, err := store.CreateSession(t.Context(), retry, "fixture-owner-uid", protocol.APIStyleResponses, nil)
 		if err != nil || !bytes.Equal(duplicate.Configuration, retained.Configuration) {
@@ -2327,29 +2453,42 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 }
 
 func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
-	launch := &samplerpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}, ExecutionIdentity: fixtureExecutionIdentity(),
-	}
-	wire, err := proto.Marshal(launch)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := uuid.NewString()
+	identity := fixtureExecutionIdentity()
+	spec := &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}
 	destination := &identitypb.SandboxDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "sandbox-uid"},
 		Owner:  &identitypb.ServiceAccount{Namespace: "legacy", Name: "executor"},
 	}
-	executor, err := proto.Marshal(destination)
-	if err != nil {
-		t.Fatal(err)
+	// Encode the former Sampler CreateSessionRequest field numbers independently
+	// of today's Configuration and HarnessHost request. An explicit empty setup
+	// script must remain distinguishable from an omitted one on retry.
+	wire := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), id)
+	appendMessage := func(number protowire.Number, message proto.Message) {
+		t.Helper()
+		data, err := proto.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire = protowire.AppendBytes(protowire.AppendTag(wire, number, protowire.BytesType), data)
 	}
-	// Fields 3 and 4 belonged to CreateSessionRequest before the API contraction.
-	wire = protowire.AppendBytes(protowire.AppendTag(wire, 3, protowire.BytesType), executor)
+	appendMessage(2, spec)
+	appendMessage(3, destination)
 	wire = protowire.AppendString(protowire.AppendTag(wire, 4, protowire.BytesType), "legacy-incarnation")
-	described, err := Describe(&Session{ID: launch.SessionId, Configuration: wire, Model: "test-model"})
+	wire = protowire.AppendString(protowire.AppendTag(wire, 5, protowire.BytesType), "")
+	appendMessage(7, identity)
+	var retained sessionconfig.Configuration
+	if err := proto.Unmarshal(wire, &retained); err != nil {
+		t.Fatal(err)
+	}
+	if retained.GetSessionId() != id || retained.SetupScript == nil || retained.GetSetupScript() != "" {
+		t.Fatalf("legacy launch fields lost: %v", &retained)
+	}
+	described, err := Describe(&Session{ID: id, Configuration: wire, Model: "test-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(described.GetExecutor(), destination) || described.GetExpectedIncarnationUid() != "legacy-incarnation" || described.GetAttached().GetIncarnationUid() != "legacy-incarnation" || !proto.Equal(described.GetAttached().GetExecutionIdentity(), launch.ExecutionIdentity) {
+	if !proto.Equal(described.GetExecutor(), destination) || described.GetExpectedIncarnationUid() != "legacy-incarnation" || described.GetAttached().GetIncarnationUid() != "legacy-incarnation" || !proto.Equal(described.GetAttached().GetExecutionIdentity(), identity) || !proto.Equal(described.GetAttached().GetSpec(), spec) {
 		t.Fatalf("legacy binding lost: %v", described)
 	}
 }

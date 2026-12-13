@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"sync"
@@ -81,7 +82,7 @@ func readPage(t *testing.T, store *Store, sessionID uuid.UUID, after uint64, lim
 	return page
 }
 
-func observationPage(t *testing.T, store *Store, sessionID uuid.UUID, before, after *uint64, limit int) ObservationPage {
+func observationPage(t *testing.T, store *Store, sessionID uuid.UUID, before, after *uint64, limit int) *historypb.ReadSessionObservationsResponse {
 	t.Helper()
 	page, err := store.ReadObservations(t.Context(), sessionID, before, after, limit)
 	if err != nil {
@@ -123,14 +124,6 @@ func cursors(page *historypb.ReadSessionEventsResponse) []uint64 {
 	var result []uint64
 	for _, entry := range page.Entries {
 		result = append(result, entry.Cursor)
-	}
-	return result
-}
-
-func removedRanges(page *historypb.ReadSessionEventsResponse) []CursorRange {
-	var result []CursorRange
-	for _, removed := range page.Removed {
-		result = append(result, CursorRange{removed.First, removed.Last})
 	}
 	return result
 }
@@ -415,7 +408,7 @@ func TestHistoryNotifiesAfterCommitAndNotAfterRollbackOrNoOp(t *testing.T) {
 func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 	store := testStore(t)
 	sessionID := opened(t, store)
-	if page := observationPage(t, store, sessionID, nil, nil, 30); !reflect.DeepEqual(page, ObservationPage{}) {
+	if page := observationPage(t, store, sessionID, nil, nil, 30); !proto.Equal(page, &historypb.ReadSessionObservationsResponse{}) {
 		t.Fatalf("empty history: %v", page)
 	}
 	appendEntries(t, store, sessionID, entry(1), entry(2), nativeEntry(3, "retained\x00native"), entry(4), entry(5))
@@ -424,16 +417,16 @@ func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 		name          string
 		before, after *uint64
 		limit         int
-		want          []Observation
+		want          []*historypb.SessionObservation
 	}{
-		{"tail", nil, nil, 2, []Observation{{4, started}, {5, started}}},
-		{"before", pointer(4), nil, 2, []Observation{{2, started}, {3, native}}},
-		{"after", nil, pointer(2), 2, []Observation{{3, native}, {4, started}}},
+		{"tail", nil, nil, 2, []*historypb.SessionObservation{{Cursor: 4, Kind: started}, {Cursor: 5, Kind: started}}},
+		{"before", pointer(4), nil, 2, []*historypb.SessionObservation{{Cursor: 2, Kind: started}, {Cursor: 3, Kind: native}}},
+		{"after", nil, pointer(2), 2, []*historypb.SessionObservation{{Cursor: 3, Kind: native}, {Cursor: 4, Kind: started}}},
 		{"before the first cursor", pointer(0), nil, 30, nil},
 		{"after the last cursor", nil, pointer(9), 30, nil},
 	} {
-		want := ObservationPage{LastCursor: 5, Observations: test.want}
-		if got := observationPage(t, store, sessionID, test.before, test.after, test.limit); !reflect.DeepEqual(got, want) {
+		want := &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: test.want}
+		if got := observationPage(t, store, sessionID, test.before, test.after, test.limit); !proto.Equal(got, want) {
 			t.Errorf("%s: got %v, want %v", test.name, got, want)
 		}
 	}
@@ -462,7 +455,7 @@ func TestFeedSnapshotNeedsCoveredBoundHistoryAndCannotRegress(t *testing.T) {
 		}
 	}
 	record(feed)
-	conflicting := proto.Clone(feed).(*historypb.SessionFeedState)
+	conflicting := proto.CloneOf(feed)
 	conflicting.Attached.Spec = &sessionpb.SessionSpec{Cwd: "/another-workspace"}
 	assertError(t, store.RecordFeedState(t.Context(), sessionID, conflicting), ErrConflict)
 
@@ -545,6 +538,31 @@ func TestReopeningASealNeedsASnapshotThatReachesIt(t *testing.T) {
 	}
 }
 
+func TestObservationWindowAccountsForRemovedPrefix(t *testing.T) {
+	db := testDB(t)
+	store := NewStore(db, Options{})
+	sessionID := opened(t, store)
+	appendEntries(t, store, sessionID, entries(1, 5)...)
+	removeEntries(t, db, sessionID, 1, 2, 5)
+	for _, tc := range []struct {
+		name          string
+		before, after *uint64
+		limit         int
+		want          [][2]uint64
+	}{
+		{"short tail", nil, nil, 3, [][2]uint64{{1, 2}, {5, 5}}},
+		{"full tail", nil, nil, 2, [][2]uint64{{5, 5}}},
+		{"only removed", pointer(3), nil, 3, [][2]uint64{{1, 2}}},
+		{"before history", pointer(0), nil, 3, nil},
+		{"past history", nil, pointer(math.MaxInt64), 3, nil},
+	} {
+		page := observationPage(t, store, sessionID, tc.before, tc.after, tc.limit)
+		if !slices.Equal(rangeBounds(page.Settled), tc.want) {
+			t.Errorf("%s: reported gaps %v, want %v", tc.name, page.Settled, tc.want)
+		}
+	}
+}
+
 func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})
@@ -555,18 +573,18 @@ func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 		after       uint64
 		limit       int
 		wantCursors []uint64
-		wantRemoved []CursorRange
+		wantRemoved [][2]uint64
 	}{
-		{0, 10, []uint64{1, 2, 4}, []CursorRange{{3, 3}, {5, 5}}},
+		{0, 10, []uint64{1, 2, 4}, [][2]uint64{{3, 3}, {5, 5}}},
 		{0, 2, []uint64{1, 2}, nil},
-		{2, 1, []uint64{4}, []CursorRange{{3, 3}}},
-		{4, 1, nil, []CursorRange{{5, 5}}},
+		{2, 1, []uint64{4}, [][2]uint64{{3, 3}}},
+		{4, 1, nil, [][2]uint64{{5, 5}}},
 		{5, 1, nil, nil},
 	} {
 		page := readPage(t, store, sessionID, test.after, test.limit)
-		if !reflect.DeepEqual(cursors(page), test.wantCursors) || !reflect.DeepEqual(removedRanges(page), test.wantRemoved) {
+		if !reflect.DeepEqual(cursors(page), test.wantCursors) || !slices.Equal(rangeBounds(page.Removed), test.wantRemoved) {
 			t.Errorf("after %d limit %d: cursors %v removed %v, want %v and %v",
-				test.after, test.limit, cursors(page), removedRanges(page), test.wantCursors, test.wantRemoved)
+				test.after, test.limit, cursors(page), rangeBounds(page.Removed), test.wantCursors, test.wantRemoved)
 		}
 	}
 	// A writer replaying its journal sends the removed entries again; they are no longer stored to compare.
@@ -577,26 +595,28 @@ func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 		t.Fatalf("replay stored cursors %v", got)
 	}
 	started := historypb.EventKind_EVENT_KIND_HARNESS_STARTED
+	retained := []*historypb.SessionObservation{{Cursor: 1, Kind: started}, {Cursor: 2, Kind: started}, {Cursor: 4, Kind: started}}
+	removed := []*historypb.CursorRange{{First: 3, Last: 3}, {First: 5, Last: 5}}
 	for _, test := range []struct {
 		name  string
 		after *uint64
 		limit int
-		want  ObservationPage
+		want  *historypb.ReadSessionObservationsResponse
 	}{
-		{"all", pointer(0), 30, ObservationPage{5, []Observation{{1, started}, {2, started}, {4, started}}, []CursorRange{{3, 3}, {5, 5}}}},
-		{"first three", pointer(0), 3, ObservationPage{5, []Observation{{1, started}, {2, started}, {4, started}}, []CursorRange{{3, 3}}}},
-		{"tail", nil, 2, ObservationPage{5, []Observation{{2, started}, {4, started}}, []CursorRange{{3, 3}, {5, 5}}}},
+		{"all", pointer(0), 30, &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: retained, Settled: removed}},
+		{"first three", pointer(0), 3, &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: retained, Settled: removed[:1]}},
+		{"tail", nil, 2, &historypb.ReadSessionObservationsResponse{LastCursor: 5, Observations: retained[1:], Settled: removed}},
 	} {
-		if got := observationPage(t, store, sessionID, nil, test.after, test.limit); !reflect.DeepEqual(got, test.want) {
+		if got := observationPage(t, store, sessionID, nil, test.after, test.limit); !proto.Equal(got, test.want) {
 			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
 		}
 	}
 }
 
-func settledRanges(page *historypb.ReadSessionEventsResponse) []CursorRange {
-	var result []CursorRange
+func settledRanges(page *historypb.ReadSessionEventsResponse) [][2]uint64 {
+	var result [][2]uint64
 	for _, settlement := range page.Settlements {
-		result = append(result, settlementRanges(settlement)...)
+		result = append(result, rangeBounds(settlement.GetRanges())...)
 	}
 	return result
 }
@@ -625,7 +645,7 @@ func TestSettlingStoreDropsMatchedChunksOnceTheirItemCompletes(t *testing.T) {
 		t.Fatalf("follow page did not return the settlement with its completion: %v", pageFollow.Settlements)
 	}
 	page := readPage(t, store, sessionID, 0, 128)
-	if got := cursors(page); !reflect.DeepEqual(got, []uint64{1, 2, 7, 8}) || !reflect.DeepEqual(settledRanges(page), []CursorRange{{3, 6}}) ||
+	if got := cursors(page); !reflect.DeepEqual(got, []uint64{1, 2, 7, 8}) || !slices.Equal(settledRanges(page), [][2]uint64{{3, 6}}) ||
 		page.Settlements[0].CompletionCursor != 8 {
 		t.Fatalf("cursors %v, settled %v", got, settledRanges(page))
 	}
@@ -639,7 +659,7 @@ func TestSettlingStoreDropsMatchedChunksOnceTheirItemCompletes(t *testing.T) {
 	// A page whose window holds the gap or the completion reports the settlement.
 	for after, want := range map[uint64][]uint64{2: {7}, 7: {8}} {
 		page := readPage(t, store, sessionID, after, 1)
-		if got := cursors(page); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(settledRanges(page), []CursorRange{{3, 6}}) {
+		if got := cursors(page); !reflect.DeepEqual(got, want) || !slices.Equal(settledRanges(page), [][2]uint64{{3, 6}}) {
 			t.Errorf("after %d: cursors %v, settled %v", after, got, settledRanges(page))
 		}
 	}
@@ -647,17 +667,20 @@ func TestSettlingStoreDropsMatchedChunksOnceTheirItemCompletes(t *testing.T) {
 		t.Fatalf("a page before the gap reports settlement %v", got)
 	}
 	native, started, completed := historypb.EventKind_EVENT_KIND_NATIVE, historypb.EventKind_EVENT_KIND_ITEM_STARTED, historypb.EventKind_EVENT_KIND_ITEM_COMPLETED
-	if got, want := observationPage(t, store, sessionID, nil, pointer(0), 30), (ObservationPage{
-		8, []Observation{{1, native}, {2, started}, {7, native}, {8, completed}}, []CursorRange{{3, 6}},
-	}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("observations %v, want %v", got, want)
+	retained := []*historypb.SessionObservation{
+		{Cursor: 1, Kind: native}, {Cursor: 2, Kind: started}, {Cursor: 7, Kind: native}, {Cursor: 8, Kind: completed},
 	}
-	if got, want := observationPage(t, store, sessionID, nil, nil, 2), (ObservationPage{
-		8, []Observation{{7, native}, {8, completed}}, nil,
-	}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("tail observations %v, want %v", got, want)
+	all := &historypb.ReadSessionObservationsResponse{
+		LastCursor: 8, Observations: retained, Settled: []*historypb.CursorRange{{First: 3, Last: 6}},
 	}
-	if got := observationPage(t, store, sessionID, nil, nil, 3).Settled; !reflect.DeepEqual(got, []CursorRange{{3, 6}}) {
+	if got := observationPage(t, store, sessionID, nil, pointer(0), 30); !proto.Equal(got, all) {
+		t.Fatalf("observations %v, want %v", got, all)
+	}
+	tail := &historypb.ReadSessionObservationsResponse{LastCursor: 8, Observations: retained[2:]}
+	if got := observationPage(t, store, sessionID, nil, nil, 2); !proto.Equal(got, tail) {
+		t.Fatalf("tail observations %v, want %v", got, tail)
+	}
+	if got := observationPage(t, store, sessionID, nil, nil, 3).Settled; !slices.Equal(rangeBounds(got), [][2]uint64{{3, 6}}) {
 		t.Fatalf("tail settled %v", got)
 	}
 }
@@ -672,7 +695,7 @@ func TestSettlingStoreRetainsStderrAndCompletionWhileDroppingReasoningDeltas(t *
 	appendEntries(t, store, sessionID, span[8])
 	page := readPage(t, store, sessionID, 0, 128)
 	assertEntries(t, page.Entries, span[0], span[1], span[6], span[7], span[8])
-	if got := settledRanges(page); !reflect.DeepEqual(got, []CursorRange{{3, 6}}) {
+	if got := settledRanges(page); !reflect.DeepEqual(got, [][2]uint64{{3, 6}}) {
 		t.Fatalf("settled ranges %v", got)
 	}
 	// Replayed journal deltas must remain covered without duplicating the diagnostic.
@@ -874,6 +897,14 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	if _, err := store.Append(t.Context(), sessionID, entries(1, 1)); err != nil {
 		t.Fatal(err)
 	}
+	// A successor must not learn even the committed cursor of the prior Identity's Session.
+	successorStore := store.WithReadScope(OwnedByIdentity(successor))
+	_, err = successorStore.ReadSequences(t.Context(), sessionID, []uint64{1}, 1)
+	assertError(t, err, ErrNotFound)
+	_, err = successorStore.ReadObservations(t.Context(), sessionID, nil, nil, 1)
+	assertError(t, err, ErrNotFound)
+	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true)
+	assertError(t, err, ErrNotFound)
 	attached := &sessionpb.Attached{SessionId: sessionID.String(), LastCursor: 1}
 	if err := store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached}); err != nil {
 		t.Fatal(err)

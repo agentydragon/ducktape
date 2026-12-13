@@ -47,7 +47,6 @@ from cluster.cdk8s.agentplane import (
     notifications,
     policy_controller,
     runner_gateway,
-    sandbox_controller,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -157,14 +156,11 @@ class RunnerGateway(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = runner_gateway.sessions_service(namespace)
-        # Only orchestration_v1 grants direct Actions Dispatcher authority.
-        # The direct Actions SVID roles follow that exact feature gate; delegated session tools
-        # do not make the Actions service a direct component caller.
-        actions_orchestration_svids = (
-            frozenset({ACTIONS_URI})
-            if ServiceAccountRef(namespace=namespace, name=actions.NAME) in orchestration_callers
-            else frozenset()
-        )
+        dispatcher_service_callers = {APP_URI, NOTIFICATIONS_URI}
+        if ServiceAccountRef(
+            namespace=namespace, name=actions.NAME
+        ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):
+            dispatcher_service_callers.add(ACTIONS_URI)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
@@ -228,6 +224,7 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
+                    "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
@@ -248,7 +245,7 @@ class RunnerGateway(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI}) | actions_orchestration_svids,
+            dispatcher_service_callers=dispatcher_service_callers,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,
         )
@@ -270,7 +267,7 @@ class RunnerGateway(Construct):
         ]
         outbound = [
             cilium.dns_egress(),
-            database.egress(namespace),
+            database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
@@ -312,15 +309,20 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods,
     }
     orchestration = actions.orchestration_callers(env)
-    session_delegation = actions.session_delegation_callers(env)
+    dispatcher_delegation = actions.session_dispatcher_callers(env)
+    delegation_actor = (
+        ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
+        if actions.session_dispatcher_delegation_enabled(env)
+        else None
+    )
     RunnerGateway(
         chart,
         "runner-gateway",
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=_SESSIONS_IMAGE,
-        dispatcher_callers=callers | orchestration | session_delegation,
+        dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
-        delegation_actor=sandbox_controller.action_delegation_actor(env),
+        delegation_actor=delegation_actor,
     ).add_platform_resources()
     return chart

@@ -459,16 +459,10 @@ def _shutdown_artifacts(root: Path) -> Path:
     return launcher.parents[1]
 
 
-@pytest.mark.parametrize("fail_list", [False, True])
-def test_probe_is_bounded_stoppable_and_does_not_replace_scenario_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_list: bool
-) -> None:
+def _fail_during_shutdown_probe(monkeypatch: pytest.MonkeyPatch, artifacts: Path, k3s: _FakeK3s) -> None:
     monkeypatch.setattr(host_qemu, "REQUEST_GRACE_SECONDS", 0)
     monkeypatch.setattr(host_qemu, "POLL_SECONDS", 0.001)
     monkeypatch.setattr(host_qemu, "_snapshot_host_qemu", lambda *args, **kwargs: None)
-    artifacts = tmp_path / "artifacts"
-    _shutdown_artifacts(artifacts)
-    k3s = _FakeK3s(fail_list=fail_list)
     failure = ValueError("original scenario failure")
 
     def fail_after_probe() -> None:
@@ -485,6 +479,16 @@ def test_probe_is_bounded_stoppable_and_does_not_replace_scenario_error(
         fail_after_probe()
 
     assert caught.value is failure
+
+
+@pytest.mark.parametrize("fail_list", [False, True])
+def test_probe_is_bounded_stoppable_and_does_not_replace_scenario_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_list: bool
+) -> None:
+    artifacts = tmp_path / "artifacts"
+    _shutdown_artifacts(artifacts)
+    k3s = _FakeK3s(fail_list=fail_list)
+    _fail_during_shutdown_probe(monkeypatch, artifacts, k3s)
     assert all(timeout <= host_qemu.COMMAND_TIMEOUT_SECONDS for _, timeout in k3s.calls)
     samples = list((artifacts / "host-qemu").glob("*/shutdown-0-*.txt"))
     assert len(samples) == 1
@@ -561,9 +565,6 @@ def test_active_turn_captures_two_predeadline_samples_for_its_vm(
 def test_one_launcher_read_failure_does_not_stop_other_launcher_capture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(host_qemu, "REQUEST_GRACE_SECONDS", 0)
-    monkeypatch.setattr(host_qemu, "POLL_SECONDS", 0.001)
-    monkeypatch.setattr(host_qemu, "_snapshot_host_qemu", lambda *args, **kwargs: None)
     artifacts = tmp_path / "artifacts"
     bad = artifacts / "serial" / "systest_virt-launcher-bad-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" / "vmi"
     good = artifacts / "serial" / "systest_virt-launcher-good_ffffffff-1111-2222-3333-444444444444" / "vmi"
@@ -580,22 +581,7 @@ def test_one_launcher_read_failure_does_not_stop_other_launcher_capture(
 
     monkeypatch.setattr(host_qemu, "_launcher_markers", fail_one)
     k3s = _FakeK3s()
-    failure = ValueError("original scenario failure")
-
-    def fail_after_probe() -> None:
-        try:
-            assert k3s.called.wait(timeout=2)
-            raise failure
-        finally:
-            k3s.release.set()
-
-    with (
-        pytest.raises(ValueError, match="original scenario failure") as caught,
-        host_qemu.capture(k3s.kubectl, "systest", artifacts),
-    ):
-        fail_after_probe()
-
-    assert caught.value is failure
+    _fail_during_shutdown_probe(monkeypatch, artifacts, k3s)
     assert len(list((artifacts / "host-qemu" / good.parent.name).glob("shutdown-0-*.txt"))) == 1
     errors = (artifacts / "host-qemu" / bad.parent.name / "collector-errors.txt").read_text()
     assert "one retained serial file is unreadable" in errors

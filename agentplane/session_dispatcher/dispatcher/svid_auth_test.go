@@ -15,6 +15,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -73,8 +74,9 @@ func (p *svidAdmissionProbe) WatchDispatches(
 func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
-	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	policy := policyservicetesting.NewWithWorkloadReader(t, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
+	peer := policy.Peer()
+	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
 	policyConnection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +169,9 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	namespaces := []string{workloadTestNamespace}
-	policy, peer := workloadauthtesting.PolicyWithWorkloadReader(t, api, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	policy := policyservicetesting.NewWithWorkloadReader(t, workloadTestNamespace, peertls.SessionsURI, peertls.SessionsURI, namespaces)
+	peer := policy.Peer()
+	workload := workloadauthtesting.NewWorkload(t, api, policy, workloadTestNamespace, "sandbox-a")
 	policyConnection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

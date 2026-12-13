@@ -1,10 +1,5 @@
 """Gmail tool definitions for the bearer-protected Google MCP server.
 
-The standalone service in `server.py` exposes these tools at `/gmail/mcp` using the
-Airlock-minted access token it reads at startup. Haku's schema exporter also builds this server
-with an inert credential to validate and render stored tool calls; Haku no longer mounts it for
-execution.
-
 Read tools are generated from Google's Discovery document and retain its parameter names and
 resource shapes. Write tools use shaped request bodies for drafts, thread labels, labels, and
 filters.
@@ -36,7 +31,6 @@ from x.google_mcp_server.gmail_client import (
     UpdateGmailDraftArgs,
 )
 from x.google_mcp_server.google_discovery import GenTool, build_generated_tools
-from x.google_mcp_server.google_service import build_google_api_service
 
 # Module-level, not local to build_mcp(): `from __future__ import annotations` makes every
 # tool parameter annotation a string, resolved by pydantic against this module's globals at
@@ -75,8 +69,8 @@ def build_mcp(gmail: GmailToolsClient) -> FastMCP:
         strict_input_validation=True,
         instructions="Privileged Gmail tools. Reads (search/get threads, messages, labels, filters, drafts) mirror "
         "Gmail's REST API and return its resource shapes verbatim; writes create/update/delete drafts, change thread "
-        "labels, manage labels, and manage filters. Calls go through haku-console's approval and audit pipeline; its "
-        "reviewed decision may auto-approve standing read authority and label mutations confined to haku/.",
+        "labels, manage labels, and manage filters. "
+        "Agentplane evaluates approval policy before calling these tools.",
     )
 
     for tool in build_generated_tools(_GMAIL_READ_TOOLS, gmail.service):
@@ -178,8 +172,3 @@ def build_mcp(gmail: GmailToolsClient) -> FastMCP:
         gmail.labels_delete(label_id)
 
     return mcp
-
-
-def build_gmail_client_from_token(access_token: str | None) -> GmailToolsClient:
-    """Build the Gmail client from the server's access token or an inert schema-only credential."""
-    return GmailToolsClient(build_google_api_service("gmail", "v1", access_token))

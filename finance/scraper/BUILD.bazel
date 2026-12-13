@@ -11,6 +11,7 @@ py_library(
     name = "http_fetch",
     srcs = ["http_fetch.py"],
     deps = [
+        "//finance/evidence:sources",
         "@pypi//certifi",
         "@pypi//httpx",
         "@pypi//tenacity",

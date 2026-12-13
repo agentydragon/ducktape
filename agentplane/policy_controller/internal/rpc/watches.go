@@ -2,13 +2,13 @@ package rpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -16,11 +16,11 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,7 +50,9 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 		decorate = egressDiagnostics
 	}
 	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
-		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
+		func(record identitystore.PolicyRecord, binding *policyapi.PolicyBinding) bool {
+			return selected(record, binding.Spec.Subject)
+		}, bindingMessageWithRecord, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
 			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
 				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}}
@@ -68,31 +70,32 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 }
 
 // selectBindings requires an explicit subject: a service caller has no account identity.
-func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(policyapi.Subject) bool, error) {
+func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identitystore.PolicyRecord, policyapi.Subject) bool, error) {
 	switch selector := request.GetSelector().(type) {
-	case *policypb.WatchPolicyBindingsRequest_Identity:
-		if selector.Identity == "" {
-			return nil, status.Error(codes.InvalidArgument, "identity name is required")
+	case *policypb.WatchPolicyBindingsRequest_IdentityUid:
+		identityUID, err := uuid.Parse(selector.IdentityUid)
+		if err != nil || identityUID == uuid.Nil || identityUID.String() != selector.IdentityUid {
+			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a nonzero UUID")
 		}
-		return func(bound policyapi.Subject) bool {
-			return bound.Identity != nil && bound.Identity.Name == selector.Identity
+		return func(record identitystore.PolicyRecord, bound policyapi.Subject) bool {
+			return bound.Identity != nil && record.IdentityUID.Valid && record.IdentityUID.UUID == identityUID
 		}, nil
 	case *policypb.WatchPolicyBindingsRequest_EveryBinding:
 		if !selector.EveryBinding {
 			return nil, status.Error(codes.InvalidArgument, "every_binding must be true when set")
 		}
-		return every[policyapi.Subject], nil
+		return func(_ identitystore.PolicyRecord, _ policyapi.Subject) bool { return true }, nil
 	case *policypb.WatchPolicyBindingsRequest_EveryIdentity:
 		if !selector.EveryIdentity {
 			return nil, status.Error(codes.InvalidArgument, "every_identity must be true when set")
 		}
-		return func(bound policyapi.Subject) bool { return bound.Identity != nil }, nil
+		return func(_ identitystore.PolicyRecord, bound policyapi.Subject) bool { return bound.Identity != nil }, nil
 	case *policypb.WatchPolicyBindingsRequest_Subject, nil:
 		subject := request.GetSubject()
 		if subject.GetNamespace() == "" || subject.GetName() == "" {
 			return nil, status.Error(codes.InvalidArgument, "subject namespace and name are required")
 		}
-		return func(bound policyapi.Subject) bool {
+		return func(_ identitystore.PolicyRecord, bound policyapi.Subject) bool {
 			return bound.Identity == nil && bound.Namespace == subject.GetNamespace() && bound.Name == subject.GetName()
 		}, nil
 	default:
@@ -104,14 +107,18 @@ func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return s.identities.watch(stream)
+	return s.watchIdentities(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
+	return servePolicyWatch(stream, s.policies, identitystore.Set, nil,
+		func(_ identitystore.PolicyRecord, _ *policyapi.PolicySet) bool { return true },
+		func(_ identitystore.PolicyRecord, set *policyapi.PolicySet) (*policypb.PolicySet, error) {
+			return policySetMessage(set)
+		}, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
@@ -142,8 +149,8 @@ type policyResource interface {
 	GetIdentity() *policypb.PolicyResourceIdentity
 }
 
-// serveWatch streams the policy namespace's objects of one kind that keep admits, from informer's store: a snapshot,
-// then upserts and removals as they change. invalid names the Internal error for an object that does not convert.
+// servePolicyWatch streams a filtered snapshot, then upserts and removals as the catalog changes.
+// invalid names the Internal error for an object that does not convert.
 func servePolicyWatch[T any, O interface {
 	*T
 	policyObject
@@ -151,7 +158,7 @@ func servePolicyWatch[T any, O interface {
 }, W policyResource, F any](
 	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
 	decorate func([]identitystore.PolicyRecord) (func(W), error),
-	keep func(O) bool, convert func(O) (W, error),
+	keep func(identitystore.PolicyRecord, O) bool, convert func(identitystore.PolicyRecord, O) (W, error),
 	invalid string, frames watchFrames[W, F],
 ) error {
 	ctx := stream.Context()
@@ -194,8 +201,8 @@ func servePolicyWatch[T any, O interface {
 			if err := record.Decode(object); err != nil {
 				return nil, unavailable(ctx, err)
 			}
-			if keep(object) {
-				message, err := convert(object)
+			if keep(record, object) {
+				message, err := convert(record, object)
 				if err != nil {
 					return nil, status.Error(codes.Internal, invalid)
 				}
@@ -208,10 +215,8 @@ func servePolicyWatch[T any, O interface {
 		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames)
 }
-
-func every[O any](O) bool { return true }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
 func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicySetNamesRequest) (*policypb.ListPolicySetNamesResponse, error) {
@@ -226,7 +231,7 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 	for _, set := range list {
 		response.Names = append(response.Names, set.Name)
 		if strings.HasSuffix(set.Name, ".launcher") || slices.ContainsFunc(set.OwnerReferences, func(owner metav1.OwnerReference) bool {
-			return owner.Kind == sandboxapi.SandboxKind
+			return owner.Kind == reference.SandboxKind
 		}) {
 			response.LauncherNames = append(response.LauncherNames, set.Name)
 		}
@@ -237,12 +242,12 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 }
 
 func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
-	spec := &resourcepb.PolicyBindingSpec{}
-	state := &resourcepb.Status{}
-	if err := convert(obj.Spec, spec); err != nil {
+	spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicyBindingSpec{})
+	if err != nil {
 		return nil, err
 	}
-	if err := convert(obj.Status, state); err != nil {
+	state, err := resourceproto.Encode(obj.Status, &resourcepb.Status{})
+	if err != nil {
 		return nil, err
 	}
 	result := &policypb.PolicyBinding{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec, Status: state, ResourceVersion: obj.ResourceVersion}
@@ -252,9 +257,29 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 	return result, nil
 }
 
+func bindingMessageWithRecord(record identitystore.PolicyRecord, obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, error) {
+	identityUID := ""
+	if record.IdentityUID.Valid && obj.Spec.Subject.Identity != nil {
+		identityUID = record.IdentityUID.UUID.String()
+	}
+	return bindingMessageWithIdentityUID(obj, identityUID)
+}
+
+func bindingMessageWithIdentityUID(obj *policyapi.PolicyBinding, identityUID string) (*policypb.PolicyBinding, error) {
+	message, err := bindingMessage(obj)
+	if err != nil {
+		return nil, err
+	}
+	if obj.Spec.Subject.Identity == nil {
+		identityUID = ""
+	}
+	message.SubjectIdentityUid = identityUID
+	return message, nil
+}
+
 func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
-	spec := &resourcepb.PolicySetSpec{}
-	if err := convert(obj.Spec, spec); err != nil {
+	spec, err := resourceproto.Encode(obj.Spec, &resourcepb.PolicySetSpec{})
+	if err != nil {
 		return nil, err
 	}
 	return &policypb.PolicySet{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Spec: spec, ResourceVersion: obj.ResourceVersion}, nil
@@ -262,14 +287,6 @@ func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {
 
 func identity(obj metav1.ObjectMeta) *policypb.PolicyResourceIdentity {
 	return &policypb.PolicyResourceIdentity{Namespace: obj.Namespace, Name: obj.Name, Uid: string(obj.UID)}
-}
-
-func convert(value any, message proto.Message) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return protojson.Unmarshal(data, message)
 }
 
 func unavailable(ctx context.Context, err error) error {
@@ -293,7 +310,11 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 	return nil
 }
 
-func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], verifyOnTick bool) error {
+func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F]) error {
+	// Start the timer before the snapshot. Even if a notification is lost while sending it,
+	// the next tick revalidates the caller and checks the database revision.
+	ticker := time.NewTicker(recheckInterval)
+	defer ticker.Stop()
 	current, err := read()
 	if err != nil {
 		return err
@@ -317,8 +338,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 	if err := emit(frames.complete()); err != nil {
 		return err
 	}
-	ticker := time.NewTicker(recheckInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -326,9 +345,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 		case <-ticker.C:
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
-			}
-			if !verifyOnTick {
-				continue
 			}
 		case <-wake:
 		}

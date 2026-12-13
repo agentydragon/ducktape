@@ -52,8 +52,8 @@ func (c *SessionClient) CreateSession(
 		return nil, fmt.Errorf("setup script exceeds %d characters", MaxSetupScriptCharacters)
 	}
 	request := &dispatcherpb.CreateSessionRequest{
-		SessionId: sessionID.String(), Spec: proto.Clone(spec).(*sessionpb.SessionSpec),
-		Identity: proto.Clone(identity).(*identitypb.Identity),
+		SessionId: sessionID.String(), Spec: proto.CloneOf(spec),
+		Identity: proto.CloneOf(identity),
 	}
 	target := sessionplacement.Target(spec.GetPlacement())
 	if target.GetName() != sandbox || target.GetUid() != sandboxUID {
@@ -84,14 +84,14 @@ func ParseSessionSpec(defaults *sessionpb.SessionSpec, fields map[string]any) (*
 	if defaults == nil {
 		defaults = &sessionpb.SessionSpec{}
 	}
-	merged := proto.Clone(defaults).(*sessionpb.SessionSpec)
+	merged := proto.CloneOf(defaults)
 	encoded, err := json.Marshal(fields)
 	if err != nil {
-		return nil, &MalformedMessageError{Cause: err}
+		return nil, fmt.Errorf("not a SessionSpec: %w", err)
 	}
 	partial := &sessionpb.SessionSpec{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(encoded, partial); err != nil {
-		return nil, &MalformedMessageError{Cause: err}
+		return nil, fmt.Errorf("not a SessionSpec: %w", err)
 	}
 	// protojson.Unmarshal resets its destination, but request fields merge into the
 	// preset. Copy only keys present in the request, including explicitly supplied

@@ -5,6 +5,19 @@ in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, 
 and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
 [staging cutover guide](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md).
 
+## PolicyBinding storage follow-up
+
+[Review on #23566](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
+raised whether the binding document should remain the source of truth for fields the database
+needs to enforce. Today `policy_object` stores `identity_uid` and `identity_owned` in columns.
+The expiry sweep uses `binding_expires_at`, which writers derive from the JSON document.
+
+**TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
+PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
+from a same-name replacement. Keep free-form condition messages out of the expiry and
+authorization queries. Verify upgrade, expiry and deletion behavior before retiring duplicate
+JSON fields and the old-writer projection trigger.
+
 ## Running
 
 Staging runs it from
@@ -56,11 +69,32 @@ Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
-through EnvironmentService when `environment_service` names it (`target`, `request_timeout_s`, and `tls`
-presenting the Policy Controller SVID to Environments). Without it, Kubernetes mode reads the Sandbox custom
-resource; that fallback goes once staging sets `environment_service`.
+through EnvironmentService (`target`, `request_timeout_s`, and `tls` presenting the Policy Controller
+SVID to Environments). Kubernetes mode requires `environment_service`. In API-only mode, Sandbox
+checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
+
+### Policy reference UID backfill
+
+Migration 20 fills missing UID pins in PolicyBindings, ServiceAccountGrants and
+credential-bearing PolicySet rules. It snapshots the policy catalog under the normal
+policy writer lock. It uses the binding's stored Identity foreign key for Identity
+subjects. An absent target receives the zero UUID, so later creation under that name
+does not confer authority. Existing nonempty pins stay attached to their original record.
+The migration updates the catalog revision and wakes policy watches when it changes rows.
+
+Roll out and verify the UID-aware readers and writers **before** deploying a binary that
+contains migration 20. Keep referenced policy and credential deletions and reuse paused
+through the backfill. An older writer could erase pins on a later update, and an older
+reader could follow the reused name. The migration only knows the catalog current at
+cutover. It cannot reconstruct an older incarnation from a name-only record.
+
+Check that the Goose history contains version 20 and that the current PolicyService
+snapshots carry the expected pins, including the zero UID for intentionally unresolved
+references, before resuming those operations. Roll back the serving image to the
+UID-aware writer release if necessary and keep migration 20 applied. Returning to a
+name-following release requires a reviewed cutover that accounts for any reused names.
 
 ### Running the catalog without Kubernetes
 

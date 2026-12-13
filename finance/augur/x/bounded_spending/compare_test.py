@@ -15,7 +15,7 @@ from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.external_series import ExternalSeriesContext, compile_series
 from finance.augur.sim.fixed_point import quantity_scale_for_asset, quantity_to_quanta, rate_to_ppb
-from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId
+from finance.augur.sim.ids import CHECKING, AccountId, AgentId, AssetId, LotId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
 from finance.augur.sim.money import USD
@@ -47,9 +47,7 @@ def early_claim_failure() -> Finished:
             MarketPath(series, rollout_id, rollout_count=2), horizon_months=2, income_sources=(ORDINARY_INCOME,)
         )
         for name in (AgentId("retiree"), AgentId("world")):
-            world.declare_account(
-                account=AccountRef(agent_id=name, account_id=AccountId("checking")), opening_balance=0
-            )
+            world.declare_account(account=AccountRef(agent_id=name, account_id=CHECKING), opening_balance=0)
         world.declare_pool(
             agent_id=AgentId("retiree"),
             account_id=AccountId("brokerage"),
@@ -71,8 +69,8 @@ def early_claim_failure() -> Finished:
                 schedule=Once(month=0),
                 obligation_id="test-large-bill",
                 obligation_type=ObligationType.OUTSIDE_RENT,
-                from_account=AccountRef(agent_id=AgentId("retiree"), account_id=AccountId("checking")),
-                to_account=AccountRef(agent_id=AgentId("world"), account_id=AccountId("checking")),
+                from_account=AccountRef(agent_id=AgentId("retiree"), account_id=CHECKING),
+                to_account=AccountRef(agent_id=AgentId("world"), account_id=CHECKING),
                 amount_due=20_000,
                 property_id=None,
                 deduction_category=None,

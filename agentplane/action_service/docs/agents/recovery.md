@@ -33,5 +33,6 @@ that same ID. Never assume withdrawal. If execution remains uncertain, report it
 risking a duplicate.
 
 Stopping a wait, disconnecting, ending a turn, or deleting a notification subscription does not
-cancel an Action. Cancellation of an Action also does not clean up its notification subscriptions;
-remove those when their purpose is complete.
+cancel an Action. Cancellation also leaves notification subscriptions in place; use
+`/notifications/subscriptions.md` to remove subscriptions whose
+purpose is complete.

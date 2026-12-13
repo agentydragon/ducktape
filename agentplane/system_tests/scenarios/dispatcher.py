@@ -36,6 +36,7 @@ from agentplane.system_tests.driver.environment_transport import (
     is_stopped,
     sandbox_status,
 )
+from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
@@ -52,6 +53,7 @@ from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
+DATABASE = "session_dispatcher"
 BOUND_SECONDS = 300
 WAKE_SECONDS = 120
 type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
@@ -112,41 +114,12 @@ def _normalize_delivery_state(dispatch: pb.Dispatch) -> None:
         dispatch.state = pb.DELIVERY_STATE_UNKNOWN
 
 
-async def _dispatcher_sql(cluster: Cluster, statement: str) -> str:
-    return await cluster.exec(
-        "deployment/postgres",
-        "psql",
-        "--host=/tmp",
-        "--username=fixture_admin",
-        "--dbname=session_dispatcher",
-        "--no-psqlrc",
-        "--tuples-only",
-        "--no-align",
-        "--set=ON_ERROR_STOP=1",
-        "--command",
-        statement,
-    )
-
-
 @asynccontextmanager
 async def _held_delivery_settlement(cluster: Cluster, command: str) -> AsyncIterator[None]:
     # The test gates the real post-admission settlement; no serving-image fault switch is needed.
     command = str(UUID(command))
     process = await asyncio.create_subprocess_exec(
-        *cluster.command(
-            "exec",
-            "--stdin",
-            "deployment/postgres",
-            "--",
-            "psql",
-            "--host=/tmp",
-            "--username=fixture_admin",
-            "--dbname=session_dispatcher",
-            "--no-psqlrc",
-            "--tuples-only",
-            "--no-align",
-            "--set=ON_ERROR_STOP=1",
-        ),
+        *cluster.command(*psql_command(DATABASE)),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -201,17 +174,15 @@ async def _wait_for_blocked_settlement(cluster: Cluster, command: str) -> dict[s
         reraise=True,
     ):
         with attempt:
-            result = await _dispatcher_sql(
-                cluster,
-                f"""
+            query = f"""
 SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempted,
     'session_holder', l.holder,
     'settlement_blocked', EXISTS (SELECT 1 FROM pg_locks
         WHERE locktype='advisory' AND classid=16422 AND objid=1 AND NOT granted))
 FROM dispatch d JOIN session_delivery_lease l USING (session_id)
 WHERE d.command_id='{command}'
-""",
-            )
+"""
+            result = await cluster.kubectl(*psql_command(DATABASE, query))
             assert result.strip(), "Session step has not acquired its lease yet"
             row: dict[str, object] = json.loads(result)
             assert row["state"] == pb.DELIVERY_STATE_DELIVERING_TO_RUNNER
@@ -435,10 +406,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
 
         with pytest.raises(grpc.aio.AioRpcError) as unregistered:
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=session, command_id=command, effort="low"
-                ),
-                timeout=15,
+                pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
             )
         assert unregistered.value.code() == grpc.StatusCode.NOT_FOUND
         spec = environment_session_spec(
@@ -536,15 +504,11 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         evidence["observed_activity"] = str(observed.status.activity)
         if crash_mid_delivery:
             # Runtime dedupe returns the original admission after the pre-crash reply was lost.
-            receipt = json.loads(
-                await _dispatcher_sql(
-                    cluster,
-                    f"""
+            query = f"""
 SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     'reason',reason) FROM dispatch WHERE command_id='{UUID(command)!s}'
-""",
-                )
-            )
+"""
+            receipt = json.loads(await cluster.kubectl(*psql_command(DATABASE, query)))
             assert receipt["attempted"] is True
             next_command = str(uuid4())
             await stub.ChangeReasoningEffort(
@@ -599,9 +563,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 timeout=15,
             )
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=deletion_session, command_id=deletion_command, effort="low"
-                ),
+                pb.ChangeReasoningEffortRequest(session_id=deletion_session, command_id=deletion_command, effort="low"),
                 timeout=15,
             )
             live = await _wait_for_dispatcher_replicas(cluster, 2)
@@ -861,7 +823,6 @@ async def _wakes_only_opted_in_sandbox(
                 )
                 queued = await notification_stub.SubmitInput(
                     pb.SubmitInputRequest(
-                        expected_sandbox_uid=uid,
                         session_id=session,
                         command_id=command,
                         text=f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools.",

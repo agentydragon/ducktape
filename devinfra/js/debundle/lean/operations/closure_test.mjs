@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { dump } from "../frontend/parser.mjs";
+import { parseModule } from "../native_js/parse_module.mjs";
 
 function move(source, operations, out, expectedExit, flags = []) {
   const run = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
@@ -15,7 +15,7 @@ function move(source, operations, out, expectedExit, flags = []) {
 }
 
 function namedImports(file) {
-  return dump(readFileSync(file, "utf8"))
+  return parseModule(file)
     .body.filter((stmt) => stmt.type === "ImportDeclaration")
     .map((stmt) => [stmt.source.value, stmt.specifiers.map((specifier) => specifier.local.name)]);
 }
@@ -51,6 +51,43 @@ function compareClosures(fixture, expectedOutput, flags = []) {
 
 test("move a const arrow and call it after module evaluation", () => {
   compareClosures("arrow_closure", '["mul",30]\n');
+});
+
+test("a moved loader exposes partial exports during reentry and retries after a throw", async () => {
+  const root = path.join(import.meta.dirname, "fixtures", "reentrant_loader");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "loader");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0, ["--placement-only"]);
+  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "loader.mjs"]);
+
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    const { loader, replace } = await import(pathToFileURL(file));
+    const failure = new Error("initialization failed");
+    const attempts = [];
+    const load = loader({
+      init(exports, module) {
+        assert.equal(this, undefined);
+        attempts.push(exports);
+        assert.equal(load(), exports);
+        if (attempts.length === 1) throw failure;
+        module.exports = { completed: exports };
+      },
+    });
+    assert.equal(attempts.length, 0);
+    assert.throws(load, (error) => error === failure);
+    const result = load();
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0], attempts[1]);
+    assert.equal(result.completed, attempts[1]);
+
+    // Only a cold loader should consult the replacement selector.
+    const cold = loader({});
+    replace(() => {
+      throw failure;
+    });
+    assert.equal(load(), result);
+    assert.throws(cold, (error) => error === failure);
+  }
 });
 
 test("move an initializer across a deferred closure only when it runs after initialization", () => {

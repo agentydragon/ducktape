@@ -1,15 +1,13 @@
 //! Selected `Symbol` calls drop only their own re-entry barrier and reject contradicting slot writes.
 
-use super::{SOURCE, rejected_opts};
+use super::{SOURCE, only_native_use, rejected_opts};
+use analysis_vocabulary::inputs::NativeIntrinsic;
+use analysis_vocabulary::report_schema::{NativePropertyKey, NativeReceiverPath, NativeWriteSlot};
 use debundle_e2e_graph_support::reflective_provider::{
     REFLECT_CHUNKS, REFLECT_FILES, unknown_receiver_witness,
 };
-use debundle_e2e_graph_support::{
-    FixtureGraphExt, json_execution_rows, json_has_unknown_call_target, json_node_declaring,
-};
+use debundle_e2e_graph_support::{FixtureGraphExt, has_unknown_call_target, node_declaring};
 use debundle_e2e_support::*;
-
-const BASELINE_CONFLICT_MODULES: &[&str] = &["marker", "later"];
 
 fn symbol_input(source: &str, declaration: &str, binding: &str) -> NativeOperationInputContract {
     native_operation_input(
@@ -54,23 +52,12 @@ fn split_opts(input: Option<NativeOperationInputContract>) -> FixtureOpts<'stati
 #[test]
 fn selected_symbol_call_removes_only_its_synthetic_reentry_barrier() {
     let control = run_rejection_fixture_with_graphs(split_opts(None));
-    let control_graph = serde_json::to_value(control.dependency_graph()).unwrap();
-    unknown_receiver_witness(&serde_json::to_value(control.program_graph()).unwrap());
-    let conflicts = control.atomic_group_conflicts();
+    let control_graph = control.dependency_graph();
+    unknown_receiver_witness(&control.program_graph());
+    control.assert_atomic_conflict(&["marker", "later"], &[]);
     assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            BASELINE_CONFLICT_MODULES.iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            })
-        }),
-        "unexpected no-input atomic-group conflicts: {conflicts:#?}"
-    );
-    assert!(
-        json_has_unknown_call_target(json_node_declaring(&control_graph, "marker")),
-        "without the input, the selected initializer retains its unknown-call precision loss: {control_graph}"
+        has_unknown_call_target(&control_graph, "marker"),
+        "without the input, the selected initializer retains its unknown-call precision loss: {control_graph:#?}"
     );
 
     let fixture = run_fixture_with_graphs(split_opts(Some(marker_input(SOURCE))));
@@ -81,39 +68,30 @@ fn selected_symbol_call_removes_only_its_synthetic_reentry_barrier() {
         "marker LaterError LaterError\nchanged\n",
     );
 
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(
-        uses.len(),
-        1,
-        "only the selected call consumes this input: {graph}"
-    );
-    assert_eq!(uses[0]["evidence"]["operation"], "symbol");
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "marker");
-    assert_eq!(uses[0]["source_location"]["source_path"], "static/app.js");
-    assert_eq!(uses[0]["source_location"]["start_line"], 3);
+    let graph = fixture.dependency_graph();
+    let program_graph = fixture.program_graph();
+    let site = only_native_use(&graph, "marker", NativeOperationKind::Symbol);
+    let location = site.source_location.as_ref().unwrap();
+    assert_eq!(location.source_path, "static/app.js");
+    assert_eq!(location.start_line, 3);
 
-    let unknown_receiver_witness = unknown_receiver_witness(&program_graph);
+    let witness = unknown_receiver_witness(&program_graph);
     assert!(
-        unknown_receiver_witness["affected_roots"]
-            .as_array()
-            .is_some_and(|roots| roots.iter().any(|root| root == "global_object")),
-        "the unknown receiver remains connected to the global object: {unknown_receiver_witness}"
+        witness
+            .affected_roots
+            .contains(&NativeIntrinsic::GlobalObject),
+        "{witness:#?}"
     );
     assert!(
-        unknown_receiver_witness["value_input_refs"]
-            .as_array()
-            .is_none_or(Vec::is_empty),
-        "this premise must not refine the reflective helper's receiver: {graph}"
+        witness.value_input_refs.is_empty(),
+        "the premise must leave reflect opaque: {witness:#?}"
     );
     assert!(
-        unknown_receiver_witness["target_slots"]
-            .as_array()
-            .is_some_and(|slots| slots
-                .iter()
-                .any(|slot| { slot["receiver"] == "unknown" && slot["key"] == "unknown" })),
-        "the opaque reflective write must retain its unknown slot witness: {graph}"
+        witness.target_slots.contains(&NativeWriteSlot {
+            receiver: NativeReceiverPath::Unknown,
+            key: NativePropertyKey::Unknown,
+        }),
+        "{witness:#?}"
     );
 }
 
@@ -149,16 +127,17 @@ fn selected_literal_symbol_breaks_order_cycle_with_live_array_contents() {
             "const entry = await import('./static/app/entry.js');\nconsole.log(typeof entry.marker, entry.marker.description, entry.values.join(','));\n",
             &format!("symbol {description} after\n"),
         );
-        let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-        let marker = json_node_declaring(&graph, "marker");
-        assert_eq!(marker["purity"]["kind"], "pure", "{call}: {graph}");
+        let graph = fixture.dependency_graph();
+        let marker = node_declaring(&graph, "marker");
+        let deps = marker
+            .purity
+            .dependencies()
+            .unwrap_or_else(|| panic!("{call}: {marker:#?}"));
+        let site = only_native_use(&graph, "marker", NativeOperationKind::Symbol);
         assert_eq!(
-            marker["purity"]["dependencies"]["native_operation_inputs"][0]["input_index"],
-            0
+            deps.native_operation_inputs.first(),
+            Some(&site.evidence.reference)
         );
-        let uses = json_execution_rows(&graph, "native_operation_input_uses");
-        assert_eq!(uses.len(), 1);
-        assert_eq!(uses[0]["evidence"]["operation"], "symbol");
     }
 }
 
@@ -195,11 +174,8 @@ fn selected_symbol_converts_primitive_arguments() {
             .with_native_operation_inputs("static/app", vec![marker_input(source)]),
     );
     assert_preserved_entry_output(&fixture, "1\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    assert_eq!(
-        json_execution_rows(&graph, "native_operation_input_uses").len(),
-        1
-    );
+    let graph = fixture.dependency_graph();
+    only_native_use(&graph, "marker", NativeOperationKind::Symbol);
 }
 
 /// An assignment to the unqualified global binding replaces the global slot
@@ -308,30 +284,13 @@ fn unselected_symbol_site_keeps_the_strict_fallback() {
     .with_extra_files(REFLECT_FILES)
     .with_native_operation_inputs("static/app", vec![marker_input(source)]);
     let rejected = run_rejection_fixture_with_graphs(opts);
-    let conflicts = rejected.atomic_group_conflicts();
+    rejected.assert_atomic_conflict(&["other", "later"], &[]);
+    let graph = rejected.dependency_graph();
     assert!(
-        conflicts.iter().any(|conflict| {
-            let claims = conflict["claims"].as_array().expect("conflict claims");
-            ["other", "later"].iter().all(|module| {
-                claims
-                    .iter()
-                    .any(|claim| claim["module"].as_str() == Some(*module))
-            })
-        }),
-        "unselected Symbol call must retain the synthetic reentry conflict: {conflicts:#?}"
+        has_unknown_call_target(&graph, "other"),
+        "the unselected primitive Symbol call must retain its unknown-call precision loss: {graph:#?}"
     );
-    let graph = serde_json::to_value(rejected.dependency_graph()).unwrap();
-    assert!(
-        json_has_unknown_call_target(json_node_declaring(&graph, "other")),
-        "the unselected primitive Symbol call must retain its unknown-call precision loss: {graph}"
-    );
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(
-        uses.len(),
-        1,
-        "other Symbol call has no author evidence: {graph}"
-    );
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "marker");
+    only_native_use(&graph, "marker", NativeOperationKind::Symbol);
 }
 
 #[test]
@@ -375,16 +334,13 @@ fn unrelated_global_write_preserves_exact_symbol_input() {
             .with_native_operation_inputs("static/app", vec![marker_input(source)]),
     );
     assert_preserved_entry_output(&fixture, "marker\n");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    assert_eq!(
-        json_execution_rows(&graph, "native_operation_input_uses").len(),
-        1
-    );
+    let graph = fixture.dependency_graph();
+    let program_graph = fixture.program_graph();
+    only_native_use(&graph, "marker", NativeOperationKind::Symbol);
     // A literal source names only `unrelated`, which holds no intrinsic.
     assert!(
-        program_graph["native_integrity_witnesses"].is_null(),
-        "{program_graph}"
+        program_graph.native_integrity_witnesses.is_empty(),
+        "{program_graph:#?}"
     );
 }
 
@@ -396,24 +352,34 @@ fn native_slot_census_preserves_paths_keys_and_opaque_writes_across_chunks() {
         FixtureOpts::new(source, vec![]).with_extra_chunks(&[("static/mutation", mutation)]),
     );
     assert_preserved_entry_output(&fixture, "ok\n");
-    let program_graph = serde_json::to_value(fixture.program_graph()).unwrap();
-    let slots: Vec<_> = program_graph["native_integrity_witnesses"]
-        .as_array()
-        .expect("native mutation witnesses")
+    let program_graph = fixture.program_graph();
+    let slots: Vec<_> = program_graph
+        .native_integrity_witnesses
         .iter()
-        .filter(|witness| witness["source_location"]["source_path"] == "static/mutation.js")
-        .flat_map(|witness| witness["target_slots"].as_array().into_iter().flatten())
+        .filter(|witness| {
+            witness
+                .source_location
+                .as_ref()
+                .is_some_and(|loc| loc.source_path == "static/mutation.js")
+        })
+        .flat_map(|witness| &witness.target_slots)
         .collect();
-    for expected in [
-        serde_json::json!({"receiver": {"prototype": "set"}, "key": {"string": "add"}}),
-        serde_json::json!({"receiver": {"constructor": "set"}, "key": {"string": "sibling"}}),
-        serde_json::json!({"receiver": {"prototype": "array"}, "key": "symbol_iterator"}),
-        serde_json::json!({"receiver": {"prototype": "set"}, "key": {"string": "delete"}}),
-        serde_json::json!({"receiver": "unknown", "key": {"string": "add"}}),
+    use NativeIntrinsic::{Array, Set};
+    use NativeReceiverPath::{Constructor, Prototype, Unknown};
+    for (receiver, key) in [
+        (Prototype(Set), NativePropertyKey::String("add".into())),
+        (
+            Constructor(Set),
+            NativePropertyKey::String("sibling".into()),
+        ),
+        (Prototype(Array), NativePropertyKey::SymbolIterator),
+        (Prototype(Set), NativePropertyKey::String("delete".into())),
+        (Unknown, NativePropertyKey::String("add".into())),
     ] {
+        let expected = NativeWriteSlot { receiver, key };
         assert!(
             slots.contains(&&expected),
-            "missing {expected} from {slots:?}"
+            "missing {expected:?} from {slots:?}"
         );
     }
 }
@@ -426,8 +392,6 @@ fn primitive_argument_throw_is_preserved_by_the_selected_call_path() {
         .with_native_operation_inputs("static/app", vec![marker_input(source)]);
     let fixture = run_fixture_with_graphs(opts);
     assert_preserved_entry_error(&fixture, "TypeError");
-    let graph = serde_json::to_value(fixture.dependency_graph()).unwrap();
-    let uses = json_execution_rows(&graph, "native_operation_input_uses");
-    assert_eq!(uses.len(), 1, "the exact selected call is still reported");
-    assert_eq!(uses[0]["evidence"]["selected_binding"], "marker");
+    let graph = fixture.dependency_graph();
+    only_native_use(&graph, "marker", NativeOperationKind::Symbol);
 }

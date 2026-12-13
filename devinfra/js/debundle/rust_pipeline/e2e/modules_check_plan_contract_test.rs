@@ -1,6 +1,6 @@
 //! modules check returns an executable plan only after source preflight.
 
-use debundle_e2e_graph_support::GraphFixture;
+use debundle_e2e_graph_support::{GraphFixture, module_path_for_unit, source_unit_for_binding};
 use debundle_e2e_support::{
     TreeFixture, debundle_fixture_output, parse_stdout_json, process, read_tree,
     run_tree_graph_fixture,
@@ -98,22 +98,6 @@ fn input_snapshot(fixture: &GraphFixture, batch: &Path, order: &Path) -> InputSn
         batch: fs::read(batch).unwrap(),
         order: fs::read(order).unwrap(),
     }
-}
-
-fn assert_owner(fixture: &GraphFixture, binding: &str, expected: &str) {
-    let graph = fixture.dependency_graph();
-    let unit_id = fixture.source_unit_for_binding(binding);
-    let node = graph
-        .nodes
-        .iter()
-        .find(|node| node.id == unit_id)
-        .unwrap_or_else(|| panic!("graph has no source unit for {binding}"));
-    let actual = graph
-        .module(&node.destination)
-        .expect("source unit destination is in the module graph")
-        .path
-        .as_str();
-    assert_eq!(actual, expected, "owner for source binding {binding}");
 }
 
 #[test]
@@ -269,9 +253,15 @@ fn executable_check_plan_previews_applies_and_runs_with_tree_paths() {
     process::assert_success(&applied);
     fixture.assert_runs("1 3\n");
     fixture.refresh_graph();
-    assert_owner(&fixture, "anchor", "home");
-    assert_owner(&fixture, "dep", "chain");
-    assert_owner(&fixture, "consumer", "chain");
+    let graph = fixture.dependency_graph();
+    for (binding, expected) in [("anchor", "home"), ("dep", "chain"), ("consumer", "chain")] {
+        let unit = source_unit_for_binding(&graph, binding);
+        assert_eq!(
+            module_path_for_unit(&graph, unit),
+            expected,
+            "owner for {binding}"
+        );
+    }
 }
 
 #[test]

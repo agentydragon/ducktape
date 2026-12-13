@@ -197,6 +197,34 @@ def ofDecimal (neg : Bool) (cs : List Char) : Float :=
           else ofRatio neg mantissa (10 ^ (-ex).toNat)
   | _, _ => nan
 
+/-- The longest decimal prefix consumed by `parseFloat`. An incomplete
+exponent is left out of the prefix. -/
+def parseFloat (cs : List Char) : Float :=
+  let (neg, digits) := match cs.dropWhile isSpace with
+    | '-' :: rest => (true, rest)
+    | '+' :: rest => (false, rest)
+    | rest => (false, rest)
+  if digits.take 8 == "Infinity".toList then
+    if neg then -inf else inf
+  else
+    let (whole, rest) := digits.span Char.isDigit
+    let (fraction, rest) := match rest with
+      | '.' :: tail =>
+        let (digits, tail) := tail.span Char.isDigit
+        ('.' :: digits, tail)
+      | _ => ([], rest)
+    let exponent := match rest with
+      | e :: tail =>
+        if e != 'e' && e != 'E' then [] else
+          let (sign, tail) := match tail with
+            | '+' :: more => (['+'], more)
+            | '-' :: more => (['-'], more)
+            | more => ([], more)
+          let digits := tail.takeWhile Char.isDigit
+          if digits.isEmpty then [] else e :: (sign ++ digits)
+      | _ => []
+    ofDecimal neg (whole ++ fraction ++ exponent)
+
 /-- `StringToNumber`. -/
 def ofString (s : String) : Float :=
   let cs := ((s.toList.dropWhile isSpace).reverse.dropWhile isSpace).reverse

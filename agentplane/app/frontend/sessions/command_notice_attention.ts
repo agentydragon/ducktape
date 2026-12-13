@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { CommandNoticeRevisionSchema, type CommandNoticeRevision } from "../../app_service_pb";
 import {
@@ -11,16 +11,29 @@ import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./co
 import type { LocalCommand } from "./local_commands";
 import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 
-type Receipt = { commandId: string; receiptVersion?: bigint };
-
-export function noticeKey(receipt: Receipt): string {
-  return JSON.stringify([receipt.commandId, receipt.receiptVersion?.toString()]);
+/** Read immediately and on return to the tab. Superseded reads must ignore late results. */
+export function refreshNoticeReads(read: (signal: AbortSignal) => void): () => void {
+  let request = new AbortController();
+  read(request.signal);
+  const refresh = () => {
+    if (document.visibilityState !== "visible") return;
+    request.abort();
+    request = new AbortController();
+    read(request.signal);
+  };
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    document.removeEventListener("visibilitychange", refresh);
+    request.abort();
+  };
 }
 
-function revisionKey(notice: CommandNoticeRevision): string {
+type Revision = Pick<CommandNoticeRevision, "commandId" | "receiptVersion" | "outcomeCursor">;
+
+export function noticeKey(notice: Revision): string {
   return notice.outcomeCursor !== undefined
     ? JSON.stringify([notice.commandId, "execution", notice.outcomeCursor.toString()])
-    : noticeKey(notice);
+    : JSON.stringify([notice.commandId, notice.receiptVersion?.toString()]);
 }
 
 export function executionNotice(row: ThreadEntity): CommandNoticeRevision | undefined {
@@ -61,7 +74,7 @@ export function matchingLocalIssue(
 
 export interface NoticeAttention {
   issues: readonly DispatchWorksetItem[];
-  acknowledged: (item: Receipt) => boolean;
+  acknowledged: (item: Revision) => boolean;
   canAcknowledge: (item: DispatchWorksetItem) => boolean;
   acknowledge: (item: DispatchWorksetItem) => void;
   historyRevision: number;
@@ -84,10 +97,9 @@ export function useCommandNoticeAttention(
   const acknowledgements = useNoticeAcknowledgements(sessionId, eligible, "Could not acknowledge the delivery issue.");
   return {
     issues,
-    acknowledged: (item) => acknowledgements.acknowledgedKey(noticeKey(item)),
-    canAcknowledge: (item) => isDeliveryIssue(item.state) && acknowledgements.eligibleKey(noticeKey(item)),
-    acknowledge: ({ commandId, receiptVersion }) =>
-      acknowledgements.acknowledge(create(CommandNoticeRevisionSchema, { commandId, receiptVersion })),
+    acknowledged: acknowledgements.acknowledged,
+    canAcknowledge: (item) => isDeliveryIssue(item.state) && acknowledgements.eligible(item),
+    acknowledge: acknowledgements.acknowledge,
     historyRevision: acknowledgements.historyRevision,
     pending: acknowledgements.pending,
     error: acknowledgements.error ?? selectedError,
@@ -95,13 +107,13 @@ export function useCommandNoticeAttention(
 }
 
 export interface NoticeAcknowledgements {
-  acknowledgedKey: (key: string) => boolean;
-  eligibleKey: (key: string) => boolean;
+  acknowledged: (notice: Revision) => boolean;
+  eligible: (notice: Revision) => boolean;
   state: (notice: CommandNoticeRevision) => { acknowledged: boolean; saving: boolean };
   historyRevision: number;
   pending: string | null;
   error: string | null;
-  acknowledge: (notice: CommandNoticeRevision) => void;
+  acknowledge: (notice: Revision) => void;
 }
 
 export function useNoticeAcknowledgements(
@@ -109,9 +121,11 @@ export function useNoticeAcknowledgements(
   notices: readonly CommandNoticeRevision[],
   writeFailure = "Could not dismiss the execution failure."
 ): NoticeAcknowledgements {
-  const eligible = new Set(notices.map(revisionKey));
-  // Workset checkpoints and a mounted archive page can describe the same revision.
-  const revisions = JSON.stringify([...eligible].sort());
+  // The workset and archive can describe the same revision. Only changes to the
+  // set of keys restart the lookup. Use the original protobufs for reads and writes.
+  const eligible = new Map(notices.map((notice) => [noticeKey(notice), notice] as const));
+  const revisions = JSON.stringify([...eligible.keys()].sort());
+  const currentSelection = useEffectEvent(() => eligible);
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set());
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -120,68 +134,50 @@ export function useNoticeAcknowledgements(
   const writing = useRef(false);
 
   useEffect(() => {
-    const keys = new Set(JSON.parse(revisions) as string[]);
-    if (!keys.size) {
+    const selection = currentSelection();
+    if (!selection.size) {
       setLookupError(null);
       return;
     }
-    const notices = [...keys].map((key) => {
-      const [commandId, versionOrSource, outcomeCursor] = JSON.parse(key) as [string, string, string?];
-      return create(
-        CommandNoticeRevisionSchema,
-        outcomeCursor === undefined
-          ? { commandId, receiptVersion: BigInt(versionOrSource) }
-          : { commandId, outcomeCursor: BigInt(outcomeCursor) }
-      );
-    });
-    let request: AbortController | undefined;
-    const refresh = () => {
-      request?.abort();
-      const controller = new AbortController();
-      request = controller;
-      getCommandNoticeAcknowledgements(sessionId, notices, controller.signal)
+    const batch = [...selection.values()];
+    return refreshNoticeReads((signal) => {
+      getCommandNoticeAcknowledgements(sessionId, batch, signal)
         .then((acknowledgements) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setAcknowledged((previous) => {
             // Recorded acknowledgements are additive. A lookup started before a successful
             // mutation can return a page that does not yet include it.
-            const matches = new Set([...keys].filter((key) => previous.has(key)));
+            const matches = new Set([...previous].filter((key) => selection.has(key)));
             for (const { notice } of acknowledgements) {
-              if (notice && keys.has(revisionKey(notice))) matches.add(revisionKey(notice));
+              if (!notice) continue;
+              const key = noticeKey(notice);
+              if (selection.has(key)) matches.add(key);
             }
             return matches;
           });
           setLookupError(null);
         })
         .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
+          if (signal.aborted) return;
           setLookupError(`Could not load acknowledgements. ${displayableError(error)}`);
         });
-    };
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    refresh();
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => {
-      request?.abort();
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
+    });
   }, [sessionId, revisions]);
 
   return {
-    acknowledgedKey: (key: string) => acknowledged.has(key),
-    eligibleKey: (key: string) => eligible.has(key),
+    acknowledged: (notice) => acknowledged.has(noticeKey(notice)),
+    eligible: (notice) => eligible.has(noticeKey(notice)),
     state: (notice: CommandNoticeRevision) => {
-      const key = revisionKey(notice);
+      const key = noticeKey(notice);
       return { acknowledged: acknowledged.has(key), saving: pending === key };
     },
     historyRevision,
     pending,
     error: writeError ?? lookupError,
-    acknowledge: (notice: CommandNoticeRevision) => {
-      const key = revisionKey(notice);
-      if (!eligible.has(key) || acknowledged.has(key) || writing.current) return;
+    acknowledge: (revision) => {
+      const key = noticeKey(revision);
+      const notice = eligible.get(key);
+      if (!notice || acknowledged.has(key) || writing.current) return;
       writing.current = true;
       setPending(key);
       setWriteError(null);

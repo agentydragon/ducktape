@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ECMAScriptPremises
-public import EsmSplit.CoreJS.WindowPremises
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import EsmSplit.CoreJS.StableIntrinsic
 public import EsmSplit.CoreJS.ThrowEquivalent
 
@@ -225,18 +225,42 @@ def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
 def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
+/-- An effect-free `typeof` observation of the named ambient binding. -/
+def typeofUndefined (binding : String) : HostPromise :=
+  .observations s!"typeof-undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
+
+/-- An effect-free read of a Window property that evaluates to undefined. -/
+def windowPropertyUndefined (key : String) : HostPromise :=
+  .observations s!"window-property-undefined:{key}" { refs := [(.property "window" key, .undef)] }
+
+/-- An effect-free ambient `typeof require` observation, as in an ES module
+deployment without a loader-provided `require` binding. -/
+def typeofRequireUndefined :=
+  HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", .undefined)] }
+
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, .importMetaAbsent "env", .nativeArrayIteration, .intrinsic .objectFreeze, .intrinsic .mathMin]
+  [ecmascript, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
+    .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
+  let typeofPrefix := "typeof-undefined:"
+  let windowPrefix := "window-property-undefined:"
   if name.startsWith keyPrefix then
     pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
+  else if name.startsWith typeofPrefix then do
+    let binding := (name.drop typeofPrefix.length).toString
+    if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
+    pure (typeofUndefined binding)
+  else if name.startsWith windowPrefix then do
+    let key := (name.drop windowPrefix.length).toString
+    if key.isEmpty then throw s!"host promise `{name}` requires a Window property name"
+    pure (windowPropertyUndefined key)
   else
     match catalog.find? (·.id == name) with
     | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>)"
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>)"
 
 end HostPromise
 
@@ -274,14 +298,14 @@ def insert (a : HostPromises) (p : HostPromise) (impliedBy : Option String) :
   let tables := entries.filterMap fun | (.observations _ facts, _) => some facts | _ => none
   let identities := tables.flatMap (·.typeofIdentities)
   for (id,t) in identities do
-    if (intrinsicType? id).any (·.text != t) then
+    if (intrinsicType? id).any (· != t) then
       throw s!"host promise `{p.id}` contradicts the intrinsic type of {id}"
   let globals := tables.flatMap (·.typeofBindings)
   for (q,_) in entries do
     for (ref,v) in q.reads do
       if let .binding n := ref then
         if let some t := globals.lookup n then
-          if (v.typeof? (fun id => identities.lookup id)).any (· != t) then
+          if (v.typeof? (fun id => (identities.lookup id).map TypeofTag.text)).any (· != t.text) then
             throw s!"host promise `{p.id}` contradicts the type of the value read from {n}"
   return { entries }
 

@@ -269,7 +269,7 @@ js_test(
     entry_point = "modern_syntax_test.mjs",
 )
 
-_ANALYSIS_INVENTORY = "//devinfra/js/debundle/lean:analysis_inventory"
+_ANALYSIS_INVENTORY = "//devinfra/js/debundle/lean/x/translation_validation:analysis_inventory"
 
 # Exercise the compiled analyzer and the generator coverage report.
 js_test(

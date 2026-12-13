@@ -638,3 +638,54 @@ func TestLosingTheUseRuleStopsImpersonationOnTheNextRequest(t *testing.T) {
 		t.Error("another subject acting as the same account lost it with the first's binding")
 	}
 }
+
+func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
+	credential := secretCredential("test-pat", "token", bearer)
+	credential.UID = "00000000-0000-4000-8000-000000000001"
+	for _, test := range []struct {
+		name string
+		rule policyapi.Rule
+		path string
+	}{
+		{"http", egress([]string{"api.github.com"}, nil, nil, credential.Name), "/test"},
+		{"git", policyapi.Rule{Type: resources.GitSmartHTTPRuleType, GitSmartHTTP: &policyapi.GitSmartHTTPRule{
+			RepositoryURL: "https://api.github.com/test/repo.git", Fetch: true,
+		}}, "/test/repo.git/info/refs"},
+		{"github-rest", policyapi.Rule{Type: resources.GitHubAPIRuleType, GitHubAPI: &policyapi.GitHubAPIRule{
+			APIBaseURL: "https://api.github.com", Repository: "test/repo",
+			PullRequests: &policyapi.GitHubPullRequestRule{Read: true},
+		}}, "/repos/test/repo/pulls"},
+		{"github-graphql", policyapi.Rule{Type: resources.GitHubAPIRuleType, GitHubAPI: &policyapi.GitHubAPIRule{
+			APIBaseURL: "https://api.github.com", Repository: "test/repo", CredentialPrincipalID: "42",
+			PullRequests: &policyapi.GitHubPullRequestRule{Read: true, Edit: &policyapi.GitHubPRAuthor{Author: "credentialPrincipal"}},
+		}}, "/graphql"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.rule.CredentialRef = &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID}
+			index := newIndex([]*policyapi.PolicySet{policySet("test-policy", test.rule)},
+				[]*policyapi.PolicyBinding{binding("grant", "test-policy")}, []resources.Credential{credential}, patSecret)
+			request := Request{
+				Method: http.MethodGet, Host: "api.github.com", Port: 443, TLS: true, Path: test.path,
+				Headers: http.Header{"Authorization": {"Bearer " + credential.Placeholder()}},
+			}
+			if test.name == "github-graphql" {
+				request.Method = http.MethodPost
+			}
+			if got, ok := index.Evaluate(caller, request).(Allowed); !ok || got.CredentialUID != credential.UID {
+				t.Fatalf("matching UID did not authorize the request: %+v", got)
+			}
+			successor := credential
+			successor.UID = "00000000-0000-4000-8000-000000000002"
+			index.PutCredential(successor)
+			if got := index.EvaluateKnown(caller, request); got != (Denied{decision.CredentialUnavailable}) {
+				t.Fatalf("same-name successor decision = %+v, want credential-unavailable", got)
+			}
+			if got := index.Evaluate(caller, Request{Method: http.MethodConnect, Host: request.Host, Port: request.Port}); got != (Denied{decision.CredentialUnavailable}) {
+				t.Fatalf("CONNECT with only a mismatched credential rule = %+v", got)
+			}
+			if got := index.ListEffectivePolicies(caller)[0].Rules[0].Credential; got != nil {
+				t.Fatalf("effective rules advertised the successor: %q", got.Name)
+			}
+		})
+	}
+}

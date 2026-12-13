@@ -12,7 +12,6 @@ go_library(
     deps = [
         "//agentplane/cli/internal/invocation",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
-        "//agentplane/notification_service/docs",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_spf13_cobra//:cobra",

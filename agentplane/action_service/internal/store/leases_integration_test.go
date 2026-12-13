@@ -390,3 +390,41 @@ func TestASweepAndACompletionDoNotDeadlock(t *testing.T) {
 		})
 	}
 }
+
+func TestActionPayloadRoundTripsWithoutReclaimingExecution(t *testing.T) {
+	f := newFixture(t)
+	for _, test := range []struct {
+		name string
+		wire string
+	}{
+		{"nul", `{ "output" : "before\u0000after", "count":9007199254740993 }`},
+		{"surrogate", `{ "output" : "before\ud800after", "count":9007199254740993 }`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := input(test.name)
+			body.Arguments = json.RawMessage(test.wire)
+			request := f.decide(t, f.submitInput(t, caller, body, Admission{RequestID: uuid.New()}), VerdictAllow)
+			claim := f.claim(t, request.ID)
+			if got := f.markRunning(t, request.ID); string(got.Arguments) != test.wire {
+				t.Fatalf("dispatch arguments = %q, want %q", got.Arguments, test.wire)
+			}
+			failure := &action_servicepb.ExecutionError{
+				Kind:    action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS,
+				Message: "before\x00after",
+			}
+			if err := f.FinishExecution(t.Context(), request.ID, claim.Lease, ExecutionOutcome{
+				State: ExecutionFailed, Result: body.Arguments, Error: failure,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := f.get(t, request.ID)
+			if string(got.Arguments) != test.wire || string(got.Execution.Result) != test.wire || !proto.Equal(got.Execution.Error, failure) {
+				t.Fatalf("arguments = %q, result = %q, error = %v", got.Arguments, got.Execution.Result, got.Execution.Error)
+			}
+			again, err := f.ClaimExecution(t.Context(), request.ID, testExecutor, leaseWindow, anywhere)
+			if err != nil || again != nil {
+				t.Fatalf("finished execution was claimed again: %v, %v", again, err)
+			}
+		})
+	}
+}

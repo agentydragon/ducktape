@@ -113,6 +113,7 @@ inductive WellKnownSymbol where
   | iterator
   | asyncIterator
   | replace
+  | matchSymbol
   | toStringTag
   | hasInstance
   | toPrimitive
@@ -123,7 +124,7 @@ inductive WellKnownSymbol where
   deriving DecidableEq, Hashable, Repr
 
 def WellKnownSymbol.all : List WellKnownSymbol :=
-  [.iterator, .asyncIterator, .replace, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
+  [.iterator, .asyncIterator, .replace, .matchSymbol, .toStringTag, .hasInstance, .toPrimitive, .split, .isConcatSpreadable,
     .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
@@ -131,6 +132,7 @@ def WellKnownSymbol.member : WellKnownSymbol → String
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
   | .replace => "replace"
+  | .matchSymbol => "match"
   | .toStringTag => "toStringTag"
   | .toPrimitive => "toPrimitive"
   | .split => "split"
@@ -191,6 +193,8 @@ inductive Prim where
   /-- Replay a host engine's observed order for a guarded string-key comparator.
   Keys are UTF-16 code units in input order; `order` lists the original indices
   in the order returned by that engine. -/
+  | sortNumericTuples
+  | sortDistinctStringRecords
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string with a string separator. The host establishes
   that the intrinsic String.prototype has no own Symbol.split. -/
@@ -203,6 +207,7 @@ inductive Prim where
   | defineProperties
   | defineProperty
   | getOwnPropertyDescriptor
+  | hasOwnProperty
   | create
   | getPrototypeOf
   | setPrototypeOf
@@ -211,6 +216,13 @@ inductive Prim where
   the world to start the load. The model runs no load or reaction job, so the Promise
   stays pending for the rest of the evaluated run. -/
   | dynamicImport (target : String)
+  | mapValues
+  | mapIteratorNext
+  /-- Allocate an intrinsic Promise before invoking its executor. -/
+  | allocatePromise
+  | isPromise
+  /-- Settle a pending Promise once. Object-valued resolutions require thenable semantics. -/
+  | settlePromise (reject : Bool)
   /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
   empty import map guarantees rejection independently of the referrer. Both cases stop modeling
   at the call, before promise resolution or reactions. -/

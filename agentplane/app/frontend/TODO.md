@@ -70,11 +70,12 @@ tool's JSON); decide whether they also need inline markers or an approval-card w
 
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
-payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
-read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
-ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the
-client can leave bodies past a size to be read when shown, and a memory budget across the retained threads.
+**Deferred until the browser [moves from Electric to a History-owned API](../../plans/task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream).**
+Then revisit byte limits for prefetch and memory retained across Threads.
+
+A fresh Electric window reads ahead up to 20 bodies per request, even for unopened tool outputs.
+`ThreadPayloadReference` carries only a chunk count. The fold manifest already stores `content_bytes`.
+Consider exposing a size estimate in the replacement API so the client can fetch large bodies on demand.
 
 ## Multi-operator Action outcome notifications
 

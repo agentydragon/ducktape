@@ -2,7 +2,7 @@
 
 Reconciles each Sandbox, a row of the Environments database, into Pods,
 a KubeVirt VirtualMachine, or a Firecracker launcher Pod, and the state PVC. A Sandbox is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. The template it names, a record in the
+running or not; an **incarnation** is one Pod, or one run of the VM. The template UID it pins, a record in the
 Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
 
 ## Deployment settings
@@ -74,7 +74,13 @@ operator-only reads through the App. They do not wake the Sandbox and return ava
 Only fresh readings generate warnings; unknown quantities are absent, including when a metric
 server is down or a driver does not report filesystem statistics.
 
-Enable the optional `environment_service.resource_metrics` after pinning an accepting image:
+[Staging](../../cluster/cdk8s/agentplane/staging.py) enables `environment_service.resource_metrics`.
+The [Environments deployment](../../cluster/cdk8s/agentplane/sandbox_controller.py) configures
+the Mimir gateway and allows egress to it. [Node Alloy](../../cluster/cdk8s/monitoring/node.alloy)
+scrapes kubelet and cAdvisor and forwards their samples to Mimir. Environments uses
+[instant queries](internal/resourcemetrics/prometheus.go) for current readings.
+
+The staging configuration uses these values.
 
 ```yaml
 resource_metrics:
@@ -90,13 +96,13 @@ No backend-specific auth settings are required by the query contract. Disabling 
 returns `NOT_CONFIGURED` and makes no query; remove it before rolling back to an image that
 does not recognize it.
 
-The first slice uses cAdvisor container working sets and the current Pod spec's container limits,
+Environments uses cAdvisor container working sets and the current Pod spec's container limits,
 plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup path must contain
 the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
 recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
 not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
-For KubeVirt and Firecracker, the existing Runtime proxy observation retains only the latest
-authenticated guest RAM and writable mount sample for root, state and workspace. Environments
+Guest readings come separately through the Runtime proxy. For KubeVirt and Firecracker it retains
+only the latest authenticated guest RAM and writable mount sample for root, state and workspace. Environments
 uses current-incarnation samples no older than 30 seconds. A raw image's backing PVC is shown
 separately from its guest filesystem; block workspaces only have an in-guest reading.
 Follow-ups are tracked in [TODO.md](../TODO.md).
@@ -323,24 +329,23 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 ## Identity
 
-- `spec.identity` names an `Identity` in the Sandbox's namespace. Admission lets it be set, changed
-  or cleared only while nothing runs: before the controller's first status report, or at
-  `status.stopStage: Stopped`.
-- A Sandbox acts as the live `Identity` its `spec.identity` names. The controller creates no
+- A Sandbox's acting Identity is an exact name and UID in its policy namespace. Admission lets
+  the binding change before the controller's first status report or at `status.stopStage: Stopped`.
+- The controller and Session admission require the bound UID to match the live Identity. Reusing a
+  name leaves the earlier binding unavailable until the operator explicitly rebinds it. The controller creates no
   ServiceAccount and no `PolicyBinding` for it; what it may do comes from the Identity's bindings,
-  which a launch creates before the Sandbox (`CreateEnvironment` names the Identity).
+  which a launch creates before the Sandbox. The launch passes the Identity's UID to `CreateEnvironment`.
 - Its Pods run as the namespace's `default` ServiceAccount with `automountServiceAccountToken: false`,
   whatever the template names. A VM's launcher runs the same way; the launcher admission
   admits it through the VMI's owner chain, the VM's Sandbox labels and the credential the
   controller recorded on the VM as accepted for that VMI.
-- Its `WorkloadCredential`'s required subject is the Identity by name and UID, read live before
-  each start.
+- Its `WorkloadCredential`'s required subject is the bound Identity, checked against live PolicyService state
+  before each start.
 - A Sandbox-owned `WorkloadCredential` without an Identity subject is revoked before the next start;
   a running Pod with such a record is replaced, and a running VM is halted. The controller never
   falls back to a ServiceAccount subject, including one with the Sandbox's name.
-- A Sandbox naming no Identity, or one that does not exist or is being deleted, starts nothing and
-  has no `WorkloadCredential`: `Running` is False with `IdentityMissing`, and with no workload
-  `status.stopStage` is `Stopped`, so admission lets it be bound. An Identity appearing retries it.
+- An absent or unavailable binding gates starts with `IdentityMissing`. When the controller reports
+  `status.stopStage: Stopped`, the operator can clear or rebind the Identity.
 - A running incarnation keeps the subject its record names: deleting its Identity does not stop it,
   and the next start is refused with `IdentityMissing`. An incarnation whose record names another
   identity than `spec.identity` now does, which admission lets through only when a status report
@@ -355,8 +360,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   refuses to delete a claimed Identity. `CreateEnvironment` claims right after the Sandbox is created
   (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
   claims before the patch, releases it if the patch fails and releases the former claim after it commits.
-  The controller's reconcile claims what it observes (a Sandbox written by Flux or `kubectl`), releases
-  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after its
+  The controller repairs claims for the stored incarnation, releases
+  when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
   running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
   no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.

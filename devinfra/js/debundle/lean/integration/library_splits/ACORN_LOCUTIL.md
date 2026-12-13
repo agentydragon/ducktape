@@ -58,15 +58,12 @@ Both ordinary strict requests returned `no_constructed_rule`. The separate
 source-shape probe stopped at the eager `RegExp` in #8, before reaching
 the location group.
 
-The [eight-row projection from #20713](ACORN_NODE_LOCATION.md) certifies
-all four location units in `locations.mjs` at `all-outcomes`, passes disk
-readback, and rejects a changed scanner binding. It puts #22 and #23 in
-separate earlier owners and exports only `Node`, `getLineInfo`, and
-`isNewLine` from entry. The full concentrated request keeps the predicate
-and scanner in entry and preserves the original public constructors and
-`Parser.acorn` requirements. The existing full source-files request
-places #22 and #23 together in the `whitespace.js` owner. The proof of
-the projected placement does not test these full-bundle layouts.
+The [Acorn split test](library_split_test.mjs) compares the original and
+emitted public exports and exercises parsing and line scanning on both.
+The [Operations constructor fixture](../../operations/constructor_identity_test.mjs)
+replaces the hand-built location layouts. It checks constructor identity
+against the emitted module, independent ranges and prototype installation
+order. A second constructor with equal fields would fail the identity check.
 
 The public consumer parses CRLF, an astral string, and a Unicode line
 separator. It checks token, comment, AST and syntax-error locations,

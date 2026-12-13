@@ -66,8 +66,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, release := make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	releaseFence := func() { releaseOnce.Do(func() { close(release) }) }
+	releaseFence := sync.OnceFunc(func() { close(release) })
 	defer releaseFence()
 	var mu sync.Mutex
 	var events []string
@@ -95,8 +94,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 	r.mu.Lock()
 	priorGeneration := r.desired.Generation
 	r.mu.Unlock()
-	done := make(chan error, 1)
-	go func() { done <- r.adoptIncarnation(context.Background(), "successor") }()
+	done := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, entered, "prior Execution fence was not requested")
 	mu.Lock()
 	before := append([]string(nil), events...)
@@ -108,7 +106,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 		t.Errorf("incarnation changed before fence: %q (%v)", uid, ok)
 	}
 	releaseFence()
-	if err := waitClose(t, done); err != nil {
+	if err := waitResult(t, done, "incarnation adoption"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -128,8 +126,8 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	defer once.Do(func() { close(release) })
+	releaseFence := sync.OnceFunc(func() { close(release) })
+	defer releaseFence()
 	var mu sync.Mutex
 	var fenceCount int
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
@@ -156,15 +154,14 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	}
 	r := newLifecycleRuntime(t, config)
 	epoch, cancelEpoch := context.WithCancel(context.Background())
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(epoch, "successor") }()
+	firstDone := adoptAsync(epoch, r, "successor")
 	waitSignal(t, entered, "old generation did not start its fence")
 	r.mu.Lock()
 	previousGeneration := r.desired.Generation
 	r.mu.Unlock()
 	cancelEpoch()
-	once.Do(func() { close(release) })
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	releaseFence()
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
 	if err := r.adoptIncarnation(context.Background(), "successor"); err != nil {
@@ -199,8 +196,8 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	config := executionRuntimeConfig(t, "ws://unused", nil)
 	start := config.deps.startExecution
 	entered, canceled, releaseFence := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	var releaseOnce sync.Once
-	defer releaseOnce.Do(func() { close(releaseFence) })
+	finishFence := sync.OnceFunc(func() { close(releaseFence) })
+	defer finishFence()
 	var mu sync.Mutex
 	incarnationStarts := 0
 	config.deps.startExecution = func(ctx context.Context, config Config, uid string) (executionHandle, error) {
@@ -246,13 +243,11 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(ctx, "initial") }()
+	firstDone := adoptAsync(ctx, r, "initial")
 	waitSignal(t, entered, "initial startup did not begin")
 	cancel()
 	<-canceled
-	retryDone := make(chan error, 1)
-	go func() { retryDone <- r.adoptIncarnation(t.Context(), "initial") }()
+	retryDone := adoptAsync(t.Context(), r, "initial")
 	select {
 	case err := <-firstDone:
 		t.Fatalf("adoption settled before fence: %v", err)
@@ -268,11 +263,11 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 		t.Errorf("initial started before fence: %d", incarnationStarts)
 	}
 	mu.Unlock()
-	releaseOnce.Do(func() { close(releaseFence) })
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	finishFence()
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
-	if err := waitClose(t, retryDone); err != nil {
+	if err := waitResult(t, retryDone, "incarnation adoption"); err != nil {
 		t.Fatalf("same-incarnation retry = %v", err)
 	}
 	mu.Lock()

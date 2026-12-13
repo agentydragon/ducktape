@@ -1,3 +1,5 @@
+module
+
 import EsmSplit.Cli
 import EsmSplit.Correct
 import EsmSplit.ESTree.Decode
@@ -712,7 +714,7 @@ def bundleOfFootprints (fps : Array Lower.Footprint) : Bundle :=
       eager := f.eager, lazy := f.lazy, hoisted := f.hoisted, effect := f.effect }
 
 /-- `translate <bundle.json> <output.json> <cert.json> [--table <file>] [--premises <file>] [--obligations <file>]` -/
-def main (args : List String) : IO UInt32 := do
+public def main (args : List String) : IO UInt32 := do
   let (table?, args) := EsmSplit.takeFlag "--table" args
   let (premPath?, args) := EsmSplit.takeFlag "--premises" args
   let (obligationsPath?, args) := EsmSplit.takeFlag "--obligations" args

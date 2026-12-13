@@ -30,6 +30,7 @@ import {
   SessionActivity_EnvironmentDown_Cause,
   SessionActivitySchema,
   SessionSchema,
+  SessionStatus_Admission,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
   SessionStatusSchema,
@@ -46,7 +47,8 @@ import type { ThreadState, ThreadSync } from "../thread_sync";
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
 export type ThreadViewInit = {
-  metadata?: PartialMessage<ThreadMetadata>;
+  metadata?: PartialMessage<ThreadMetadata> & { archived?: boolean };
+  historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "sandbox">> & {
     attached?:
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
@@ -120,7 +122,7 @@ export function environmentDownSession(
   };
 }
 
-export function threadView({ metadata = {}, summary = {}, ...init }: ThreadViewInit = {}): ThreadView {
+export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): ThreadView {
   const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const sandboxInit = Object.hasOwn(summary, "sandbox") ? summary.sandbox : sandbox;
@@ -190,6 +192,10 @@ export function threadView({ metadata = {}, summary = {}, ...init }: ThreadViewI
             sessionInit.status?.materialization ?? SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
           requiredEnvironment: sessionInit.status?.requiredEnvironment ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           reason: sessionInit.status?.reason,
+          archived: sessionInit.status?.archived ?? metadata.archived ?? false,
+          admission:
+            sessionInit.status?.admission ??
+            (metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN),
           deliveryBlocker: sessionInit.status?.deliveryBlocker,
           wakeAssessment: sessionInit.status?.wakeAssessment,
           activity:
@@ -217,14 +223,17 @@ export function threadView({ metadata = {}, summary = {}, ...init }: ThreadViewI
     attached,
   };
   return {
-    metadata: create(ThreadMetadataSchema, {
-      threadId,
-      createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-      archived: false,
-      ...metadata,
-    }),
+    metadata: {
+      ...create(ThreadMetadataSchema, {
+        threadId,
+        createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+        ...metadata,
+      }),
+      archived: metadata.archived ?? false,
+    },
     summary: create(SessionSummarySchema, summaryInit),
     session,
+    ...(historical === undefined ? {} : { historical }),
   };
 }
 

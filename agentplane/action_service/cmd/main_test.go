@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,19 +17,20 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -77,11 +77,11 @@ func actionsPolicyForTest(t *testing.T, boxNamespaces ...string) *policyservice.
 	t.Helper()
 	if actionTestPolicy == nil {
 		if len(boxNamespaces) == 0 {
-			actionTestPolicy, _ = workloadauthtesting.PolicyWithWorkloadReader(
-				t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
+			actionTestPolicy = policyservice.NewWithWorkloadReader(
+				t, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{readerAccount.Namespace},
 			)
 		} else {
-			actionTestPolicy = policyservice.NewWithActionBoxes(t, kubeObjects(t), policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
+			actionTestPolicy = policyservice.NewWithActionBoxes(t, policyNamespace, []string{readerAccount.Namespace}, boxNamespaces)
 		}
 		t.Cleanup(func() { actionTestPolicy = nil })
 	}
@@ -103,15 +103,12 @@ type running struct {
 	operators operator_action_servicepb.OperatorActionServiceClient
 	linkages  linkage_servicepb.LinkageServiceClient
 	address   string
-	// store is the service's database, and updates is signalled on every Event committed to it.
-	store   *store.Store
-	updates <-chan struct{}
+	dispatchtest.Requests
 	// stop ends the service and returns what serve returned.
 	stop func() error
 }
 
-// start serves groups over a database of its own, reading the policy objects of, and running the sandbox groups on,
-// the API server kubeConfig reaches.
+// start serves groups over a fresh database and runs sandbox groups on the API server kubeConfig reaches.
 func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
 	t.Helper()
 	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
@@ -129,7 +126,6 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.ServiceReaders = []string{peertls.NotificationsURI}
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
-	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
 	c.PolicyService = actionsPolicyForTest(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
@@ -139,23 +135,9 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, cluster, rpcListener) }()
-	var result error
-	var stopped sync.Once
-	stop := func() error {
-		stopped.Do(func() {
-			cancel()
-			select {
-			case result = <-served:
-			case <-time.After(callDeadline):
-				result = errors.New("the service did not stop")
-			}
-		})
-		return result
-	}
-	t.Cleanup(func() { _ = stop() })
+	server := grpcserver.StartService(t, callDeadline, func(ctx context.Context) error {
+		return serve(ctx, c, cluster, rpcListener)
+	})
 	clientCredentials, err := (&peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI}).Credentials()
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +160,8 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),
 		operators: operator_action_servicepb.NewOperatorActionServiceClient(connection),
 		linkages:  linkage_servicepb.NewLinkageServiceClient(connection),
-		address:   rpcListener.Addr().String(), store: store.New(db), updates: updates, stop: stop,
+		address:   rpcListener.Addr().String(), stop: server.Stop,
+		Requests: dispatchtest.Requests{Store: store.New(db), Updates: updates},
 	}
 }
 
@@ -196,11 +179,7 @@ func dialService(t *testing.T, address string, creds credentials.TransportCreden
 // dialServiceAs connects to the service at address with a certificate ca issues for the SPIFFE ID actor.
 func dialServiceAs(t *testing.T, address string, ca *transporttesting.CA, actor string) *grpc.ClientConn {
 	t.Helper()
-	creds, err := ca.Issue(t, actor).ClientCredentials(peertls.ActionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dialService(t, address, creds)
+	return ca.Connect(t, address, actor, peertls.ActionsURI, grpc.WithNoProxy())
 }
 
 func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (healthpb.HealthCheckResponse_ServingStatus, error) {
@@ -257,7 +236,7 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 
 func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
-	target := nettest.RefusingAddress(t)
+	target := listenertest.RefusingAddress(t)
 	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
 		c.PolicyService.Target = target
 	})
@@ -291,55 +270,27 @@ func TestTheServiceIsNotReadyWithoutThePolicyIndex(t *testing.T) {
 	}
 }
 
-var testOperator = store.OperatorPrincipal{Issuer: "https://issuer.test.example", Subject: "test-operator"}
-
-// allow submits action as caller and allows it.
 func (r running) allow(t *testing.T, caller store.Owner, action store.ActionIdentity, arguments string) uuid.UUID {
 	t.Helper()
-	pending, err := r.store.Submit(t.Context(), caller, store.ActionRequestInput{
+	return r.SubmitAndAllow(t, caller, store.ActionRequestInput{
 		IdempotencyKey: "test-dispatched", Action: action, Arguments: json.RawMessage(arguments), Title: "test title",
-	}, store.Admission{RequestID: uuid.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := r.store.Decide(t.Context(), pending.ID, store.DecisionInput{
-		Verdict: store.VerdictAllow, ExpectedVersion: pending.Version, IdempotencyKey: "test-allow",
-	}, testOperator); err != nil {
-		t.Fatal(err)
-	}
-	return pending.ID
-}
-
-// run submits action as caller, allows it, and returns the request once its Execution has ended.
-func (r running) run(t *testing.T, caller store.ServiceAccount, action store.ActionIdentity, arguments string) store.ActionRequest {
-	t.Helper()
-	return r.ended(t, r.allow(t, store.CallerPrincipal{Account: caller, ServiceAccountUID: "test-caller-uid"}, action, arguments))
+	})
 }
 
 // ended returns the request once its Execution has ended.
 func (r running) ended(t *testing.T, id uuid.UUID) store.ActionRequest {
 	t.Helper()
-	deadline := time.After(callDeadline)
-	for {
-		request, err := r.store.Get(t.Context(), id, testOperator)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED {
-			return request
-		}
-		select {
-		case <-r.updates:
-		case <-deadline:
-			t.Fatalf("the request is %s, never ended", request.State)
-		}
-	}
+	return r.AwaitRequest(t, id, "success or failure", executionEnded)
+}
+
+func executionEnded(request store.ActionRequest) bool {
+	return request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED
 }
 
 func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 	service := start(t, kube.Config, &catalog.Catalog{})
-	request := service.run(t, store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"},
-		store.ActionIdentity{Group: "test-group", Name: "test-action"}, `{}`)
+	id := service.allow(t, dispatchtest.Caller, store.ActionIdentity{Group: "test-group", Name: "test-action"}, `{}`)
+	request := service.ended(t, id)
 	if request.State != action_servicepb.ActionState_ACTION_STATE_FAILED ||
 		request.Execution.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL {
 		t.Errorf("the request is %s with execution error %v", request.State, request.Execution.Error)
@@ -364,8 +315,8 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	if err := wait.PollUntilContextTimeout(t.Context(), 50*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
 		issuance.Settle(t)
 		var err error
-		request, err = service.store.Get(ctx, id, testOperator)
-		return request.State == action_servicepb.ActionState_ACTION_STATE_SUCCEEDED || request.State == action_servicepb.ActionState_ACTION_STATE_FAILED, err
+		request, err = service.Store.Get(ctx, id, dispatchtest.Operator)
+		return executionEnded(request), err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -382,14 +333,12 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	}
 }
 
-// kubeObjects reads and writes the policy objects, Certificates and Secrets on the test API server.
+// kubeObjects accesses the resources needed for workload credential issuance.
 func kubeObjects(t *testing.T) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
 	}
 	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
@@ -453,7 +402,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 	service := start(t, kube.Config, groups)
 	waitReady(t, service)
 
-	id := service.allow(t, store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-namespace", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
+	id := service.allow(t, dispatchtest.Caller,
 		store.ActionIdentity{Group: "test-mcp", Name: "test_echo"}, `{}`)
 	var failures int32
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
@@ -462,7 +411,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 	})
 	// Another attempt fails after the dispatch was committed: the request still waits.
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool { return h.GetFailures() > failures })
-	if request, err := service.store.Get(t.Context(), id, testOperator); err != nil || request.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
+	if request, err := service.Store.Get(t.Context(), id, dispatchtest.Operator); err != nil || request.State != action_servicepb.ActionState_ACTION_STATE_ALLOWED {
 		t.Fatalf("while the server is down the request is %s, %v", request.State, err)
 	}
 
@@ -498,7 +447,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, err := replica.Start(t.Context(), "test-linked", nil, testOperator)
+	started, err := replica.Start(t.Context(), "test-linked", nil, dispatchtest.Operator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +471,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 		t.Fatal(err)
 	}
 	awaitMCPHealth(t, groups, "test-linked", unlinked)
-	started, err = replica.Start(t.Context(), "test-linked", nil, testOperator)
+	started, err = replica.Start(t.Context(), "test-linked", nil, dispatchtest.Operator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +503,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 
 func TestTheServiceAnswersAReadersReadsOverGRPC(t *testing.T) {
 	service := start(t, kube.Config, &catalog.Catalog{})
-	submitted, err := service.store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-agentplane", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
+	submitted, err := service.Store.Submit(t.Context(), store.CallerPrincipal{Account: store.ServiceAccount{Namespace: "test-agentplane", Name: "test-caller"}, ServiceAccountUID: "test-caller-uid"},
 		store.ActionRequestInput{
 			IdempotencyKey: "test-read", Action: store.ActionIdentity{Group: "test-group", Name: "test-action"},
 			Arguments: json.RawMessage(`{}`), Title: "test title",
@@ -644,7 +593,7 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored, err := service.store.Get(t.Context(), id, testOperator); err != nil || stored.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING {
+	if stored, err := service.Store.Get(t.Context(), id, dispatchtest.Operator); err != nil || stored.State != action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING {
 		t.Errorf("the submission is stored as %s, %v; want awaiting a decision", stored.State, err)
 	}
 	for group, want := range map[string]codes.Code{

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from finance.plaid.db.testing import db_url, plaid_database_template
+from finance.plaid.db.testing import db_url, plaid_database_template, session_factory
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
@@ -20,8 +18,7 @@ from testing.postgres_fixtures import (
 )
 from util.db_url import render_postgresql_url
 
-# SQLAlchemy loads both drivers from the URL schemes at runtime.
-# gazelle:include_dep @pypi//asyncpg
+# SQLAlchemy loads psycopg from the URL scheme at runtime.
 # gazelle:include_dep @pypi//psycopg
 
 
@@ -38,12 +35,3 @@ def postgres_engine(postgres_url: str) -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
-
-
-@pytest_asyncio.fixture
-async def postgres_session_factory(postgres_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_async_engine(render_postgresql_url(postgres_url, "postgresql+asyncpg"))
-    try:
-        yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        await engine.dispose()

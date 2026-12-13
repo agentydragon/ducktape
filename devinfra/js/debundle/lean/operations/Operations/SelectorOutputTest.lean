@@ -1,5 +1,8 @@
+module
+
 import Operations.SelectorOutput
 import NativeJs.Parser
+
 
 open Lean (Json)
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -36,7 +39,7 @@ private def statementClaim (source : String) : SourceMatch := {
   kind := .claimStatement true none none
 }
 
-def main : IO Unit := do
+public def main : IO Unit := do
   -- Rust's selector_outcomes_test.rs uses a resolved source match plus a later
   -- name pin as the duplicate-claim witness. This exercises the same exact
   -- binding collision across separate logical owners and distinct `var`

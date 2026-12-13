@@ -13,14 +13,16 @@ import (
 // changing either makes the next startup see an empty history or race another migrator.
 type Schema struct {
 	// Files holds the SQL migrations under Dir.
-	Files  fs.FS
-	Dir    string
-	Table  string
-	LockID int64
+	Files fs.FS
+	// GoMigrations holds migrations registered alongside the embedded SQL.
+	GoMigrations []*goose.Migration
+	Dir          string
+	Table        string
+	LockID       int64
 }
 
 // Provider is the Goose provider for the schema on db: a PostgreSQL session lock serializes migrators, and the
-// global registry is disabled so only Files apply.
+// global registry is disabled so only this schema's migrations apply.
 func (s Schema) Provider(db *sql.DB) (*goose.Provider, error) {
 	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(s.LockID))
 	if err != nil {
@@ -31,7 +33,8 @@ func (s Schema) Provider(db *sql.DB) (*goose.Provider, error) {
 		return nil, err
 	}
 	return goose.NewProvider(goose.DialectPostgres, db, files,
-		goose.WithTableName(s.Table), goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true))
+		goose.WithTableName(s.Table), goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true),
+		goose.WithGoMigrations(s.GoMigrations...))
 }
 
 // Up applies the schema's pending migrations. It is the up function Run takes.

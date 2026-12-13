@@ -146,6 +146,13 @@ _OPERATIONS_HOST_PROMISES = [
     "ecmascript",
     "import-meta-absent-env",
     "window-startup",
+    "typeof-require-undefined",
+    "typeof-undefined:DO_NOT_EXPORT_CRC",
+    "typeof-undefined:Buffer",
+    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
+    "typeof-undefined:global",
+    "typeof-undefined:define",
+    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
 ]
 
 _OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
@@ -155,6 +162,7 @@ _OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/lean/integration/excalidraw:__
 lean_debundle(
     name = "operations_split",
     chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
+    deployment = "spec/deployment.json",
     entry_path = "main.js",
     host_promises = _OPERATIONS_HOST_PROMISES,
     modules = _OPERATIONS_MODULES,

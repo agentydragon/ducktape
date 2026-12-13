@@ -25,7 +25,7 @@ func GRPCCommand[C any](
 	a *Invocation, group string, newClient func(grpc.ClientConnInterface) C, run func(context.Context, C, []string) error,
 ) func(*cobra.Command, []string) error {
 	return func(_ *cobra.Command, args []string) error {
-		connection, err := a.connectGRPC(group)
+		connection, err := a.ConnectGRPC(group)
 		if err != nil {
 			return err
 		}

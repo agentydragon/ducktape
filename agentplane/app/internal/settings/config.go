@@ -177,7 +177,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("could not read app settings file: %w", err)
 	}
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
-	rawSettings, err := configfile.DecodeMapstructureYAML(contents, &c, configfile.MapstructureOptions{WeaklyTypedInput: true})
+	rawSettings, err := configfile.DecodeMapstructureYAML(contents, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"token_subjects", "token_audience", "database_url"}, WeaklyTypedInput: true})
 	if err != nil {
 		switch {
 		case errors.Is(err, configfile.ErrInvalidYAML):

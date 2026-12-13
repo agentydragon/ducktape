@@ -137,6 +137,6 @@ and identity before running those targets.
 ## Egress rules
 
 Run `agentplane egress rules` to inspect this workload's current access and credential
-presentations. `agentplane egress guide` and `agentplane egress guide credentials` print the
+presentations. `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` print the
 workflow guides. The local gRPC route supplies this Pod's identity; keep proxy settings and CA
 trust for subsequent outbound requests.

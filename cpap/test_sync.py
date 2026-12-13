@@ -24,7 +24,7 @@ NIGHT2_PATH = "DATALOG\\20260419\\202604~2.EDF"
 
 @pytest.fixture
 def remote(tmp_path: Path) -> Path:
-    """Bare repo with an initial README commit (simulates Forgejo auto_init)."""
+    """Bare repo with an initial README commit."""
     bare = tmp_path / "remote.git"
     git(tmp_path, "init", "--bare", "-b", "main", str(bare))
     # Let --filter=blob:none clones and lazy promisor fetches work over file://.

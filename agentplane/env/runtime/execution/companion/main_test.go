@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,45 +23,58 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
-	dir := t.TempDir()
-	socket := filepath.Join(dir, "control.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+func startCompanion(t *testing.T, config Config) (context.Context, controlpb.CompanionControlClient, *controlpb.InspectResponse) {
+	t.Helper()
 	supervisor, err := supervision.NewPID1Supervisor()
 	if err != nil {
 		t.Fatal(err)
 	}
+	config.HealthListen = "127.0.0.1:0"
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	served := make(chan error, 1)
-	go func() {
-		served <- serve(ctx, Config{
-			Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"),
-			Listen: "ws://127.0.0.1:4501", HealthListen: "127.0.0.1:0",
-		}, supervisor)
-	}()
-	waitForSocket(t, socket)
-	info, err := os.Stat(socket)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("ownership socket mode = %v, %v; want 0600", info, err)
-	}
-	connection, err := control.Dial(socket)
+	go func() { served <- serve(ctx, config, supervisor) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Errorf("companion after cancellation: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("companion did not stop")
+		}
+	})
+	eventually.PathExists(t, config.Socket, 10*time.Millisecond, 10*time.Second)
+	connection, err := control.Dial(config.Socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer connection.Close()
+	t.Cleanup(func() { _ = connection.Close() })
 	client := controlpb.NewCompanionControlClient(connection)
-	waitForControl(t, client)
+	initial := waitForIdle(t, client, "")
 	healthStatus, err := healthpb.NewHealthClient(connection).Check(ctx, &healthpb.HealthCheckRequest{
 		Service: controlpb.CompanionControl_ServiceDesc.ServiceName,
 	})
 	if err != nil || healthStatus.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("gRPC health = %+v, %v", healthStatus, err)
 	}
-	health := httptest.NewServer(healthHandler(socket))
-	defer health.Close()
+	return ctx, client, initial
+}
+
+func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "control.sock")
+	ctx, client, initial := startCompanion(t, Config{
+		Socket: socket, CodexBinary: filepath.Join(dir, "absent-codex"), Listen: "ws://127.0.0.1:4501",
+	})
+	info, err := os.Stat(socket)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("ownership socket mode = %v, %v; want 0600", info, err)
+	}
+	health := &http.Client{Timeout: 5 * time.Second}
 	checkHealth := func() {
 		t.Helper()
-		response, err := health.Client().Get(health.URL + "/healthz")
+		response, err := health.Get("http://" + initial.GetHealthAddress() + "/healthz")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,10 +105,6 @@ func TestCompanionRefusesUnavailableCodexAndKeepsServing(t *testing.T) {
 	}
 	if current.GetOwned() || current.GetGeneration() == "" {
 		t.Errorf("inspect after refusals = %+v, want an idle generation", current)
-	}
-	cancel()
-	if err := <-served; err != nil {
-		t.Fatalf("companion after cancellation: %v", err)
 	}
 }
 
@@ -143,37 +151,9 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	supervisor, err := supervision.NewPID1Supervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := make(chan error, 1)
-	go func() {
-		served <- serve(ctx, Config{
-			Socket: socket, Binary: binary, CodexBinary: binary,
-			Listen: "ws://127.0.0.1:4501", HealthListen: "127.0.0.1:0",
-		}, supervisor)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-served:
-			if err != nil {
-				t.Errorf("companion after cancellation: %v", err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("companion did not stop")
-		}
+	ctx, inspector, _ := startCompanion(t, Config{
+		Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:4501",
 	})
-	waitForSocket(t, socket)
-	inspectConn, err := control.Dial(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer inspectConn.Close()
-	inspector := controlpb.NewCompanionControlClient(inspectConn)
-	waitForControl(t, inspector)
 	if _, err := inspector.Fence(ctx, &controlpb.FenceRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty fence generation returned %v, want InvalidArgument", err)
 	}
@@ -239,30 +219,18 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 	}
 }
 
-func waitForControl(t *testing.T, client controlpb.CompanionControlClient) {
+func waitForIdle(t *testing.T, client controlpb.CompanionControlClient, previous string) *controlpb.InspectResponse {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+	var current *controlpb.InspectResponse
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
-		response, err := client.Inspect(ctx, &controlpb.InspectRequest{})
-		return err == nil && response.GetGeneration() != "", fmt.Sprintf("companion gRPC service did not become ready: %v", err)
-	})
-}
-
-func waitForIdle(t *testing.T, client controlpb.CompanionControlClient, previous string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	eventually.Within(t, 5*time.Second, func() (bool, string) {
-		current, err := client.Inspect(ctx, &controlpb.InspectRequest{})
+		var err error
+		current, err = client.Inspect(ctx, &controlpb.InspectRequest{})
 		idle := err == nil && !current.GetOwned() && current.GetGeneration() != "" && current.GetGeneration() != previous
-		return idle, fmt.Sprintf("generation %s was not fenced: inspect = %+v, %v", previous, current, err)
+		return idle, fmt.Sprintf("waiting for an idle companion after generation %q: inspect = %+v, %v", previous, current, err)
 	})
-}
-
-func waitForSocket(t *testing.T, path string) {
-	t.Helper()
-	eventually.PathExists(t, path, 10*time.Millisecond, 10*time.Second)
+	return current
 }
 
 func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend(t *testing.T) {
@@ -275,44 +243,12 @@ func TestEphemeralExecutorPortIsHeldByTheCompanionAndInheritedByTheNativeBackend
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	supervisor, err := supervision.NewPID1Supervisor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := make(chan error, 1)
-	go func() {
-		served <- serve(ctx, Config{
-			Socket: socket, Binary: binary, CodexBinary: binary,
-			Listen: "ws://127.0.0.1:0", HealthListen: "127.0.0.1:0",
-		}, supervisor)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-served:
-			if err != nil {
-				t.Errorf("companion after cancellation: %v", err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("companion did not stop")
-		}
+	ctx, client, before := startCompanion(t, Config{
+		Socket: socket, Binary: binary, CodexBinary: binary, Listen: "ws://127.0.0.1:0",
 	})
-	waitForSocket(t, socket)
-	connection, err := control.Dial(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer connection.Close()
-	client := controlpb.NewCompanionControlClient(connection)
-	waitForControl(t, client)
 
 	// The companion reports the ports it chose, and keeps the executor's before any backend runs: nothing else
 	// can bind it in between.
-	before, err := client.Inspect(ctx, &controlpb.InspectRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	executorURL, err := url.Parse(before.GetListenUrl())
 	if err != nil || executorURL.Scheme != "ws" || executorURL.Hostname() != "127.0.0.1" || executorURL.Port() == "" || executorURL.Port() == "0" {
 		t.Fatalf("executor URL %q (%v), want ws://127.0.0.1 with the chosen port", before.GetListenUrl(), err)

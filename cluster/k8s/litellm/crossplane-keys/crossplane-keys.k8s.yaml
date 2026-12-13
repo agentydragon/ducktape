@@ -457,6 +457,11 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
+      - openai/oai-responses/gpt-6.2-astra
+      - openai/oai-responses/gpt-6.2-sol
+      - openai/oai-responses/gpt-6.1-terra
+      - openai/oai-responses/gpt-6-luna
       - anthropic-max20/ant-messages/claude-opus-5-5
       - anthropic-max20/ant-messages/claude-sonnet-5-5
       - anthropic-max20/ant-messages/claude-fable-5-2
@@ -588,6 +593,7 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
       - google/goog-generate/gemini-3.7-flash
       - google/goog-generate/gemini-3.5-flash-lite
       - antigravity/ant-messages/claude-opus-4-6-thinking
@@ -710,6 +716,7 @@ spec:
       - chatgpt-sub/oai-responses/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6.2-sol
       - chatgpt-sub/oai-responses/gpt-6.1-terra
+      - chatgpt-sub/oai-responses/gpt-6.3-astra
   providerConfigRef:
     kind: ProviderConfig
     name: default

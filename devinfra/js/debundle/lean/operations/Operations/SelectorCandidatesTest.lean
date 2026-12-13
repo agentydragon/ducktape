@@ -1,4 +1,7 @@
+module
+
 import Operations.SelectorCandidates
+import Operations.SelectorSpec
 import NativeJs.Parser
 
 open ESTree
@@ -28,7 +31,7 @@ private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandid
   | [chunk] => pure chunk
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
 
-def main : IO Unit := do
+public def main : IO Unit := do
   -- Const declaration run holes are valid in selector templates, but must not
   -- make an uninitialized const valid in ordinary source modules.
   check (!(NativeJs.parse "const DECLARATORS;").isOk)

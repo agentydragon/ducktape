@@ -24,7 +24,6 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecSourceRe
 
 from cluster.cdk8s import agent_access_profiles as access, namespaces
 from cluster.cdk8s.flux import DUCKTAPE_SOURCE, NAMESPACE, Kustomization, flux_kustomization
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -50,7 +49,7 @@ BRANCH = "devel"
 # which bound an apply.
 CLONE_TIMEOUT = "5m"
 TF_GITOPS_ROOT = "tf/gitops"  # tofu-controller Terraform modules (terraform.py)
-_FINANCE_READER_SECRET = "finance-agent-flux-read-credentials"
+_FINANCE_READER_SECRET = "finance-agent-flux"
 _FINANCE_SOURCE = "finance-agent"
 _SPEND_POLICY_APPLIER = "plaid-spend-config-applier"
 
@@ -104,10 +103,7 @@ def chart(app: App) -> Chart:
         role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name=spend_policy_role),
         subjects=[k8s.Subject(kind="ServiceAccount", name=_SPEND_POLICY_APPLIER, namespace=NAMESPACE)],
     )
-    # Flux's private Finance source gets a distinct repo-scoped read-only credential.
-    # The ExternalSecret can read only its named source Secret in `forgejo`.
-    reader = secret_copy.reader(chart, NAMESPACE)
-    secret_copy.secret_copy(chart, _FINANCE_READER_SECRET, reader=reader)
+    # GitLab reflects the read-only project token into ducktape-flux.
     GitRepository(
         chart,
         "finance-agent-source",
@@ -117,7 +113,7 @@ def chart(app: App) -> Chart:
             ref=GitRepositorySpecRef(branch="main"),
             sparse_checkout=["config/plaid-spend/"],
             secret_ref=GitRepositorySpecSecretRef(name=_FINANCE_READER_SECRET),
-            url="http://forgejo-http.forgejo:3000/finance-agent/finance-agent.git",
+            url="https://gitlab.allegedly.works/agentydragon/finance-agent.git",
         ),
     )
 

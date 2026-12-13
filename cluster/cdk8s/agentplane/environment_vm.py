@@ -37,12 +37,12 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
 
 from cluster.cdk8s.agentplane import template_storage
 from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
 from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot, container_disk_template
 
 NAME = "environment-vm"
 ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-vm:unset"  # image-pins/ sets the tag
 RUNNER_DISK_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset"  # image-pins/ sets the tag
-_WORKSPACE = "workspace"
 # A listed port keeps masquerade from forwarding every other port, including kubelet's probe of
 # the relay's readiness port, while exposing the Runner mTLS listener.
 _UNUSED_GUEST_PORT = 22
@@ -76,6 +76,11 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
         resources = env.vm_resources
         if resources is None:
             raise ValueError("VM Sandboxes require vm_resources")
+        guest_disks = KUBEVIRT["disks"]
+        config_disk = guest_disks["config"]
+        trust_disk = guest_disks["egress_trust"]
+        runtime_disk = guest_disks["runtime"]
+        workspace_disk = guest_disks["workspace"]
         template = container_disk_template(
             labels=labels,
             image=root_image,
@@ -92,25 +97,26 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
                 VirtualMachineSpecTemplateSpecDomainDevicesInterfacesPorts(port=_ENVIRONMENT_RUNTIME_PORT),
             ],
             disks={
-                "agentplane-config": VirtualMachineSpecTemplateSpecVolumes(
-                    name="config", config_map=VirtualMachineSpecTemplateSpecVolumesConfigMap(name=config_map.name)
+                config_disk["serial"]: VirtualMachineSpecTemplateSpecVolumes(
+                    name=config_disk["volume_name"],
+                    config_map=VirtualMachineSpecTemplateSpecVolumesConfigMap(name=config_map.name),
                 ),
                 # Holds `ca-certificates.crt` and `ca-certificates.p12`, the names vm.nix mounts.
-                "agentplane-trust": VirtualMachineSpecTemplateSpecVolumes(
-                    name="trust",
+                trust_disk["serial"]: VirtualMachineSpecTemplateSpecVolumes(
+                    name=trust_disk["volume_name"],
                     config_map=VirtualMachineSpecTemplateSpecVolumesConfigMap(name=env.egress.ca_secret_name),
                 ),
                 # An erofs with the runner and `agentplane` command, which vm.nix mounts executable.
                 # The guest finds this disk via virtio-agentplane-runner in its fstab. Keep that
                 # device serial stable; it names the payload disk, not the Runtime service.
-                "agentplane-runner": VirtualMachineSpecTemplateSpecVolumes(
-                    name="runner",
+                runtime_disk["serial"]: VirtualMachineSpecTemplateSpecVolumes(
+                    name=runtime_disk["volume_name"],
                     container_disk=VirtualMachineSpecTemplateSpecVolumesContainerDisk(
                         image=RUNNER_DISK_IMAGE, image_pull_policy="IfNotPresent"
                     ),
                 ),
             },
-            controller_attached_disks=[_WORKSPACE],
+            controller_attached_disks=[workspace_disk["volume_name"]],
             firmware=firmware,
             root_disk_serial=root_disk_serial,
             autoattach_graphics_device=False,

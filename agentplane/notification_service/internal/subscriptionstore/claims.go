@@ -35,14 +35,17 @@ type Claim struct {
 // ClaimSource leases the subscription whose source has been due longest, or returns nil when no source is due.
 func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 	var claim *Claim
-	err := s.runner.Run(ctx, func(tx transaction.Tx) error {
+	var oldestOverdue time.Duration
+	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionClaim, func(tx transaction.Tx) error {
 		var found Claim
+		var overdueSeconds float64
 		err := tx.QueryRowContext(ctx, `
-			SELECT id, session_id, owner_identity_name, owner_identity_uid FROM subscription
+			SELECT id, session_id, owner_identity_name, owner_identity_uid,
+				GREATEST(0, EXTRACT(EPOCH FROM now() - next_attempt)) FROM subscription
 			WHERE NOT cancelled AND expires_at > now() AND next_attempt <= now()
 				AND (claim_until IS NULL OR claim_until <= now())
 			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
-			&found.SubscriptionID, &found.SessionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID,
+			&found.SubscriptionID, &found.SessionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID, &overdueSeconds,
 		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -60,8 +63,12 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 			return err
 		}
 		claim = &found
+		oldestOverdue = time.Duration(overdueSeconds * float64(time.Second))
 		return nil
 	})
+	if err == nil && claim != nil {
+		transaction.RecordOldestOverdue(ctx, oldestOverdue)
+	}
 	return claim, err
 }
 
@@ -78,7 +85,7 @@ func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
 
 // fencedTransaction runs f in a transaction that holds the claimed subscription locked.
 func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx transaction.Tx) error) error {
-	return s.runner.Run(ctx, func(tx transaction.Tx) error {
+	return s.runner.RunNamed(ctx, transaction.OperationSourceSchedule, func(tx transaction.Tx) error {
 		if err := FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}

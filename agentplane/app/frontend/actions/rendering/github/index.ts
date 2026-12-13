@@ -31,4 +31,4 @@ const githubRenderers: ReadonlyMap<string, ActionPresentation> = new Map<string,
   ["search_pull_requests", searchPullRequestsPresentation],
 ]);
 
-export const githubPresentationGroup: readonly [string, typeof githubRenderers] = ["github", githubRenderers];
+export const githubPresentationGroup: readonly [string, typeof githubRenderers] = ["contract:github", githubRenderers];

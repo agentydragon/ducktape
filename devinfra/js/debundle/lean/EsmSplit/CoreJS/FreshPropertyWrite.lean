@@ -1,11 +1,15 @@
-import EsmSplit.CoreJS.AllocatingInitializer
-import EsmSplit.CoreJS.ReadyCompletion
+module
+
+public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ReadyCompletion
+
+@[expose] public section
 
 namespace CoreJS.FreshPropertyWrite
 
-private def emptyObject : Obj := { proto := some objectProto, props := [] }
+def emptyObject : Obj := { proto := some objectProto, props := [] }
 
-private def withoutPrototype (o : Obj) : Obj := { o with proto := none }
+def withoutPrototype (o : Obj) : Obj := { o with proto := none }
 
 def literal : Expr := .obj [.proto .null]
 
@@ -53,15 +57,23 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     setFrom call a (.obj a) k v s = writeObj a (insertField k v) s := by
   have lookup : lookupProp a k s = .ok none s := by
     cases count : s.objectCount with
-    | zero => simp [lookupProp, proxyLookup, count, findOnPrototype, findProp]
-    | succ n => simp [lookupProp, proxyLookup, count, findOnPrototype, proxyLookupStep,
+    | zero => simp [lookupProp, proxyLookup, hostConstructorLookup, count, findOnPrototype, findProp]
+    | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count, findOnPrototype, proxyLookupStep,
         findProp, atReceiver, propertyAt, absent, noView, noProxy, proto]
-  simp only [setFrom, M.bind_apply, lookup, setOnReceiver, getObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
+  have ordinaryMiss : missingIntegerIndexOwner s a k = none := by
+    unfold missingIntegerIndexOwner
+    split
+    · cases s.objectCount <;> simp [findOnPrototype, atReceiver, noView, proto]
+    · rfl
+  simp only [setFrom, ordinarySetOutcome, SetOutcome.requireSuccess, M.bind_apply, lookup, inspectMissingIntegerIndex, ordinaryMiss, setOnReceiverOutcome, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
     defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
-  rfl
+  change ((writeObj a (insertField k v) >>= fun _ => pure SetOutcome.applied) >>=
+    SetOutcome.requireSuccess) s = writeObj a (insertField k v) s
+  simp only [M.bind_apply]
+  cases writeObj a (insertField k v) s <;> rfl
 
-private def expression (key value : JSString) : Expr :=
+def expression (key value : JSString) : Expr :=
   .assign (.member literal (.str key)) (.str value)
 
 private def run (k : PropertyKey) (v : Val) : M w Val := do
@@ -81,15 +93,34 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
   have modified : modifyObj a withoutPrototype s1 = .ok () s2 := by
     simp only [modifyObj, current, s2]
   have receiver := modifyObj_self (alloc_objAt allocates) modified
+  have directProxy : inspectProxy (.obj a) s2 = .ok none s2 := by
+    simp [inspectProxy, State.proxyOf, receiver, withoutPrototype]
+  have noProxyLookup : proxyLookup s2 a (.str key) = none := by
+    cases count : s2.objectCount with
+    | zero => simp [proxyLookup, count, findOnPrototype]
+    | succ n =>
+      simp [proxyLookup, count, findOnPrototype, proxyLookupStep, propertyAt, receiver, withoutPrototype]
+  have inspectLookup : inspectProxyLookup a (.str key) s2 = .ok none s2 := by
+    simp [inspectProxyLookup, noProxyLookup]
+  have get : getNonProxyObj a s2 = .ok (withoutPrototype emptyObject) s2 := by
+    simp [getNonProxyObj, receiver, withoutPrototype, emptyObject]
   change (setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) >>= fun _ => pure (Val.str value)) s2 =
     (writeObj a (insertField (.str key) (.str value)) >>= fun _ => pure (Val.str value)) s2
   have step : setProp (callFn (n + 4)) (.obj a) (.str text) (.str value) s2 =
       writeObj a (insertField (.str key) (.str value)) s2 := by
-    simp only [setProp, M.bind_apply, toKey_literal decodes, getObj, receiver]
+    have dispatch :
+        setFromWith (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 =
+          setFrom (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 := by
+      change setFromWithFuel proxySetDispatchLimit (callFn (n + 4)) a (.obj a) (.str key) (.str value) s2 = _
+      rw [setFromWithFuel.eq_1]
+      rw [setFromWithOutcomeFuel.eq_1]
+      simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
+    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject]
+    rw [dispatch]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]
 
-private theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)
+theorem frames {text : JSString} {key : String} (decodes : text.toString? = some key)
     (value : JSString) (r fuel : Nat) (env : Env) :
     Local r (fun _ => False) (evalExpr (W := w) fuel env (expression text value)) := by
   match fuel with
@@ -105,7 +136,7 @@ private theorem frames {text : JSString} {key : String} (decodes : text.toString
     rintro a ⟨s, t, hr, ha⟩
     exact (local_writeObj ((created ha).region.trans hr) _).bind' fun _ => local_pure _
 
-private theorem completes {text : JSString} {key : String} (decodes : text.toString? = some key)
+theorem completes {text : JSString} {key : String} (decodes : text.toString? = some key)
     (value : JSString) (n : Nat) (env : Env) (s : State w) (hs : Sized s) :
     ∃ v t, evalExpr (n + 5) env (expression text value) s = .ok v t ∧ Sized t ∧ Extends s t := by
   rw [eval_write env n decodes]

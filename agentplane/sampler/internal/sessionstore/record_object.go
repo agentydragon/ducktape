@@ -67,15 +67,12 @@ func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bo
 		default:
 			return protocol.ErrMissing
 		}
-		row, err := newContentDB(ctx, tx).GetContent(content.ContentID(origin.ObjectID))
+		payload, err := content.GetPayload(newContentDB(ctx, tx), content.ContentID(origin.ObjectID), wantKind)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("missing semantic object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 		}
 		if err != nil {
 			return err
-		}
-		if row.Kind != wantKind {
-			return fmt.Errorf("semantic object %q has kind %q, want %q: %w", row.ID, row.Kind, wantKind, protocol.ErrInvalid)
 		}
 		switch origin.Kind {
 		case protocol.RecordOriginEnvironment:
@@ -84,25 +81,25 @@ func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bo
 				return err
 			}
 			var value EnvironmentUpdateObject
-			if json.Unmarshal(row.Payload, &value) != nil || value.SessionID != session.ID || value.After.CurrentDate == "" ||
+			if json.Unmarshal(payload, &value) != nil || value.SessionID != session.ID || value.After.CurrentDate == "" ||
 				(origin.Projection == protocol.RecordProjectionEnvironmentDiff && value.Before == nil) {
-				return fmt.Errorf("invalid environment object %q: %w", row.ID, protocol.ErrInvalid)
+				return fmt.Errorf("invalid environment object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 			}
 			object = value
 		case protocol.RecordOriginExecutionSnapshot:
 			var value ExecutionSnapshotObject
-			if json.Unmarshal(row.Payload, &value) != nil || value.ConversationID != conversation.ID ||
+			if json.Unmarshal(payload, &value) != nil || value.ConversationID != conversation.ID ||
 				value.Cells == nil || value.Processes == nil {
-				return fmt.Errorf("invalid execution snapshot object %q: %w", row.ID, protocol.ErrInvalid)
+				return fmt.Errorf("invalid execution snapshot object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 			}
 			for _, cell := range value.Cells {
 				if cell.CellID == "" || !cell.Status.Valid() {
-					return fmt.Errorf("invalid cell in execution snapshot object %q: %w", row.ID, protocol.ErrInvalid)
+					return fmt.Errorf("invalid cell in execution snapshot object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 				}
 			}
 			for _, process := range value.Processes {
 				if !process.Status.Valid() {
-					return fmt.Errorf("invalid process in execution snapshot object %q: %w", row.ID, protocol.ErrInvalid)
+					return fmt.Errorf("invalid process in execution snapshot object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 				}
 			}
 			object = value

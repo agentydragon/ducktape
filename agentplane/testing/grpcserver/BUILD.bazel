@@ -3,12 +3,16 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "grpcserver",
     testonly = True,
-    srcs = ["grpcserver.go"],
+    srcs = [
+        "grpcserver.go",
+        "service.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/grpcserver",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//test/bufconn",
     ],
 )

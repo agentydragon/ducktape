@@ -35,6 +35,7 @@ source_matches:
     claim_statement: true
 
 imports:
+  - module: packages/excalidraw/element/image
   - module: packages/excalidraw/element/embeddable
   - module: packages/excalidraw/constants
   - module: packages/math/point

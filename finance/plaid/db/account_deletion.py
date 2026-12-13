@@ -13,30 +13,39 @@ from finance.plaid.db.errors import (
     SyncAlreadyRunningError,
 )
 from finance.plaid.db.models import (
+    ACCOUNT_HISTORY_ROWS,
+    LIABILITY_SNAPSHOT_ROWS,
     AccountRow,
     BalanceSnapshotRow,
     HoldingCaptureAccountRow,
     HoldingSnapshotRow,
     InvestmentTransactionRow,
     ItemSyncQueueRow,
-    LiabilityCreditSnapshotRow,
-    LiabilityMortgageSnapshotRow,
-    LiabilityStudentSnapshotRow,
     LinkRow,
     SyncRunRow,
     TransactionRow,
 )
-from finance.plaid.models import AccountDeletionPreview, AccountInventory
+from finance.plaid.db.read_model import BALANCE_NEWEST_FIRST, account_inventory
+from finance.plaid.models import AccountDeletionPreview
+
+_SNAPSHOT_ACCOUNTS = (
+    ("balance", BalanceSnapshotRow.account_id),
+    ("holding", HoldingSnapshotRow.account_id),
+    *(("liability", row.account_id) for _, row in LIABILITY_SNAPSHOT_ROWS),
+)
 
 
 async def preview_account_deletion(session: AsyncSession, *, item_id: str, account_id: str) -> AccountDeletionPreview:
-    link, account = await _account_deletion_rows(session, item_id=item_id, account_id=account_id)
-    _require_detached_account(link, account)
-    if await _has_running_sync(session, item_id):
-        raise SyncAlreadyRunningError(item_id)
-    if await _has_queued_sync(session, item_id):
-        raise ItemSyncQueuedError(item_id)
-    return await _build_account_deletion_preview(session, link=link, account=account)
+    row = (
+        await session.execute(
+            select(LinkRow, AccountRow)
+            .join(AccountRow, AccountRow.item_id == LinkRow.item_id)
+            .where(LinkRow.item_id == item_id, AccountRow.account_id == account_id)
+        )
+    ).one_or_none()
+    if row is None or row[0].status == "revoked":
+        raise AccountNotFoundError(account_id)
+    return await _checked_preview(session, row[0], row[1])
 
 
 async def delete_detached_account(
@@ -54,25 +63,11 @@ async def delete_detached_account(
     )
     if account is None:
         raise AccountNotFoundError(account_id)
-    _require_detached_account(link, account)
-    if await _has_running_sync(session, item_id):
-        raise SyncAlreadyRunningError(item_id)
-    if await _has_queued_sync(session, item_id):
-        raise ItemSyncQueuedError(item_id)
-
-    current_preview = await _build_account_deletion_preview(session, link=link, account=account)
+    current_preview = await _checked_preview(session, link, account)
     if current_preview != expected_preview:
         raise AccountDeletionPreviewChangedError
 
-    for row_type in (
-        LiabilityCreditSnapshotRow,
-        LiabilityMortgageSnapshotRow,
-        LiabilityStudentSnapshotRow,
-        HoldingSnapshotRow,
-        InvestmentTransactionRow,
-        TransactionRow,
-        BalanceSnapshotRow,
-    ):
+    for row_type in ACCOUNT_HISTORY_ROWS:
         await session.execute(delete(row_type).where(row_type.account_id == account_id))
     await session.execute(
         delete(HoldingCaptureAccountRow).where(
@@ -82,41 +77,18 @@ async def delete_detached_account(
     await session.execute(delete(AccountRow).where(AccountRow.account_id == account_id, AccountRow.item_id == item_id))
 
 
-async def _account_deletion_rows(session: AsyncSession, *, item_id: str, account_id: str) -> tuple[LinkRow, AccountRow]:
-    row = (
-        await session.execute(
-            select(LinkRow, AccountRow)
-            .join(AccountRow, AccountRow.item_id == LinkRow.item_id)
-            .where(LinkRow.item_id == item_id, AccountRow.account_id == account_id)
-        )
-    ).one_or_none()
-    if row is None or row[0].status == "revoked":
-        raise AccountNotFoundError(account_id)
-    return row[0], row[1]
-
-
-def _require_detached_account(link: LinkRow, account: AccountRow) -> None:
+async def _checked_preview(session: AsyncSession, link: LinkRow, account: AccountRow) -> AccountDeletionPreview:
     if (
         link.accounts_observed_at is None
         or account.detached_at is None
         or account.detached_at > link.accounts_observed_at
     ):
         raise AccountNotDetachedError(account.account_id)
+    if await session.scalar(select(exists().where(SyncRunRow.item_id == link.item_id, SyncRunRow.status == "running"))):
+        raise SyncAlreadyRunningError(link.item_id)
+    if await session.scalar(select(exists().where(ItemSyncQueueRow.item_id == link.item_id))):
+        raise ItemSyncQueuedError(link.item_id)
 
-
-async def _has_running_sync(session: AsyncSession, item_id: str) -> bool:
-    return bool(
-        await session.scalar(select(exists().where(SyncRunRow.item_id == item_id, SyncRunRow.status == "running")))
-    )
-
-
-async def _has_queued_sync(session: AsyncSession, item_id: str) -> bool:
-    return bool(await session.scalar(select(exists().where(ItemSyncQueueRow.item_id == item_id))))
-
-
-async def _build_account_deletion_preview(
-    session: AsyncSession, *, link: LinkRow, account: AccountRow
-) -> AccountDeletionPreview:
     records = union_all(
         select(
             literal("transaction").label("record_type"),
@@ -128,70 +100,37 @@ async def _build_account_deletion_preview(
             InvestmentTransactionRow.date.label("history_date"),
             InvestmentTransactionRow.removed.label("removed"),
         ).where(InvestmentTransactionRow.account_id == account.account_id),
-        select(
-            literal("balance").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(BalanceSnapshotRow.account_id == account.account_id),
-        select(
-            literal("holding").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(HoldingSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_credit").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityCreditSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_mortgage").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityMortgageSnapshotRow.account_id == account.account_id),
-        select(
-            literal("liability_student").label("record_type"),
-            literal(None, type_=SQLDate).label("history_date"),
-            literal(False).label("removed"),
-        ).where(LiabilityStudentSnapshotRow.account_id == account.account_id),
+        *(
+            select(
+                literal(kind).label("record_type"),
+                literal(None, type_=SQLDate).label("history_date"),
+                literal(False).label("removed"),
+            ).where(account_id == account.account_id)
+            for kind, account_id in _SNAPSHOT_ACCOUNTS
+        ),
     ).subquery()
-    transaction_history = records.c.record_type.in_(("transaction", "investment_transaction"))
-    stats = (
-        (
-            await session.execute(
-                select(
-                    func.count().filter(records.c.record_type == "transaction").label("transaction_records"),
-                    func.count()
-                    .filter(records.c.record_type == "investment_transaction")
-                    .label("investment_transaction_records"),
-                    func.count().filter(records.c.record_type == "balance").label("balance_snapshot_records"),
-                    func.count().filter(records.c.record_type == "holding").label("holding_snapshot_records"),
-                    func.count()
-                    .filter(records.c.record_type.in_(("liability_credit", "liability_mortgage", "liability_student")))
-                    .label("liability_snapshot_records"),
-                    func.count()
-                    .filter(and_(records.c.record_type == "transaction", records.c.removed.is_(False)))
-                    .label("active_transactions"),
-                    func.count()
-                    .filter(and_(records.c.record_type == "investment_transaction", records.c.removed.is_(False)))
-                    .label("active_investment_transactions"),
-                    func.min(records.c.history_date)
-                    .filter(and_(transaction_history, records.c.removed.is_(False)))
-                    .label("active_earliest_history_date"),
-                    func.max(records.c.history_date)
-                    .filter(and_(transaction_history, records.c.removed.is_(False)))
-                    .label("active_latest_history_date"),
-                    func.min(records.c.history_date).filter(transaction_history).label("earliest_history_date"),
-                    func.max(records.c.history_date).filter(transaction_history).label("latest_history_date"),
-                ).select_from(records)
-            )
-        )
-        .mappings()
-        .one()
-    )
+    active = records.c.removed.is_(False)
+    # Only transactions carry a history date. MIN and MAX ignore the NULL snapshot dates.
+    query = select(
+        func.count().filter(records.c.record_type == "transaction").label("transaction_records"),
+        func.count().filter(records.c.record_type == "investment_transaction").label("investment_transaction_records"),
+        func.count().filter(records.c.record_type == "balance").label("balance_snapshot_records"),
+        func.count().filter(records.c.record_type == "holding").label("holding_snapshot_records"),
+        func.count().filter(records.c.record_type == "liability").label("liability_snapshot_records"),
+        func.count().filter(and_(records.c.record_type == "transaction", active)).label("active_transactions"),
+        func.count()
+        .filter(and_(records.c.record_type == "investment_transaction", active))
+        .label("active_investment_transactions"),
+        func.min(records.c.history_date).filter(active).label("active_earliest_history_date"),
+        func.max(records.c.history_date).filter(active).label("active_latest_history_date"),
+        func.min(records.c.history_date).label("earliest_history_date"),
+        func.max(records.c.history_date).label("latest_history_date"),
+    ).select_from(records)
+    stats = (await session.execute(query)).mappings().one()
     balance = await session.scalar(
         select(BalanceSnapshotRow)
         .where(BalanceSnapshotRow.account_id == account.account_id)
-        .order_by(BalanceSnapshotRow.captured_at.desc(), BalanceSnapshotRow.id.desc())
+        .order_by(*BALANCE_NEWEST_FIRST)
         .limit(1)
     )
     latest_sync_run_id = await session.scalar(
@@ -200,21 +139,9 @@ async def _build_account_deletion_preview(
         .order_by(SyncRunRow.started_at.desc(), SyncRunRow.run_id.desc())
         .limit(1)
     )
-    inventory = AccountInventory(
-        account_id=account.account_id,
-        name=account.name,
-        official_name=account.official_name,
-        mask=account.mask,
-        type=account.type,
-        subtype=account.subtype,
-        iso_currency_code=account.iso_currency_code,
-        last_seen_at=account.updated_at,
-        detached_at=account.detached_at,
-        balance_captured_at=balance.captured_at if balance is not None else None,
-        balance_available=balance.available if balance is not None else None,
-        balance_current=balance.current if balance is not None else None,
-        balance_limit=balance.limit if balance is not None else None,
-        balance_iso_currency_code=balance.iso_currency_code if balance is not None else None,
+    inventory = account_inventory(
+        account,
+        balance,
         transaction_count=stats["active_transactions"],
         investment_transaction_count=stats["active_investment_transactions"],
         earliest_transaction_date=stats["active_earliest_history_date"],

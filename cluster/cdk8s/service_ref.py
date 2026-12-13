@@ -54,14 +54,22 @@ class Pods:
     namespace: str
     labels: tuple[tuple[str, str], ...]
 
+    @staticmethod
+    def for_app(*, namespace: str, name: str) -> Pods:
+        return Pods(namespace=namespace, labels=(("app.kubernetes.io/name", name),))
+
     @property
     def selector(self) -> dict[str, str]:
         return dict(self.labels)
 
     @property
+    def cilium_namespace(self) -> dict[str, str]:
+        return {"k8s:io.kubernetes.pod.namespace": self.namespace}
+
+    @property
     def cilium(self) -> dict[str, str]:
         """The endpoint labels a Cilium rule matches these Pods by."""
-        return {"k8s:io.kubernetes.pod.namespace": self.namespace, **self.selector}
+        return self.cilium_namespace | self.selector
 
     def admit(self, *ports: int) -> CiliumNetworkPolicySpecIngress:
         """The server-side rule letting these Pods in; the server passes its own `pod_port`."""
@@ -116,6 +124,13 @@ class ServiceRef(_Service):
 
     target_port: int | None = None  # the Pods' port where it differs from `port` (a Helm chart's 80 -> 8080)
 
+    @staticmethod
+    def for_app(*, namespace: str, name: str, port: Port, target_port: int | None = None) -> ServiceRef:
+        """The Service name is also the Pods' app.kubernetes.io/name."""
+        return ServiceRef(
+            name=name, port=port, pods=Pods.for_app(namespace=namespace, name=name), target_port=target_port
+        )
+
     @property
     def pod_port(self) -> int:
         return self.port.number if self.target_port is None else self.target_port
@@ -137,6 +152,14 @@ class ServiceRef(_Service):
     def egress(self) -> CiliumNetworkPolicySpecEgress:
         """The client's rule. Cilium matches after socket-LB translation, so it names the Pods' port."""
         return EgressRule.to_endpoints(self.pods.cilium, self.pod_port)
+
+    def k8s_egress(self, *, same_namespace: bool = False) -> CiliumNetworkPolicySpecEgress:
+        """Restrict Cilium's label source to Kubernetes. Omit the namespace selector
+        only when a namespaced policy already scopes the peer to its own namespace."""
+        labels = {f"k8s:{key}": value for key, value in self.pods.labels}
+        if not same_namespace:
+            labels = self.pods.cilium_namespace | labels
+        return EgressRule.to_endpoints(labels, self.pod_port)
 
 
 @dataclass(frozen=True)

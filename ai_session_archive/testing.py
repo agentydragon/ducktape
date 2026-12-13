@@ -2,11 +2,10 @@
 
 import os
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -17,13 +16,9 @@ from ai_session_archive.source_paths import HarnessRoot
 
 
 @pytest.fixture
-def postgres_engine(empty_postgres_url: str) -> Iterator[Engine]:
-    engine = create_engine(empty_postgres_url)
-    try:
-        RUNNER.apply(empty_postgres_url)
-        yield engine
-    finally:
-        engine.dispose()
+def postgres_engine(empty_postgres_url: str, empty_postgres_engine: Engine) -> Engine:
+    RUNNER.apply(empty_postgres_url)
+    return empty_postgres_engine
 
 
 def new_repository(tmp_path: Path) -> tuple[ResticRepository, dict[str, str]]:

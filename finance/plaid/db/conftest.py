@@ -8,10 +8,12 @@ import pytest
 
 from finance.plaid.db.link_store import PlaidLinkStorage
 from finance.plaid.db.models import async_session_factory
-from finance.plaid.db.testing import db_url, plaid_database_template
+from finance.plaid.db.testing import db_url, plaid_database_template, session_factory
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
+    empty_postgres_engine,
+    empty_postgres_url,
     engine,
     postgres_admin_url,
     postgres_container,

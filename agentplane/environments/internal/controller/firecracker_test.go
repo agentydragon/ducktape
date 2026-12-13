@@ -8,6 +8,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -28,15 +30,15 @@ func (s *testFirecrackerStatus) Read(context.Context, *corev1.Pod) (FirecrackerS
 func firecrackerTemplate() *recordstore.Template {
 	template := testTemplate("launcher:v1")
 	template.Spec.Pod.Spec.Containers[0].VolumeMounts = nil
-	template.Spec.Firecracker = &sandboxapi.FirecrackerTemplate{
+	template.Spec.Firecracker = &templatespec.FirecrackerTemplate{
 		Pod:       *template.Spec.Pod,
 		BootImage: "boot:v1", RunnerImage: "runner:v1", VCPUCount: 2, MemoryMiB: 2048,
 	}
 	template.Spec.Pod = nil
-	template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
-	template.Spec.WorkspaceVolume = &sandboxapi.WorkspaceVolume{
+	template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
+	template.Spec.WorkspaceVolume = &templatespec.WorkspaceVolume{
 		Name: "workspace", Claim: *template.Spec.StateVolume.Claim.DeepCopy(),
-		Layout: sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"},
+		Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"},
 	}
 	return template
 }
@@ -64,7 +66,7 @@ func TestFirecrackerRenderAndLayout(t *testing.T) {
 	if validTemplate(template) != nil {
 		t.Fatal("valid Firecracker state layout rejected")
 	}
-	template.Spec.StateVolume.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.DirectoryTree}
+	template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
 	if validTemplate(template) == nil {
 		t.Fatal("DirectoryTree Firecracker state accepted")
 	}
@@ -93,7 +95,7 @@ func TestFirecrackerSuspendResumeKeepsPodAndChecksSupervisorUID(t *testing.T) {
 	}
 	status.state.PodUID = string(pod.UID)
 	blocked, err = r.convergeFirecracker(context.Background(), sandbox, &current, false)
-	if err != nil || blocked == nil || blocked.stage != sandboxapi.StopStageStopped {
+	if err != nil || blocked == nil || blocked.stage != observedstate.StopStageStopped {
 		t.Fatalf("matching checkpoint not accepted: %v, %v", blocked, err)
 	}
 	for _, tc := range []struct {
@@ -169,7 +171,7 @@ func TestFirecrackerReconcileSuspendsWithoutQuiescingOrDeletingPod(t *testing.T)
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
-	if stage := getSandbox(t, r).Status.StopStage; stage != sandboxapi.StopStageStopped {
+	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 		t.Fatalf("stop stage = %s, want Stopped after checkpoint", stage)
 	}
 	setRunning(t, r, true)
@@ -234,7 +236,7 @@ func TestFirecrackerDeletionWaitsForFreshRuntimeStateAfterResume(t *testing.T) {
 func TestFirecrackerDeletionRetainsUnsealedStateWhenLauncherIsLost(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	sandbox := getSandbox(t, r)
-	sandbox.Status.Volumes.State.Layout = sandboxapi.VolumeLayout{Type: sandboxapi.RawDiskImage, Filesystem: "ext4"}
+	sandbox.Status.Volumes.State.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
 	if err := r.Rows.WriteStatus(context.Background(), sandbox); err != nil {
 		t.Fatal(err)
 	}

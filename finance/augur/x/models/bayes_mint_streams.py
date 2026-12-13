@@ -14,7 +14,7 @@ in the JSONL via `valuation_kind="primary"`). So:
 - The **cash/V_pre ratio distribution** is observed per round; the numpyro likelihood
   treats `log(cash_obs / V_pre_at_event)` as a noisy observation of the median + log_sigma
   pair. `V_pre_at_event` is the latent V at the event month (sampled by NUTS).
-- **V(t)** is integrated as a scale-reverting Student-t SDE with deterministic jumps applied
+- **V(t)** is integrated as a scale-reverting process with Gaussian shocks and deterministic jumps
   at observed primary event months (since cash is observed, V_post = V_pre + cash is
   mechanical with step_up = 1.0).
 - **shares(t)** is a smooth employee-mint exponential between events with deterministic
@@ -51,44 +51,19 @@ import numpyro.distributions as dist
 from numpyro.infer import MCMC, NUTS
 
 from finance.augur.dates import months_between
+from finance.augur.x.models.bayes_valuation import ValuationPriors, sample_valuation
 from finance.augur.x.models.private_equity_fit import PriceObservation, ValuationObservation
 
 _MONTHS_PER_YEAR = 12.0
 
 
 @dataclass(frozen=True)
-class BayesianMintStreamsPriors:
-    """Hyperparameters of the informative priors for the mint-streams fit.
+class BayesianMintStreamsPriors(ValuationPriors):
+    """Add round size, employee mint, tender discount and hazard to the common valuation priors.
 
-    Same governing philosophy as `BayesianDilutionPriors`: every default is a FORWARD belief
-    about a maturing private company, not an in-sample regression to the boom. The
-    reversion-shape and V-vol defaults are reused
-    verbatim from the dilution prior since the V process is unchanged.
+    Keep the same valuation volatility prior as the dilution fit for comparability, even though
+    modeling primary rounds separately can explain some observed volatility.
     """
-
-    # --- Level at the observation-window origin ----------------------------------------
-    log_v0_usd: float = float(np.log(2.8e10))
-    log_v0_sigma: float = 1.0
-
-    # --- Scale-dependent drift SHAPE (FIXED in default mode, reused from dilution prior) -
-    mu_mature_mu: float = 0.008
-    mu_mature_sigma: float = 0.004
-    mu_young_excess_sigma: float = 0.06
-    log_value_onset_mu: float = float(np.log(2.0e10))
-    log_value_onset_sigma: float = 0.7
-    log_value_scale_mu: float = 2.0
-    log_value_scale_sigma: float = 0.5
-
-    # --- V vol -------------------------------------------------------------------------
-    # Same as dilution prior. The mint-streams structure should let the posterior sharpen
-    # further (no longer absorbing primary-round jumps as random-walk shocks), so a tighter
-    # prior is reasonable but we keep it for cross-fit comparability.
-    sigma_v_mu: float = 0.10
-    sigma_v_log_sigma: float = 0.10
-
-    # --- Share count at window origin --------------------------------------------------
-    log_shares0: float = float(np.log(4.0e8))
-    log_shares0_sigma: float = 0.5
 
     # --- Primary-round size: cash_over_v_pre ~ LogNormal(median, log_sigma) ------------
     # Empirical geometric mean across observed openai rounds: ~0.128 (6 rounds 2019-2026).
@@ -174,16 +149,7 @@ def _generative(
     primary-round jumps applied at observed event months.
     """
 
-    log_v0 = numpyro.sample("log_v0", dist.Normal(priors.log_v0_usd, priors.log_v0_sigma))
-    # Fixed-shape mode (the only mode supported in v1 — see module docstring).
-    mu_mature = numpyro.deterministic("mu_mature", jnp.asarray(priors.mu_mature_mu))
-    mu_young_excess = numpyro.deterministic(
-        "mu_young_excess", jnp.asarray(priors.mu_young_excess_sigma * math.sqrt(2.0 / math.pi))
-    )
-    log_value_onset = numpyro.deterministic("log_value_onset", jnp.asarray(priors.log_value_onset_mu))
-    log_value_scale = numpyro.deterministic("log_value_scale", jnp.asarray(priors.log_value_scale_mu))
-    sigma_v = numpyro.sample("sigma_v", dist.LogNormal(jnp.log(priors.sigma_v_mu), priors.sigma_v_log_sigma))
-    log_shares0 = numpyro.sample("log_shares0", dist.Normal(priors.log_shares0, priors.log_shares0_sigma))
+    valuation = sample_valuation(priors, fit_shape=False)
 
     log_cash_over_v_pre_median = numpyro.sample(
         "log_cash_over_v_pre_median",
@@ -202,10 +168,6 @@ def _generative(
     # log shares grows by log(1 + m) / 12 per month between events.
     monthly_mint_log = jnp.log1p(annual_mint_rate_mature) / _MONTHS_PER_YEAR
 
-    # Non-centered per-month V shocks.
-    z = numpyro.sample("z", dist.Normal(jnp.zeros(n_months), 1.0).to_event(1))
-    shocks = sigma_v * z
-
     # Build a boolean mask of primary-event months on the dense grid (length n_months+1
     # to align with the grid index, but the scan only iterates over the n_months transitions).
     is_primary_event = jnp.zeros(n_months + 1, dtype=jnp.bool_).at[primary_event_month_idx].set(True)
@@ -217,10 +179,7 @@ def _generative(
     def _step(carry, inputs):
         log_v_prev, log_shares_prev = carry
         shock, has_event, cash_at_month = inputs
-        # V random walk between events: scale-reverting drift evaluated at log_v at start of step.
-        over_onset = jnp.maximum(0.0, log_v_prev - log_value_onset)
-        drift_v = mu_mature + mu_young_excess * jnp.exp(-over_onset / log_value_scale)
-        log_v_pre = log_v_prev + drift_v + shock
+        log_v_pre = valuation.advance(log_v_prev, shock)
         # Smooth mint between events.
         log_shares_pre = log_shares_prev + monthly_mint_log
         # If this month is a primary event, apply the V jump and the share jump.
@@ -233,16 +192,16 @@ def _generative(
         log_shares_next = jnp.where(has_event, log_shares_pre + delta_log, log_shares_pre)
         return (log_v_next, log_shares_next), (log_v_pre, log_v_next, log_shares_next)
 
-    log_v0_arr = jnp.asarray(log_v0)
-    log_shares0_arr = jnp.asarray(log_shares0)
-    inputs = (shocks, is_primary_event[1:], cash_per_month[1:])
-    _, (log_v_pre_path, log_v_path, log_shares_path) = jax.lax.scan(_step, (log_v0_arr, log_shares0_arr), inputs)
+    inputs = (valuation.shocks(n_months), is_primary_event[1:], cash_per_month[1:])
+    _, (log_v_pre_path, log_v_path, log_shares_path) = jax.lax.scan(
+        _step, (valuation.log_v0, valuation.log_shares0), inputs
+    )
     # Dense grid: index 0 = month 0 (pre any step).
-    log_v_grid = jnp.concatenate([log_v0_arr[None], log_v_path])
-    log_shares_grid = jnp.concatenate([log_shares0_arr[None], log_shares_path])
+    log_v_grid = jnp.concatenate([valuation.log_v0[None], log_v_path])
+    log_shares_grid = jnp.concatenate([valuation.log_shares0[None], log_shares_path])
     # Pre-jump log V at each step (i.e. the V_pre seen by the round at that month). At
     # non-event months this equals log_v_grid. We index this at event months below.
-    log_v_pre_grid = jnp.concatenate([log_v0_arr[None], log_v_pre_path])
+    log_v_pre_grid = jnp.concatenate([valuation.log_v0[None], log_v_pre_path])
 
     # Likelihood 1 — primary-round post-money observations: log V_post_obs ~ Normal(log V_grid_at_event).
     log_v_at_primary = log_v_grid[primary_event_month_idx]

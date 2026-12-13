@@ -189,6 +189,23 @@ func TestAppSVIDSettingsRequireExactCallerIdentityAndPeer(t *testing.T) {
 		want   string
 	}{
 		{
+			name: "History requires an App caller",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
+				config.HistoryServiceTLS.ClientURI = peertls.NotificationsURI
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service caller authentication",
+		},
+		{
+			name: "History requires the ingress peer",
+			change: func(config *Config) {
+				config.HistoryServiceTLS = appSVIDTLS(peertls.SessionDispatcherURI)
+				config.HistoryServiceTokenFile = ""
+			},
+			want: "history_service_tls.server_uri",
+		},
+		{
 			name: "wrong client identity",
 			change: func(config *Config) {
 				config.SessionDispatcherTLS.ClientURI = peertls.NotificationsURI
@@ -398,7 +415,6 @@ func TestLoadConfigRequiresOneStrictYAMLFile(t *testing.T) {
 	}{
 		{name: "zero header timeout", yaml: validSettingsYAML + "http_read_header_timeout_s: 0\n", want: "http_read_header_timeout_s"},
 		{name: "excessive status timeout", yaml: validSettingsYAML + "system_status_timeout_s: 61\n", want: "system_status_timeout_s"},
-		{name: "unknown key", yaml: validSettingsYAML + "unknown_setting: true\n", want: "unknown_setting"},
 		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
 		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},
 		{name: "database secret in file", yaml: validSettingsYAML + "database_url: postgresql://app@postgres/agentplane\n", want: "database_url"},
@@ -557,5 +573,45 @@ func TestFrontendLinksRejectUnsafeEndpoints(t *testing.T) {
 				t.Fatalf("accepted unsafe frontend endpoint: %s", endpoint)
 			}
 		})
+	}
+}
+
+func TestLoadAcceptsPreviousLangfuseSettingsDuringIdentityFilterRollout(t *testing.T) {
+	writeConfig(t, validSettingsYAML+`frontend_config:
+  langfuse_search:
+    base_url: https://langfuse.example.test/
+    project_id: fixture-project
+    session_metadata_key: session
+    sandbox_namespace_metadata_key: namespace
+    sandbox_service_account_metadata_key: account
+`)
+	config, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := config.FrontendConfig.LangfuseSearch; got == nil ||
+		got.SandboxIdentityMetadataKey != "" || got.SandboxIdentityUIDMetadataKey != "" {
+		t.Fatalf("previous Langfuse settings = %#v, want Session settings with no Sandbox Identity filter", got)
+	}
+}
+
+func TestLangfuseIdentityMetadataKeysMustBeConfiguredTogether(t *testing.T) {
+	config := FrontendConfig{LangfuseSearch: &LangfuseSearchSettings{
+		BaseURL: "https://langfuse.example.test/", ProjectID: "fixture-project", SessionMetadataKey: "session",
+		SandboxIdentityMetadataKey: "identity",
+	}}
+	if err := config.validate(); err == nil {
+		t.Fatal("accepted only one Sandbox Identity metadata key")
+	}
+	config.LangfuseSearch.SandboxIdentityUIDMetadataKey = "identity_uid"
+	if err := config.validate(); err != nil {
+		t.Fatalf("complete Sandbox Identity metadata keys rejected: %v", err)
+	}
+}
+
+func TestSettingsIgnoreAdditions(t *testing.T) {
+	writeConfig(t, validSettingsYAML+"future_setting: {mode: future}\n")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
 	}
 }

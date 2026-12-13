@@ -8,6 +8,7 @@ from grafana_foundation_sdk.builders.dashboard import QueryVariable
 from grafana_foundation_sdk.cog.runtime import UnknownDataquery
 from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import (  # Builder/model name collision.
+    barchart,
     common,
     dashboard,
     prometheus as prometheus_model,
@@ -15,6 +16,10 @@ from grafana_foundation_sdk.models import (  # Builder/model name collision.
     statetimeline,
     timeseries as timeseries_model,
 )
+
+from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_LABELS, pod_node_join
+
+SELECTED_NODE_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_LABELS, 'node=~"$node"')
 
 
 def mimir() -> common.DataSourceRef:
@@ -134,6 +139,25 @@ def hide_time() -> dashboard.DataTransformerConfig:
     return dashboard.DataTransformerConfig(id_val="organize", options={"excludeByName": {"Time": True}})
 
 
+def merged_table(
+    columns: Mapping[str, str], *, sort_by: str, positions: Mapping[str, int] | None = None
+) -> list[dashboard.DataTransformerConfig]:
+    """Merge instant queries, hide time and sort descending after renaming the fields."""
+    indexes = {name: i for i, name in enumerate(columns)}
+    if positions:
+        indexes.update(positions)
+    return [
+        dashboard.DataTransformerConfig(id_val="merge", options={}),
+        dashboard.DataTransformerConfig(
+            id_val="organize",
+            options={"excludeByName": {"Time": True}, "indexByName": indexes, "renameByName": columns},
+        ),
+        dashboard.DataTransformerConfig(
+            id_val="sortBy", options={"fields": {}, "sort": [{"field": columns[sort_by], "desc": True}]}
+        ),
+    ]
+
+
 def field_override(
     name: str, properties: Mapping[str, object], *, regex: bool = False
 ) -> dashboard.DashboardFieldConfigSourceOverrides:
@@ -224,6 +248,37 @@ def mimir_multi_query_variable(name: str, label: str, query: str) -> QueryVariab
     )
 
 
+def storage_bar_options(axis: str) -> barchart.Options:
+    return barchart.Options(
+        x_field=axis,
+        orientation=common.VizOrientation.HORIZONTAL,
+        stacking=common.StackingMode.NORMAL,
+        show_value=common.VisibilityMode.NEVER,
+        bar_width=0.8,
+        tooltip=common.VizTooltipOptions(
+            mode=common.TooltipDisplayMode.MULTI, sort=common.SortOrder.DESCENDING, hide_zeros=True
+        ),
+    )
+
+
+def storage_bar_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverrides]) -> dashboard.FieldConfigSource:
+    return dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(
+            unit="bytes",
+            min_val=0,
+            color=dashboard.FieldColor(mode=dashboard.FieldColorModeId.PALETTE_CLASSIC),
+            custom=barchart.FieldConfig(
+                line_width=0, fill_opacity=85, axis_placement=common.AxisPlacement.AUTO, axis_soft_min=0
+            ),
+        ),
+        overrides=overrides,
+    )
+
+
+STORAGE_TIER_LABEL = "label_storage_allegedly_works_tier"
+STORAGE_TIER_MATCHER = f'{STORAGE_TIER_LABEL}=~"$storage_tier"'
+
+
 def storage_tier_variable() -> dashboard.VariableModel:
     return dashboard.VariableModel(
         type_val=dashboard.VariableType.CUSTOM,
@@ -237,6 +292,15 @@ def storage_tier_variable() -> dashboard.VariableModel:
             dashboard.VariableOption(selected=True, text="Both", value="ssd|hdd"),
         ],
     )
+
+
+def storage_machine_variables() -> list[dashboard.VariableModel]:
+    return [
+        storage_tier_variable(),
+        mimir_multi_variable(
+            name="node", label="Machine", query=f"label_values(kube_node_labels{{{STORAGE_TIER_MATCHER}}}, node)"
+        ),
+    ]
 
 
 def topk_variable(label: str) -> dashboard.VariableModel:

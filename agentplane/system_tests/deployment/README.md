@@ -133,9 +133,8 @@ Direct native fixture clients reuse the fixture's `app-workload-tls` certificate
 without bearer metadata and do not start or call the App, request an App login, or change production
 listeners or settings.
 
-A suite using the MCP fixture stack takes the `//agentplane/system_tests/suites:mcp_manifests.json` rendering (or
-`mcp_services_manifests.json`, the same stack without the central sampler) and also imports and runs Dex,
-`mcp-everything` and the OAuth MCP fixture, with
+A suite using the MCP fixture stack takes the `//agentplane/system_tests/suites:mcp_manifests.json` rendering and
+also imports and runs Dex, `mcp-everything` and the OAuth MCP fixture, with
 test-only Dex clients, operator, MCP server and Action groups. The
 standalone MCP edge serves its OAuth and MCP endpoints in this fixture; Actions keeps its separate
 OAuth client for the upstream fixture used by `mcp:test_actions`. Dex
@@ -180,7 +179,7 @@ Actions and Notifications apply Goose migrations from their serving processes be
 listeners or starting workers. Their startup probes wait for initialization; the fixture renders no
 separate migration containers for either service.
 The fixture selects that runtime explicitly; staging selects its own independently.
-The `probe_manifests`, `real_model_manifests`, `history_manifests`, `mcp_manifests` and `mcp_services_manifests`
+The `probe_manifests`, `real_model_manifests`, `history_manifests`, `mcp_manifests`
 recipes add the standalone MCP edge because the app's Connection Service endpoint targets it. The edge's
 PostgreSQL database, embedded Goose migrations, caller-token RBAC and startup/readiness probes use
 the shared construct. The Pod and deletion (`pod_manifests`), VM and

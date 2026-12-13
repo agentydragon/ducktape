@@ -180,6 +180,10 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 			missing.names = append(missing.names, setName)
 			continue
 		}
+		if pins := spec.PolicySetUIDs; pins != nil && (pins[setName] == "" || pins[setName] != string(set.UID)) {
+			missing.names = append(missing.names, setName)
+			continue
+		}
 		for _, rule := range set.Spec.Rules {
 			natives = append(natives, scopes(rule)...)
 		}

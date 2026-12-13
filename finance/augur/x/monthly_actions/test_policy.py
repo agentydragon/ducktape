@@ -7,7 +7,7 @@ from finance.augur.sim.bills import Biller
 from finance.augur.sim.books import AccountRef
 from finance.augur.sim.claims import ObligationType
 from finance.augur.sim.fixed_point import quantity_scale_for_asset
-from finance.augur.sim.ids import AccountId, AssetId
+from finance.augur.sim.ids import CHECKING, AccountId, AssetId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath, Series
 from finance.augur.sim.money import USD
@@ -30,9 +30,7 @@ def opening(bill_dollars: int) -> World:
         income_sources=(ORDINARY_INCOME,),
     )
     for agent_id, balance in ((HOUSEHOLD, 20_000), (CREDITOR, 0)):
-        world.declare_account(
-            account=AccountRef(agent_id=agent_id, account_id=AccountId("checking")), opening_balance=balance
-        )
+        world.declare_account(account=AccountRef(agent_id=agent_id, account_id=CHECKING), opening_balance=balance)
     world.declare_pool(
         agent_id=HOUSEHOLD,
         account_id=AccountId("brokerage"),
@@ -44,8 +42,8 @@ def opening(bill_dollars: int) -> World:
             schedule=Once(month=0),
             obligation_id="opening-bill",
             obligation_type=ObligationType.CASH_SPEND,
-            from_account=AccountRef(agent_id=HOUSEHOLD, account_id=AccountId("checking")),
-            to_account=AccountRef(agent_id=CREDITOR, account_id=AccountId("checking")),
+            from_account=AccountRef(agent_id=HOUSEHOLD, account_id=CHECKING),
+            to_account=AccountRef(agent_id=CREDITOR, account_id=CHECKING),
             amount_due=USD.quanta(bill_dollars),
             property_id=None,
             deduction_category=None,
@@ -79,7 +77,7 @@ def test_opening_investment_reserves_claims_and_does_not_rescue_shortfalls(
         next(
             row.balance
             for row in closing.balances
-            if row.account == AccountRef(agent_id=HOUSEHOLD, account_id=AccountId("checking"))
+            if row.account == AccountRef(agent_id=HOUSEHOLD, account_id=CHECKING)
         )
         == ending_cash
     )

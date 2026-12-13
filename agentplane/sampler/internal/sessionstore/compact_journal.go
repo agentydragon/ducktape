@@ -23,9 +23,6 @@ import (
 
 const (
 	DefaultJournalBlocksPerTxn = 4
-	journalRepackBatchEntries  = eventblock.MaxEntries
-	journalRepackBatchBytes    = eventblock.MaxBytes
-	journalRepackStoredBytes   = eventblock.MaxBytes + (64 << 10)
 	DefaultJournalLockWait     = 5 * time.Second
 	DefaultJournalLockHold     = 250 * time.Millisecond
 )
@@ -41,15 +38,6 @@ type JournalLockBudget struct {
 	Hold time.Duration
 }
 
-func (b JournalLockBudget) Validate() error {
-	for _, d := range []time.Duration{b.Wait, b.Hold} {
-		if err := postgres.ValidateMaintenanceLockDuration(d); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // JournalCompactionOptions controls pacing and bounded maintenance runs.
 type JournalCompactionOptions struct {
 	LockBudget JournalLockBudget
@@ -61,6 +49,34 @@ type JournalCompactionOptions struct {
 	PauseFile         string
 	ContentionRetries int
 	RetryDelay        time.Duration
+}
+
+// DefaultJournalCompactionOptions paces maintenance work between batches and retries.
+func DefaultJournalCompactionOptions() JournalCompactionOptions {
+	return JournalCompactionOptions{
+		LockBudget:        JournalLockBudget{Wait: DefaultJournalLockWait, Hold: DefaultJournalLockHold},
+		MaxBlocksPerTxn:   DefaultJournalBlocksPerTxn,
+		BatchDelay:        50 * time.Millisecond,
+		ContentionRetries: 3,
+		RetryDelay:        250 * time.Millisecond,
+	}
+}
+
+// Validate checks explicit values before the CLI opens the database. In-process
+// callers can omit the block limit and lock budget and let the store fill them in.
+func (o JournalCompactionOptions) Validate() error {
+	if o.MaxBlocksPerTxn < 1 || o.MaxBlocksPerTxn > eventblock.MaxEntries {
+		return fmt.Errorf("max-blocks-per-txn must be in [1,%d]", eventblock.MaxEntries)
+	}
+	if o.BatchDelay < 0 || o.BatchDelay > time.Minute || o.ContentionRetries < 0 || o.ContentionRetries > 10 || o.RetryDelay < 0 || o.RetryDelay > time.Minute {
+		return errors.New("batch delay or contention retry settings are outside supported bounds")
+	}
+	for _, d := range []time.Duration{o.LockBudget.Wait, o.LockBudget.Hold} {
+		if err := postgres.ValidateMaintenanceLockDuration(d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // JournalCompactionResult records the fixed opening watermark and the work completed
@@ -85,14 +101,6 @@ type repackStorage struct {
 	payload     []byte
 }
 
-type repackEntry struct {
-	sequence       uint64
-	frame          []byte
-	standaloneWire []byte
-}
-
-func (entry repackEntry) packable() bool { return len(entry.frame) > 0 }
-
 type repackPlan struct {
 	sources []repackStorage
 	outputs []repackStorage
@@ -107,27 +115,12 @@ func (s *Store) ListJournalSessions(ctx context.Context, after string, limit int
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sampler_session WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return postgres.QueryColumn[string](ctx, s.db, `SELECT id FROM sampler_session WHERE id>$1 ORDER BY id LIMIT $2`, after, limit)
 }
 
 // CompactJournal retains the default paced behavior for in-process callers.
 func (s *Store) CompactJournal(ctx context.Context, sessionID string, apply bool) (JournalCompactionResult, error) {
-	return s.CompactJournalWithOptions(ctx, sessionID, apply, JournalCompactionOptions{
-		BatchDelay: 50 * time.Millisecond, ContentionRetries: 3, RetryDelay: 250 * time.Millisecond,
-	})
+	return s.CompactJournalWithOptions(ctx, sessionID, apply, DefaultJournalCompactionOptions())
 }
 
 // CompactJournalWithOptions captures one fixed cursor watermark and repacks it in
@@ -136,20 +129,17 @@ func (s *Store) CompactJournal(ctx context.Context, sessionID string, apply bool
 // batch. Progress stays in memory; a later invocation safely scans from the start.
 func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string, apply bool, options JournalCompactionOptions) (JournalCompactionResult, error) {
 	var result JournalCompactionResult
+	defaults := DefaultJournalCompactionOptions()
 	if options.LockBudget == (JournalLockBudget{}) {
-		options.LockBudget = JournalLockBudget{Wait: DefaultJournalLockWait, Hold: DefaultJournalLockHold}
-	}
-	if err := options.LockBudget.Validate(); err != nil {
-		return result, err
+		options.LockBudget = defaults.LockBudget
 	}
 	if options.MaxBlocksPerTxn == 0 {
-		options.MaxBlocksPerTxn = DefaultJournalBlocksPerTxn
+		options.MaxBlocksPerTxn = defaults.MaxBlocksPerTxn
 	}
-	if options.MaxBlocksPerTxn < 1 || options.MaxBlocksPerTxn > journalRepackBatchEntries || options.BatchDelay < 0 || options.BatchDelay > time.Minute ||
-		options.ContentionRetries < 0 || options.ContentionRetries > 10 || options.RetryDelay < 0 || options.RetryDelay > time.Minute {
-		return result, protocol.ErrInvalid
+	if err := options.Validate(); err != nil {
+		return result, err
 	}
-	if _, err := eventblock.NewPacker(s.eventBlockProfile); err != nil {
+	if err := s.eventBlockProfile.Validate(); err != nil {
 		return result, err
 	}
 	opening, err := s.CurrentCursor(ctx, sessionID)
@@ -309,7 +299,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 				CASE WHEN cumulative_bytes<=$4 THEN payload END,is_block,stored_bytes
 			FROM ordered
 			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<$4)
-			ORDER BY first_sequence`, sessionID, state.through, state.opening, journalRepackStoredBytes, journalRepackBatchEntries+1)
+			ORDER BY first_sequence`, sessionID, state.through, state.opening, eventblock.MaxStoredBytes, eventblock.MaxEntries+1)
 		if err != nil {
 			return err
 		}
@@ -321,7 +311,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if err := rows.Scan(&source.first, &source.last, &source.payload, &source.block, &storedBytes); err != nil {
 				return err
 			}
-			if len(sources) >= journalRepackBatchEntries {
+			if len(sources) >= eventblock.MaxEntries {
 				hasMore = true
 				break
 			}
@@ -333,7 +323,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if count > eventblock.MaxEntries {
 				return fmt.Errorf("journal storage span %d–%d exceeds codec limit", source.first, source.last)
 			}
-			if storedBytes > journalRepackStoredBytes || source.payload == nil {
+			if storedBytes > eventblock.MaxStoredBytes || source.payload == nil {
 				if len(sources) == 0 {
 					return fmt.Errorf("unsupported journal payload of %d stored bytes at cursor %d", storedBytes, source.first)
 				}
@@ -349,11 +339,11 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		return repackPlan{}, err
 	}
 
-	var entries []repackEntry
+	var entries []packingEntry
 	decodedBytes := 0
 	for i, source := range sources {
 		count := int(source.last - source.first + 1)
-		if len(entries)+count > journalRepackBatchEntries {
+		if len(entries)+count > eventblock.MaxEntries {
 			sources = sources[:i]
 			hasMore = true
 			break
@@ -366,12 +356,12 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		for _, entry := range decoded {
 			sourceDecodedBytes += len(entry.frame)
 		}
-		if len(entries) > 0 && decodedBytes+sourceDecodedBytes > journalRepackBatchBytes {
+		if len(entries) > 0 && decodedBytes+sourceDecodedBytes > eventblock.MaxBytes {
 			sources = sources[:i]
 			hasMore = true
 			break
 		}
-		if sourceDecodedBytes > journalRepackBatchBytes {
+		if sourceDecodedBytes > eventblock.MaxBytes {
 			return repackPlan{}, fmt.Errorf("decoded journal source %d–%d exceeds batch byte limit", source.first, source.last)
 		}
 		for j := range decoded {
@@ -496,7 +486,7 @@ func splitJournalPage(page repackPlan, limit int) ([]repackPlan, error) {
 	return batches, nil
 }
 
-func decodeRepackSource(source repackStorage) ([]repackEntry, error) {
+func decodeRepackSource(source repackStorage) ([]packingEntry, error) {
 	if !source.block {
 		if blockPayloadInEventRow(source.payload) {
 			return nil, fmt.Errorf("block-compressed payload in standalone event at cursor %d", source.first)
@@ -508,101 +498,59 @@ func decodeRepackSource(source repackStorage) ([]repackEntry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("unpack event at cursor %d for repack: %w", source.first, err)
 		}
-		entry := repackEntry{frame: frame, standaloneWire: source.payload}
-		return []repackEntry{entry}, nil
+		entry := packingEntry{frame: frame, standaloneWire: source.payload}
+		return []packingEntry{entry}, nil
 	}
 	frames, _, err := decodeJournalBlock(source.payload, source.first, source.last)
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]repackEntry, len(frames))
+	entries := make([]packingEntry, len(frames))
 	for i, frame := range frames {
 		if len(frame) == 0 {
 			return nil, fmt.Errorf("empty frame at cursor %d", source.first+uint64(i))
 		}
-		entries[i] = repackEntry{frame: frame}
+		entries[i] = packingEntry{frame: frame}
 	}
 	return entries, nil
 }
 
-func repackJournalEntries(entries []repackEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
-	packer, err := eventblock.NewPacker(profile)
+func repackJournalEntries(entries []packingEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
+	var outputs []repackStorage
+	err := packJournal(entries, profile, opening, true, func(source []packingEntry, block []byte) error {
+		// When a candidate includes frames from an existing block, only
+		// the complete page has a comparable stored cost.
+		stored, comparable := standaloneBytes(source)
+		if block != nil && (!comparable || len(block) <= stored) {
+			outputs = append(outputs, repackStorage{
+				first: source[0].sequence, last: source[len(source)-1].sequence,
+				block: true, payload: block,
+			})
+			return nil
+		}
+		for _, entry := range source {
+			payload, err := standaloneJournalPayload(entry)
+			if err != nil {
+				return err
+			}
+			outputs = append(outputs, repackStorage{first: entry.sequence, last: entry.sequence, payload: payload})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var outputs []repackStorage
-	for start := 0; start < len(entries); {
-		if !entries[start].packable() {
-			entry := entries[start]
-			outputs = append(outputs, repackStorage{
-				first: entry.sequence, last: entry.sequence,
-				payload: bytes.Clone(entry.standaloneWire),
-			})
-			start++
-			continue
-		}
-		end := start + 1
-		for end < len(entries) && entries[end].packable() && entries[end].sequence == entries[end-1].sequence+1 && entries[end-1].sequence < opening {
-			end++
-		}
-		stream := entries[start:end]
-		frames := make([][]byte, len(stream))
-		for i := range stream {
-			frames[i] = stream[i].frame
-		}
-		for offset := 0; offset < len(stream); {
-			cut := packer.Next(frames[offset:], true)
-			count := cut.N
-			switch cut.Decision {
-			case eventblock.Standalone:
-				// The frame exceeds the block size limit.
-			case eventblock.Seal:
-				selected := stream[offset : offset+count]
-				payload, err := packer.Encode(frames[offset : offset+count])
-				if err != nil {
-					return nil, err
-				}
-				// Only ordinary rows have independent stored costs. If a candidate
-				// intersects a block, price the complete source below.
-				standaloneBytes := 0
-				fromBlock := false
-				for _, entry := range selected {
-					standaloneBytes += len(entry.standaloneWire)
-					fromBlock = fromBlock || entry.standaloneWire == nil
-				}
-				if fromBlock || len(payload) <= standaloneBytes {
-					outputs = append(outputs, repackStorage{
-						first: selected[0].sequence, last: selected[count-1].sequence,
-						block: true, payload: payload,
-					})
-					offset += count
-					continue
-				}
-			default:
-				return nil, fmt.Errorf("unknown event block decision %d", cut.Decision)
-			}
-			for _, entry := range stream[offset : offset+count] {
-				payload, err := standaloneJournalPayload(entry)
-				if err != nil {
-					return nil, err
-				}
-				outputs = append(outputs, repackStorage{first: entry.sequence, last: entry.sequence, payload: payload})
-			}
-			offset += count
-		}
-		start = end
 	}
 	return outputs, nil
 }
 
-func standaloneJournalPayload(entry repackEntry) ([]byte, error) {
+func standaloneJournalPayload(entry packingEntry) ([]byte, error) {
 	if len(entry.standaloneWire) > 0 {
 		return bytes.Clone(entry.standaloneWire), nil
 	}
 	return eventcodec.Encode(entry.frame)
 }
 
-func validateJournalRepackCoverage(entries []repackEntry, outputs []repackStorage) error {
+func validateJournalRepackCoverage(entries []packingEntry, outputs []repackStorage) error {
 	entryIndex := 0
 	for _, output := range outputs {
 		if output.first > output.last {
@@ -610,17 +558,13 @@ func validateJournalRepackCoverage(entries []repackEntry, outputs []repackStorag
 		}
 		count := int(output.last - output.first + 1)
 		if output.block {
-			decoded, err := decodeAPBJournalBlock(output.payload, output.first, output.last)
-			if err != nil {
-				return fmt.Errorf("verify output block %d–%d: %w", output.first, output.last, err)
+			if count <= 0 || count > len(entries)-entryIndex {
+				return fmt.Errorf("output block %d–%d exceeds source entries", output.first, output.last)
 			}
-			for i := range decoded {
-				if entryIndex >= len(entries) || entries[entryIndex].sequence != output.first+uint64(i) ||
-					!entries[entryIndex].packable() || !bytes.Equal(decoded[i], entries[entryIndex].frame) {
-					return fmt.Errorf("output block %d–%d does not preserve ordered source frame %d", output.first, output.last, output.first+uint64(i))
-				}
-				entryIndex++
+			if err := verifyJournalBlock(output.payload, output.first, output.last, entries[entryIndex:entryIndex+count]); err != nil {
+				return err
 			}
+			entryIndex += count
 			continue
 		}
 		if count != 1 || entryIndex >= len(entries) || entries[entryIndex].sequence != output.first {
@@ -653,11 +597,6 @@ func (s *Store) applyJournalRepack(ctx context.Context, sessionID string, previo
 		}
 		if slices.EqualFunc(plan.sources, plan.outputs, repackStorage.equal) {
 			return nil
-		}
-		// Standalone rows reinserted here preserve existing frames, including the
-		// suffix of a split block. They are not new sampling evidence.
-		if err := markIndexedRecoveryWriter(txCtx, tx); err != nil {
-			return err
 		}
 		return replaceJournalStorage(txCtx, tx, sessionID, plan.sources, plan.outputs)
 	})

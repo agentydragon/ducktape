@@ -16,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	notificationdocs "github.com/agentydragon/ducktape/agentplane/notification_service/docs"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -45,27 +44,6 @@ var pullRequestPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+
 
 func (a *commands) notificationsCommand() *cobra.Command {
 	return invocation.Group("notifications", "Follow events, subscriptions and inboxes", notificationsHelp,
-		&cobra.Command{
-			Use:   "guide [subscriptions|inbox|github|messages]",
-			Short: "Read a Notification workflow guide",
-			Args:  cobra.MaximumNArgs(1),
-			RunE: func(_ *cobra.Command, args []string) error {
-				name := "llms.txt"
-				if len(args) == 1 {
-					guides := map[string]string{"subscriptions": "subscriptions.md", "inbox": "inbox_handling.md", "github": "github.md", "messages": "messages.md"}
-					var ok bool
-					if name, ok = guides[args[0]]; !ok {
-						return invocation.UsageFailure("unknown notifications guide %q", args[0])
-					}
-				}
-				content, err := notificationdocs.Agents.ReadFile("agents/" + name)
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprint(a.Stdout(), string(content))
-				return err
-			},
-		},
 		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
 			a.subscribeRequestCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Only pull requests (`pr`) have a dedicated command.", a.subscribePullRequestCommand())),

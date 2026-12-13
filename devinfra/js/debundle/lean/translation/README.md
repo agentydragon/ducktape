@@ -167,7 +167,7 @@ From `translation/` with its standalone dependencies installed:
 node coverage_audit.mjs --samples 150 --seed 1 --out COVERAGE.md && prettier --write COVERAGE.md
 ```
 
-[`syntax_inventory.mjs`](syntax_inventory.mjs) defines the forms and witness snippets. [`AnalysisInventory.lean`](../AnalysisInventory.lean) runs each witness separately and exports the actual intrinsic keys and member paths. Pass `--analyzer FILE` to select a built executable. [`intrinsics_probe.mjs`](intrinsics_probe.mjs) counts the standard functions a sampled program calls from its own code. `node fuzz.mjs --emit DIR` writes the bundles of a corpus mode without running them.
+[`syntax_inventory.mjs`](syntax_inventory.mjs) defines the forms and witness snippets. [`AnalysisInventory.lean`](../x/translation_validation/AnalysisInventory.lean) runs each witness separately and exports the actual intrinsic keys and member paths. Pass `--analyzer FILE` to select a built executable. [`intrinsics_probe.mjs`](intrinsics_probe.mjs) counts the standard functions a sampled program calls from its own code. `node fuzz.mjs --emit DIR` writes the bundles of a corpus mode without running them.
 
 ### Protocol combinations outside the general fuzz corpus
 

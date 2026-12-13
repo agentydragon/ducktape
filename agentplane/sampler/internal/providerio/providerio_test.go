@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
@@ -56,7 +55,7 @@ func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
 	}
 	_, _ = io.Copy(io.Discard, warm.Body)
 	_ = warm.Body.Close()
-	body := &blockedRequestBody{started: make(chan struct{}), closed: make(chan struct{})}
+	body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
 	request, err := http.NewRequest(http.MethodPost, server.URL, body)
 	if err != nil {
 		t.Fatal(err)
@@ -83,20 +82,20 @@ func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
 	}
 }
 
-type blockedRequestBody struct {
+type blockedBody struct {
 	started     chan struct{}
 	closed      chan struct{}
 	startedOnce sync.Once
 	closedOnce  sync.Once
 }
 
-func (body *blockedRequestBody) Read([]byte) (int, error) {
+func (body *blockedBody) Read([]byte) (int, error) {
 	body.startedOnce.Do(func() { close(body.started) })
 	<-body.closed
 	return 0, io.ErrClosedPipe
 }
 
-func (body *blockedRequestBody) Close() error {
+func (body *blockedBody) Close() error {
 	body.closedOnce.Do(func() { close(body.closed) })
 	return nil
 }
@@ -244,7 +243,9 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		sink := IdleClockPausedSink(store, hooks)
 		hooks.ResponseHeadRecorded()
 		written := make(chan error, 1)
-		go func() { written <- sink.Record(ctx, protocol.WireBytes{Bytes: []byte("delta")}, true) }()
+		go func() {
+			written <- protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte("delta")}, true)
+		}()
 		<-store.entered
 		// The write outlasts several idle budgets; neither the stream nor the write may be cancelled.
 		select {
@@ -269,7 +270,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		defer stop()
 		sink := IdleClockPausedSink(&blockingEvidenceSink{entered: make(chan struct{}, 1), release: closedChannel()}, hooks)
 		hooks.ResponseHeadRecorded()
-		if err := sink.Record(ctx, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
+		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -291,7 +292,7 @@ type blockingEvidenceSink struct {
 	ctxErr  error
 }
 
-func (s *blockingEvidenceSink) Record(ctx context.Context, _ protocol.ProviderEvidence, _ bool, _ ...*eventpb.Event) error {
+func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord) error {
 	s.entered <- struct{}{}
 	<-s.release
 	s.ctxErr = ctx.Err()
@@ -343,5 +344,31 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 		if errors.As(got, &transient) {
 			t.Fatalf("caller cancellation became provider-transient: %v", got)
 		}
+	}
+}
+
+type rejectingSink struct{ err error }
+
+func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord) error { return s.err }
+
+func TestFailedHeadWriteClosesBodyBeforeIdlePhase(t *testing.T) {
+	body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	})}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://fixture.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("store unavailable")
+	hooks := protocol.ProviderHooks{ResponseHeadRecorded: func() { t.Error("started idle clock before head was durable") }}
+	response, err := Do(client, request, "x-request-id", rejectingSink{failure}, hooks)
+	if response != nil || !errors.Is(err, failure) || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) {
+		t.Fatalf("response=%v error=%v, want only a persistence failure", response, err)
+	}
+	select {
+	case <-body.closed:
+	default:
+		t.Fatal("response body leaked after head write failure")
 	}
 }

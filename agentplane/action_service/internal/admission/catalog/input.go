@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	// Both schema libraries use the package name jsonschema.
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
@@ -34,6 +35,18 @@ type Input[T any] struct {
 	definition ActionDefinition
 }
 
+// NewServiceInput builds a titled RPC Action with a closed input schema.
+func NewServiceInput[T any](patternBudget time.Duration, name, description, title string, annotations *ToolAnnotations) (Input[T], error) {
+	input, err := NewInput[T](InputOptions{
+		PatternBudget: patternBudget,
+		Name:          name, Description: description, Title: new(title), Annotations: annotations,
+	})
+	if err != nil {
+		return input, fmt.Errorf("%s input: %w", name, err)
+	}
+	return input, nil
+}
+
 // NewInput reflects T as a closed JSON object, applies binding constraints, and compiles the
 // resulting self-contained schema with the same validator used for submitted Action arguments.
 // A field with `json:",omitempty"` is optional; `jsonschema:"nullable"` independently permits
@@ -53,7 +66,16 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 	if typeOf.Kind() != reflect.Struct {
 		return empty, fmt.Errorf("Action %s input must be a struct", options.Name)
 	}
-	reflector := &jsonschema.Reflector{Anonymous: true, ExpandedStruct: true}
+	reflector := &jsonschema.Reflector{
+		Anonymous: true, ExpandedStruct: true,
+		Mapper: func(t reflect.Type) *jsonschema.Schema {
+			if t == reflect.TypeFor[uuid.UUID]() {
+				// The Action wire format accepts only lowercase, hyphenated UUIDs.
+				return &jsonschema.Schema{Type: "string", Pattern: `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`}
+			}
+			return nil
+		},
+	}
 	schema := reflector.ReflectFromType(typeOf)
 	if options.Configure != nil {
 		if err := options.Configure(schema); err != nil {

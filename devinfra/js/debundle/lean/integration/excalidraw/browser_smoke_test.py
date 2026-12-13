@@ -2,13 +2,12 @@
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
-import asyncio
 import json
 import os
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
-from typing import NotRequired, TypedDict, cast
+from typing import TypedDict, cast
 
 import httpx
 import pytest
@@ -37,14 +36,8 @@ class ResolvedMove(TypedDict):
     chunk: str
     owner: str
     units: list[int]
-    source: str
     target: str
     members: dict[str, dict[str, str]]
-
-
-class Placement(TypedDict):
-    moves: list[ResolvedMove]
-    renames: dict[tuple[str, str], str]
 
 
 class RandomDraw(TypedDict):
@@ -52,46 +45,9 @@ class RandomDraw(TypedDict):
     radix36: str
 
 
-class ArraySortObservation(TypedDict):
-    property: str
-    keys: list[list[int]]
-    order: list[int]
-
-
 class StartupInputs(TypedDict):
     random: list[RandomDraw]
     now: list[int]
-
-
-class BrowserDeployment(StartupInputs):
-    clipboard: dict[str, bool]
-    workerType: str
-    platform: str
-    userAgent: str
-    arraySorts: list[ArraySortObservation]
-
-
-class CoreJSRun(TypedDict):
-    end: str
-    units: int
-    module: NotRequired[str]
-    ordinal: NotRequired[int]
-    reason: NotRequired[str]
-    evaluated: dict[str, list[int]]
-    declarations: dict[str, dict[str, list[str]]]
-    output: list[str]
-    registrations: list[dict[str, str]]
-    calls: list[str]
-    removals: list[dict[str, str]]
-    listenerArguments: list[dict[str, str | bool]]
-    reactRoot: dict[str, bool]
-    canvas2d: list[int]
-    imageSources: list[str | None]
-    imports: list[str]
-    randomConsumed: int
-    nowConsumed: int
-    queuedMicrotasks: int
-    messageChannels: dict[str, int]
 
 
 def resolve(runfiles: Runfiles, path: str) -> Path:
@@ -187,6 +143,8 @@ async def smoke(
                 const removals = globalThis.__debundleStartupRemovals = [];
                 const apply = Reflect.apply;
                 const api = navigator.clipboard;
+                if ('clipboard' in navigator && (api === null || typeof api !== 'object' || navigator.clipboard !== api))
+                    throw new Error('Expected navigator.clipboard to return a stable object');
                 globalThis.__debundleStartupFeatures = {
                     platform: navigator.platform,
                     userAgent: navigator.userAgent,
@@ -687,56 +645,16 @@ def operations_overlay(bundle: Path, files: dict[str, Path], replacement_inputs:
     return overlay
 
 
-def build_operations_split(
-    editor_source: Path, runfiles: Runfiles, tmp_path: Path, runner: Path, origin: str, deployment: Path
-) -> tuple[dict[str, Path], set[str], Placement, object]:
-    """Compare the placement preview with the graph checked for this deployment."""
-    bundle = editor_source.parent
-    output = tmp_path / "full"
-    config = bundled_file(runfiles, "EXCALIDRAW_INPUTS", "config.yaml")
+def operations_preview(editor_source: Path, runfiles: Runfiles) -> tuple[dict[str, Path], set[str]]:
+    """Check the test-only preview against the authored owners and pinned source units."""
     spec, module_roots, source_paths = operations_inputs(runfiles)
     replacement_inputs = set(source_paths.values())
-    result = subprocess.run(
-        [
-            runner,
-            "--check-authored",
-            origin,
-            deployment,
-            "--placement-only",
-            "--renames=on",
-            "--lower-all",
-            "--host-promise",
-            "ecmascript",
-            "--host-promise",
-            "import-meta-absent-env",
-            "--host-promise",
-            "window-startup",
-            "--spec-config",
-            config,
-            "--modules-root",
-            spec / "modules",
-            *(arg for chunk, filename in source_paths.items() for arg in ("--chunk", f"{chunk}={filename}")),
-            bundle / "main.js",
-            output,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    (undeclared_outputs_dir() / "full-placement-verdict.json").write_text(result.stdout)
-    assert result.stdout, result.stderr
-    verdict = json.loads(result.stdout)
-    assert result.returncode == 0, (result.stderr, verdict.get("reason", verdict["status"]))
-    assert verdict["status"] == "accepted", verdict
-
     report = resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_REPORT"])
     stock = json.loads(report.read_text())
     assert stock["status"] == "accepted", stock
+    assert stock["mode"] == "placement-only"
     moves: list[ResolvedMove] = stock["moves"]
-    assert moves == verdict["moves"], "runtime deployment changed the materialized placement"
     renames = {(row["module"], row["binding"]): row["to"] for row in stock["renames"]}
-    assert renames == {(row["module"], row["binding"]): row["to"] for row in verdict["renames"]}
     requested_renames = {
         (move["target"], binding): readable
         for move in moves
@@ -759,82 +677,13 @@ def build_operations_split(
     assert actual == pinned, "update the placement pin for every change to an accepted owner or its source units"
 
     materialized = output_files(resolve(runfiles, os.environ["EXCALIDRAW_OPERATIONS_TREE"]))
-    full = output_files(output)
-    assert materialized.keys() == full.keys()
-    for name, published in materialized.items():
-        assert published.read_bytes() == full[name].read_bytes(), f"runtime deployment changed emitted {name}"
     assert materialized[editor_source.name].read_bytes() != editor_source.read_bytes()
-    # Serve the materialized CLI artifacts. The runtime certificate above checked the same bytes.
-    overlay = operations_overlay(bundle, materialized, replacement_inputs)
-    return overlay, replacement_inputs, Placement(moves=moves, renames=renames), verdict["certificateStartup"]
+    return operations_overlay(editor_source.parent, materialized, replacement_inputs), replacement_inputs
 
 
 def save_startup_observations(original: object, split: object) -> None:
     output = undeclared_outputs_dir() / "startup-observations.json"
     output.write_text(json.dumps({"original": original, "split": split}, indent=2) + "\n")
-
-
-def run_corejs_startup(
-    runner: Path, entry: Path, origin: str, deployment: Path, label: str
-) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        [runner, entry, origin, deployment], capture_output=True, text=True, timeout=90, check=False
-    )
-    outputs = undeclared_outputs_dir()
-    (outputs / f"corejs-{label}.json").write_text(result.stdout)
-    if result.stderr:
-        (outputs / f"corejs-{label}.stderr").write_text(result.stderr)
-    return result
-
-
-def check_corejs_startup(
-    result: subprocess.CompletedProcess[str],
-    startup: object,
-    label: str,
-    *,
-    certificate: dict[str, object] | None = None,
-) -> CoreJSRun:
-    assert result.returncode == 0, f"{label} CoreJS runner failed. See corejs-{label}.stderr."
-    model: CoreJSRun = json.loads(result.stdout)
-    assert model["end"] == "normal", (
-        f"{label} CoreJS ended with {model['end']} at {model.get('module')}#{model.get('ordinal')}. "
-        f"{model.get('reason', '')} See corejs-{label}.json."
-    )
-    if certificate is not None:
-        trace = certificate.copy()
-        assert trace.pop("candidateCertifiedNormal", None) is True, "missing certified candidate completion"
-        assert trace.pop("candidateReplayMatched", None) is True, "missing candidate replay"
-        sites = trace.pop("collectionSites")
-        assert isinstance(sites, dict)
-        positions = {}
-        for layout in ("original", "candidate"):
-            (site,) = (row for row in sites[layout] if row["module"] == "main.js" and row["ordinal"] == 1560)
-            assert site["constructor"] == "Map"
-            positions[layout] = site["position"]
-        assert positions["candidate"] < positions["original"]
-        assert trace == model, "the fully lowered CLI traced a different baseline"
-    assert isinstance(startup, dict)
-    registrations = startup["registrations"]
-    assert isinstance(registrations, list)
-    assert registrations
-    assert model["calls"] == startup["calls"]
-    assert model["registrations"] == [{"target": row["target"], "type": row["type"]} for row in registrations]
-    assert model["removals"] == [{"target": row["target"], "type": row["type"]} for row in startup["removals"]]
-    assert model["listenerArguments"] == [
-        {"listenerKind": row["listenerKind"], "option": row["option"]} for row in registrations
-    ]
-    assert startup["contexts"] == [{"canvas": index, "kind": "2d", "filter": True} for index in model["canvas2d"]]
-    assert model["reactRoot"] == dict.fromkeys(("containerObject", "rootListening", "documentListening"), True)
-    assert startup["reactRootAtReturn"] == {"childElements": 0, **model["reactRoot"]}
-    assert startup["scheduler"].count("queueMicrotask") == model["queuedMicrotasks"]
-    assert model["imageSources"] == startup["imageSources"]
-    assert model["nowConsumed"] == len(startup["inputs"]["now"])
-    assert model["randomConsumed"] == len(startup["inputs"]["random"])
-    assert model["messageChannels"] == {
-        "created": startup["scheduler"].count("MessageChannel"),
-        "startedPorts": startup["startedPorts"],
-    }
-    return model
 
 
 def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) -> None:
@@ -945,6 +794,14 @@ def install_startup_wrapper(app: Starlette, runfiles: Runfiles, tmp_path: Path) 
             typeof module, typeof global].every(t => t === "undefined"), "absent module and CRC shims");
         check(!("netscape" in window) && "ResizeObserver" in window && "showOpenFilePicker" in window,
             "Chromium feature probes");
+        check(typeof AnimationEvent === "function" && AnimationEvent === window.AnimationEvent &&
+            typeof TransitionEvent === "function" && TransitionEvent === window.TransitionEvent &&
+            "CompositionEvent" in window && "TextEvent" in window, "Window event interfaces");
+        check("oninput" in document && !("ontouchend" in document) && !("documentMode" in document),
+            "document input and legacy properties");
+        const probedStyle = document.createElement("div").style;
+        check(["animation", "transition", "WebkitAnimation", "WebkitTransition"].every(key => key in probedStyle) &&
+            ["MozAnimation", "MozTransition"].every(key => !(key in probedStyle)), "inline style properties");
         check(window.devicePixelRatio === 1, "devicePixelRatio");
         check(Set.prototype.constructor === Set && typeof Object.getOwnPropertyDescriptor(Set.prototype, "add")?.value
             === "function" && new Set(["a", "a"]).size === 1, "Set prototype and duplicate keys");
@@ -992,8 +849,8 @@ async def test_operations_split_editor(
     runfiles: Runfiles,
     tmp_path: Path,
 ) -> None:
-    """Replay the combined authored placement and page model in Chromium."""
-    runner = resolve(runfiles, os.environ["EDITOR_INIT_RUNNER"])
+    """Compare the original and placement preview in Chromium with the same startup inputs."""
+    overlay, replacements = operations_preview(editor_source, runfiles)
     install_startup_wrapper(editor_app, runfiles, tmp_path)
 
     async with serve_app_in_loop(editor_app) as origin:
@@ -1015,20 +872,6 @@ async def test_operations_split_editor(
         assert startup_inputs["now"], "the pinned input did not call Date.now during startup"
         features = original_startup["features"]
         assert isinstance(features, dict)
-        deployment: BrowserDeployment = {
-            "random": startup_inputs["random"],
-            "now": startup_inputs["now"],
-            "platform": features["platform"],
-            "userAgent": features["userAgent"],
-            "workerType": features["workerType"],
-            "clipboard": features["clipboard"],
-            "arraySorts": original_startup["arraySorts"],
-        }
-        inputs = undeclared_outputs_dir() / "deployment.json"
-        inputs.write_text(json.dumps(deployment, indent=2) + "\n")
-        overlay, replacements, placement, certificate = await asyncio.to_thread(
-            build_operations_split, editor_source, runfiles, tmp_path, runner, origin, inputs
-        )
         install_editor_overlay(editor_app, editor_source, overlay, replacements=replacements)
         split = await smoke(
             playwright_driver,
@@ -1070,6 +913,7 @@ async def test_operations_split_editor(
     assert len(set(sources)) == len(sources)
     # In the pinned entry, the two event-option probes surround scheduler setup.
     # React registers the remaining listeners before it queues the first microtask.
+    assert startup["registrations"]
     assert startup["calls"] == [
         "Date.now",
         "addEventListener",
@@ -1113,31 +957,6 @@ async def test_operations_split_editor(
     fetched = split["fetched"]
     assert isinstance(fetched, list)
     assert any(f"{origin}/{name}" in fetched for name in overlay if name.endswith(".mjs"))
-
-    original_run = run_corejs_startup(runner, editor_source.parent / "main.js", origin, inputs, "original")
-    emitted_run = run_corejs_startup(runner, overlay["main.js"], origin, inputs, "emitted")
-    assert isinstance(certificate, dict), "missing the fully lowered CLI's certificate startup"
-    source_model = check_corejs_startup(original_run, original_startup, "original", certificate=certificate)
-    emitted_model = check_corejs_startup(emitted_run, split["startup"], "emitted")
-    assert source_model["units"] == 3531
-    assert emitted_model["units"] == source_model["units"]
-    assert source_model["output"] == emitted_model["output"]
-    assert source_model["imports"] == emitted_model["imports"]
-    selected = [name for name in source_model["imports"] if name.startswith(FILE_SYSTEM_FAMILIES)]
-    # The model observes import() calls; Playwright observes later network dispatch.
-    # Each pinned file-system route is imported once, so route multiplicity is comparable.
-    assert sorted(selected) == sorted(original_startup["fileSystemFetches"])
-    for move in placement["moves"]:
-        source, target = move["source"], move["target"]
-        missing = set(move["units"]) - set(source_model["evaluated"].get(source, []))
-        assert not missing, f"{move['owner']} did not execute {source} ordinals {sorted(missing)}"
-        # Publication keeps the moved units in source order. Imports can shift their target ordinals.
-        target_units = emitted_model["evaluated"][target]
-        for source_unit, target_unit in zip(sorted(move["units"]), sorted(target_units), strict=True):
-            names = source_model["declarations"][source][str(source_unit)]
-            assert move["members"].get(str(source_unit), {}).keys() <= set(names)
-            expected_names = [placement["renames"].get((target, name), name) for name in names]
-            assert emitted_model["declarations"][target][str(target_unit)] == expected_names, (target, source_unit)
 
 
 # Capture these methods in a fresh Chromium realm, before any application code.

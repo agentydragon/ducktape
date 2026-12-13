@@ -44,6 +44,18 @@ type bindingService struct {
 	*recordstest.Store[*resourcepb.PolicyBindingSpec]
 }
 
+func (bindingService) GetIdentity(_ context.Context, in *policypb.GetIdentityRequest, _ ...grpc.CallOption) (*policypb.GetIdentityResponse, error) {
+	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{
+		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: "identity-uid"},
+	}}, nil
+}
+
+func (bindingService) GetPolicySet(_ context.Context, in *policypb.GetPolicySetRequest, _ ...grpc.CallOption) (*policypb.GetPolicySetResponse, error) {
+	return &policypb.GetPolicySetResponse{PolicySet: &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: "policy-set-" + in.GetName()},
+	}}, nil
+}
+
 func (f bindingService) GetPolicyBinding(_ context.Context, in *policypb.GetPolicyBindingRequest, _ ...grpc.CallOption) (*policypb.GetPolicyBindingResponse, error) {
 	got, err := f.Get(in.GetName(), in.GetCreateIdempotencyKey())
 	return &policypb.GetPolicyBindingResponse{Binding: &policypb.PolicyBinding{Identity: identity(got.Key), Spec: got.Spec}}, err
@@ -73,6 +85,25 @@ func TestPolicySetLifecycle(t *testing.T) {
 		func(cr *v1alpha1.PolicySet) { cr.Spec.ForProvider.Rules[0].Hosts = []string{"two.test"} })
 }
 
+func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
+	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
+		ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: policyapi.ActionAutoApproveRuleType,
+			Policy: &policyapi.ActionPolicy{
+				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"sessions": {"change_model"}},
+				ExecutionProfileID: new("caller"),
+			},
+		}}},
+	}}
+	wire, err := sets(nil).Desired(context.Background(), policySet, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wire.GetRules()[0]; got.GetPolicy().GetExecutionProfileId() != "caller" {
+		t.Fatalf("PolicyService received %v", got)
+	}
+}
+
 func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
@@ -82,7 +113,14 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
 		return bindings(bindingService{Store: store})
-	}, &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-one"}},
-		&resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-two"}},
+	}, &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
+		PolicySets:    []string{"test-set-one"},
+		PolicySetUids: map[string]string{"test-set-one": "policy-set-test-set-one"},
+	}, &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
+		PolicySets:    []string{"test-set-two"},
+		PolicySetUids: map[string]string{"test-set-two": "policy-set-test-set-two"},
+	},
 		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })
 }

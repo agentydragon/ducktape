@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
@@ -244,8 +245,8 @@ func (h *waitHistoryClient) FollowSession(ctx context.Context, request *historyp
 func TestWaitAuthorizationRetainsReadBudget(t *testing.T) {
 	f := newFixture(t)
 	sandbox := f.launch(t, "test-wait-authorization")
-	session := uuid.NewString()
-	f.history.hold(summaryOf(f, session, sandbox, nil))
+	session := uuid.New()
+	f.history.hold(summaryOf(f, session.String(), sandbox, nil))
 	parent, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	deadline, _ := parent.Deadline()
@@ -266,8 +267,8 @@ func TestWaitAuthorizationRetainsReadBudget(t *testing.T) {
 			return nil, status.Error(codes.DeadlineExceeded, "test follow open deadline")
 		},
 	}
-	got, err := f.executor.waitForTurn(parent, contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session, 2), WaitSeconds: 0.01})
-	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session, 2) {
+	got, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
+	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session.String(), 2) {
 		t.Fatalf("wait = %+v, %v", got, err)
 	}
 }
@@ -285,8 +286,8 @@ func (s *reconnectAtDeadline) Recv() (*historypb.FollowSessionResponse, error) {
 func TestWaitDoesNotReopenAfterDeadline(t *testing.T) {
 	f := newFixture(t)
 	sandbox := f.launch(t, "test-no-late-reconnect")
-	session := uuid.NewString()
-	f.history.hold(summaryOf(f, session, sandbox, nil))
+	session := uuid.New()
+	f.history.hold(summaryOf(f, session.String(), sandbox, nil))
 	calls := 0
 	f.executor.history = &waitHistoryClient{
 		HistoryServiceClient: f.executor.history,
@@ -298,8 +299,8 @@ func TestWaitDoesNotReopenAfterDeadline(t *testing.T) {
 			return &reconnectAtDeadline{ctx: ctx}, nil
 		},
 	}
-	got, err := f.executor.waitForTurn(t.Context(), contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session, 2), WaitSeconds: 0.01})
-	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session, 9) || calls != 1 {
+	got, err := f.executor.waitForTurn(t.Context(), f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 0.01})
+	if err != nil || got.Completed || got.ResumeToken != resumeToken(sandbox, session.String(), 9) || calls != 1 {
 		t.Fatalf("wait = %+v, %v; follow calls = %d", got, err, calls)
 	}
 }
@@ -309,8 +310,8 @@ func TestWaitKeepsAuthorizationCallerAndBackendFailures(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			f := newFixture(t)
 			sandbox := f.launch(t, "test-wait-failure")
-			session := uuid.NewString()
-			f.history.hold(summaryOf(f, session, sandbox, nil))
+			session := uuid.New()
+			f.history.hold(summaryOf(f, session.String(), sandbox, nil))
 			parent, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			original := f.executor.history
@@ -336,9 +337,9 @@ func TestWaitKeepsAuthorizationCallerAndBackendFailures(t *testing.T) {
 					return nil, status.Error(codes.Unavailable, "test backend failure")
 				},
 			}
-			_, err := f.executor.waitForTurn(parent, contract.WaitForTurnArgs{Sandbox: sandbox, SessionID: session, ResumeToken: resumeToken(sandbox, session, 2), WaitSeconds: 30})
-			var refused *refusal
-			if !errors.As(err, &refused) || refused.kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
+			_, err := f.executor.waitForTurn(parent, f.serviceBackend(), contract.WaitForTurnArgs{SessionTarget: contract.SessionTarget{Sandbox: sandbox, SessionID: session}, ResumeToken: resumeToken(sandbox, session.String(), 2), WaitSeconds: 30})
+			var refused *serviceexec.Refusal
+			if !errors.As(err, &refused) || refused.Kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_READ_FAILED {
 				t.Fatalf("wait failure = %v; want read_failed", err)
 			}
 		})

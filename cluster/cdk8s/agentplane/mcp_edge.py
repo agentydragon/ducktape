@@ -29,7 +29,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
 )
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import actions, app as app_component, database, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import actions, app as app_component, database, docs, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.mcp_routes import add_public_route
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
@@ -37,12 +37,11 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "mcp-edge"
 DATABASE_URL_ENV = "AGENTPLANE_MCP_EDGE_DATABASE_URL"
-_LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset"
 _SECRET_DIR = "/etc/agentplane-mcp"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -50,12 +49,12 @@ _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
 def http_service(namespace: str) -> ServiceRef:
     """The HTTP listener: the facade, /mcp, OAuth, health and metrics."""
-    return ServiceRef(name=NAME, port=Port(name="http", number=8081), pods=Pods(namespace, tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8081))
 
 
 def tls_service(namespace: str) -> ServiceRef:
     """ConnectionService with an App service certificate and operator OIDC."""
-    return ServiceRef(name=NAME, port=Port(name="grpc-tls", number=8443), pods=Pods(namespace, tuple(_LABELS.items())))
+    return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc-tls", number=8443))
 
 
 class McpEdge(Construct):
@@ -124,6 +123,8 @@ class McpEdge(Construct):
             operator_services=[APP_URI],
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
             actions_target=actions.service(env.namespace).authority,
+            docs_url=f"http://{docs.http_service(env.namespace).authority}",
+            docs_timeout_seconds=10,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
@@ -186,11 +187,19 @@ class McpEdge(Construct):
             ],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
-                database.egress(namespace),
+                database.egress(self.env),
                 actions.service(namespace).egress(),
+                docs.http_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 *self.env.mcp_edge.extra_egress,
             ],
+        )
+        NetworkPolicy(
+            self,
+            "docs-ingress",
+            metadata=ApiObjectMetadata(name="docs-from-mcp-edge", namespace=namespace),
+            endpoint_selector=docs.http_service(namespace).pods.selector,
+            ingress=[self.http.pods.admit(docs.http_service(namespace).pod_port)],
         )
         ServiceMonitor(
             self,

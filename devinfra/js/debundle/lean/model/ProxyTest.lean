@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ECMAScriptPremises
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
 
 public section
@@ -33,7 +33,10 @@ private def checkResults : IO Unit := do
   let readThis := Func.mk (.fixed "") .normal true [] [.ret .this]
   let targetWithGetter := Expr.obj [.getter (.str "self") readThis]
   let withoutTrap := Expr.var "withoutTrap"
+  let isArray (v : Expr) := Expr.callMethod (.prim (.globalRef "Array") []) (.str "isArray") [v]
   let program := withProxy [
+    expect "proxy around array" (isArray (.new constructor [.arr [], handler])) (.bool true),
+    expect "proxy around function" (isArray wrapper) (.bool false),
     expect "proxy has a fresh identity" (.binary .strictEq wrapper target) (.bool false),
     expect "proxy preserves callable brand" (.unary .typeof wrapper) (.str "function"),
     expect "proxy property read" (.get wrapper (.str "answer")) (.num 42),
@@ -67,9 +70,47 @@ private def checkGetInvariant : IO Unit := do
   | .throw (.error .type "Proxy get violates target property invariants") _ => pure ()
   | _ => throw (IO.userError "Proxy get did not check the descriptor after the trap")
 
+private def checkTargetDescriptors : IO Unit := do
+  let displayKey : DisplayKey := ⟨0, "original"⟩
+  let state := { initialState world 1 [(displayKey, "renamed")] with region := 1 }
+  let targetName : Obj := {
+    proto := some functionProto
+    props := [(.str "name", .named displayKey false false false)] }
+  let view : Obj := {
+    proto := none
+    integerView := some ⟨"bytes", 1, .uint8⟩
+    props := [(.str "fixed", .data (.num 1) false false false)] }
+  let check (target : Obj) (key : String) (result : Val) : M world Val := do
+    proxyCheckGet (← alloc target) (.str key) result
+  for (target, key, result) in [(targetName, "name", Val.str "renamed"),
+      (view, "0", .num 9), (view, "1", .num 9)] do
+    match check target key result state with
+    | .ok v _ => unless v == result do throw (IO.userError s!"wrong trap result for {key}")
+    | _ => throw (IO.userError s!"legal trap result rejected for {key}")
+  for (target, key, result) in [(targetName, "name", Val.str "original"), (view, "fixed", .num 9)] do
+    match check target key result state with
+    | .throw (.error .type _) _ => pure ()
+    | _ => throw (IO.userError s!"expected TypeError for {key}")
+
+private def nestedProxy : Nat → Expr
+  | 0 => .obj [.init (.str "answer") (.num 42)]
+  | n + 1 => .new constructor [.obj [.proto (nestedProxy n)], .obj []]
+
+private def checkGetDispatchLimit : IO Unit := do
+  let read := fun depth => Expr.get (nestedProxy depth) (.str "answer")
+  let run := fun depth => evalExpr 1000 ⟨[], .undef, none⟩ (read depth) (initialState world 0 [])
+  match run proxyGetDispatchLimit with
+  | .ok (.num n) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
+  | _ => throw (IO.userError "Proxy get exhausted its budget before the final ordinary read")
+  match run (proxyGetDispatchLimit + 1) with
+  | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
+  | _ => throw (IO.userError "Proxy get did not report the nested dispatch limit")
+
 def main : IO Unit := do
+  checkGetDispatchLimit
   checkResults
   checkUnsupported
   checkGetInvariant
+  checkTargetDescriptors
 
 end

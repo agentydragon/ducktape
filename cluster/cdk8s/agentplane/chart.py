@@ -24,6 +24,7 @@ from cluster.cdk8s.agentplane import (
     app as app_component,
     central_sampler_workload,
     database,
+    docs,
     egress,
     electric,
     environment_firecracker,
@@ -32,6 +33,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     environment_vm,
     frontend,
+    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -82,6 +84,7 @@ def environment_chart(
     environment_template_name: str,
     environment_tools_image: str,
     environment_runtime_key_files: Sequence[environment_sandbox.KeyFile] = (),
+    egress_upstream_ca_secret: str | None = None,
 ) -> Chart:
     """The shared objects. The fleet rules attach as a synth-time validation, so a caller
     may keep adding objects to the returned chart and they are still checked."""
@@ -110,6 +113,7 @@ def environment_chart(
         runners=environment_sandbox.pods(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
+        upstream_ca_secret=egress_upstream_ca_secret,
         tls_passthrough_services=[
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
@@ -117,12 +121,18 @@ def environment_chart(
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(env.namespace),
+            docs.tls_service(env.namespace),
         ],
     ).add_platform_resources()
     sandbox_pod.add_tool_config(chart, env)
     app_caller = {app_account: app_component.service(env.namespace).pods}
     orchestration_callers = actions.orchestration_callers(env)
-    delegation_actor = sandbox_controller.action_delegation_actor(env)
+    environment_delegation_actor = sandbox_controller.environment_service_delegation_actor(env)
+    history_delegation_actor = (
+        ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
+        if actions.history_service_delegation_enabled(env)
+        else None
+    )
     notifications_caller = {
         ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods
     }
@@ -132,10 +142,10 @@ def environment_chart(
         "history-service",
         env,
         database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-        # The app reads Threads; the Notification Service reads command receipts; orchestration_v1
-        # and session_delegation use the explicitly configured Action delegation actor.
-        callers=app_caller | notifications_caller | orchestration_callers | actions.session_delegation_callers(env),
-        delegation_actor=delegation_actor,
+        # The app reads Threads; notifications reads command receipts; orchestration keeps its direct grant and
+        # History groups use the explicitly configured Action delegation actor.
+        callers=app_caller | notifications_caller | orchestration_callers | actions.history_service_callers(env),
+        delegation_actor=history_delegation_actor,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
@@ -158,6 +168,7 @@ def environment_chart(
         registry_secret_name=REGISTRY_SECRET_NAME,
     ).add_platform_resources()
     frontend.Frontend(chart, "frontend", env).add_platform_resources()
+    docs.Docs(chart, "docs", env)
     runner_scope = Construct(chart, "runner-sandbox")
     runner_template = environment_sandbox.EnvironmentSandboxTemplate(
         runner_scope,
@@ -186,7 +197,7 @@ def environment_chart(
             data=environment_guest.guest_config_data(
                 env,
                 gateway=launcher_relay.GUEST_GATEWAY,
-                block_devices=("/dev/disk/by-id/virtio-workspace",),
+                guest_contract=guest_contract.KUBEVIRT,
                 codex_config_values=PRODUCTION_CONFIG,
             ),
         )
@@ -223,7 +234,7 @@ def environment_chart(
             launchers=orchestration_callers,
             operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
             wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=delegation_actor is not None,
+            delegate_to_actions=environment_delegation_actor is not None,
         ),
         runtime_proxy_readers=(),
         database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
@@ -240,7 +251,9 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         environment_service_endpoint=(
-            environment_service.environments_service(env.namespace) if delegation_actor is not None else None
+            environment_service.environments_service(env.namespace)
+            if actions.environment_service_required(env)
+            else None
         ),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,

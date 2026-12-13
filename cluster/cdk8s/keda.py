@@ -1,4 +1,4 @@
-"""KEDA, the autoscaler that scales haku-ci's runners, in its own namespace."""
+"""KEDA, the autoscaler that scales the BuildBuddy KVM workers, in its own namespace."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.haku_ci import runner
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
@@ -114,8 +113,6 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://kedacore.github.io/charts"),
         chart="keda",
-        # 2.20.2 reports an empty Forgejo queue as inactive, allowing haku-ci
-        # to scale to zero.
         version="2.21.1",
         interval="15m",
         chart_interval="12h",
@@ -149,7 +146,7 @@ def chart(app: App) -> Chart:
         values={
             # Keep the watch list limited: Helm binds the operator's ClusterRole through
             # namespaced RoleBindings in each watched namespace and the KEDA namespace.
-            "watchNamespace": f"{runner.NAMESPACE},buildbuddy-executor",
+            "watchNamespace": "buildbuddy-executor",
             "nodeSelector": {"topology.kubernetes.io/region": "hil"},
             "webhooks": {
                 "replicaCount": 2,

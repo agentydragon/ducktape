@@ -1,0 +1,66 @@
+module
+
+import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+
+public section
+
+open CoreJS
+
+private def standard : World :=
+  HostPremises.ecmascript.specialize ECMAScriptStartup.world
+
+-- The standard observations include the Math binding and min/max, not imul/trunc.
+private def observed : World :=
+  let reads : HostPremises := { refs := [
+    (.property IntrinsicName.math "imul", .identity "%Math.imul%"),
+    (.property IntrinsicName.math "trunc", .identity "%Math.trunc%")] }
+  reads.specialize standard
+
+private def evaluate (world : World) (key : String) (args : List Expr) :=
+  let expr := Expr.callMethod (.prim (.globalRef "Math") []) (.str key) args
+  evalExpr 100 ⟨[], .undef, none⟩ expr (initialState world 0 [])
+
+private def result (key : String) (args : List Expr) : IO Unit := do
+  let .ok (.num number) _ := evaluate observed key args
+    | throw (IO.userError s!"Math.{key} did not return a number")
+  if number.isNaN then IO.println "NaN" else IO.println number.toBits.toNat
+
+def main : IO Unit := do
+  let negativeZero := Float.ofBits 0x8000000000000000
+  for key in ["imul", "trunc"] do
+    match evaluate standard key [.num 2, .num 3] with
+    | .unknown (.unansweredHostRef (.property owner name)) _ =>
+      unless owner == IntrinsicName.math && name == key do
+        throw (IO.userError s!"unexpected missing observation for Math.{key}")
+    | _ => throw (IO.userError s!"assumed an unobserved Math.{key}")
+  let .ok (.num sign) _ := evaluate standard "sign" [.num 2]
+    | throw (IO.userError "Math.sign was not available from the ECMAScript premise")
+  unless sign == 1 do
+    throw (IO.userError "Math.sign returned the wrong positive sign")
+  let replaced : HostPremises := { refs := [(.property IntrinsicName.math "imul", .identity "%Math.trunc%")] }
+  let .ok (.num n) _ := evaluate (replaced.specialize standard) "imul" [.num 2.5, .num 3]
+    | throw (IO.userError "Math.imul replacement failed")
+  unless n == 2 do
+    throw (IO.userError "Math.imul ignored its observed replacement")
+  for key in ["imul", "trunc", "min", "max", "sign"] do
+    unless evaluate observed key [.obj []] matches .unknown .. do
+      throw (IO.userError s!"assumed object coercion in Math.{key}")
+  for fn in ["min", "max"] do
+    for args in [[], [.num 0, .num negativeZero], [.num negativeZero, .num 0],
+        [.num 12, .num (-3), .num 7], [.num Num.nan], [.str "1"], [.num Num.nan, .num 1], [.num 1, .undef],
+        [.str "bad", .num 0], [.str "-0", .null], [.bool true, .str "2.5", .bool false]] do
+      result fn args
+  for args in [[], [.num 3], [.num 4294967295, .num 4294967295], [.num 2147483648, .num 3],
+      [.num 4294967297, .num (-3)], [.num (-2.9), .str "3.8"], [.num Num.inf, .num 9],
+      [.num Num.nan, .bool true], [.null, .num 4], [.str "0xff", .bool true, .num 99]] do
+    result "imul" args
+  for args in [[], [.num negativeZero], [.num (-0.75)], [.num (-1.75)], [.str "1.75", .num 3],
+      [.num Num.inf], [.num (-Num.inf)], [.num Num.nan], [.str "bad"], [.null], [.bool true],
+      [.num (Float.ofBits 0x8000000000000001)], [.num (Float.ofBits 0x7fefffffffffffff)]] do
+    result "trunc" args
+  for args in [[], [.num 0], [.num negativeZero], [.num (-2.5)], [.num 3.5], [.num Num.nan],
+      [.num Num.inf], [.num (-Num.inf)], [.str "-0"], [.str "bad"], [.null], [.bool true], [.undef]] do
+    result "sign" args
+
+end

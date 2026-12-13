@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.ExactLiteralMove
+module
+
+public import EsmSplit.CoreJS.ExactLiteralMove
+
+public section
 
 namespace CoreJS.ExactLiteralMove
 
@@ -29,7 +33,7 @@ def plan : EsmSplit.Plan :=
 def output (a b : Literal) : Program :=
   splitProgram (stmts a b) bundle plan
 
-private def sourceEnv : Env :=
+def sourceEnv : Env :=
   ⟨[("a", ⟨1, 0⟩), ("b", ⟨2, 0⟩), ("result", ⟨3, 0⟩)], .undef, none⟩
 
 private def rightEnv : Env :=
@@ -41,7 +45,7 @@ private def leftEnv : Env :=
 private def entryEnv : Env :=
   ⟨[("result", ⟨3, 0⟩), ("a", ⟨1, 0⟩)], .undef, none⟩
 
-private def ready (w : World) (display : Display) : State w :=
+def ready (w : World) (display : Display) : State w :=
   let frame : Array Binding := #[⟨none, false⟩]
   { initialState w 3 display with cells := #[#[], frame, frame, frame] }
 
@@ -56,6 +60,15 @@ private def outputLinked (a b : Literal) : List (Module × Env) :=
     (⟨"entry.mjs", [⟨"right.mjs", []⟩, ⟨"left.mjs", [("a", "a")]⟩],
         [(2, .decl .const "result" (.var "a"))], [("result", "result")]⟩,
       entryEnv)]
+
+-- Linking sorts three statement identities. Use the public sort equations so
+-- the fixture does not rely on the implementation of List.mergeSort.
+attribute [local cbv_eval] List.mergeSort_pair List.cons_merge_cons List.nil_merge List.merge_right
+
+@[local cbv_eval] private theorem mergeSort_three {α : Type} (a b c : α) (le : α → α → Bool) :
+    [a, b, c].mergeSort le = List.merge ([a, b].mergeSort le) [c] le := by
+  rw [show [a, b, c] = [a, b] ++ [c] from rfl, List.mergeSort_append _ _ (by simp) (by simp),
+    List.mergeSort_singleton]
 
 private def sourceLink (w : World) (display : Display) (a b : Literal) : LinkedBehavior.CheckedLink (source a b) w display :=
   ⟨sourceLinked a b, ready w display, by cbv⟩
@@ -118,7 +131,7 @@ theorem sameExports (a b : Literal) : LinkedBehavior.SameExports (source a b) (o
     rw [(outputLink w [] a b).equation]
     rfl
 
-private def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
+def thrownCells (r : Res World.probe Unit) : Option (Val × Option Val × Option Val) :=
   match r with
   | .throw value state =>
     some (value, (state.cellAt ⟨1, 0⟩).bind (·.value), (state.cellAt ⟨2, 0⟩).bind (·.value))
@@ -144,7 +157,7 @@ theorem throw_after_swap :
 theorem read_not_admitted (value : Literal) : decl "b" value ≠ .decl .const "b" (.var "a") := by
   cases value <;> simp [decl, Literal.expr]
 
-private def ending (r : Res World.probe Unit) : String :=
+def ending (r : Res World.probe Unit) : String :=
   match r with
   | .ok .. => "normal"
   | .throw (.error .reference message) _ => message
@@ -172,3 +185,5 @@ end AuthoredFixture
 
 
 end CoreJS.ExactLiteralMove
+
+end

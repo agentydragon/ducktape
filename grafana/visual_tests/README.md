@@ -81,9 +81,12 @@ but may not cover every variable choice or current live state. A green test only
 means Grafana loaded and produced these recorded-data screenshots. Add a custom
 scenario and fixture where query execution coverage is needed.
 
-The additional Piraeus query-backed target demonstrates that extension: it uses the dashboard
-queries against a fixed synthetic Prometheus TSDB and captures the full
-dashboard. Its target, scenario, and metrics fixture live beside the dashboard builder.
+[Piraeus](../../cluster/cdk8s/monitoring/dashboards/test_piraeus_dashboard_visual.py) and
+[Agentplane](../../cluster/cdk8s/monitoring/dashboards/test_agentplane_dashboard_visual.py)
+run real dashboard queries against synthetic Prometheus data.
+[`prometheus_dashboard`](visual_browser.py) starts the isolated services and browser,
+supplies the kiosk URL and checks the overview's datasource responses. Each scenario
+owns its samples, variable choices, readiness checks and capture point.
 Neither mode contacts production or reads cluster credentials.
 
 Run a target on the remote Docker-capable executor, for example:

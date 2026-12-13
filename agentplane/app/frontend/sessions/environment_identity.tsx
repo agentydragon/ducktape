@@ -8,9 +8,12 @@ import { useIdentities, usePolicyResources } from "../policy/watch";
 /** Read-only identity and grants attached to the selected Sandbox. */
 export function EnvironmentIdentity({
   identityName,
+  identityUid,
 }: {
   /** Undefined while the environment is unavailable, null when its descriptor says it has no identity. */
   identityName: string | null | undefined;
+  /** The descriptor's exact Identity incarnation. */
+  identityUid: string | null | undefined;
 }): JSX.Element {
   if (identityName === undefined) return <Text role="status">Loading environment identity…</Text>;
   if (identityName === null) {
@@ -23,15 +26,25 @@ export function EnvironmentIdentity({
       </Stack>
     );
   }
-  return <NamedEnvironmentIdentity identityName={identityName} />;
+  return <NamedEnvironmentIdentity identityName={identityName} identityUid={identityUid} />;
 }
 
-function NamedEnvironmentIdentity({ identityName }: { identityName: string }): JSX.Element {
+function NamedEnvironmentIdentity({
+  identityName,
+  identityUid,
+}: {
+  identityName: string;
+  identityUid: string | null | undefined;
+}): JSX.Element {
   const identityState = useIdentities();
-  const identity = identityState.identities?.find((item) => item.identity?.name === identityName);
+  const identity = identityUid
+    ? identityState.identities?.find(
+        (item) => item.identity?.name === identityName && item.identity.uid === identityUid
+      )
+    : undefined;
   const policyState = usePolicyResources(
-    identity ? { case: "identity", value: identityName } : undefined,
-    identity?.identity?.uid
+    identityUid ? { case: "identityUid", value: identityUid } : undefined,
+    identityUid ?? undefined
   );
 
   return (
@@ -43,6 +56,10 @@ function NamedEnvironmentIdentity({ identityName }: { identityName: string }): J
         </Alert>
       ) : !identityState.identities ? (
         <Text role="status">Loading identity {identityName}…</Text>
+      ) : !identityUid ? (
+        <Alert color="red" role="alert" title="Identity incarnation unavailable">
+          The Sandbox does not report an Identity UID, so its bindings are not shown.
+        </Alert>
       ) : !identity ? (
         <Alert color="red" role="alert" title="Environment identity is missing">
           Identity {identityName} is no longer available.

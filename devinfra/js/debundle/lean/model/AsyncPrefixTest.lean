@@ -33,18 +33,18 @@ private def observations : M World.probe Json := do
         32 | unknown "expected a rejection reference"
   let .str afterReject ← readVar env "trace" | unknown "expected a trace"
   let some (.fulfilled (.num value)) :=
-    (← getObj first).promise | unknown "expected primitive fulfillment"
-  let some (.rejected (.str reason)) := (← getObj rejected).promise | unknown "lost rejection"
+    (← getNonProxyObj first).promise | unknown "expected primitive fulfillment"
+  let some (.rejected (.str reason)) := (← getNonProxyObj rejected).promise | unknown "lost rejection"
   let thrown ← alloc { proto := some objectProto, props := [] }
   let .obj p ←
     AsyncPrefix.invoke prototype (fun _ => throwVal (.obj thrown))
         32 | unknown "expected an object rejection"
-  let some (.rejected (.obj payload)) := (← getObj p).promise | unknown "expected a stored object"
+  let some (.rejected (.obj payload)) := (← getNonProxyObj p).promise | unknown "expected a stored object"
   return Json.mkObj
       [("atReturn", toJson atReturn), ("afterReject", toJson afterReject), ("value", toJson value),
         ("reason", toJson reason), ("fresh", toJson (first != second)),
         ("objectRejectionIdentity", toJson (thrown == payload)),
-        ("ordinaryProperties", toJson (← getObj first).props.length)]
+        ("ordinaryProperties", toJson (← getNonProxyObj first).props.length)]
 
 def main : IO Unit := do
   let state := initialState World.probe 1 []

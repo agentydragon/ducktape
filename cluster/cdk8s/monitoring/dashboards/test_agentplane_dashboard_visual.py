@@ -1,0 +1,171 @@
+"""Render the real Agentplane dashboard against synthetic Prometheus metrics."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import pytest
+import pytest_bazel
+from playwright.async_api import expect
+
+from devinfra.testing.output_writer import BoundTestOutputs
+from grafana.visual_tests.visual_browser import capture_dashboard, prometheus_dashboard
+from testing.frontend_visual.context import FROZEN_NOW_MS
+
+_END = FROZEN_NOW_MS // 1000
+_START = _END - 3600
+_SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
+
+
+def _samples() -> str:
+    job = 'job="agentplane/central-sampler"'
+    ns = 'namespace="agentplane-staging"'
+    lines: list[str] = []
+
+    def series(metric: str, labels: str, base: float, *, counter: bool = False) -> None:
+        for i, timestamp in enumerate(range(_START - 300, _END + 1, 30)):
+            wave = math.sin(i / 10)
+            value = base * (i + 5 * wave if counter else 1 + wave / 3)
+            if metric in {
+                "kube_deployment_status_replicas_available",
+                "sampler_pending_provider_events",
+                "cnpg_backends_total",
+                "kube_pod_container_status_restarts_total",
+            }:
+                value = round(value)
+            lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
+
+    # A newly started sampler exports target_info before its first turn initializes the pending gauge.
+    lines.extend(
+        f'target_info{{{job},instance="{instance}"}} 1 {timestamp}'
+        for instance in ("active", "idle")
+        for timestamp in range(_START - 300, _END + 1, 30)
+    )
+    series("sampler_pending_provider_events", f'{job},instance="active"', 12)
+    series("sampler_oldest_unpersisted_event_age_seconds", job, 2)
+    for stage, rate in [("received", 90), ("parsed", 75), ("persisted", 60)]:
+        series("sampler_provider_events_total", f'{job},stage="{stage}"', rate, counter=True)
+    for source, outcome, count in [
+        ("empty", "reload", 3),
+        ("settlement", "reuse", 20),
+        ("steering", "reuse", 5),
+        ("notification", "reuse", 2),
+    ]:
+        series(
+            "sampler_turn_checkpoint_lookups_total", f'{job},source="{source}",outcome="{outcome}"', count, counter=True
+        )
+    series("sampler_terminal_wire_reads_count", job, 10, counter=True)
+    series("sampler_terminal_wire_reads_bucket", f'{job},le="1"', 6, counter=True)
+    for metric, extra, scale in [
+        ("terminal_first_read_to_commit", "", 0.25),
+        ("provider_generation", "", 10),
+        ("provider_completion_lag", "", 30),
+        ("wire_to_projection", "", 2),
+        ("evidence_transaction", ',outcome="ok"', 0.25),
+        ("evidence_phase", ',phase="commit"', 0.05),
+        ("evidence_phase", ',phase="append"', 0.1),
+        ("sampling_result_to_cell_dispatch", "", 5),
+        ("cell_result_to_sampling_dispatch", "", 1),
+    ]:
+        for bucket, rate in [(scale / 2, 5), (scale, 10), ("+Inf", 10)]:
+            series(f"sampler_{metric}_seconds_bucket", f'{job}{extra},le="{bucket}"', rate, counter=True)
+    for operation, scale in [("execute", 0.3), ("wait", 0.2), ("other", 0.1)]:
+        labels = f'{job},operation="{operation}"'
+        for phase, weight in zip(_SEND_PHASES, [1, 3, 2, 4, 5, 6], strict=True):
+            values = f'{labels},phase="{phase}"'
+            series("sampler_javascript_send_phase_seconds_sum", values, scale * weight, counter=True)
+            series("sampler_javascript_send_phase_seconds_count", values, 21, counter=True)
+        for outcome, total in [("ok", 21), ("error", 2)]:
+            for bucket, count in [(scale, total // 2), (2 * scale, total), ("+Inf", total)]:
+                series(
+                    "sampler_javascript_send_journal_seconds_bucket",
+                    f'{labels},outcome="{outcome}",le="{bucket}"',
+                    count,
+                    counter=True,
+                )
+    for direction, scale in [("model_to_cell", 1), ("cell_to_model", 2)]:
+        labels = f'{job},direction="{direction}"'
+        paths = [("separate", 12)]
+        if direction == "model_to_cell":
+            paths.append(("shared", 20))
+        for path, total in paths:
+            for bucket, count in [
+                ("1", total // 2 if path == "shared" else total // 4),
+                ("2.5", total if path == "shared" else total // 2),
+                ("5", total),
+                ("+Inf", total),
+            ]:
+                series(
+                    "sampler_handoff_to_request_seconds_bucket",
+                    f'{labels},commit_path="{path}",le="{bucket}"',
+                    count,
+                    counter=True,
+                )
+            series("sampler_handoff_pairs_total", f'{labels},outcome="paired_{path}"', total, counter=True)
+        for count, outcome in enumerate(["missing_start", "missing_send", "interrupted", "superseded"], start=1):
+            series("sampler_handoff_pairs_total", f'{labels},outcome="{outcome}"', count, counter=True)
+        for phase, seconds in [
+            ("result_transaction_finish", 2),
+            ("intervening_transactions", 6),
+            ("outside_transactions", 1),
+            ("dispatch_transaction_begin", 3),
+        ]:
+            values = f'{labels},phase="{phase}"'
+            series("sampler_handoff_phase_seconds_sum", values, seconds * scale, counter=True)
+            series("sampler_handoff_phase_seconds_count", values, 10, counter=True)
+        for group, seconds in [("read", 4), ("execution", 2)]:
+            series(
+                "sampler_handoff_intervening_transaction_seconds_sum",
+                f'{labels},operation_group="{group}"',
+                seconds * scale,
+                counter=True,
+            )
+    series("sampler_evidence_batch_size_sum", job, 90, counter=True)
+    series("sampler_evidence_batch_size_count", job, 10, counter=True)
+    for service, amount in [("central-sampler", 2), ("actions", 1)]:
+        container = f'{ns},container="{service}"'
+        series("kube_deployment_status_replicas_available", f'{ns},deployment="{service}"', amount)
+        series("kube_pod_container_status_restarts_total", container, 0.1 * amount, counter=True)
+        series("container_cpu_usage_seconds_total", container + ',cpu="total"', amount * 5, counter=True)
+        series("container_memory_working_set_bytes", container, amount * 2**28)
+    series("cnpg_backends_total", ns + ',datname="central_sampler",state="active"', 10)
+    return "\n".join([*lines, "# EOF", ""])
+
+
+@pytest.mark.asyncio
+async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
+    async with prometheus_dashboard(
+        tmp_path, test_outputs, title="Agentplane Grafana dashboard", samples=_samples(), start=_START, end=_END
+    ) as (view, url):
+        page = view.page
+        await page.goto(url, wait_until="domcontentloaded")
+        await expect(page.get_by_text("Completion lag", exact=True)).to_be_visible()
+        exporters = page.get_by_role("region", name="Sampler exporters", exact=True)
+        await expect(exporters.get_by_text("2", exact=True)).to_be_visible()
+        await capture_dashboard(view)
+        await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
+        await expect(page.get_by_text("Tool result → model dispatch", exact=True)).to_be_visible()
+        for legend in ("empty · reload", "settlement · reuse", "steering · reuse", "notification · reuse"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in ("Completions", "Single read"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        latency = page.get_by_role("region", name="Completion · first read to commit", exact=True)
+        for legend in ("Median", "p95"):
+            await expect(latency.get_by_text(legend, exact=True)).to_be_visible()
+        for operation in ("execute", "wait", "other"):
+            title = f"JavaScript SEND · {operation} · mean time per phase"
+            panel = page.get_by_role("region", name=title, exact=True)
+            for phase in _SEND_PHASES:
+                await expect(panel.get_by_text(phase, exact=True)).to_be_visible()
+            for outcome in ("ok", "error"):
+                for quantile in ("p50", "p95"):
+                    await expect(page.get_by_text(f"{operation} {outcome} {quantile}", exact=True)).to_be_visible()
+        for legend in ("shared p50", "shared p95", "paired_shared"):
+            await expect(page.get_by_text(legend, exact=True)).to_be_visible()
+        for legend in ("separate p50", "separate p95", "paired_separate", "missing_start", "missing_send"):
+            await expect(page.get_by_text(legend, exact=True)).to_have_count(2)
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

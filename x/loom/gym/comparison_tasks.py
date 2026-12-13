@@ -12,7 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from x.loom.gym.monthly_series import MonthlySeries, add_months, month_end
+from finance.calendar_months import offset_calendar_month
+from x.loom.gym.monthly_series import QUARTERLY, AnchorGrid, MonthlySeries, month_end
 from x.loom.gym.task import BinaryOutcome, BinaryQuestion, GridCoordinates, GridShape, Task
 
 HORIZON_MONTHS = 12
@@ -23,14 +24,14 @@ PAIRS = (("btcusd", "sp500"), ("eth", "sp500"), ("eth", "btcusd"), ("sp500", "cp
 
 def comparison_task(a: MonthlySeries, b: MonthlySeries, anchor: date) -> Task | None:
     """The one A-vs-B task at `anchor`, or None when any of the four needed months is unobserved."""
-    target = add_months(anchor, HORIZON_MONTHS)
+    target = offset_calendar_month(anchor, HORIZON_MONTHS)
     a_anchor, a_target = a.values.get(anchor), a.values.get(target)
     b_anchor, b_target = b.values.get(anchor), b.values.get(target)
     if a_anchor is None or a_target is None or b_anchor is None or b_target is None:
         return None
     return Task(
         task_id=f"cmp-{a.series_id}-vs-{b.series_id}-{anchor:%Y-%m}-h{HORIZON_MONTHS}",
-        as_of=add_months(anchor, 1),
+        as_of=offset_calendar_month(anchor, 1),
         resolution_date=month_end(target),
         question=BinaryQuestion(
             text=(
@@ -46,15 +47,13 @@ def comparison_task(a: MonthlySeries, b: MonthlySeries, anchor: date) -> Task | 
     )
 
 
-def comparison_tasks(
-    series: Sequence[MonthlySeries], anchor_start: date = date(2016, 3, 1), anchor_step_months: int = 3
-) -> tuple[Task, ...]:
+def comparison_tasks(series: Sequence[MonthlySeries], grid: AnchorGrid = QUARTERLY) -> tuple[Task, ...]:
     by_id = {one_series.series_id: one_series for one_series in series}
     pairs = tuple((by_id[a_id], by_id[b_id]) for a_id, b_id in PAIRS)
     last_anchor = max(min(a.last_month(), b.last_month()) for a, b in pairs)
-    tasks: list[Task] = []
-    anchor = anchor_start
-    while anchor <= last_anchor:
-        tasks.extend(task for a, b in pairs if (task := comparison_task(a, b, anchor)) is not None)
-        anchor = add_months(anchor, anchor_step_months)
-    return tuple(tasks)
+    return tuple(
+        task
+        for anchor in grid.through(last_anchor)
+        for a, b in pairs
+        if (task := comparison_task(a, b, anchor)) is not None
+    )

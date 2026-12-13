@@ -103,6 +103,7 @@ export const BINDINGS: PolicyBinding[] = [
 ].map(({ name, source, sets, state, expires, generation = 1n }) =>
   create(PolicyBindingSchema, {
     identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
+    subjectIdentityUid: "identity-sandbox-policy-identity",
     generation,
     labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
     ownerReferences:

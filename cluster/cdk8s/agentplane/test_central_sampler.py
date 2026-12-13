@@ -27,15 +27,16 @@ from cluster.cdk8s.agentplane import (
     central_sampler_workload,
     history_service,
     llm_ingress,
+    mounted_settings,
     policy_controller,
     runner_gateway,
-    sandbox_controller,
     staging,
     workload_tls,
 )
+from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS, chat_completions_id
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
-from model_catalog.catalog import Provider, TokenLimits
+from cluster.cdk8s.testing.manifests import find_resource
+from model_catalog.catalog import OPENAI_API_ROUTES, Provider, TokenLimits
 
 
 def _admits(policy: dict[str, Any], *, source: str, port: int) -> bool:
@@ -68,12 +69,12 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
     assert serving_certificate["spec"]["uris"] == [CENTRAL_SAMPLER_URI]
     env = {entry["name"]: entry for entry in container["env"]}
+    assert env["OTEL_METRICS_EXPORTER"]["value"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"]["value"] == "cumulative"
     database = env["AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"]["valueFrom"]["secretKeyRef"]
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 
-    config = json.loads(
-        find_resource(staging_manifests, "ConfigMap", "central-sampler-settings")["data"]["settings.json"]
-    )
+    config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
@@ -145,7 +146,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert secret["secretName"] in excluded
     assert database["name"] not in excluded
 
-    gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    gateway = mounted_settings.sessions(staging_manifests)
     target = gateway["central_sampler"]
     assert target["target"] == central_sampler.service(namespace).authority
     assert "token_file" not in target
@@ -153,18 +154,40 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
         assert target["tls"][field] == gateway["gateway_tls"][field]
-    controller = config_map_yaml(staging_manifests, f"{sandbox_controller.NAME}-settings", "config.yaml")
+    controller = mounted_settings.environments(staging_manifests)
     assert controller["environment_service"]["runtime_proxy"]["executor_callers"] == serving_certificate["spec"]["uris"]
 
-    app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    app_config = mounted_settings.app(staging_manifests)
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
+    search = app_config["frontend_config"]["langfuse_search"]
+    assert search["sandbox_namespace_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace"
+    )
+    assert search["sandbox_service_account_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
+    )
+    assert (
+        search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
+    )
+    assert search["sandbox_identity_uid_metadata_key"] == (
+        "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
+    )
 
-    history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
+    history = mounted_settings.history(staging_manifests)
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
-    llm = config_map_yaml(staging_manifests, "llm-ingress-settings", "settings.yaml")
+    llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
+    header = one(
+        header for header in llm["attribution"]["json_headers"] if header["name"] == "x-litellm-spend-logs-metadata"
+    )
+    header_fields = {field["key"]: field["source"] for field in header["fields"]}
+    assert header_fields["agentplane.identity"] == "identity"
+    assert header_fields["agentplane.identity_uid"] == "identity_uid"
+    baggage = {field["key"]: field["source"] for field in llm["attribution"]["baggage"]}
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity"] == "identity"
+    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity_uid"] == "identity_uid"
 
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
     assert _admits(environments, source=central_sampler.NAME, port=8082)
@@ -215,10 +238,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert anthropic_egress["toPorts"] == [{"ports": [{"port": "443", "protocol": "TCP"}], "serverNames": [host]}]
 
 
-def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart) -> None:
+def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
-    env = replace(staging.ENV, central_sampler=replace(sampler, turn_timeout_seconds=123))
+    configured = replace(sampler, turn_timeout_seconds=123, provider_batch_events=17, provider_read_buffer_bytes=8192)
+    env = replace(staging.ENV, central_sampler=configured)
     central_sampler_workload.CentralSampler(
         scratch_chart, "sampler", env, database_url=EnvValue.from_value("postgresql://test.invalid/sampler")
     )
@@ -229,6 +253,8 @@ def test_central_sampler_turn_timeout_option_is_configured(scratch_chart: Chart)
     )
     config = json.loads(settings_map.data["settings.json"])
     assert config["turn_timeout_seconds"] == 123
+    assert config["provider_batch_events"] == 17
+    assert config["provider_read_buffer_bytes"] == 8192
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
@@ -258,6 +284,10 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
 def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     assert staging.ENV.central_sampler is not None
     models = staging.ENV.central_sampler.models
+    compact_routes = [
+        route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider == Provider.CHATGPT
+    ]
+    compact_thresholds = codex_auto_compact_tokens(compact_routes)
     for route in STAGING_APP_MODELS.central_sampler_chat:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
@@ -277,10 +307,21 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert model.responses is not None
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
-                assert model.auto_compact_tokens is not None
+                assert model.auto_compact_tokens == compact_thresholds[route]
+            elif route.upstream.provider == Provider.OPENAI:
+                assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
+                assert model.auto_compact_tokens == 829_800
+                assert model.reasoning_efforts == {"", *route.reasoning_efforts}
             else:
                 assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
                 assert model.auto_compact_tokens is None
+    assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
+        OPENAI_API_ROUTES
+    )
+    openai_ids = {route.id for route in OPENAI_API_ROUTES}
+    compatibility_groups = staging.ENV.central_sampler.context_compatibility_groups
+    assert all(openai_ids.isdisjoint(members) for members in compatibility_groups.values())
+    assert all("chatgpt-sub/oai-responses/gpt-6.3-astra" not in members for members in compatibility_groups.values())
 
 
 if __name__ == "__main__":

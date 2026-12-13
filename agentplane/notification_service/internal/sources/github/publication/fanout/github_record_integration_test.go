@@ -20,9 +20,9 @@ import (
 // requireMailboxUntouched fails unless nothing was appended to the fixture's Session mailbox.
 func (g githubFixture) requireMailboxUntouched(t *testing.T) {
 	t.Helper()
-	page := g.read(t, g.sessionID, 0)
-	if len(page.Entries) != 0 {
-		t.Fatalf("mailbox holds %d entries, want nothing", len(page.Entries))
+	entries := g.entries(t, g.sessionID)
+	if len(entries) != 0 {
+		t.Fatalf("mailbox holds %d entries, want nothing", len(entries))
 	}
 	if got := len(g.mailbox.Requests()); got != 0 {
 		t.Fatalf("%d events appended to the mailbox, want none", got)

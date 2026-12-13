@@ -142,6 +142,58 @@ def test_pending_snapshot_uses_parent_completed_earlier_in_same_run(postgres_eng
     assert second_row.comparison_snapshot_id == first.id
 
 
+def test_inventory_keeps_non_files_and_unclassified_paths_out_of_extraction(postgres_engine: Engine) -> None:
+    snapshot = _snapshot(1)
+    repository = MemoryResticRepository([snapshot])
+    repository.listed_files_by_snapshot[snapshot.id] = [
+        ResticFile(path=PATH, file_type="symlink", byte_size=23, modified_at=START),
+        ResticFile(path="/other.jsonl", file_type="symlink", byte_size=7, modified_at=None),
+        ResticFile(path="/other.txt", file_type="file", byte_size=1, modified_at=None),
+    ]
+
+    assert _ingestor(postgres_engine, repository).ingest().snapshots_complete == 1
+    assert repository.dumped == []
+    with sessionmaker(postgres_engine)() as db:
+        rows = {row.path: row for row in db.scalars(select(SnapshotFileRow))}
+        assert set(rows) == {PATH, "/other.jsonl"}
+        assert rows["/other.jsonl"].status == "unclassified"
+        assert rows["/other.jsonl"].session_id is None
+        link = rows[PATH]
+        assert (link.status, link.file_type, link.byte_size, link.modified_at) == ("not_indexed", "symlink", 23, START)
+        assert link.error
+        assert link.session_id is not None
+
+
+def test_diff_imports_question_and_replaced_files_and_keeps_unknown_changes_failed(postgres_engine: Engine) -> None:
+    first = _snapshot(1)
+    second = _snapshot(2, parent_id=first.id)
+    repository = MemoryResticRepository([first, second])
+    replaced = "/.claude/projects/project/replaced.jsonl"
+    unknown = "/.claude/projects/project/unknown.jsonl"
+    repository.diff_changes[(first.id, second.id)] = [
+        ResticChange(path=PATH, modifier="?"),
+        ResticChange(path=replaced, modifier="-"),
+        ResticChange(path=replaced, modifier="+"),
+        ResticChange(path=replaced, modifier="+"),
+        ResticChange(path=unknown, modifier="X"),
+        ResticChange(path="/other.jsonl", modifier="-"),
+    ]
+
+    ingestor = _ingestor(postgres_engine, repository)
+    for _ in range(2):
+        report = ingestor.ingest()
+        assert report.files_failed == report.snapshots_incomplete == 1
+        assert repository.dumped == [first.id, second.id, second.id]
+    with sessionmaker(postgres_engine)() as db:
+        rows = db.scalars(select(SnapshotFileRow).where(SnapshotFileRow.snapshot_id == second.id))
+        assert {row.path: (row.change_kind, row.status) for row in rows} == {
+            PATH: ("?", "complete"),
+            replaced: ("-,+", "complete"),
+            unknown: ("X", "failed"),
+            "/other.jsonl": ("-", "unclassified"),
+        }
+
+
 def test_repeated_ingest_skips_completed_snapshot_work(postgres_engine: Engine) -> None:
     snapshot = _snapshot(1)
     repository = MemoryResticRepository([snapshot])

@@ -61,8 +61,9 @@ function identity(name: string, labels: Record<string, string> = {}): Identity {
 function binding(name: string, subject: string, ownerUid: string | null) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
+    subjectIdentityUid: ownerUid ?? `uid-${subject}`,
     labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
-    spec: { subject: { identity: { name: subject } }, policySets: ["base"] },
+    spec: { subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } }, policySets: ["base"] },
   });
 }
 const onDeleted = vi.fn();
@@ -98,7 +99,7 @@ function referencing(): string[] {
 it("watches the bindings naming the identity, fenced by its UID", async () => {
   await render(identity("unreferenced-identity"));
   expect(mocks.resources).toHaveBeenCalledWith(
-    { case: "identity", value: "unreferenced-identity" },
+    { case: "identityUid", value: "uid-unreferenced-identity" },
     "uid-unreferenced-identity"
   );
 });

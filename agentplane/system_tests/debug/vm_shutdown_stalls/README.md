@@ -15,9 +15,10 @@ and [the historical census](historical_census.md).
 
 Keep the guest storage proof and host stop reason in ordinary lifecycle tests: proof of an
 unmount alone does not prove orderly powerdown. The direct KubeVirt target
-`//agentplane/system_tests/vm:test_tcg_vmi_shutdown` is manual. The smaller Bazel targets
-built from the same Python file select parser, policy, or fixture tests; running those targets
-does not boot six guests or repeat host collection.
+`//agentplane/system_tests/vm:test_tcg_vmi_shutdown` is manual.
+Routine CI runs every case in the module except the guest lifecycle. Use
+`bbr test //agentplane/system_tests/vm:test_tcg_vmi_shutdown_checks` to run those checks
+without booting a guest. Add `--test_filter=shutdown_proof_progress` to select just the proof parser.
 
 Use the [delayed SysRq worker](standalone_kubevirt/sysrq_default_ci.md) only for a
 post-ACPI stall. It samples blocked tasks if the guest still schedules the worker. The early

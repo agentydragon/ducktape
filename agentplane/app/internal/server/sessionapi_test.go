@@ -12,6 +12,7 @@ import (
 
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -23,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
@@ -85,6 +85,9 @@ func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environment
 	}
 	described := proto.CloneOf(p.sandbox)
 	described.IdentityName = proto.String("demo-identity")
+	if described.IdentityUid == nil {
+		described.IdentityUid = proto.String("identity-uid")
+	}
 	return described, nil
 }
 
@@ -243,7 +246,7 @@ func TestSessionGatewayRejectsBeforeEffects(t *testing.T) {
 			t.Fatalf("status %d effects %v: %s", response.Code, peer.calls, response.Body.String())
 		}
 	}
-	for _, name := range []string{"Upper", "a-", strings.Repeat("a", sandboxapi.MaxSandboxNameLength+1)} {
+	for _, name := range []string{"Upper", "a-", strings.Repeat("a", reference.MaxSandboxNameLength+1)} {
 		peer := &sessionTestPeer{}
 		path := "/sandboxes/" + name + "/sessions"
 		body := `{"spec":{},"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","sandbox_uid":"uid"}`
@@ -289,6 +292,18 @@ func TestSessionGatewayPreservesConflictAndUncertainOutcomes(t *testing.T) {
 		if response.Code != test.wantHTTP || codes.Code(body.Code) != test.wantCode || body.Detail == "" || !reflect.DeepEqual(peer.calls, test.wantCalls) {
 			t.Fatalf("status %d body %+v calls %v", response.Code, body, peer.calls)
 		}
+	}
+}
+
+func TestSessionGatewayRefusesARecreatedIdentityBeforeWritingThreadMetadata(t *testing.T) {
+	peer := &sessionTestPeer{sandbox: &environmentpb.EnvironmentDescriptor{
+		Target:      &identitypb.EnvironmentTarget{Namespace: "test-sandboxes", Name: "demo", Uid: "uid"},
+		IdentityUid: proto.String("earlier-identity-uid"),
+	}}
+	handler, fixture := sessionTestGateway(t, peer)
+	response := sessionTestRequest(fixture, handler, http.MethodPost, "/sandboxes/demo/sessions", `{"spec":{},"session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_name":"demo-identity","sandbox_uid":"uid"}`)
+	if response.Code != http.StatusConflict || len(peer.calls) != 0 {
+		t.Fatalf("create against a stale binding = HTTP %d, calls %v", response.Code, peer.calls)
 	}
 }
 

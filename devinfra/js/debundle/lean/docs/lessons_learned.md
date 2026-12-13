@@ -2,6 +2,41 @@
 
 Recorded on 2026-11-21, after taking the experiment from a 12-statement example to a 9,707-unit production bundle. The contracts are in [`../README.md`](../README.md); the work that follows from these lessons is in [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md). This file records what broke, what misled, and what the measurements said.
 
+## Keep recorded startup out of the publication proof
+
+Decision, 2026-12-11: retire the startup witness as a publication requirement.
+The older checker asked for a layout proof **and** a successful execution in
+one configured world. Recording more values could make that execution finish
+without strengthening the layout proof. Requiring it also blocked unrelated
+moves whenever the model encountered a new browser API.
+
+For example, suppose the editor calls `Math.random()` and branches on the
+result. A recording exercises one branch. Instead, match the request in the
+two programs and show that their continuations agree for every permitted
+reply, including the branch the recording missed. Apply the same argument
+to throws, callbacks, and later interactions. If the interpreter gives up
+on both sides, that alone says nothing about the remaining code.
+
+Keep concrete worlds and recordings for differential tests. A deployment
+can name genuine assumptions such as how the loader resolves imports.
+Avoid adding fields to the deployment to feed a particular execution to
+the publication checker. See [what we want to recover](../integration/excalidraw/README.md#what-a-successful-recovery-would-look-like).
+
+### Retired proposals
+
+These PRs were closed without merging. Recover ideas for tests from their
+diffs, keeping the checker independent of the recorded answers.
+
+- **Publication:** [#22921](https://github.com/agentydragon/ducktape/pull/22921) required a typed startup witness; [#23358](https://github.com/agentydragon/ducktape/pull/23358) supplied
+  Chromium observations; [#23384](https://github.com/agentydragon/ducktape/pull/23384) used the witness to publish the split.
+- **Concrete startup inputs:** [#23289](https://github.com/agentydragon/ducktape/pull/23289) configured a synthetic page; [#23292](https://github.com/agentydragon/ducktape/pull/23292)
+  supplied a fixed clock; [#23337](https://github.com/agentydragon/ducktape/pull/23337) and [#23339](https://github.com/agentydragon/ducktape/pull/23339) replayed random draws and clock
+  reads; [#23131](https://github.com/agentydragon/ducktape/pull/23131) replayed performance timestamps.
+- **Additional answers for the witness:** [#23127](https://github.com/agentydragon/ducktape/pull/23127) supplied storage snapshots,
+  [#23352](https://github.com/agentydragon/ducktape/pull/23352) declared element IDs, [#23354](https://github.com/agentydragon/ducktape/pull/23354) supplied DOM expando keys, and [#23264](https://github.com/agentydragon/ducktape/pull/23264)
+  acknowledged dynamic imports in the reference run. A successful synchronous
+  request alone leaves the behavior of the lazy module open.
+
 ## The proved part held, and everything around it leaked
 
 - **No wrong accept came from the proved step.** `Valid B S P` implies `Correct B P` for every bundle, and nothing we found contradicts it. Every wrong accept came from an input the checker trusts.
@@ -70,3 +105,22 @@ Numbers are for one production bundle of 9,707 units and its reviewed tree of 2,
 - **Label an estimate as an estimate, and keep it out of the docs until it is checked.** Twice a sentence claimed more than was shown ("cannot have escaped") and had to be corrected.
 - **An independent attempt is cheap and worth repeating** after every change to the interpreter: about half an hour of an agent's time found dozens of wrong accepts each round.
 - **Private inputs, public results.** Reports that reach this repository print only names that are public already and count the rest; fixtures use neutral names.
+
+## Retired CoreJS experiments
+
+The [research sources and proof tests](https://github.com/agentydragon/ducktape/tree/9ee23cfb1611736936e9f13b68148e42e54c2ae2/devinfra/js/debundle/lean/x/corejs_research)
+compiled against evaluator internals, but no shipped checker used their rules.
+Recover a proof together with its assumptions and test it against the current
+model before using it for a move.
+
+- **Async calls.** Equal immediate results can hide different queues. The
+  `Turn` and `PrimitiveAwait` trials tracked FIFO order, the original Promise
+  and live captured cells through a checkpoint. `OpaqueCaller` also checked
+  reentry and the incoming queue. None supplied a scheduler for module evaluation.
+- **Linking.** The terminal export, static provider and wrapper experiments
+  needed the original binding cells, even for equal initial values. A getter
+  on a metadata record can see a moved initializer through an export.
+  [Receiver-cell counterexample](../integration/excalidraw/main.md#linking-the-receiver-before-hoisting)
+- **Stack readers.** A site map alone cannot justify a move. A reader can
+  branch on the rendered line, and distinct sites can produce identical keys.
+  [V8 control](../operations/stack_presentation_test.mjs)

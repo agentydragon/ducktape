@@ -502,6 +502,15 @@ message SelectedSessionSummaries {
   // the current value of each; `session_id` is always sent. Unknown paths and paths through a repeated
   // field, and an empty set, are INVALID_ARGUMENT.
   google.protobuf.FieldMask field_mask = 2;
+  // Opt in to field-level updates after the snapshot. Older servers may still send full summaries.
+  bool field_updates = 3;
+}
+
+// Replace each named top-level field with its value in summary. A missing value clears that field.
+// Nested selections are grouped under their top-level field; summary contains only selected data.
+message SessionSummaryUpdate {
+  SessionSummary summary = 1;
+  repeated string changed_fields = 2;
 }
 
 message WatchSessionSummariesResponse {
@@ -517,6 +526,7 @@ message WatchSessionSummariesResponse {
     BatchGetSessionSummariesResponse snapshot = 4;
     SessionSummary summary = 5;
     string removed_session_id = 6;
+    SessionSummaryUpdate summary_update = 7;
   }
   // A successful stream ends with reconnect_required; bare EOF is a failure.
 }

@@ -35,8 +35,8 @@ from finance.augur.model.series import (
     SecurityKey,
     SecuritySymbol,
 )
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.augur.x.models.structural_macro import EquityProcess, StructuralMacroProviderConfig
+from finance.scraper.http_fetch import write_sources
 
 HORIZON_MONTHS = 360
 EQUITY = EquitySpec(symbol=SecuritySymbol("VOO"), initial_price_usd=520.0)
@@ -89,7 +89,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
-        asyncio.run(snapshot_evidence(directory, MACRO_HISTORY_SOURCES))
+        asyncio.run(write_sources(directory, MACRO_HISTORY_SOURCES))
 
         replay = HistoricalWindowsProviderConfig(
             evidence_dir=directory, equity=EQUITY, instruments=(BONDS,)

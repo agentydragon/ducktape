@@ -55,6 +55,9 @@ class Settings(BaseModel):
     request_timeout_s: float = Field(default=15, gt=0, le=60)
     migration_timeout_s: float = Field(default=600, ge=0.001, le=86400)
     rpc: Listener
+    policy_namespace: str = Field(
+        default="", description="Namespace of Session grants. Empty restricts Identity reads to own Sessions."
+    )
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity this service resolves.")
     ingress: IngressSettings
     fold_concurrency: int = Field(default=4, ge=1, le=64)

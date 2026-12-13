@@ -106,6 +106,7 @@ source_matches:
 
 imports:
   - module: packages/excalidraw/element/bounds
+  - module: packages/math/ellipse
   - chunk: editor
   - module: vendor/perfect-freehand/dist/esm/index
   - module: packages/excalidraw/constants
