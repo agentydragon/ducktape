@@ -190,6 +190,15 @@ func ensureInstallation(ctx context.Context, tx transaction.Tx, ingest Ingest) e
 	return err
 }
 
+// A matching action also covers duplicate webhooks, except edits that can
+// change descriptive fields without changing the tracked PR state.
+func (r prObservation) coverage(action *string) (bool, *string) {
+	if action != nil && r.action != "" && r.action == *action && (r.changed || *action != "edited") {
+		return true, action
+	}
+	return r.changed, nil
+}
+
 func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, ingest Ingest, at time.Time) error {
 	if err := ensureInstallation(ctx, tx, ingest); err != nil {
 		return err
@@ -216,7 +225,7 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 	}
 	commitNormalized := false
 	prNormalized := false
-	var prNormalizedAction any
+	var prNormalizedAction *string
 	if ingest.Review != nil {
 		if ingest.Repository == nil || ingest.Event != string(githubmodel.EventPullRequestReview) {
 			return errors.New("a normalized review delivery needs its repository and pull_request_review event")
@@ -228,33 +237,19 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if reviewObservation.Action == nil {
 			reviewObservation.Action = ingest.Action
 		}
-		changed, err := observeGitHubPRReview(ctx, tx, ingest.AppID, ingest.InstallationID, ingest.Repository.ID,
+		result, err := observeGitHubPRReview(ctx, tx, ingest.AppID, ingest.InstallationID, ingest.Repository.ID,
 			ingest.Review.PullRequestNumber, reviewObservation, at)
 		if err != nil {
 			return err
 		}
-		if changed {
+		if result.changed {
 			if err := invalidateGitHubReviewForPullRequest(ctx, tx, ingest.Repository.ID,
 				ingest.Review.PullRequestNumber); err != nil {
 				return err
 			}
 		}
-		review, err := githubmodel.NormalizeReview(reviewObservation)
-		if err != nil {
-			return err
-		}
-		covered, action, err := githubPRStateCurrentAction(ctx, tx, ingest.AppID, ingest.InstallationID,
-			ingest.Repository.ID, ingest.Review.PullRequestNumber, review.ID, githubmodel.EventPullRequestReview,
-			githubPRStatePayload{PullRequestNumber: ingest.Review.PullRequestNumber, ReviewObservation: review})
-		if err != nil {
-			return err
-		}
-		if covered && (changed || (ingest.Action != nil && action.Valid && action.String == *ingest.Action)) &&
-			(ingest.Action == nil || *ingest.Action == "submitted" || *ingest.Action == "dismissed") {
-			prNormalized = true
-			if ingest.Action != nil && action.Valid && action.String == *ingest.Action {
-				prNormalizedAction = *ingest.Action
-			}
+		if ingest.Action == nil || *ingest.Action == "submitted" || *ingest.Action == "dismissed" {
+			prNormalized, prNormalizedAction = result.coverage(ingest.Action)
 		}
 	}
 	if ingest.Lifecycle != nil {
@@ -268,24 +263,12 @@ func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, inges
 		if lifecycle.Action == nil {
 			lifecycle.Action = ingest.Action
 		}
-		changed, err := observeGitHubPRLifecycle(ctx, tx, ingest.AppID, ingest.InstallationID,
+		result, err := observeGitHubPRLifecycle(ctx, tx, ingest.AppID, ingest.InstallationID,
 			ingest.Repository.ID, lifecycle, at)
 		if err != nil {
 			return err
 		}
-		covered, action, err := githubPRStateCurrentAction(ctx, tx, ingest.AppID, ingest.InstallationID,
-			ingest.Repository.ID, ingest.Lifecycle.PullRequestNumber, ingest.Lifecycle.PullRequestNumber,
-			githubmodel.EventPullRequest, githubPRLifecyclePayload{PRLifecycleObservation: lifecycle})
-		if err != nil {
-			return err
-		}
-		if covered && (changed || (ingest.Action != nil && action.Valid && action.String == *ingest.Action &&
-			*ingest.Action != "edited")) {
-			prNormalized = true
-			if ingest.Action != nil && action.Valid && action.String == *ingest.Action {
-				prNormalizedAction = *ingest.Action
-			}
-		}
+		prNormalized, prNormalizedAction = result.coverage(ingest.Action)
 	}
 	if run := ingest.CheckRun; run != nil {
 		if ingest.Repository == nil {
