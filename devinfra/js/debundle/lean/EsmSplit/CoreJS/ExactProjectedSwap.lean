@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.ReadyCompletion
@@ -91,6 +92,181 @@ private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
         simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
           M.bind_apply, getState, active]
         rfl
+
+private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
+    (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
+  apply Array.ext_getElem?
+  intro j
+  by_cases h : i = j
+  · subst j
+    simp [Array.getElem?_modify, found, same]
+  · simp [Array.getElem?_modify, h]
+
+private theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
+    (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
+    s.assign a value = s := by
+  obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found
+  have rowSame := arrayModifyAt_eq_self cellFound same
+  have cellsSame := arrayModifyAt_eq_self rowFound rowSame
+  cases s
+  simp only [State.assign, cellsSame]
+
+/-- An initialized mutable `var` declaration whose initializer is `undefined`
+is a state identity. This lets the schedule checker move this precise
+initializer across a framed call, including calls that throw. -/
+private theorem runVarUndefined {w : World} {id : Nat} {name : Name} {env : Env}
+    {cell : Addr} {s : State w} (linked : env.vars.lookup name = some cell)
+    (cellRegion : cell.region = id + 1)
+    (initialized : s.cellAt cell = some ⟨some .undef, true⟩) (root : s.region = 0)
+    (fuel : Nat) :
+    runUnit fuel env id (.decl .var name .undef) s =
+      if fuel < 2 then .fuel else .ok .normal s := by
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    cases fuel with
+    | zero => rfl
+    | succ fuel =>
+      have active : ({ s with region := id + 1 } : State w).cellAt cell =
+          some ⟨some .undef, true⟩ := by simpa [State.cellAt] using initialized
+      have unchanged :
+          ({ s with region := id + 1 } : State w).assign cell .undef =
+            { s with region := id + 1 } :=
+        assign_same active (by rfl)
+      simp [runUnit, inRegion, execStmt, evalExpr, writeVar, linked, active, unchanged, root,
+        State.assign, modifyState, M.bind_apply, pure]
+
+private theorem runUnits_rootRegion {w : World} {fuel : Nat} {units : List LinkedUnit}
+    {s t : State w} (root : s.region = 0) (run : runUnits fuel units s = .ok () t) :
+    t.region = 0 := by
+  induction units generalizing s with
+  | nil => cases run; exact root
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, middle, step, rest⟩ := bind_ok run
+    exact ih (runUnit_region_zero step) rest
+
+private theorem isolatedUnits_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
+    {fuel : Nat} {units : List LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
+    (safe : ∀ u ∈ units, IsolatedUnit q u) (access : Access [] (Outside q) s)
+    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
+    (run : runUnits fuel units s = .ok () t) :
+    Access [] (Outside q) t ∧ t.cellAt cell = some binding := by
+  induction units generalizing s with
+  | nil =>
+    cases run
+    exact ⟨access, initialized⟩
+  | cons unit units ih =>
+    obtain ⟨id, stmt, env⟩ := unit
+    obtain ⟨_, middle, step, rest⟩ := bind_ok run
+    have kept := isolated_rows nonzero (safe unit List.mem_cons_self) access step
+    have cellSame : middle.cellAt cell = s.cellAt cell := by
+      simp only [State.cellAt, cellRegion, kept.2.2]
+    exact ih (fun u hu => safe u (List.mem_cons_of_mem _ hu)) kept.1 cellRegion
+      (cellSame.trans initialized) rest
+
+private theorem isolatedUnit_keepCell {w : World} {q : Nat} (nonzero : q ≠ 0)
+    {fuel : Nat} {unit : LinkedUnit} {s t : State w} {cell : Addr} {binding : Binding}
+    (safe : IsolatedUnit q unit) (access : Access [] (Outside q) s)
+    (cellRegion : cell.region = q) (initialized : s.cellAt cell = some binding)
+    (run : runUnit fuel unit.env unit.id unit.stmt s = .ok .normal t) :
+    t.cellAt cell = some binding := by
+  have asUnits : runUnits fuel [unit] s = .ok () t := by simp [run]
+  exact (isolatedUnits_keepCell nonzero (fun u hu => by
+    simp at hu
+    rcases hu with rfl
+    exact safe) access cellRegion initialized asUnits).2
+
+/-- Equal runs for a specific local exchange: a linked `var x = undefined`
+binding that still contains its link-time `undefined` moves across one direct
+call initializer. The checked frame excludes `x` from the call and every
+earlier unit, including objects that can reenter through callbacks. Thus the
+call may have arbitrary host effects or throw; on success its actual suffix is
+unchanged. Non-idempotent initializers are deliberately outside this rule. -/
+theorem swapVarUndefinedAcrossCall {ready : State World.probe} {pre tail : List LinkedUnit}
+    {id : Nat} {name : Name} {env : Env} {cell : Addr} {pivot call : LinkedUnit}
+    {callId : Nat} {callKind : DeclKind} {callName : Name} {callEnv : Env}
+    {callee : Expr} {args : List Expr}
+    (pivotShape : pivot = (id, .decl .var name .undef, env))
+    (callShape : call = (callId, .decl callKind callName (.call callee args), callEnv))
+    (linked : env.vars.lookup name = some cell) (cellRegion : cell.region = id + 1)
+    (initialized : ready.cellAt cell = some ⟨some .undef, true⟩)
+    (root : ready.region = 0) (access : Access [] (Outside (id + 1)) ready)
+    (safe : ∀ u ∈ pre ++ [call], IsolatedUnit (id + 1) u) :
+    EqualRuns ready (pre ++ pivot :: call :: tail) (pre ++ call :: pivot :: tail) := by
+  intro w display fuel
+  subst pivot
+  subst call
+  let start := linkState w display ready
+  have startAccess : Access [] (Outside (id + 1)) start := access.linkState
+  have startCell : start.cellAt cell = some ⟨some .undef, true⟩ := by
+    simpa [start, linkState] using initialized
+  have startRoot : start.region = 0 := by simpa [start, linkState] using root
+  have prefixSafe : ∀ u ∈ pre, IsolatedUnit (id + 1) u := by
+    intro u member
+    exact safe u (List.mem_append_left _ member)
+  have safeCall : IsolatedUnit (id + 1)
+      (callId, .decl callKind callName (.call callee args), callEnv) :=
+    safe _ (by simp)
+  rw [runUnits_append, runUnits_append]
+  cases prefixRun : runUnits fuel pre start with
+  | throw value state => rfl
+  | unknown why state => rfl
+  | fuel => rfl
+  | violated promise => rfl
+  | ok _ state =>
+    have prefix : Access [] (Outside (id + 1)) state ∧
+        state.cellAt cell = some ⟨some .undef, true⟩ :=
+      isolatedUnits_keepCell (by omega) prefixSafe startAccess cellRegion startCell prefixRun
+    have stateRoot := runUnits_rootRegion startRoot prefixRun
+    have pivotRun := runVarUndefined linked cellRegion prefix.2 stateRoot fuel
+    cases fuel with
+    | zero => rfl
+    | succ fuel =>
+      cases fuel with
+      | zero => rfl
+      | succ fuel =>
+        simp only [runUnits_cons_apply, pivotRun]
+        cases callRun : runUnit (fuel + 2) callEnv callId
+            (.decl callKind callName (.call callee args)) state with
+        | ok flow after =>
+          have cellAfter := isolatedUnit_keepCell (by omega) safeCall prefix.1 cellRegion prefix.2 callRun
+          have afterRoot := runUnit_region_zero callRun
+          have pivotAfter := runVarUndefined linked cellRegion cellAfter afterRoot (fuel + 2)
+          simp [runUnits_cons_apply, callRun, pivotAfter]
+        | throw value after => simp [runUnits_cons_apply, callRun]
+        | unknown why after => simp [runUnits_cons_apply, callRun]
+        | fuel => simp [runUnits_cons_apply, callRun]
+        | violated promise => simp [runUnits_cons_apply, callRun]
+
+/-- Recognize the deliberately narrow idempotent-var/call exchange. The
+whole pre-prefix and call must be isolated from the binding in the actual
+linked state, so callback reentry cannot observe it. -/
+private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  match a, b with
+  | (id, .decl .var name .undef, env),
+      (callId, .decl callKind callName (.call callee args), callEnv) => do
+    if root : ready.region = 0 then
+      match linked : env.vars.lookup name with
+      | none => none
+      | some cell => do
+        if cellRegion : cell.region = id + 1 then
+          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
+            let prepared := pre.map PreparedUnit.ofUnit ++ [PreparedUnit.ofUnit b]
+            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
+            let ⟨_, access, isolated⟩ := isolation
+            have units : prepared.map PreparedUnit.unit = pre ++ [b] := by simp [prepared]
+            have safe : ∀ u ∈ pre ++ [b], IsolatedUnit (id + 1) u := by
+              intro u member
+              rw [← units]
+              exact isolated u member
+            return ⟨swapVarUndefinedAcrossCall rfl rfl linked cellRegion initialized root access safe⟩
+          else none
+        else none
+    else none
+  | _, _ => none
 
 /-- The common prefix can end abruptly. When the swap is reached, each
 initializer either exhausts its bound or writes its own distinct cell. If
@@ -673,6 +849,8 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
   checkLocalSwap ready pre a b <|>
+    varUndefinedCallSwap? ready pre a b <|>
+    ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkAliasSwap ready pre a b <|>
     ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     (do

@@ -1614,6 +1614,18 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "operations_graph_var_undefined_call_test",
+    src = "Operations/GraphVarUndefinedCallTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_retained_witness",
     srcs = ["Operations/RetainedWitness.lean"],
