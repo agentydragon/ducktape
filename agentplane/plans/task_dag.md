@@ -4034,12 +4034,10 @@ candidate rules:
 - **Attribution:** never block, never cascade; keep the UID.
 - **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
   checks.
-- **Retention (operator, 2026-12-05):** "well, for identities, deactivation is fine, they are small.
-  but for things like session logs in central sampler or history, they would not be. so it's a whole
-  thing - part of the thing how deletions should work". Candidate: small records (Identity,
-  Environment, Session) stay as deactivated stubs that attribution resolves to; bulky per-Session
-  data (History, sampler journals, mailbox contents) gets a delete path and a retention rule,
-  coordinated with `SESSION_AND_INBOX_LIFETIME`.
+- **Retention (operator preference, 2026-12-13):** prioritize [purging bulky History and sampler content](service_and_storage_boundaries.md#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
+  while allowing a Session stub to remain. Soft deletion is acceptable by default for small
+  records where simpler. Apply name uniqueness only to live records. Coordinate purge triggers
+  and mailbox retention with `SESSION_AND_INBOX_LIFETIME`.
 
 `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
 `RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.

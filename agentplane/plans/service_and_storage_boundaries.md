@@ -542,9 +542,10 @@ choice: the Dispatcher answers the append from the mailbox.
 
 ### Which records can stay as stubs, and which data needs a real delete?
 
-The operator, December 5: "well, for identities, deactivation is fine, they are small. but for
-things like session logs in central sampler or history, they would not be. so it's a whole
-thing - part of the thing how deletions should work".
+**Operator preference, December 13.** Prioritize reclaiming the gigabytes used by History
+and the central sampler. A Session can remain identifiable after its content is gone.
+For small records such as Sandboxes and Identities, soft deletion is an acceptable default
+where it simplifies the design. A separate purge for housekeeping is lower priority.
 
 Today on `devel` nothing deletes a Session's bulky data:
 
@@ -565,11 +566,17 @@ A candidate split, for review:
 
 - **Small records stay deactivated.** Identity, Environment and Session rows remain as the stubs
   that attribution links resolve to: UID, name, owner, and creation and deactivation times.
-- **Bulky per-Session data gets a delete path and a retention rule.** That covers History journals
-  and projections, sampler journals and conversations, and mailbox contents. Options: removed by an
-  explicit Session delete, expired a set time after the Session stops, or kept until the operator
-  deletes it. The Session stub stays, so a link still shows the Session existed and can say its
-  content was removed.
+  Wherever names must be unique, enforce uniqueness only among live records in the same scope,
+  as [Identity already does](../policy_controller/internal/identitystore/migrations/00019_baseline.sql).
+  Reusing a name creates a new UID. Historical links still resolve to the old UID.
+- **Purge Session content to reclaim space.** Trace context items, tool outputs and provider
+  requests and responses kept for debugging through both stores, including journals, packed
+  blocks and derived views. A link could show a single “content purged” placeholder. Verify
+  that the underlying payloads are gone and measure space reclaimed in each store. Hiding
+  the transcript while keeping a full copy for replay would defeat the goal.
+- **Decide the trigger separately.** Compare explicit purge with expiry after a Session stops.
+  Decide separately how to retain mailbox entries and other records outside History and the
+  sampler. Closing a Session need not erase its content.
 - **Retention is separate from the link rules.** Deleting an Identity still never removes History,
   but History's own retention rule can.
 - **One owner finishes a delete** that spans services when another is down.
