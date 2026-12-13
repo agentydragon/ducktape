@@ -4,6 +4,7 @@ import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphTrace
+import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.LinkedInput
@@ -382,6 +383,31 @@ private def terminalExportTest : IO Unit := do
       throw (IO.userError refusal.reason)
   | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
 
+/-- The two independently valid splits compute the same result but put
+different literals in the worker. Only one is the certified installation. -/
+private def graphReadbackTest : IO Unit := do
+  let graph ← parseGraph "const left = 40; const right = 2; export const answer = left + right;"
+  let split (unit : Nat) : IO GraphState := do
+    let .ok next := graph.apply (.move ⟨graph.entry, "part.mjs", [unit], .exact []⟩) [] |
+      throw (IO.userError "expected an independent literal move")
+    return next
+  let exchanged ← split 1
+  let ordered ← split 0
+  if exchanged.layout.proof matches .ordered _ then
+    throw (IO.userError "expected an exchange, not ordered links")
+  let raw : Except String CoreJS.Program := .ok exchanged.checked.program
+  let ⟨installed⟩ ← IO.ofExcept (exchanged.checkInstallation raw)
+  if exactRun : exchanged.layout.strength = .runs then
+    let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
+    let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises).certificate
+    have matched := completed.transfer exchanged.layout.holds exactRun
+    have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
+    have _startup := checked.startup rfl _ installed
+    pure ()
+  else throw (IO.userError "expected exact startup evidence")
+  if (exchanged.checkInstallation (.ok ordered.checked.program)).isOk then
+    throw (IO.userError "readback accepted another valid graph with the same exports")
+
 /-- A refused batch has already planned its first move. Neither it nor a
 trailing stale request contributes a level. Moving the second literal
 instead of the first gives equal runs by exchange, without ordered links. -/
@@ -443,6 +469,10 @@ private def checkedLayoutTest : IO Unit := do
       have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
       let raw := next.checked.program
       let output ← IO.ofExcept (LinkedInput.installTemplates raw next.templates)
+      discard <| IO.ofExcept (next.checkInstallation (.ok raw))
+      let stripped := { next with templates := [] }
+      if (stripped.checkInstallation (.ok raw)).isOk then
+        throw (IO.userError "accepted a tagged graph without its template provider")
       unless (raw.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (raw.find tag.target).isSome && (raw.find site.target).isSome && (raw.find bad.target).isNone &&
           (SyntaxMatch.programEq output next.layout.installed).isSome do
@@ -482,5 +512,6 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.orderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
+  EsmSplit.Approaches.Operations.graphReadbackTest
   EsmSplit.Approaches.Operations.keepGoingTest
   EsmSplit.Approaches.Operations.checkedLayoutTest
