@@ -1,10 +1,17 @@
 # Operations CLI plan
 
+Recover readable ES modules from a bundle and an authored spec. A successful
+split needs two independent results: the requested implementations landed in
+the intended files, and the emitted program preserves observable behavior
+under the stated host and loader assumptions. Check both on the files we
+actually write. A re-export alone earns no credit for placing an implementation.
+
 ## Progress and next steps (2026-12-12)
 
 **First proof milestone: open.** These results cover startup and public bindings:
 
 - [x] Given an exact check (`.runs`) and a source startup trace in an admitted world, [`Checked.startupTraceRead`](Operations/GraphTrace.lean) gives the candidate the same normal or throwing ending and preserves subsequent live entry reads.
+- [x] For an ordered final layout, [`GraphState.applyKeepGoing_checkedLayout` and `applyKeepGoing_exportReads`](Operations/Graph.lean) connect the accepted operations to template installation, the linked schedule and live reads of resolved exports. The reads use the same display and direct-call dispatch. This leaves observable renames and more general interactions open.
 - [x] On the standalone path, `standaloneStartup_readback` carries the normal startup result through readback when the decoded output equals the checked program.
 - [x] For a checked rename chain, [`Renames.checked_export_target`](Operations/Rename.lean) shows that reading back a public export distinguishes two different resolved bindings even if their values agree. Observable function and class names remain a separate obligation.
 - [ ] Next, connect an order-preserving move and rename on the installed graph to [D1](#the-first-theorem). Exercise a host call with both return and throw replies. Require refusal when only the other branch changes. Keep the publication gate until the proof covers the graph the CLI actually emits.
@@ -17,7 +24,34 @@
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
 - [x] [Labeled loop tests](../translation/corejs_ast_lowering_test.mjs) compare switch and loop exits with Node and check the cause of a lowering refusal inside the loop. These replace the Acorn excerpt and its parser mode.
 - [x] [Bounds cache writes and reentry](../integration/excalidraw/bounds_cache_write_test.mjs) use a small field helper and classes in place of numbered editor statements.
-- [ ] Replace the Rough.js heritage projection with small inputs. Keep the real API and browser checks.
+- [x] [Rough.js heritage](../integration/excalidraw/roughjs_heritage_test.mjs) uses small class definitions independent of the package.
+
+## Test inputs
+
+Snapshot on [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07):
+[8 CoreJS targets](https://app.buildbuddy.io/invocation/713546de-0278-4345-92ad-3018ca16a715),
+[3 graph and move targets](https://app.buildbuddy.io/invocation/d2257fab-6350-43aa-b5a5-5a21cbf3bdce)
+and [14 CLI and integration targets](https://app.buildbuddy.io/invocation/ddb80972-ebc1-4ac1-af81-795ef3aeb58a)
+passed. These tests ask different questions:
+
+- **Language.** Run a [pinned Test262 subset](../model/README.md#test262-execution)
+  and compare global lookup with Node. Keep unsupported cases distinct from
+  mismatches. See the [architecture review](../plans/design_review.md#architecture-and-order-of-work).
+- **Small graphs.** [GraphHostReplyTest](Operations/GraphHostReplyTest.lean)
+  checks a move with normal and throwing host replies. It also rejects a
+  change to the branch the normal run missed. Extend this to an observable
+  rename and a callback that reenters before a binding initializes.
+- **Packages.** Retrier supplies a baseline. The four whole-bundle checks
+  above exercise a small split. The [full placement recipes](../integration/library_splits/COMPLEXITY_LADDER.md)
+  check the 47 bundled SemVer implementation files and 52 D3 Shape source
+  paths, plus API behavior. These use `--placement-only`. Next, exercise
+  the same layouts under the publication gate and record each first refusal.
+- **Excalidraw v0.18.1.** The [font split](../integration/excalidraw/operations_font_subset.mjs)
+  checks 19 declarations from seven sources and compares actual Wasm output
+  for two glyph sets. The editor preview runs in Chromium. The [publication
+  verdict](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
+  is **rejected**: the final layout proves `up-to-stop`. The passing test
+  checks the refusal and absence of output. See [scope and next steps](../integration/excalidraw/README.md#active-spec-and-deferred-placements).
 
 ## The first theorem
 
@@ -30,6 +64,22 @@ A model gap or unanswered request on any reachable branch blocks this claim. Mat
 - [ ] Attach the result to [`GraphState.check` and `CheckedLayout`](Operations/Graph.lean). Compare the installed baseline with the candidate built for the accepted parts, including templates and public export cells. Use the actual linked schedules from [`checkMoveNaming`](Operations/Schedule.lean). Cover batches and the accepted subset of a keep-going run.
 - [ ] Account for [`GraphState.rename`](Operations/Graph.lean): it checks a [rename](Operations/Rename.lean) and updates the spelling map while retaining binding identities. Prove which CoreJS program and display the accepted log denotes. Equality under a common display alone cannot justify changing an observable function name.
 - [ ] Carry the same claim through the [standalone move path](Operations/Move.lean) before reporting it there. Pin both an accepted operation and a refusal in CLI tests. Audit the theorem’s axioms.
+
+## Planning a move
+
+For `A; B; C`, extracting B behind a static import can run it before A.
+The proposed default is to preserve the linked order: arrange for A first,
+keep the required interval together or explain the conflict. Reorder only
+when the checker proves the exchange. Use source evidence to decide whether
+A and B belong in different files.
+
+Compare the existing `phases` planner with a single batch planner that
+infers dependency edges and checks the resulting schedule. Use a module
+whose middle declaration reads `import.meta.url` and two static importers.
+Require both importers to see the original URL and effect order. The
+[continuation](https://github.com/agentydragon/ducktape/pull/24226) and
+[ownership inference](https://github.com/agentydragon/ducktape/pull/24227)
+drafts exercise this case. Their interface is still under review.
 
 ## Small specs
 
