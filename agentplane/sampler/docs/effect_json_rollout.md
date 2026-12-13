@@ -95,10 +95,10 @@ These migrations landed on `devel`. The staging checks above cover the sampler o
 
 ## Caller-controlled fields
 
-The next three cutovers are proposed in [Environments #23559](https://github.com/agentydragon/ducktape/pull/23559),
+The following cutovers landed in [Environments #23559](https://github.com/agentydragon/ducktape/pull/23559),
 [Actions #23567](https://github.com/agentydragon/ducktape/pull/23567) and
-[Policy #23566](https://github.com/agentydragon/ducktape/pull/23566). The behavior below describes
-those changes and their tests. Deployment remains unverified.
+[Policy #23566](https://github.com/agentydragon/ducktape/pull/23566). The [JSONB cleanup checklist](../../plans/json_persistence.md)
+covers the remaining columns. These source checks do not establish deployment.
 
 - Sandbox creates accept UTF-8 bootstrap scripts and inbox tags. Both reach the record
   document along with the create receipt. Migration 6 changes the document to `json`.
@@ -114,7 +114,7 @@ those changes and their tests. Deployment remains unverified.
   to `json` so the description survives submit and readback.
   [Profile selection](../../action_service/internal/rpc/submit.go)
 - PolicyBinding condition reporters supply reason and message. The retired-condition checks
-  and expiry trigger used to decode unrelated strings. The proposed writer reads expiry and
+  and expiry trigger used to decode unrelated strings. The writer reads expiry and
   condition types in Go, writes the typed expiry and carries the original `json` into PostgreSQL.
   Migration 19 retains the old checks and expiry projection for overlapping writers on previously
   representable documents. Older binaries still reject updates to documents containing these escapes.

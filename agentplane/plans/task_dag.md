@@ -1224,7 +1224,7 @@ flowchart LR
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Unscheduled: check remaining JSON and text inputs]
+    AGENT_JSON_PERSISTENCE[Project attribution, Identity and GitHub state into typed columns]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1437,18 +1437,15 @@ without regressing first-delta latency, ordered replay or rejection of a stale w
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Unscheduled follow-up.** The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-records the completed migrations, including workload registrations, and identifies remaining
-JSONB uses. Browser login attempts contain app-generated values.
+The [2026-12-12 audit and cleanup checklist](json_persistence.md) accounts for 19 JSONB
+columns. Start with Dispatcher service attribution and MCP Identity pairs independently.
+Then move GitHub state comparisons and filters into typed columns. Keep webhook retention
+lower priority and leave browser login attempts together.
 
-Trace caller-controlled fields in Sandbox records and templates, Action execution profiles,
-PolicyBinding checks, MCP Identity snapshots and Dispatcher attribution. Distinguish validated
-identifiers from arbitrary text. GitHub webhook bodies and derived facts remain lower priority.
-
-**Exit:** document where arbitrary input can reach a JSONB cast, JSONB column or text column
-that rejects it. For each reachable failure, preserve the supported input and test round-trip
-and recovery without replaying uncertain effects. Cover escaped NUL and lone surrogates in
-opaque JSON and literal NUL in arbitrary bytes.
+**Exit:** enforce complete attribution and Identity references, preserve historical consent,
+and prove unchanged deduplication, filtering and replay across upgrades. Separately test
+[remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
+for lossless round trips, including escaped NUL and lone surrogates in opaque JSON.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
@@ -2287,6 +2284,13 @@ deduplication semantics before implementation; do not replay uncertain commands 
 Exit evidence: a controlled executor restart or kill produces a notice for affected Sessions without
 claiming a whole-Pod restart, lost files or a cause that was not observed. Related to
 `AGENT_RESUME_NOTICE`, but not blocked on Sandbox suspend/resume work.
+
+**Harness restart mid-turn.** If the harness itself dies during a turn (for example, an
+OOM kill), wait until the replacement is ready and send the same Session a message that
+starts a turn so the agent can continue its interrupted task. Identify the interrupted
+work and report only observed causes. Let the agent check uncertain effects before retrying.
+Test that repeated recovery delivers one continuation, an idle Session stays idle, and
+executor loss with a live harness does not start a second turn.
 
 ### `RUNNER_BUSY_TRACKING` — the runner counts terminals and background processes as busy
 
@@ -4103,7 +4107,12 @@ Trace caller authentication, policy checks, storage constraints, receipts, CLI a
 Classify each Sandbox dependency as principal, target, execution provenance or lifetime owner.
 Track concrete replacements wherever the authenticated Identity should be the principal.
 
-For mail, allow an authorized Identity without a Sandbox to send and recover its receipt.
+**Mail prerequisite, deferred for design.** Define which sender Identity may send mail to
+which recipient Identity and how a target Session maps to that recipient. Decide grant
+scope and defaults before broadening sender admission. Coordinate with
+`SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`.
+
+Once authorized, an Identity without a Sandbox should be able to send and recover its receipt.
 Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
 optional authenticated Sandbox provenance, including the original on retry. Cover a sender
 without a Sandbox, two Sandboxes sharing one Identity, same-name replacement, spoofed
