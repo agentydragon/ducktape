@@ -37,19 +37,6 @@ func (g *State) Subject(ctx context.Context, key SubjectKey) (SubjectState, erro
 	return state, nil
 }
 
-// ValidUntil is when the access's last validation stops holding. It fails with *RefreshDeferredError, naming now,
-// while the access was never validated or its validation failed.
-func (g *State) ValidUntil(ctx context.Context, key AccessKey) (time.Time, error) {
-	row, err := loadRefresh(ctx, g.db, key)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !row.validUntil.Valid {
-		return time.Time{}, &RefreshDeferredError{Until: now()}
-	}
-	return row.validUntil.Time, nil
-}
-
 // RepositoryName is the name last seen for the repository.
 func (g *State) RepositoryName(ctx context.Context, repositoryID int64) (string, error) {
 	var name string

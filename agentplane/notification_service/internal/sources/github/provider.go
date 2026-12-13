@@ -123,10 +123,6 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 		}
 		fences = append(fences, fence)
 	}
-	repairAt, err := p.earliestFenceExpiry(ctx, fences)
-	if err != nil {
-		return err
-	}
 	retryAt = earlierRetryAt(retryAt, nextRepair(state.RetryAt, state.LastSuccessAt, prDelay))
 	if source.BranchHeadObservationsSelected() {
 		// Freshness alone is a cache bound. Schedule another source pass so a missing webhook cannot leave
@@ -174,7 +170,7 @@ func (p *Provider) reconcile(ctx context.Context, claim subscriptionstore.Claim,
 	return p.fanout.Record(ctx, claim, fanout.Recording{
 		SubscriptionID: due.ID, Version: due.Version, Generation: due.Generation,
 		Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
-		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RepairAt: repairAt, RetryAt: retryAt,
+		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RetryAt: retryAt,
 	})
 }
 
@@ -199,20 +195,6 @@ func (p *Provider) refreshResource(ctx context.Context, key githubstate.Resource
 		return status.RetryAt, nil
 	}
 	return nextRepair(status.RetryAt, status.LastSuccessAt, p.prRepairDelay(subject)), nil
-}
-
-func (p *Provider) earliestFenceExpiry(ctx context.Context, fences []githubstate.AccessFence) (time.Time, error) {
-	var earliest time.Time
-	for _, fence := range fences {
-		validUntil, err := p.state.ValidUntil(ctx, fence.Key)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if earliest.IsZero() || validUntil.Before(earliest) {
-			earliest = validUntil
-		}
-	}
-	return earliest, nil
 }
 
 func earlierRetryAt(a, b *time.Time) *time.Time {
