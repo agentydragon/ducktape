@@ -15,7 +15,12 @@ export async function replay(
   source,
   expectedHash,
   observe,
-  { flags, load = nodeEntry, outputEntry = "entry.mjs" }
+  {
+    flags,
+    load = nodeEntry,
+    outputEntry = "entry.mjs",
+    operations = fileURLToPath(new URL(name + ".json", import.meta.url)),
+  }
 ) {
   // A bundle change requires reviewing the ordinal-to-upstream-file mapping.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
@@ -25,7 +30,6 @@ export async function replay(
   writeFileSync(entry, source);
   const input = await load(entry);
   const original = observe(input.api);
-  const operations = fileURLToPath(new URL(name + ".json", import.meta.url));
   const out = path.join(dir, "split");
   const run = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
