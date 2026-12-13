@@ -6,7 +6,7 @@ import (
 )
 
 func TestFilterOrder(t *testing.T) {
-	t.Setenv("NATIVE_TEST_Secret", "hide")
+	t.Setenv("NATIVE_TEST_Secret_Key_Token", "show")
 	t.Setenv("NATIVE_TEST_VISIBLE", "show")
 	t.Setenv("NATIVE_TEST_X1", "hide")
 	t.Setenv("NATIVE_TEST_X12", "show")
@@ -14,10 +14,10 @@ func TestFilterOrder(t *testing.T) {
 		Inherit:     "all",
 		Exclude:     []string{"native_test_x?", "NATIVE_TEST_ADDED"},
 		Set:         map[string]string{"NATIVE_TEST_ADDED": "yes", "OUTSIDE": "hide", "NATIVE_TEST_[1]": "literal", "NATIVE_TEST_1": "hide"},
-		IncludeOnly: []string{"native_test_[1]", "native_test_visible", "native_test_X*", "native_test_added", "native_test_secret"},
+		IncludeOnly: []string{"native_test_[1]", "native_test_visible", "native_test_X*", "native_test_added", "native_test_secret_key_token"},
 	}
 	got, err := p.Build(map[string]string{"NATIVE_TEST_ADDED": "override", "OTHER": "a=b"})
-	want := []string{"NATIVE_TEST_ADDED=override", "NATIVE_TEST_VISIBLE=show", "NATIVE_TEST_X12=show", "NATIVE_TEST_[1]=literal", "OTHER=a=b"}
+	want := []string{"NATIVE_TEST_ADDED=override", "NATIVE_TEST_Secret_Key_Token=show", "NATIVE_TEST_VISIBLE=show", "NATIVE_TEST_X12=show", "NATIVE_TEST_[1]=literal", "OTHER=a=b"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("got %q, %v, want %q", got, err, want)
 	}

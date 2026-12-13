@@ -15,7 +15,9 @@ import (
 // Policy builds a child environment on the executor; `env` is applied over it.
 // Codex rust-v0.162.1 exec-server-protocol/src/protocol.rs ExecEnvPolicy.
 type Policy struct {
-	Inherit               string            `json:"inherit"`
+	Inherit string `json:"inherit"`
+	// Codex disables its *KEY*, *SECRET* and *TOKEN* filters by default.
+	// Native execution ignores this flag. The adapter forwards it to Codex.
 	IgnoreDefaultExcludes bool              `json:"ignoreDefaultExcludes"`
 	Exclude               []string          `json:"exclude"`
 	Set                   map[string]string `json:"set"`
@@ -44,9 +46,8 @@ func FromProto(policy *executorpb.ExecutionEnvironmentPolicy) *Policy {
 }
 
 var (
-	core            = regexp.MustCompile(`(?i)^(PATH|SHELL|TMPDIR|TEMP|TMP|HOME|LANG|LC_ALL|LC_CTYPE|LOGNAME|USER)$`)
-	defaultExcludes = regexp.MustCompile(`(?i)^.*(KEY|SECRET|TOKEN).*$`)
-	restricted      = []string{
+	core       = regexp.MustCompile(`(?i)^(PATH|SHELL|TMPDIR|TEMP|TMP|HOME|LANG|LC_ALL|LC_CTYPE|LOGNAME|USER)$`)
+	restricted = []string{
 		"CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN", "NODE_REPL_AUTH_TOKEN", "CODEX_GUARDIAN_DECISIONS_API_KEY",
 		"OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
 	}
@@ -61,7 +62,7 @@ func (p *Policy) Build(explicit map[string]string) ([]string, error) {
 		case "core", "all":
 			for _, entry := range os.Environ() {
 				k, v, ok := strings.Cut(entry, "=")
-				if !ok || (p.Inherit == "core" && !core.MatchString(k)) || (!p.IgnoreDefaultExcludes && defaultExcludes.MatchString(k)) {
+				if !ok || (p.Inherit == "core" && !core.MatchString(k)) {
 					continue
 				}
 				env[k] = v
