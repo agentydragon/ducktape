@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
@@ -278,6 +279,39 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 				t.Errorf("%d deliveries recorded as given, want none", got)
 			}
 		})
+	}
+}
+
+func TestGenerationChangeDuringSchedulingRollsBackOnlyTheCheckpoint(t *testing.T) {
+	g := newGitHubFixture(t)
+	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
+	g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("comment"))
+	claim := g.claimSubscription(t, sub.ID)
+	step := g.prepare(t, sub)
+	// Move the generation after the initial checkpoint check, inside the scheduling write.
+	postgres.Exec(t, g.db, `CREATE FUNCTION advance_generation() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN NEW.generation := NEW.generation + 1; RETURN NEW; END $$`)
+	postgres.Exec(t, g.db, `CREATE TRIGGER advance_generation BEFORE UPDATE OF last_success_at ON subscription
+		FOR EACH ROW EXECUTE FUNCTION advance_generation()`)
+
+	var deferred *githubstate.RefreshDeferredError
+	if err := g.record(t, claim, step); !errors.As(err, &deferred) {
+		t.Fatalf("record = %v, want deferral", err)
+	}
+	g.requireDelivered(t, "comment")
+	if g.subscriptionState(t, sub.ID).lastSuccess.Valid {
+		t.Fatal("stale checkpoint recorded a success")
+	}
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_delivery WHERE subscription_id = $1`, sub.ID); got != 0 {
+		t.Fatalf("stale checkpoint recorded %d deliveries", got)
+	}
+	postgres.Exec(t, g.db, `DROP TRIGGER advance_generation ON subscription`)
+	if err := g.record(t, claim, step); err != nil {
+		t.Fatal(err)
+	}
+	g.requireDelivered(t, "comment")
+	if !g.subscriptionState(t, sub.ID).lastSuccess.Valid {
+		t.Fatal("retry did not checkpoint the accepted delivery")
 	}
 }
 
