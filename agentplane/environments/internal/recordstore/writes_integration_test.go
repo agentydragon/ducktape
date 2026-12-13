@@ -70,6 +70,84 @@ func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
 	}
 }
 
+func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	original, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox := create(t, store, "test-box")
+	if sandbox.Spec.TemplateUID != original.UID.String() {
+		t.Fatalf("created Sandbox template UID = %q, want %s", sandbox.Spec.TemplateUID, original.UID)
+	}
+	if err := store.DeleteTemplate(ctx, original.Name, original.UID); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := store.CreateTemplate(ctx, original.Name, templateSpec("test-next-state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox.Spec.Running = false
+	if err := store.WriteSpec(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, sandbox).Spec.TemplateUID; got != original.UID.String() || got == successor.UID.String() {
+		t.Fatalf("spec write rebound the Sandbox to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
+	}
+}
+
+func TestSpecWriteCannotChangeThePersistedTemplateReference(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	if _, err := store.CreateTemplate(ctx, testTemplate, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := create(t, store, "test-box")
+
+	for _, mutate := range []struct {
+		name  string
+		apply func(*sandboxapi.SandboxSpec)
+	}{
+		{name: "name", apply: func(spec *sandboxapi.SandboxSpec) { spec.Template = "test-template-other" }},
+		{name: "UID", apply: func(spec *sandboxapi.SandboxSpec) { spec.TemplateUID = uuid.NewString() }},
+	} {
+		candidate := sandbox.DeepCopy()
+		mutate.apply(&candidate.Spec)
+		if err := store.WriteSpec(ctx, candidate); !errors.Is(err, ErrTemplateReferenceChanged) {
+			t.Errorf("write changing template %s returned %v, want ErrTemplateReferenceChanged", mutate.name, err)
+		}
+		if got := get(t, store, sandbox); got.Spec.Template != testTemplate || got.Spec.TemplateUID != sandbox.Spec.TemplateUID {
+			t.Errorf("write changing template %s changed persisted reference to (%q, %q)", mutate.name, got.Spec.Template, got.Spec.TemplateUID)
+		}
+	}
+}
+
+func TestUnresolvedTemplateReferenceNeverBindsWhenTheNameAppears(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sandbox := testSandbox("test-unresolved", "", "test-later-template", "")
+	if err := store.Create(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if sandbox.Spec.TemplateUID != "" {
+		t.Fatalf("created unresolved Sandbox has template UID %q", sandbox.Spec.TemplateUID)
+	}
+	if _, err := store.CreateTemplate(ctx, sandbox.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	sandbox.Spec.Running = false
+	if err := store.WriteSpec(ctx, sandbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, sandbox).Spec.TemplateUID; got != "" {
+		t.Fatalf("later template creation or spec write rebound the unresolved Sandbox to %q", got)
+	}
+}
+
 func TestActingIdentityPinSurvivesAnOlderWriterOnlyForTheSameName(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()

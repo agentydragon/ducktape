@@ -96,9 +96,8 @@ func TestTemplatePinMigrationPreservesLegacyRowsAndFencesReuse(t *testing.T) {
 	put(t, store, existing)
 	missing := testSandbox("test-missing", secondUID, "test-absent", "2")
 	put(t, store, missing)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	// Exercise the transitional trigger left by migration 8 before migration 10 removes it.
+	migratetest.UpTo(t, db, schema, 9)
 	if got := get(t, store, existing); got.Spec.TemplateUID != original.UID.String() || got.Spec.Bootstrap != existing.Spec.Bootstrap || got.ResourceVersion != "1" {
 		t.Fatalf("migrated Sandbox = %+v", got)
 	}
@@ -125,6 +124,53 @@ func TestTemplatePinMigrationPreservesLegacyRowsAndFencesReuse(t *testing.T) {
 		if got := get(t, store, want.sandbox).Spec.TemplateUID; got != want.uid {
 			t.Errorf("template pin for %s = %q, want %q", want.sandbox.Name, got, want.uid)
 		}
+	}
+}
+
+func TestTemplatePinTriggerRemovalKeepsUnresolvedReferencesUnbound(t *testing.T) {
+	ctx := t.Context()
+	store := beforeTemplatePins(t)
+	db := store.db
+	migratetest.UpTo(t, db, schema, 9)
+
+	// A new authoring write with no matching template remains unresolved when that name appears later.
+	unresolved := testSandbox("test-unresolved", firstUID, "test-later-template", "")
+	if err := store.Create(ctx, unresolved); err != nil {
+		t.Fatal(err)
+	}
+	if unresolved.Spec.TemplateUID != "" {
+		t.Fatalf("created unresolved Sandbox has template UID %q", unresolved.Spec.TemplateUID)
+	}
+	if _, err := store.CreateTemplate(ctx, unresolved.Spec.Template, templateSpec("test-state"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, unresolved).Spec.TemplateUID; got != "" {
+		t.Fatalf("later template creation rebound the unresolved Sandbox to %q", got)
+	}
+
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM pg_trigger WHERE tgname = 'pin_sandbox_template' AND NOT tgisinternal`); got != 0 {
+		t.Fatalf("template pin trigger count = %d, want 0", got)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'pin_sandbox_template'`); got != 0 {
+		t.Fatalf("template pin function count = %d, want 0", got)
+	}
+
+	// A row inserted without the typed pin after migration 10 remains unresolved even when the
+	// catalog contains its name. Current Environments creates write the pin explicitly.
+	oldWriter := testSandbox("test-old-writer", secondUID, unresolved.Spec.Template, "1")
+	object, err := record(oldWriter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO sandbox_record (uid, namespace, name, object, resource_version)
+		VALUES ($1, $2, $3, $4, $5)`, oldWriter.UID, oldWriter.Namespace, oldWriter.Name, object, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, store, oldWriter).Spec.TemplateUID; got != "" {
+		t.Fatalf("row without a typed pin was rebound to %q", got)
 	}
 }
 

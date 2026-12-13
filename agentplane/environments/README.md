@@ -154,29 +154,23 @@ KubeVirt objects stay informer reads. A replica is not ready while that connecti
 The record store also holds the templates Sandboxes name, as `environment_template` rows written through
 EnvironmentService's template RPCs by the services in `environment_service.template_writers`
 ([service README](internal/service/README.md)): in staging the Crossplane provider, in the system tests the
-fixture's stand-in for it. A new Sandbox pins the current template UID in `sandbox_record.template_uid`
-when its row is written. At each start the controller reads the live spec for that UID. In-place
-template edits take effect at the next start. A deleted template makes the next start report
-`TemplateNotFound`, even if its name is reused. An existing workload keeps its rendered spec.
-The controller uses the display name to route `environment_template_changes` notifications and
-retries those names after a LISTEN gap. `ListEnvironmentTemplates` lists the live template names.
+fixture's stand-in for it. A new Sandbox resolves its template name once in the same transaction that writes its
+row, and stores that UID in `sandbox_record.template_uid`. If the name is absent, the row stays unresolved. Once
+created, the template name and UID are immutable together: retries and spec, status, or deletion writes do not
+resolve the name again. An unresolved reference stays unresolved if a template later takes the name.
 
-### Template UID rollout
+At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
+next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
+existing workload keeps its rendered spec. The controller uses the display name to route
+`environment_template_changes` notifications and retries those names after a LISTEN gap.
+`ListEnvironmentTemplates` lists the live template names.
 
-Migration 8 resolves existing name-only records against the live catalog in one transaction.
-The pre-migration record cannot establish which UID it used historically. A name absent at
-migration leaves that Sandbox unresolved. A new create whose template is absent also leaves
-an unresolved record. The controller reports `TemplateNotFound` and keeps the reference
-unresolved when a template later takes that name.
-
-Keep template deletion and same-name reuse paused from before migration until every controller
-replica runs UID-aware code. Older controllers still follow names if they become leader. The schema
-keeps the pins when an older replica rewrites a Sandbox and resolves ordinary legacy inserts.
-An old insert whose JSON escapes prevent PostgreSQL from extracting the template name stays
-unresolved. Verify the Environments rollout and the `TemplateNotFound` conditions for previously
-missing templates before resuming template writes. A rollback to name-following code requires
-holding controller reconciliation whenever a live name could designate a different UID from its
-Sandbox's pin. Keep migration 8 applied to retain the pins.
+Migration 8 backfills existing name-only records once; it cannot establish their historical template UID. Records
+whose name is absent during that backfill remain unresolved. Migration 8 also installed a temporary insert trigger
+for older replicas during the UID rollout. Migration 10 removes that trigger after Environments writers use the
+UID-aware create path. Current creates write the exact UID directly, and no later migration or template change
+binds unresolved records. The controller reports `TemplateNotFound` for unresolved records and for pins whose UID
+has been deleted.
 
 ## Design notes
 

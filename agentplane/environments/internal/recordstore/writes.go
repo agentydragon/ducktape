@@ -28,12 +28,15 @@ var (
 	ErrNameTaken = errors.New("a Sandbox of that name is recorded")
 	// ErrChanged: another incarnation holds the name, or a later write changed the record since the caller read it.
 	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
+	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
+	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
 	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
 	ErrNotDeleting = errors.New("the Sandbox's deletion was not requested")
 )
 
 // Create records a new Sandbox with sandbox's name, labels, annotations and spec, under a new UID, with generation 1,
-// the creation time and no status, and sets sandbox to the record.
+// the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
+// transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var now time.Time
@@ -114,7 +117,8 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 }
 
 // write stores what change makes of sandbox's record, unless that is the same record, and sets sandbox to the result.
-// With generational, a changed record takes the next generation, as a spec change or deletion does.
+// It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
+// generation, as a spec change or deletion does.
 func (s *Store) write(
 	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, change func(next *sandboxapi.Sandbox, now time.Time),
 ) error {
@@ -125,7 +129,10 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
-		next.Spec.TemplateUID = current.Spec.TemplateUID
+		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
+			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
+				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
+		}
 		same, err := sameRecord(next, current)
 		if err != nil {
 			return err
