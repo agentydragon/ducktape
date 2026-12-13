@@ -144,6 +144,20 @@ test("the same bundle completes in two configured Windows", () => {
   }
 });
 
+test("the bare global object cannot replace Window aliases, even in dead code", () => {
+  for (const flags of [
+    ["--host-promise", "ecmascript-global"],
+    ["--host-promise", "window-startup", "--host-promise", "ecmascript-global"],
+    ["--reference-string-compilation", "--host-promise", "ecmascript-global", "--host-promise", "ecmascript"],
+  ]) {
+    const { status, verdict, out } = split(first, flags, "const marker = 1; export { marker };");
+    assert.equal(status, 1);
+    assert.match(verdict.reason, /ecmascript-global.*(Window deployment|window-startup)/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("the Window document is truthy through the global object", () => {
   const source = `
     const marker = 1;

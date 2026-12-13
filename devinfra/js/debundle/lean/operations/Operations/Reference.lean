@@ -20,10 +20,16 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior (CheckedLink)
 
-/-- The standard startup realm, optionally with Window interfaces. Selected
-promises supply stable ambient bindings independently of the executable model. -/
-def referenceWorld (withWindow : Bool := false) (dom : DOM.Features := {}) : World :=
-  if withWindow then Startup.world {dom} else ECMAScriptStartup.world
+/-- Stable binding observations do not imply HostEnsureCanCompileStrings.
+Only a separately selected isolated reference world permits compilation. -/
+def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealmSnapshot := none)
+    (allowCompilation := false) : World :=
+  let isolated := promises.contains .ecmascriptGlobal && promises.contains .ecmascript
+  let base := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
+  if !isolated then base else
+    { base with
+      hostObject := fun name => if name == "globalThis" then some { identity := name } else base.hostObject name
+      absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys }
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
@@ -75,7 +81,7 @@ def referenceFuel : Nat :=
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World := referenceWorld) (display : Display := []) : ReferenceRun promises p display :=
+    (base : World := referenceWorld promises) (display : Display := []) : ReferenceRun promises p display :=
   let premises := HostPromise.premisesFor promises
   let world := premises.specialize base
   let linked := link.forWorld world display
@@ -105,7 +111,7 @@ the wall-clock budget keeps an initialization-time loop from hanging the CLI.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
 def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
-    (promises : List HostPromise) (base : World := referenceWorld) (display : Display := []) : IO (ReferenceRun promises p display) := do
+    (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) : IO (ReferenceRun promises p display) := do
   let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base display)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with

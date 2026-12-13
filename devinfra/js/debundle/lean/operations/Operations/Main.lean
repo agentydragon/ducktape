@@ -169,7 +169,7 @@ private def GraphState.locate (state : GraphState) (id : Nat) : Option (String �
 /-- A deployment chooses both the reference world and how to lower ambient
 names. The default and Window retain open-world binding observations. -/
 private inductive Deployment where
-  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot)
+  | reference (errorRealm : Option CoreJS.ErrorRealmSnapshot) (allowCompilation : Bool)
   | standalone
   | window (configured : WindowDeployment)
 
@@ -189,13 +189,14 @@ private def Deployment.profile : Deployment → CoreJS.HostProfile
   | .standalone => .standaloneECMAScript
   | _ => .openWorldReferences
 
-private def Deployment.world : Deployment → CoreJS.World
+private def Deployment.world (d : Deployment) (ps : List CoreJS.HostPromise) : CoreJS.World :=
+  match d with
   | .window d => d.world
-  | .reference errorRealm => CoreJS.ECMAScriptStartup.world {errorRealm}
-  | .standalone => referenceWorld
+  | .reference errorRealm allowCompilation => referenceWorld ps errorRealm allowCompilation
+  | .standalone => referenceWorld []
 
 private def Deployment.json? : Deployment → Option Json
-  | .reference _ => none
+  | .reference .. => none
   | .standalone => some standaloneJson
   | .window d => some d.json
 
@@ -236,7 +237,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     throw (IO.userError "callback registration requires a checked graph")
   let base := match registration with
     | some ⟨host, _⟩ => host.runtime
-    | none => sink.deployment.world
+    | none => sink.deployment.world ps
   let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
@@ -761,7 +762,7 @@ private def usage : String :=
     "--spec-config CONFIG.yaml --modules-root DIR " ++
     "(--chunk ID=MODULE)+ (--exclude ID::OWNER)* [--sequential] ENTRY.js OUT; " ++
     "FLAGS are --placement-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, " ++
+      "--deployment FILE.json, --callback-registration FILE.json, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
 /-- The verdict field listing every host promise in force: the given ones and what they imply. -/
@@ -782,6 +783,7 @@ private structure Flags where
   host : CoreJS.HostPromises := {}
   deployment : Option System.FilePath := none
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
+  allowCompilation : Bool := false
   callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
@@ -804,6 +806,9 @@ private partial def flags (acc : Flags) : List String → Except String (Flags �
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do
     flags { acc with host := ← acc.host.add (← CoreJS.HostPromise.ofId id) } rest
+  | "--reference-string-compilation" :: rest => do
+    if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
+    flags { acc with allowCompilation := true } rest
   | "--reference-error-realm" :: name :: rest => do
     if acc.errorRealm.isSome then throw "--reference-error-realm can be specified only once"
     let snapshot ← match name with
@@ -873,11 +878,13 @@ def main (args : List String) : IO UInt32 := do
     return 1
   let deployment ← try
     match flagged.deployment with
-    | none => pure (Deployment.reference flagged.errorRealm)
+    | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation)
     | some file =>
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
+        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
         let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
@@ -896,6 +903,8 @@ def main (args : List String) : IO UInt32 := do
     let fields := fields ++ [("mode", .str (if flagged.placementOnly then "placement-only" else "certified-startup"))]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
     let fields := fields ++ callback.toList.map fun spec => ("callbackRegistration", Lean.toJson spec)
+    let fields := if flagged.allowCompilation then
+        fields ++ [("referenceStringCompilation", .bool true)] else fields
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
@@ -944,6 +953,12 @@ def main (args : List String) : IO UInt32 := do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.placementOnly then throw (IO.userError "standalone-ecmascript requires certified startup")
+    unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
+      throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
+    if promises.contains .ecmascriptGlobal && !promises.contains .ecmascript then
+      throw (IO.userError "ecmascript-global requires --host-promise ecmascript")
+    if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
+      throw (IO.userError "--reference-string-compilation requires --host-promise ecmascript-global")
     if args.head? == some "--spec-config" then
       let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
       let [entry, out] := rest | throw (IO.userError usage)

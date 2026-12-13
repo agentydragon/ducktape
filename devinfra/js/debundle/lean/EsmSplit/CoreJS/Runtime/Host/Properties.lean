@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
 @[expose] public section
@@ -90,7 +91,12 @@ def symbolMember (k : String) : M W Val :=
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
         pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
-  | none => unknown "a property of host value %Symbol%"
+  | none =>
+    -- [Symbol.prototype](https://tc39.es/ecma262/#sec-symbol.prototype)
+    -- is non-writable and non-configurable. Its own methods are mutable
+    -- and still require separate observations on the returned object.
+    if k == "prototype" then pure (.host Symbol.prototypeHandle)
+    else unknown "a property of host value %Symbol%"
 
 /-- Non-writable, non-configurable intrinsic data properties defined by
 ECMAScript. Their values are fixed once the intrinsic identity is known. -/
