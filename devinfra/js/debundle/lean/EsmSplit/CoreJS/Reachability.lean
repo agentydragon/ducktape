@@ -60,7 +60,8 @@ def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=
   [.obj p.target, .obj p.handler]
 
 @[simp] def Obj.internalNodes (o : Obj) : List HeapNode :=
-  o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
+  o.setData.toList.flatMap (fun entries => entries.flatMap fun key => key.val.nodes) ++
+    o.mapData.toList.flatMap (fun entries => entries.flatMap fun entry => entry.2.nodes) ++
     o.promise.toList.flatMap PromiseSlot.nodes ++
     o.mapValueCursor.toList.flatMap (fun cursor => cursor.source.toList.map HeapNode.obj) ++
     o.proxy.toList.flatMap ProxySlots.nodes
@@ -87,6 +88,7 @@ def Obj.allNodes (o : Obj) (p : HeapNode → Bool) : Bool :=
   o.proto.toList.all (p ∘ HeapNode.obj) &&
     o.props.all (fun prop => prop.2.nodes.all p) &&
     o.code.toList.all (fun code => code.allNodes p) &&
+    o.setData.toList.all (fun entries => entries.all fun key => key.val.nodes.all p) &&
     o.mapData.toList.all (fun entries => entries.all fun entry => entry.2.nodes.all p) &&
     o.promise.toList.all (fun slot => slot.nodes.all p) &&
     o.mapValueCursor.toList.all (fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) &&
@@ -237,9 +239,8 @@ def objectTargets (targets : Std.HashSet Nat) (o : Obj) : Std.HashSet Nat := Id.
     | code =>
       for node in code.nodes do
         targets := targets.insert node.addr.region
-  if let some slot := o.promise then
-    for node in slot.nodes do
-      targets := targets.insert node.addr.region
+  for node in o.internalNodes do
+    targets := targets.insert node.addr.region
   return targets
 
 /-- The capture list of an opaque function. -/
@@ -292,15 +293,7 @@ def rowAllNodes (p : HeapNode → Bool) :
 
 private theorem Obj.allNodes_split (o : Obj) (p : HeapNode → Bool) :
     o.allNodes p = ({ o with code := none }.allNodes p && o.code.toList.all (·.allNodes p)) := by
-  simp only [Obj.allNodes, Option.toList_none, List.all_nil, Bool.and_true]
-  generalize o.proto.toList.all (p ∘ HeapNode.obj) = a
-  generalize (o.props.all fun prop => prop.2.nodes.all p) = b
-  generalize (o.code.toList.all fun code => code.allNodes p) = c
-  generalize (o.promise.toList.all fun slot => slot.nodes.all p) = d
-  generalize (o.mapData.toList.all fun entries => entries.all fun entry => entry.2.nodes.all p) = e
-  generalize (o.mapValueCursor.toList.all fun cursor => cursor.source.toList.all (p ∘ HeapNode.obj)) = f
-  generalize (o.proxy.toList.all fun proxy => proxy.nodes.all p) = g
-  cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;> cases g <;> rfl
+  simp [Obj.allNodes, Bool.and_comm, Bool.and_left_comm]
 
 private theorem Obj.code_allNodes {o : Obj} {p : HeapNode → Bool} {cells : List (Option Addr)}
     (hc : o.opaqueCells? = some cells) :

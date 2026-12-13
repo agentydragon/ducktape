@@ -29,7 +29,7 @@ inductive Told where
   | threw (v : WVal)
   | keys (ks : List String)
   | numbers (values : List Float)
-  | setEntry (value : Option Primitive)
+  | setEntry (value : Option WVal)
 
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
@@ -52,7 +52,7 @@ inductive Request where
   | stringKeys (o : WVal)
   /-- Read a dense array of own numeric data through its intrinsic array iterator. -/
   | numericArray (o : WVal)
-  /-- Read the primitive Set's current entry at an insertion-order index.
+  /-- Read the Set's current entry at an insertion-order index.
   A missing entry ends traversal. The value `undefined` is an entry. -/
   | setEntry (receiver : WVal) (index : Nat)
   | call (f this : WVal) (args : List WVal)

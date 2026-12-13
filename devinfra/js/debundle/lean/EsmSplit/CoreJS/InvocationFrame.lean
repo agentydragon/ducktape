@@ -559,7 +559,13 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
   · apply reachFrame_guardCollectionInput away setRoot trivial
     exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
       reachFrame_pure r R cells A _ trivial
-  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using setRoot)).bind ?_
+  · refine (allocate _ ?_).bind ?_
+    · intro node mem
+      simp [collectionObject, Obj.nodes, List.mem_flatMap,
+        show (CollectionKind.set == CollectionKind.map) = false by decide] at mem
+      rcases mem with rfl | ⟨_, ⟨p, _, rfl⟩, edge⟩
+      · exact setRoot
+      · cases p <;> cases edge
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -641,7 +647,8 @@ private theorem reachFrame_constructPrimitiveMap {r R cells A} (away : Away r R 
       reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
   · refine (allocate _ ?_).bind ?_
     · intro node member
-      simp [collectionObject, Obj.nodes, List.mem_flatMap] at member
+      simp [collectionObject, Obj.nodes, List.mem_flatMap,
+        show (CollectionKind.map == CollectionKind.set) = false by decide] at member
       rcases member with rfl | ⟨key, value, mem, edge⟩
       · exact mapRoot
       · exact hs (key, value) mem node edge
@@ -659,7 +666,9 @@ private theorem reachFrame_constructEmptyWeakMap {r R cells A} (away : Away r R 
   · apply reachFrame_guardCollectionInput away root trivial
     exact (reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe).bind fun _ _ =>
       reachFrame_pure r R cells A _ trivial
-  · refine (allocate _ (by simpa [collectionObject, Obj.nodes] using root)).bind ?_
+  · refine (allocate _ ?_).bind ?_
+    · change ∀ node ∈ [HeapNode.obj (collectionProto .weakMap)], A node
+      simpa using root
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -754,7 +763,7 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
       simp only [collectionObject, Obj.nodes, Obj.internalNodes, Option.toList_some, List.map_cons, List.map_nil,
         List.flatMap_nil, Option.toList_none, List.append_nil] at h
-      split at h <;> simp at h <;> subst node <;> exact collectionRoot _
+      split at h <;> split at h <;> simp at h <;> subst node <;> exact collectionRoot _
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _

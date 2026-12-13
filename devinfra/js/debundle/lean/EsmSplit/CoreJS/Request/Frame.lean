@@ -580,11 +580,21 @@ theorem reachFrame_writeObj {r R cells A} (away : Away r R A) (a : Addr) (ha : A
     · exact h
     · simpa only [Obj.nodes, Obj.internalNodes] using h
 
+theorem reachFrame_getForKeyOrder {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a))
+    (forInLoop : Bool := false) :
+    ReachFrame G r R cells A (fun o => ∀ n ∈ o.nodes, A n) (getForKeyOrder a forInLoop : M W Obj) := by
+  unfold getForKeyOrder
+  apply (reachFrame_getNonProxyObj away ha).bind
+  intro o safe
+  split
+  · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_pure r R cells A o safe
+
 theorem reachFrame_ownKeys {r R cells A} (away : Away r R A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (ownKeys v : M W (List PropertyKey)) := by
   cases v <;> try exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    exact (reachFrame_getNonProxyObj away (safeVal_obj.1 hv)).bind fun o _ =>
+    exact (reachFrame_getForKeyOrder away (safeVal_obj.1 hv)).bind fun o _ =>
       reachFrame_pure r R cells A o.orderedOwnKeys trivial
 
 /-- The currently proved request family: binding reads and writes, initialization, and own-key enumeration. -/

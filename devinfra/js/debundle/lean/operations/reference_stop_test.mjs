@@ -626,6 +626,85 @@ test("the reference world recognizes Array.prototype.at in a feature probe", () 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+const enumerateKeys = `
+  function namesOf(set) {
+    let names = "";
+    for (const key in set) names += key;
+    return names;
+  }
+`;
+
+test("Set.prototype reflection cannot certify the model's declaration order", () => {
+  const check = 'if (Object.getOwnPropertyNames(Set.prototype)[1] !== "add") throw 42;';
+  const enumerate = `
+    Object.defineProperty(Set.prototype, "add", { enumerable: true });
+    Object.defineProperty(Set.prototype, "has", { enumerable: true });
+    ${enumerateKeys}
+    if (namesOf(new Set()) !== "addhas") throw 42;
+  `;
+  for (const source of [check, enumerate]) {
+    assert.throws(
+      () => vm.runInNewContext(source),
+      (error) => error === 42
+    );
+  }
+  for (const body of [
+    check,
+    enumerate,
+    "Reflect.ownKeys(Object.getPrototypeOf(new Set()));",
+    "Object.getOwnPropertySymbols(Set.prototype);",
+    "Object.getOwnPropertyNames(new Proxy(Set.prototype, {}));",
+    "Object.getOwnPropertyDescriptors(Set.prototype);",
+  ]) {
+    const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
+    const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, "Set.prototype own-key order is not modeled", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
+test("known key order on Set instances and explicit proxy traps remains observable", () => {
+  const source = `
+    const set = new Set();
+    set.z = 1;
+    set.a = 2;
+    const own = Object.getOwnPropertyNames(set);
+    if (own.length !== 2 || own[0] !== "z" || own[1] !== "a") throw 1;
+    ${enumerateKeys}
+    if (namesOf(set) !== "za") throw 2;
+    if (Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== set.add) throw 3;
+    const proxy = new Proxy(Set.prototype, { ownKeys() { return ["has", "add"]; } });
+    const trapped = Reflect.ownKeys(proxy);
+    if (trapped.length !== 2 || trapped[0] !== "has" || trapped[1] !== "add") throw 4;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Set.add stores object identities and a saved method survives replacement", () => {
+  const source = `
+    const set = new Set();
+    const first = {};
+    const twin = {};
+    const saved = Set.prototype.add;
+    if (typeof saved !== "function" || set.add !== saved || set.add(first) !== set) throw 1;
+    first.changed = true;
+    if (set.add(first) !== set || !set.has(first) || set.has(twin) || set.size !== 1) throw 2;
+    Set.prototype.add = Set.prototype.has;
+    if (set.add(twin) !== false || set.size !== 1) throw 3;
+    set.insert = saved;
+    if (set.insert(twin) !== set || set.size !== 2 || !set.has(twin)) throw 4;
+    let caught = false;
+    try { ({ add: saved }).add(first); } catch { caught = true; }
+    if (!caught) throw 5;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world visits Set entries added by a callback", () => {
   const files = {
     "entry.mjs": `const marker = 1;

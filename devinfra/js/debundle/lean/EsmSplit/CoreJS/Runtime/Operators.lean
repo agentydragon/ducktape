@@ -29,6 +29,7 @@ def intrinsicType? : String → Option TypeofTag
   | Object.definePropertiesHandle | Object.freezeHandle
   | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
   | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
+  | "Set.prototype.add" | "Set.prototype.has"
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function

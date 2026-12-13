@@ -704,10 +704,21 @@ def setModeledPrototype (target : Addr) (parent : Option Addr) : M W Val := do
     writeObj target fun o => { o with proto := parent }
     pure (.obj target)
 
+/-- The initial Set prototype records its members but has no deployment
+evidence for their creation order. Reject a key snapshot even through an
+alias. A for-in level with no enumerable strings only contributes shadowing,
+which does not depend on the order of its keys. -/
+def getForKeyOrder (a : Addr) (forInLoop : Bool := false) : M W Obj := do
+  let o ← getNonProxyObj a
+  if a == collectionProto .set &&
+      (!forInLoop || o.props.any fun (key, prop) => key.string?.isSome && prop.enumerable) then
+    unknown "Set.prototype own-key order is not modeled"
+  else pure o
+
 /-- Low-level [[OwnPropertyKeys]] for non-Proxy objects. -/
 def ownKeys : Val → M W (List PropertyKey)
   | .obj a => do
-    pure (← getNonProxyObj a).orderedOwnKeys
+    pure (← getForKeyOrder a).orderedOwnKeys
   | _ => unknown "the own keys of a value that is not an object of the program"
 
 /-- Copy enumerable own properties in key order. A getter can delete or redefine later keys,

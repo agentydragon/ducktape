@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "tagged_templates");
@@ -18,10 +19,21 @@ function split(input, log, flags = []) {
   });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  return { out, modules: JSON.parse(run.stdout).modules.toSorted() };
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return { out, modules: verdict.modules.toSorted() };
 }
 
-const original = observeModule(path.join(fixture, "consumer.mjs"));
+// The checked graph runs each tag and mutates the Set during startup.
+// Node reports on the actual template objects returned by that graph.
+const observer = path.join(fixture, "observe.mjs");
+const original = observeModule(observer);
+
+function observe(out) {
+  const file = path.join(out, "observe.mjs");
+  copyFileSync(observer, file);
+  return observeModule(file);
+}
 
 test("each site has one frozen template object with its raw strings", () => {
   assert.deepEqual(original, {
@@ -39,11 +51,15 @@ test("moved sites keep their template object identity, strings and member receiv
   const { out, modules } = split("entry.mjs", operations);
   assert.deepEqual(modules, ["bar.mjs", "entry.mjs", "one.mjs", "rest.mjs"]);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+  assert.deepEqual(observe(out), original);
 });
 
-test("a graph input moves a unit beside its tagged templates", () => {
-  const { out, modules } = split("consumer.mjs", operations.slice(2), ["--placement-only"]);
+test("a graph input moves a unit beside its tagged templates", async () => {
+  const { out, modules } = split("consumer.mjs", operations.slice(2), ["--host-promise", "ecmascript"]);
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
-  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+  for (const root of [fixture, out]) {
+    const consumer = await import(pathToFileURL(path.join(root, "consumer.mjs")));
+    assert.deepEqual(Object.keys(consumer), ["a", "b", "bar", "c", "count", "d", "repeated", "result"]);
+  }
+  assert.deepEqual(observe(out), original);
 });

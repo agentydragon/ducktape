@@ -192,8 +192,10 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .numericArray o => do
     pure (.numbers (← readNumericArray (← fromW o)))
   | .setEntry receiver index => do
-    let entries ← readPrimitiveSet (← fromW receiver)
-    pure (.setEntry entries[index]?)
+    let entries ← readSet (← fromW receiver)
+    match entries[index]? with
+    | some key => pure (.setEntry (some (← toW key.val)))
+    | none => pure (.setEntry none)
   | .call f this args => requestCall (fun run => run) call f this args
   | .construct f args => do
     pure (.value (← toW (← construct (← fromW f) (← args.mapM fromW))))
