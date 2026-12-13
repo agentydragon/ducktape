@@ -1,6 +1,7 @@
 module
 
 public import Operations.SelectorSpec
+import Lean.Data.Json
 
 public section
 
@@ -48,21 +49,52 @@ private partial def yamlFiles (dir : System.FilePath) (parentPath : String) : IO
       files := files.push (name, entry.path)
   return files
 
-/-- Load the configured module tree, rejecting duplicate logical module paths
-within a chunk even if they came from different physical roots. -/
-def loadTree (configPath modulesRoot : System.FilePath) : IO Tree := do
-  let config ← IO.ofExcept (parseAuthoringConfig (← IO.FS.readFile configPath))
-  IO.ofExcept (validateRoots config.moduleRoots)
-  let mut modules : Array TreeModule := #[]
+private structure ModuleFile where
+  chunk : String
+  relative : String
+  file : System.FilePath
+
+/-- A manifest is authoritative. Assign every input to its unique validated root
+before reading selectors, independently of which owners will later be excluded. -/
+private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePath)
+    (manifest : Option System.FilePath) : IO (Array ModuleFile) := do
+  if let some path := manifest then
+    let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile path))
+    let files : Array String ← IO.ofExcept (Lean.fromJson? json)
+    if files.isEmpty && config.chunkImports.isEmpty then
+      throw (IO.userError "no declared selector modules or chunk imports")
+    let base := if modulesRoot.toString == "." then "" else modulesRoot.toString ++ "/"
+    return ← files.mapM fun file => do
+      unless file.endsWith ".yaml" do
+        throw (IO.userError s!"{file}: expected a .yaml selector module")
+      let name := (file.drop base.length).toString
+      unless file.startsWith base && !(name.splitOn "/").any (fun p => p.isEmpty || p == "." || p == "..") do
+        throw (IO.userError s!"{file}: selector outside modules root {modulesRoot}")
+      let some (root, chunk) := config.moduleRoots.find? (fun (root, _) =>
+        root.isEmpty || name.startsWith (root ++ "/"))
+        | throw (IO.userError s!"{file}: selector outside configured module_roots")
+      let relative := if root.isEmpty then name else (name.drop (root.length + 1)).toString
+      return { chunk, relative, file }
+  let mut files := #[]
   for (root, chunk) in config.moduleRoots do
     let directory := if root.isEmpty then modulesRoot else modulesRoot / root
     for (relative, file) in ← yamlFiles directory "" do
-      let rawName := (relative.dropEnd 5).toString
-      let canonicalPath ← IO.ofExcept ((canonicalModulePath rawName).mapError fun why => s!"{file}: {why}")
-      if modules.any (fun old => old.chunk == chunk && old.canonicalPath == canonicalPath) then
-        throw (IO.userError s!"duplicate logical module {chunk}::{canonicalPath}")
-      let contents ← IO.ofExcept ((parseModule (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
-      modules := modules.push { chunk, path := rawName, canonicalPath, contents }
+      files := files.push { chunk, relative, file }
+  return files
+
+/-- Load the configured module tree, rejecting duplicate logical module paths
+within a chunk even if they came from different physical roots. -/
+def loadTree (configPath modulesRoot : System.FilePath) (manifest : Option System.FilePath := none) : IO Tree := do
+  let config ← IO.ofExcept (parseAuthoringConfig (← IO.FS.readFile configPath))
+  IO.ofExcept (validateRoots config.moduleRoots)
+  let mut modules : Array TreeModule := #[]
+  for ⟨chunk, relative, file⟩ in ← moduleFiles config modulesRoot manifest do
+    let rawName := (relative.dropEnd 5).toString
+    let canonicalPath ← IO.ofExcept ((canonicalModulePath rawName).mapError fun why => s!"{file}: {why}")
+    if modules.any (fun old => old.chunk == chunk && old.canonicalPath == canonicalPath) then
+      throw (IO.userError s!"duplicate logical module {chunk}::{canonicalPath}")
+    let contents ← IO.ofExcept ((parseModule (← IO.FS.readFile file)).mapError fun why => s!"{file}: {why}")
+    modules := modules.push { chunk, path := rawName, canonicalPath, contents }
   let sorted := modules.toList.mergeSort fun a b =>
     a.chunk < b.chunk || (a.chunk == b.chunk && a.path ≤ b.path)
   return { config, modules := sorted.toArray }

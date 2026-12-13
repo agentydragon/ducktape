@@ -208,6 +208,25 @@ test("sequential authored steps publish the same modules as one batch", () => {
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
+test("explicit exclusions may leave no moves after reading every declared selector", async () => {
+  const owners = ["geometry/size", "geometry/area", "text/describe"];
+  const manifest = path.join(tmp, "selectors.json");
+  const entry = path.join(tmp, "main.js");
+  writeFileSync(
+    entry,
+    'const width = 3, height = 4; const area = width * height; const label = "size: "; export function describe() { return label + area; }'
+  );
+  writeFileSync(manifest, JSON.stringify(owners.map((owner) => path.join(modules, "main", owner + ".yaml"))));
+  const { out, status, verdict } = run("all-excluded", {
+    entry,
+    flags: [],
+    selectorFlags: ["--modules-manifest", manifest, ...owners.flatMap((owner) => ["--exclude", "main::" + owner])],
+  });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual(Object.keys(tree(out)), ["main.js"]);
+  assert.equal((await load(out, "main.js")).describe(), "size: 12");
+});
+
 test("a move that needs an excluded authored owner is refused", () => {
   const { out, status, verdict } = run("excluded", { selectorFlags: ["--exclude", "main::geometry/area"] });
   assert.equal(status, 1, JSON.stringify(verdict));
