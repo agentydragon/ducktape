@@ -21,7 +21,8 @@ type observationSink struct {
 	progress []bool
 }
 
-func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	s.batches = append(s.batches, len(records))
 	for _, r := range records {
 		s.events = append(s.events, r.Observations...)
