@@ -255,6 +255,30 @@ func TestCodeModeHostInstanceRotatesWhenHostProcessExits(t *testing.T) {
 	})
 }
 
+func TestConnectHostDoesNotReadTranscript(t *testing.T) {
+	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	manager, _ := newFakeCodeModeManager(t)
+	manager.store = store
+	driver := &Driver{store: store, settings: fixtureSettings(), newExecutor: executor.New, openCodeSession: manager.OpenSession}
+	// Host setup runs on the resident context, without the turn's transcript checkpoint.
+	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_content RENAME TO unavailable_content`); err != nil {
+		t.Fatal(err)
+	}
+	live, err := driver.connectHost(t.Context(), session.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if live.executor == nil || live.code == nil {
+		t.Fatal("expected both executor and code session")
+	}
+}
+
 func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
