@@ -270,12 +270,27 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
   let some live := cells.lookup "live" | throw (IO.userError "missing live-cell export")
   let some seen := cells.lookup "seen" | throw (IO.userError "missing suffix export")
   let some observed := cells.lookup "observed" | throw (IO.userError "missing second-interaction export")
+  let some original := exports (replyWorld throwReply) graph.installed
+    | throw (IO.userError "missing source exports")
+  unless original.lookup "live" == some live do
+    throw (IO.userError "the callback write moved to a different public cell")
   let callbackNameCell ← match expectedCallbackName with
     | none => pure none
     | some _ =>
       let some address := cells.lookup "callbackName"
         | throw (IO.userError "missing callback-name export")
       pure (some address)
+  -- Call the handed function again, after the successful suffix or the
+  -- registration throw. Its TDZ failure comes after the write to live.
+  let checkLater {w : World} (final : State w) : IO Unit := do
+    let some callback := final.world.handed[0]? | throw (IO.userError "missing retained callback")
+    unless callback == reached.address do
+      throw (IO.userError "the retained handle points at another object")
+    let .throw (.error .reference _) later := callFn 100 (.obj callback) .undef [.bool false] final
+      | throw (IO.userError "later call did not reach the callback's TDZ")
+    unless later.cellAt live == some ⟨some (.bool false), true⟩ &&
+        later.cellAt seen == final.cellAt seen && later.cellAt observed == final.cellAt observed do
+      throw (IO.userError "later callback lost the live cell or changed a snapshot")
   match throwReply, actual with
   | false, .ok () final =>
     unless (final.world.state : List String) == ["register", "callback-threw", "observe"] &&
@@ -287,6 +302,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
         final.cellAt reached.site.result == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "normal reentry lost its live export, second interaction, or abrupt suffix")
     if let some expected := expectedCallbackName then
+      checkLater final
       unless callbackNameCell.any (fun address => final.cellAt address == some ⟨some (.str expected), true⟩) do
         throw (IO.userError "normal callback did not observe its renamed function name")
     let mutant := changedFalseBranch output
@@ -319,6 +335,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
         final.cellAt reached.site.result == some ⟨none, false⟩ do
       throw (IO.userError "the host throw lost reentrant state or ran the suffix")
     if let some expected := expectedCallbackName then
+      checkLater final
       unless callbackNameCell.any (fun address => final.cellAt address == some ⟨some (.str expected), true⟩) do
         throw (IO.userError "throwing callback did not preserve its renamed function name")
     let mutant := droppedLiveWrite output
@@ -475,7 +492,7 @@ private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
   let display := moved.startupDisplay
   let reached ← reachRegistration graph throwReply display
   let _batchReadback := GraphState.applyKeepGoing_batchReadback_retainedReplies initialized run
-    kept ordered readback.readback display reached.hit reached.callee reached.argument reached.route reached.allocated
+    kept ordered readback.readback reached.hit reached.callee reached.argument reached.route reached.allocated
   checkActualWorld graph moved.layout.installed display (some "reader") throwReply reached
 
 private def checkFiniteReplyPrefix : IO Unit := do
@@ -630,15 +647,15 @@ def test : IO Unit := do
   let refusedMove : Operation := .move ⟨graph.entry, "refused.json", [4], .exact []⟩
   let acceptedRename : RenameOperation := ⟨"callback.mjs", "read", "reader"⟩
   let renameOp : Operation := .rename acceptedRename
-  let keepGoingOps := [refusedMove, batchOp, renameOp]
+  let keepGoingOps := [batchOp, refusedMove, renameOp]
   let step := leveled (fun state : GraphState => state.layout.strength) (·.apply · [])
   match run : applyKeepGoing step (graph, #[]) keepGoingOps with
   | ((moved, levels), refused) =>
     match refusedShape : refused with
     | [refusal] =>
-      if rejectedAt : refusal.operation = 1 then
+      if rejectedAt : refusal.operation = 2 then
         unless levels.size == 2 do
-          throw (IO.userError "keep-going did not retain the accepted batch and rename after its refusal")
+          throw (IO.userError "keep-going did not retain the accepted batch and rename around its refusal")
         let acceptedOps := acceptedOperations keepGoingOps refused
         unless acceptedOps.length == 2 &&
             acceptedOps[0]?.map Operation.targets == some ["callback.mjs", "saved.mjs"] &&
