@@ -94,6 +94,98 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   }
 });
 
+test("native descriptor aliases keep symbol keys distinct and read descriptor fields in order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const define = Object.defineProperty;
+    const read = Object.getOwnPropertyDescriptor;
+    const key = Symbol.hasInstance;
+    const target = { "Symbol.hasInstance": 4 };
+    let order = "";
+    const result = define(target, key, {
+      get enumerable() { order += "e"; return true; },
+      get configurable() { order += "c"; return true; },
+      get value() { order += "v"; return 17; },
+      get writable() { order += "w"; return false; }
+    });
+    if (result !== target || order !== "ecvw") throw 1;
+    if (read(target, "Symbol.hasInstance").value !== 4 || target[key] !== 17) throw 2;
+    const desc = read(target, key);
+    if (!desc.enumerable || !desc.configurable || desc.writable || desc.value !== 17) throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const opaque = run(exact + "Object.is(Symbol.hasInstance, Symbol.hasInstance);", { flags, status: 1 });
+  assert.equal(opaque.reference.end, "stopped");
+  assert.equal(opaque.certificateStartup, undefined);
+});
+
+test("instanceof distinguishes inherited intrinsic, absent and noncallable methods", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    function Box() {}
+    const item = new Box();
+    const key = Symbol.hasInstance;
+    if (!(item instanceof Box) || ({} instanceof Box) || (1 instanceof Box)) throw 1;
+    const plain = { [key]: Box[key] };
+    if (item instanceof plain) throw 2;
+    Object.defineProperty(Box, key, { value: undefined });
+    if (!(item instanceof Box)) throw 3;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const expression of ["1 instanceof {}", "1 instanceof { [Symbol.hasInstance]: 42 }"]) {
+    assert.throws(() => runInNewContext(expression), { name: "TypeError" });
+    const verdict = run(exact + expression + ";", { flags, status: 1 });
+    assert.equal(verdict.reference.end, "threw", verdict.reason);
+  }
+});
+
+test("instanceof reads the live inherited method and honors an own override", () => {
+  const body = `
+    const key = Symbol.hasInstance;
+    const proto = { [key]() { return false; } };
+    const rhs = Object.create(proto);
+    if (2 instanceof rhs) throw 1;
+    proto[key] = function (x) { return this === rhs && x === 2; };
+    if (!(2 instanceof rhs) || (3 instanceof rhs)) throw 2;
+    Object.defineProperty(rhs, key, { value() { return false; } });
+    if (2 instanceof rhs) throw 3;
+  `;
+  runInNewContext(body);
+  const missing = run(exact + body, { status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.equal(missing.certificateStartup, undefined);
+  const flags = ["--host-promise", "ecmascript"];
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("nonextensible receivers observe live inherited instance methods but cannot add an override", () => {
+  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const body = `
+    const key = Symbol.hasInstance;
+    const proto = { [key]() { return false; } };
+    const rhs = Object.preventExtensions(Object.create(proto));
+    if (1 instanceof rhs) throw 1;
+    Object.seal(proto);
+    Object.defineProperty(proto, key, { value(x) { return this === rhs && x === 1; } });
+    if (!(1 instanceof rhs) || (2 instanceof rhs)) throw 2;
+    Object.freeze(proto);
+    const desc = Object.getOwnPropertyDescriptor(proto, key);
+    if (desc.writable || desc.configurable || !(1 instanceof rhs)) throw 3;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const name of ["rhs", "proto"]) {
+    const attempt = body + `Object.defineProperty(${name}, key, { value: null });`;
+    assert.throws(() => runInNewContext(attempt), { name: "TypeError" });
+    const result = run(exact + attempt, { flags, status: 1 });
+    assert.equal(result.reference.end, "threw", result.reason);
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("BigInt calls preserve precision, identity, type and truthiness", () => {
   const flags = ["--host-promise", "ecmascript"];
   const source =

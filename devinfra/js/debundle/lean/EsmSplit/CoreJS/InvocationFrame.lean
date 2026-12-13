@@ -357,10 +357,10 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       ∀ args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
           (reflectedSetWith (W := W) (m := M W) (fun run => run) (callFn (W := W) n) args))
-    (defineProperties :
-      ∀ args, (∀ value ∈ args, SafeVal A value) →
+    (primitive :
+      ∀ op args, (∀ value ∈ args, SafeVal A value) →
         ReachFrame G r R cells A (SafeVal A)
-          (prim (W := W) (callFn (W := W) n) .defineProperties args))
+          (prim (W := W) (callFn (W := W) n) op args))
     (run :
       ∀ f closed this args,
         Env.Safe A closed →
@@ -380,7 +380,13 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
     exact reflectSet args ha
   by_cases native : callee = .host Object.definePropertiesHandle
   · subst callee
-    exact defineProperties args ha
+    exact primitive .defineProperties args ha
+  by_cases define : callee = .host Object.definePropertyHandle
+  · subst callee
+    exact primitive .defineProperty args ha
+  by_cases read : callee = .host IntrinsicName.objectGetOwnPropertyDescriptor
+  · subst callee
+    exact primitive .getOwnPropertyDescriptor args ha
   have regular : callFn (W := W) (n + 1) callee this args =
       withKeyReflection (callFn n) callee (args.headD .undef)
         (dispatchCall (fun run => run) (runLocalCall (execStmts n)) (converse n) callee this args) := by
@@ -392,7 +398,11 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         fun same => reflectedSet (congrArg Val.host same)
       have different : name ≠ Object.definePropertiesHandle :=
         fun same => native (congrArg Val.host same)
-      simp [callFn, notReflectGet, notReflectSet, different]
+      have notDefine : name ≠ Object.definePropertyHandle :=
+        fun same => define (congrArg Val.host same)
+      have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
+        fun same => read (congrArg Val.host same)
+      simp [callFn, notReflectGet, notReflectSet, different, notDefine, notRead]
     | _ => rfl
   rw [regular]
   apply reachFrame_withKeyReflection away arrayRoot outside (callFn n) prev
