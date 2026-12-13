@@ -164,19 +164,26 @@ private theorem reachFrame_constructRegExp {r R cells A} (regexpRoot : A (.obj r
   · exact fun a ha => reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
   · simpa [regexpObject, Obj.nodes, Property.nodes, Val.nodes] using regexpRoot
 
-theorem reachFrame_readPrimitiveSet {r R cells A} (away : Away r R A)
+/-- Reading a Set through an accessible receiver exposes only accessible
+keys, including objects that can be handed to a forEach callback. -/
+theorem reachFrame_readSet {r R cells A} (away : Away r R A)
     (receiver : Val) (safe : SafeVal A receiver) :
-    ReachFrame G r R cells A (fun _ => True) (readPrimitiveSet receiver : M W (List Primitive)) := by
-  cases receiver <;> simp only [readPrimitiveSet]
-  case host =>
-    exact reachFrame_unknown r R cells A _ _
+    ReachFrame G r R cells A (fun entries => ∀ key ∈ entries, SafeVal A key.val)
+      (readSet receiver : M W (List SetKey)) := by
+  cases receiver <;> simp only [readSet]
+  case host => exact reachFrame_unknown r R cells A _ _
   case obj address =>
     apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
-    intro obj _
-    split <;>
-      first
-      | exact reachFrame_pure r R cells A _ trivial
-      | exact reachFrame_typeError _
+    intro obj nodes
+    split
+    · rename_i entries found
+      apply reachFrame_pure
+      intro key mem node edge
+      apply nodes
+      simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
+        List.flatMap_nil, List.append_nil]
+      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_flatMap.2 ⟨key, mem, edge⟩)))))
+    · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
 theorem reachFrame_readMap {r R cells A} (away : Away r R A)
@@ -195,7 +202,7 @@ theorem reachFrame_readMap {r R cells A} (away : Away r R A)
       apply nodes
       simp only [Obj.nodes, Obj.internalNodes, List.mem_append, found, Option.toList_some, List.flatMap_cons,
         List.flatMap_nil, List.append_nil]
-      exact Or.inr (Or.inl (Or.inl (Or.inl (List.mem_flatMap.2 ⟨entry, mem, edge⟩))))
+      exact Or.inr (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.2 ⟨entry, mem, edge⟩)))))
     · exact reachFrame_typeError _
   all_goals exact reachFrame_typeError _
 
@@ -240,8 +247,9 @@ private theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
         simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons, List.flatMap_nil,
           List.append_nil] at mem
         simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-        rcases mem with old | (((map | promise) | cursor) | proxy)
+        rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
         · exact Or.inl (Or.inl old)
+        · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl set)))))
         · obtain ⟨e, he, hnode⟩ := List.mem_flatMap.1 map
           exact Or.inr (insertMapEntry_safe k value valueSafe entries entriesSafe e he node hnode)
         · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
@@ -292,21 +300,40 @@ theorem reachFrame_arrayIsArray {r R cells A} (away : Away r R A) (argument : Va
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
 
+private theorem setKey_safe {A : HeapNode → Prop} {v : Val} {key : SetKey}
+    (safe : SafeVal A v) (found : SetKey.ofVal? v = some key) : SafeVal A key.val := by
+  cases v <;> simp [SetKey.ofVal?, Val.primitive?] at found <;> subst key
+  all_goals first | exact safe | simp [SetKey.val, canonicalCollectionKey, Primitive.val, SafeVal, Val.nodes]
+
 private theorem reachFrame_setAdd {r R cells A} (away : Away r R A) (receiver value : Val)
-    (safe : SafeVal A receiver) :
+    (safe : SafeVal A receiver) (valueSafe : SafeVal A value) :
     ReachFrame G r R cells A (SafeVal A) (setAdd receiver value : M W Val) := by
   cases receiver <;> simp only [setAdd]
   case obj address =>
-    apply (reachFrame_readPrimitiveSet away (.obj address) safe).bind
-    intro entries _
+    apply (reachFrame_readSet away (.obj address) safe).bind
+    intro entries entriesSafe
     split
-    · rename_i key _
+    · rename_i key found
       split
       · exact reachFrame_pure r R cells A _ safe
-      · exact (reachFrame_writeObj away address (safeVal_obj.1 safe)
-          (fun o => {o with setData := some (entries ++ [canonicalCollectionKey key])})
-          (fun _ _ edge => Or.inl edge)).bind
-          fun _ _ => reachFrame_pure r R cells A _ safe
+      · apply (reachFrame_writeObj away address (safeVal_obj.1 safe)
+          (fun o => {o with setData := some (entries ++ [key])}) ?_).bind
+        · exact fun _ _ => reachFrame_pure r R cells A _ safe
+        · intro obj node mem
+          simp only [Obj.nodes, Obj.internalNodes, List.mem_append, Option.toList_some, List.flatMap_cons,
+            List.flatMap_nil, List.append_nil] at mem
+          simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
+          rcases mem with old | ((((set | map) | promise) | cursor) | proxy)
+          · exact Or.inl (Or.inl old)
+          · obtain ⟨entry, he, edge⟩ := List.mem_flatMap.1 set
+            rcases List.mem_append.1 he with previous | last
+            · exact Or.inr (entriesSafe entry previous node edge)
+            · obtain rfl := List.mem_singleton.1 last
+              exact Or.inr (setKey_safe valueSafe found node edge)
+          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inr map)))))
+          · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inr promise))))
+          · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
+          · exact Or.inl (Or.inr (Or.inr proxy))
     · exact reachFrame_unknown r R cells A _ _
   case host => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_typeError _
@@ -366,7 +393,7 @@ private theorem reachFrame_reflectedOwnKeys {r R cells A} (away : Away r R A)
   case obj a =>
     apply (forward (safeVal_obj.1 safe)).bind
     intro _ target
-    apply (reachFrame_getNonProxyObj away target).bind
+    apply (reachFrame_getForKeyOrder away target).bind
     intro o _
     apply array
     intro value mem
@@ -393,13 +420,16 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
     (away : Away r R A) (safeThis : SafeVal A this) (safe : ∀ v ∈ args, SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (op.run this args : M W Val) := by
   cases op <;> unfold CollectionCall.run
-  · exact reachFrame_setAdd away this _ safeThis
-  · apply (reachFrame_readPrimitiveSet away this safeThis).bind
+  · apply reachFrame_setAdd away this _ safeThis
+    cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons v tail => exact safe v (by simp)
+  · apply (reachFrame_readSet away this safeThis).bind
     intro entries _
     split
     · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
     · exact reachFrame_unknown r R cells A _ _
-  · exact (reachFrame_readPrimitiveSet away this safeThis).bind fun _ _ =>
+  · exact (reachFrame_readSet away this safeThis).bind fun _ _ =>
       reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   · unfold mapHas
     apply (reachFrame_readMap away this safeThis).bind
@@ -544,16 +574,19 @@ theorem reachFrame_readObservedRef {r R cells A} (intrinsic : ∀ i, A (.obj ⟨
   split
   · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
   · have ordinary : ReachFrame G r R cells A (SafeVal A)
-        (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) : M W Val) := by
+        (pure (if W.errorRealm.isSome then (errorRealmAddr? value).elim value (fun a => .obj (snapshotConstructor W.errorRealm a)) else value) : M W Val) := by
       split
       · cases found : errorRealmAddr? value with
         | none => exact reachFrame_pure r R cells A value safe
         | some addr =>
-          obtain ⟨region, index⟩ := addr
-          have regionZero := errorRealmAddr?_region found
-          change region = 0 at regionZero
-          subst region
-          exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
+          have regionZero := snapshotConstructor_region W.errorRealm addr (errorRealmAddr?_region found)
+          have root : A (.obj (snapshotConstructor W.errorRealm addr)) := by
+            generalize snapshotConstructor W.errorRealm addr = target at regionZero ⊢
+            obtain ⟨region, index⟩ := target
+            change region = 0 at regionZero
+            subst region
+            exact intrinsic _
+          exact reachFrame_pure r R cells A _ (safeVal_obj.2 root)
       · exact reachFrame_pure r R cells A value safe
     cases v : integerViewRealmAddr? value with
     | none => exact ordinary

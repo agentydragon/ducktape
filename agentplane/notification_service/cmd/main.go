@@ -53,8 +53,6 @@ import (
 
 const (
 	migrationOnlyDatabaseURLEnv = "AGENTPLANE_NOTIFICATIONS_DATABASE_URL"
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
@@ -109,7 +107,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}
 	defer poolMetrics.Unregister()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
+	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel, wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
@@ -136,8 +134,18 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
+	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
+	if err != nil {
+		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
+	}
+	defer retryMetrics.Unregister()
 	publisher := publication.Adapter{Mode: c.GitHub.WakeMode}
 	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection), publisher)
+	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
+	if err != nil {
+		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
+	}
+	defer receiptMetrics.Unregister()
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
@@ -209,6 +217,11 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		signals[i] = changes
 	}
 	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
+	receipts, unsubscribeReceipts, err := hub.Subscribe(wakeup.GitHubReceiptChannel)
+	if err != nil {
+		return err
+	}
+	defer unsubscribeReceipts()
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	if c.githubEnabled() {
 		maintenance.BranchRefreshInterval = time.Duration(c.GitHub.FreshnessSeconds) * time.Second
@@ -219,7 +232,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers+1, failed, func(ctx context.Context, index int) error {
+	running := runWorkers(workContext, workers+2, failed, func(ctx context.Context, index int) error {
+		if index == workers+1 {
+			return githubFanout.RunReceipts(ctx, receipts)
+		}
 		if index == workers {
 			return maintenance.Run(ctx)
 		}
@@ -230,21 +246,12 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(grpcListener)) }()
 	go func() { failed <- fmt.Errorf("HTTP listener: %w", server.Serve(httpListener)) }()
 
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	notifications.Drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
-	// Stop the webhook listener before draining workload and backend gRPC calls.
-	if err := server.Shutdown(stopped); err != nil {
-		server.Close()
-	}
-	graceful.Stop(stopped, grpcServer)
+	_ = graceful.StopAfterHTTP(stopped, server, grpcServer)
 	return result
 }
 

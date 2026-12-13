@@ -215,6 +215,19 @@ func changeSpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec
 	}
 }
 
+// recordLegacySpec bypasses current writer validation to model a historical row that predates exact Identity pins.
+func recordLegacySpec(t *testing.T, r *Reconciler, change func(*sandboxapi.SandboxSpec)) {
+	t.Helper()
+	sandbox := getSandbox(t, r)
+	change(&sandbox.Spec)
+	recordLegacySandbox(t, r, sandbox)
+}
+
+func recordLegacySandbox(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) {
+	t.Helper()
+	recordstoretesting.Record(t, recordDatabases[r.Rows], sandbox)
+}
+
 func setRunning(t *testing.T, r *Reconciler, running bool) {
 	t.Helper()
 	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Running = running })

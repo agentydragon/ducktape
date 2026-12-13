@@ -1,0 +1,104 @@
+// Package storetest provides PostgreSQL session fixtures for sampler integration tests.
+package storetest
+
+import (
+	"testing"
+	"time"
+
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+)
+
+func NewWithDSN(t testing.TB, database *postgres.Database) (*sessionstore.Store, string) {
+	t.Helper()
+	dsn := database.Clone(t)
+	return sessionstore.New(postgres.Open(t, dsn), 30*time.Second, nil), dsn
+}
+
+func New(t testing.TB, database *postgres.Database) *sessionstore.Store {
+	t.Helper()
+	store, _ := NewWithDSN(t, database)
+	return store
+}
+
+func AttemptPolicy() *sessionstore.ProviderAttemptPolicy {
+	return &sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
+}
+
+func CreateSession(t *testing.T, store *sessionstore.Store, request *sessionconfig.Configuration, ownerUID string, api protocol.APIStyle) (*sessionstore.Session, error) {
+	t.Helper()
+	testsupport.FillSessionConfigurationDefaults(request)
+	platformInstructions := testsupport.PlatformInstructions
+	return store.CreateSession(t.Context(), request, ownerUID, api, &platformInstructions)
+}
+
+func OpenSession(t *testing.T, store *sessionstore.Store) *sessionstore.Session {
+	t.Helper()
+	request := testsupport.SessionConfig("")
+	session, err := CreateSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session
+}
+
+func ClaimedSession(t *testing.T, database *postgres.Database) (*sessionstore.Store, *sessionstore.Session, sessionstore.Owner) {
+	t.Helper()
+	store := New(t, database)
+	session := OpenSession(t, store)
+	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, session, owner
+}
+
+func ClaimedExecutorStore(t *testing.T, database *postgres.Database) (*sessionstore.Store, sessionstore.Owner) {
+	t.Helper()
+	store, _, owner := ClaimedSession(t, database)
+	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
+		t.Fatal(err)
+	}
+	return store, owner
+}
+
+func AssertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner) {
+	t.Helper()
+	count := postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL", owner.ConversationID)
+	if count != 0 {
+		t.Fatalf("unresolved nested intents=%d", count)
+	}
+}
+
+func AdmitInput(t *testing.T, store *sessionstore.Store, sessionID, commandID, text string) {
+	t.Helper()
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func AppendModelToolCall(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, call protocol.ToolInvocation) {
+	t.Helper()
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, AttemptPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemType := responses.ItemFunctionCall
+	if call.Encoding == protocol.ExecEncodingFreeform {
+		itemType = responses.ItemCustomToolCall
+	}
+	item := responses.Item{Type: itemType, CallID: call.CallID, Name: call.Name}
+	if call.Encoding == protocol.ExecEncodingJSON {
+		item.Arguments = call.Input
+	} else {
+		item.Input = call.Input
+	}
+	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"output": []responses.Item{item}}, testsupport.NativeResponsesRecords(t, item), nil); err != nil {
+		t.Fatal(err)
+	}
+}

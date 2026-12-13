@@ -53,7 +53,9 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
 
     assert (
         await client.create_environment(
-            environment_service_pb2.CreateEnvironmentRequest(name="native", template="pod", identity="identity")
+            environment_service_pb2.CreateEnvironmentRequest(
+                name="native", template="pod", identity="identity", identity_uid="b7ffe091-0393-4a82-bfa4-233623c9594d"
+            )
         )
         == target
     )

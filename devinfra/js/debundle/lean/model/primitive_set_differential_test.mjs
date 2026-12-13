@@ -12,13 +12,32 @@ const node = Array.from(
     const prototype = Object.getPrototypeOf(empty);
     let badReceiver = false;
     try { Object.create(prototype).has("image"); } catch (error) { badReceiver = error instanceof TypeError; }
+    const objects = new Set();
+    const key = Object.create(prototype);
+    const twin = Object.create(prototype);
+    const adder = objects.add;
+    const first = objects.add(key);
+    const missed = objects.has(twin);
+    key.changed = true;
+    const second = objects.add(key);
+    const unchanged = objects.size === 1;
+    let badAdd = false;
+    try { Object.create(prototype).add(key); } catch (error) { badAdd = error instanceof TypeError; }
+    const replacement = objects.has;
+    prototype.add = replacement;
+    const current = objects.add;
+    const replaced = objects.add(twin);
+    const saved = adder.call(objects, twin);
     Object.defineProperty(prototype, "add", {get() {throw new Error("unexpected add lookup");}});
     const nullSet = new Set(null);
     const undefinedSet = new Set(undefined);
     [editor !== empty, Object.getPrototypeOf(editor) === prototype, prototype.constructor === Set,
       editor.size === 3, editor.has("iframe"), editor.has("image"), !editor.has("changed"), mixed.size === 6,
       mixed.has(NaN), mixed.has(-0), mixed.has(0), mixed.has(false), mixed.has("0"), mixed.has(null),
-      mixed.has(undefined), badReceiver, empty.size === 0, nullSet.size === 0, undefinedSet.size === 0];
+      mixed.has(undefined), badReceiver, empty.size === 0, nullSet.size === 0, undefinedSet.size === 0,
+      first === objects, !missed, second === objects, unchanged, badAdd,
+      current === replacement, replaced === false, saved === objects,
+      objects.has(key), objects.has(twin), objects.size === 2];
   `)
 ).map(String);
 const model = execFileSync(process.env.PRIMITIVE_SET_TEST, { encoding: "utf8" }).trimEnd().split("\n");
@@ -29,13 +48,15 @@ const traversal = Array.from(
   vm.runInNewContext(`
     const values = new Set(["first"]);
     const receiver = {};
+    const inserted = {};
     const observed = [];
     observed.push(values.add(-0).add(NaN).add("second").add(0).add(NaN) === values);
+    values.add(inserted).add(inserted);
     observed.push(values.forEach(function(item, duplicate, owner) {
       if (this !== receiver || owner !== values || !Object.is(item, duplicate)) throw Error("callback call");
       if (item === "first") owner.add("during first").add();
       if (item === "second") owner.add("during second").add("during first");
-      observed.push(Object.is(item, -0) ? "-0" : item);
+      observed.push(item === inserted ? "inserted" : Object.is(item, -0) ? "-0" : item);
     }, receiver));
     observed.push(values.size);
     try { values.forEach(item => { observed.push(item); throw "callback"; }); }

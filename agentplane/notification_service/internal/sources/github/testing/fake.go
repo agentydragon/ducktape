@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -79,6 +80,13 @@ type FakeGitHub struct {
 func NewFake(t *testing.T) *FakeGitHub {
 	t.Helper()
 	return &FakeGitHub{t: t, APIVersion: "2022-11-28", responses: map[string]fakeResponse{}}
+}
+
+// Serve starts the fake API for the lifetime of the test, including any client restarts.
+func (f *FakeGitHub) Serve() settings.Settings {
+	server := httptest.NewServer(f)
+	f.t.Cleanup(server.Close)
+	return Settings(server.URL + f.Prefix)
 }
 
 // Respond overrides what path answers, for every method.

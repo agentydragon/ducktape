@@ -24,7 +24,7 @@ type RoleRef struct {
 // Rule is shared by policy consumers; each consumer handles its own Type.
 // +kubebuilder:validation:XValidation:rule="!has(self.hosts) || !self.hosts.exists(h, h == '*') || (!has(self.credentialRef) && (!has(self.clusterInternal) || !self.clusterInternal))",message="A blanket host rule cannot set clusterInternal or credentialRef."
 // +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type in ['gitSmartHttp', 'githubApi', 'postgres'] ? (has(self.credentialRef) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.role) && !has(self.clusterRole) && !has(self.namespaces) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type in ['session_inbox_access', 'session_access', 'environment']) ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
-// +kubebuilder:validation:XValidation:rule="self.type == 'session_access' ? (has(self.operations) && !has(self.targets) && !has(self.environments) && self.operations.all(o, o in ['read','control','create'])) : self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'session_access' ? (has(self.operations) && !has(self.targets) && !has(self.environments) && self.operations.all(o, o in ['read','control','create'])) : self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'read' || o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
 // +kubebuilder:validation:XValidation:rule="self.type != 'environment' || !self.operations.exists(o, o == 'bind_session') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="bind_session on a named Sandbox must name its bound Identity."
 // +kubebuilder:validation:XValidation:rule="has(self.gitSmartHttp) == (self.type == 'gitSmartHttp') && has(self.githubApi) == (self.type == 'githubApi') && has(self.postgres) == (self.type == 'postgres')",message="Protocol settings must match rule type."
 // +kubebuilder:validation:XValidation:rule="has(self.targetIdentity) == (self.type == 'session_access')",message="Only session_access requires a target Identity."
@@ -217,12 +217,16 @@ type EnvironmentSelector struct {
 
 // BoundIdentitySelector matches a Sandbox bound to one named Identity or to the rule's subject.
 // +kubebuilder:validation:XValidation:rule="has(self.name) != (has(self.self) && self.self)",message="Set exactly one of name or self."
+// +kubebuilder:validation:XValidation:rule="!has(self.uid) || has(self.name)",message="Only a named bound Identity may specify a UID."
 type BoundIdentitySelector struct {
 	// Name is the exact name of the Sandbox's bound Identity.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty" proto:"1"`
 	// Self names the Identity of the binding's subject, resolved for each lookup.
 	Self bool `json:"self,omitempty" proto:"2"`
+	// UID pins a named Identity at admission. Self uses the authenticated subject UID.
+	// +kubebuilder:validation:Format=uuid
+	UID string `json:"uid,omitempty" proto:"3"`
 }
 
 // CredentialRef names an EgressCredential in the PolicySet's namespace.
@@ -231,6 +235,11 @@ type CredentialRef struct {
 	Name string `json:"name" proto:"1"`
 	// UID pins the referenced record. An omitted UID is a name lookup at admission.
 	UID string `json:"uid,omitempty" proto:"2"`
+}
+
+// MatchesUID reports whether a reference pins this live object.
+func MatchesUID(pin, live string) bool {
+	return pin != "" && pin != "00000000-0000-0000-0000-000000000000" && pin == live
 }
 
 // UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
@@ -349,6 +358,12 @@ type Subject struct {
 	Identity *IdentityRef `json:"identity,omitempty" proto:"3"`
 }
 
+// SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
+type SetReference struct {
+	Name string `json:"name" proto:"1"`
+	UID  string `json:"uid,omitempty" proto:"2"`
+}
+
 type PolicyBindingSpec struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
@@ -363,6 +378,7 @@ type PolicyBindingSpec struct {
 	// PolicySetUIDs records the incarnation of each named set. A missing target
 	// stays unresolved until the binding is explicitly updated.
 	PolicySetUIDs map[string]string `json:"policySetUids,omitempty" proto:"4"`
+	PolicySetRefs []SetReference    `json:"policySetRefs,omitempty" proto:"5"`
 }
 
 // +genclient
@@ -443,6 +459,7 @@ type ServiceAccountGrantSpec struct {
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty" proto:"3"`
 	// RoleSetUIDs pins the referenced KubernetesRoleSet records.
 	RoleSetUIDs map[string]string `json:"roleSetUids,omitempty" proto:"4"`
+	RoleSetRefs []SetReference    `json:"roleSetRefs,omitempty" proto:"5"`
 }
 
 type ServiceAccountGrantStatus struct {

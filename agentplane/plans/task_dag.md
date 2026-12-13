@@ -220,6 +220,7 @@ flowchart LR
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
+    SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
@@ -380,22 +381,29 @@ what a sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
 
-**Close and reopen landed** (operator decisions, 2026-11-30: only the app may close or reopen; closing
-aborts the current turn; reopening resumes queued mailbox entries and every enqueued command). The
-contract is in the Dispatcher's [SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state);
-the app's Session menu has the controls.
+The app's Session menu implements [close and reopen](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
 the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
 whether close should ask the selected host to stop the Session, and what a Session whose Sandbox is not
-Ready should do when it wakes. Reopen does not ask the Notification Service to reconcile subscriptions:
-a closed Session keeps them, and sources retry their appends until it reopens.
+Ready should do when it wakes.
 
 Reconsider the queue-bypassing interrupt (operator, 2026-11-30): close sends its abort around the held
 queue, which sits wrong with the operator. The tension is that draining the queue first would make
 closing annoying, while a command that skips the queue breaks the rule that the queue orders everything
 a Session is asked to do. Revisit when the host-stop decision above is made; both ask how a close
 reaches the running turn.
+
+### `SESSION_CLOSE_SUBSCRIPTIONS` — cancel subscriptions on close
+
+**Unscheduled.** Today Notifications retries refused appends while a Session stays closed.
+Implement the [close and reopen decision](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
+for explicit close and archive. Account for Sessions already closed at rollout. This work is
+independent of the host-stop decision.
+
+**Exit.** Tests show that close ends active subscriptions and retries, preserves unread entries
+and underlying Actions, and produces one cancellation summary for the agent on reopen. Cover
+concurrent creation and renewal, service restarts and a quick reopen followed by new subscriptions.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
@@ -1223,8 +1231,11 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
+    CENTRAL_SAMPLER_BACKGROUND_REPLAY[Unscheduled: verify retained turns on each provider route]
+    CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
+    CENTRAL_SAMPLER_BACKGROUND_REPLAY -->|per route| CENTRAL_SAMPLER_BACKGROUND_ROLLOUT
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Unscheduled: check remaining JSON and text inputs]
+    AGENT_JSON_PERSISTENCE[In progress: roll out JSONB retirement and project notification state]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1437,18 +1448,19 @@ without regressing first-delta latency, ordered replay or rejection of a stale w
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Unscheduled follow-up.** The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-records the completed migrations, including workload registrations, and identifies remaining
-JSONB uses. Browser login attempts contain app-generated values.
+The [cleanup checklist](json_persistence.md) now counts 10 persisted JSONB columns in source:
+nine in Notifications and one in App. The Dispatcher v45 and MCP v8 removal migrations merged in
+[#24283](https://github.com/agentydragon/ducktape/pull/24283) and
+[#24277](https://github.com/agentydragon/ducktape/pull/24277). On 2026-12-12 at 19:02 PST, both Sessions pods and
+both MCP Edge pods were Ready at `2cbfca6`, which includes migrations 45 and 8. Read-only SQL
+checks confirmed both schema versions, all nine retired columns and five sync triggers absent,
+and all five typed constraints validated. Next move GitHub state comparisons and filters into
+typed columns. Keep webhook retention lower priority and leave browser login attempts together.
 
-Trace caller-controlled fields in Sandbox records and templates, Action execution profiles,
-PolicyBinding checks, MCP Identity snapshots and Dispatcher attribution. Distinguish validated
-identifiers from arbitrary text. GitHub webhook bodies and derived facts remain lower priority.
-
-**Exit:** document where arbitrary input can reach a JSONB cast, JSONB column or text column
-that rejects it. For each reachable failure, preserve the supported input and test round-trip
-and recovery without replaying uncertain effects. Cover escaped NUL and lone surrogates in
-opaque JSON and literal NUL in arbitrary bytes.
+**Exit:** enforce complete attribution and Identity references, preserve historical consent,
+and prove unchanged deduplication, filtering and replay across upgrades. Separately test
+[remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
+for lossless round trips, including escaped NUL and lone surrogates in opaque JSON.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
@@ -1531,16 +1543,26 @@ showed no prompt-token increase. Budget for the larger prompts; any omission at 
 
 ### `CENTRAL_SAMPLER_BACKGROUND_COMPACTION` — summarize while sampling continues
 
-**Unscheduled; operator requested tracking, 2026-10-30 PDT.** Ordinary Anthropic compaction is
-[implemented and deployed](../sampler/docs/anthropic_acceptance.md). [Design and acceptance](../sampler/plans/anthropic.md#background-compaction).
-Add an opt-in flag for eager compaction on Anthropic and Chat Completions routes. At an early
-context-usage threshold, send a compaction request for a recorded prefix while the agent continues
-ordinary turns. When the summary is ready and usage reaches a later threshold, atomically replace
-only that prefix at a provider-request boundary. Keep the entire suffix, including messages added
-between taking the snapshot and applying the summary. Give the background request its own pending
-state and reject stale results after context or ownership changes. Exit: deterministic concurrent-turn, suffix-preservation, restart and failure-isolation
-coverage, plus one bounded direct real-model continuation from the background summary. No worker
-or priority is assigned, and this follow-up does not gate ordinary Anthropic compaction.
+**Unscheduled.** Implement [background compaction](../sampler/plans/background_compaction.md)
+behind a per-route opt-in. Start early and replace only the captured prefix at the first safe
+request boundary after readiness. Keep ordinary compaction available at the existing threshold.
+Exit when delayed-response and PostgreSQL tests cover both dispatch paths, exact suffix replay,
+owner changes, restart and failure isolation. Ordinary [Anthropic compaction](../sampler/docs/anthropic_acceptance.md)
+is already deployed and independent of this work.
+
+### `CENTRAL_SAMPLER_BACKGROUND_REPLAY` — verify kept turns on a route
+
+**Unscheduled, independent of implementation.** Run the [bounded continuation probe](../sampler/plans/background_compaction.md#proof-and-rollout)
+on Responses Lite and direct Anthropic Messages. Record separate evidence for Chat Completions
+before enabling it. A route passes when both synthetic codes survive, tool pairing is intact
+and the provider accepts the retained reasoning. Record unsupported routes individually.
+
+### `CENTRAL_SAMPLER_BACKGROUND_ROLLOUT` — enable a verified route
+
+**Unscheduled.** Requires the implementation and successful replay on the selected route.
+Enable one route at a time. Verify a concurrent turn and continuation on the deployed sampler,
+compare blocking time and cost, and check the [fallback](../sampler/plans/background_compaction.md#when-to-start-and-when-to-wait).
+Other routes can stay synchronous.
 
 ### `ACTION_CATALOG_WATCH` — keep the sampler's Action catalog current
 
@@ -2288,6 +2310,13 @@ Exit evidence: a controlled executor restart or kill produces a notice for affec
 claiming a whole-Pod restart, lost files or a cause that was not observed. Related to
 `AGENT_RESUME_NOTICE`, but not blocked on Sandbox suspend/resume work.
 
+**Harness restart mid-turn.** If the harness itself dies during a turn (for example, an
+OOM kill), wait until the replacement is ready and send the same Session a message that
+starts a turn so the agent can continue its interrupted task. Identify the interrupted
+work and report only observed causes. Let the agent check uncertain effects before retrying.
+Test that repeated recovery delivers one continuation, an idle Session stays idle, and
+executor loss with a live harness does not start a second turn.
+
 ### `RUNNER_BUSY_TRACKING` — the runner counts terminals and background processes as busy
 
 **Unscheduled; operator, 2026-10-14: not now, an open TODO that may be looked at later.** The runner
@@ -2330,18 +2359,16 @@ an explicit unarchive would require if the original has since been deleted. The 
 preserve History and cover Sessions already archived under the current behavior.
 
 The Dispatcher now knows whether a Session is archived when it admits work and rejects reopening
-while archived. Remaining design questions include notifications, a permanently disconnected host
-and archiving during an active turn.
+while archived. Remaining design questions include a permanently disconnected host and archiving
+during an active turn.
 
 For a central sampler Session, consider an explicit unarchive that allows another sampling turn
 in the same Session. Agentplane owns the Session and its continuation records, so it can retain
 them through archive and check the required bindings before admitting the next turn. Could Codex
 and Claude offer the same operation when their native continuation state is still available?
 
-Does the Notification Service also need to observe archive? Decide what should happen to
-notification delivery, unread entries and subscriptions while the Session is archived.
-[Notifications](../notification_service/api/notifications/notifications.proto) already offers inbox
-retirement and subscription cancellation. Whether archive invokes either is a design question.
+Archive follows the [subscription cancellation plan](#session_close_subscriptions--cancel-subscriptions-on-close).
+Unread entries survive. Unarchive alone leaves admission closed and the summary pending until reopen.
 Consider Sessions sharing an Environment and Sessions with zero attachments alongside
 [Session and inbox lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
 
@@ -3569,19 +3596,11 @@ There would be probably more to wire up if we do a proper session _deletion_ bey
 "Generally the stopped state and restart should be possible to do from the web ui". Today the
 thread menu's Close Session and Reopen Session call Dispatcher `CloseSession`/`ReopenSession`.
 Close refuses commands, mailbox appends and acknowledgements, holds the queue, interrupts the turn
-and stops notices. It cancels no provider subscription: their appends are refused and Notification
-Service records a processing error on each. Reopen restores admission only; nothing attaches a new
-Environment to a Session whose Sandbox was deleted. Sandbox deletion does not close the Session.
-Dispatcher archive marks the Session and closes admission; it does not delete the Session or History.
-Notification behavior remains part of `SESSION_ARCHIVE_CONTRACT`.
+and stops notices. Reopen restores admission. Sandbox deletion does not close the Session.
+Dispatcher archive marks the Session and closes admission without deleting the Session or History.
 
-- **Candidate for subscriptions on stop (operator, 2026-12-05):** "We might actually want to talk a
-  bit about what to do about subscriptions when you stop. I guess one way to do it might be to
-  enqueue a message to the effect of "hey you are being stopped, this removes your active
-  subscriptions, which are those: ... - if/when you get restarted make sure you reconnect and reread
-  their state and resub to them if you care about them"". Stop would cancel the Session's
-  subscriptions and leave a mailbox entry naming them, read after a restart. Options and a
-  suggested shape: [question 2](session_lifecycle.md#2-what-does-stop-do-to-subscriptions).
+- **Decided by the operator, 2026-12-12.** [Cancel subscriptions on close](#session_close_subscriptions--cancel-subscriptions-on-close)
+  and tell the agent what was cancelled on reopen. The agent can create new subscriptions as needed.
 - **Open: stop state and Crossplane reconciliation.** "Stopping / starting state and xpln
   reconciliation. I guess we might wanna think about that too". When the operator stops a Session,
   or a Session whose subscriptions are declared, does the reconciler restart or resubscribe it, or
@@ -3805,9 +3824,6 @@ flowchart LR
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
     POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
-    SANDBOX_LANGFUSE_IDENTITY_FILTER[In progress: filter Sandbox traces by bound Identity]
-    ACTION_POLICY_IDENTITY_SUBJECT[In progress: read an Identity's Action policy]
-    POLICY_BINDING_WATCH_UID[In progress: watch PolicyBindings by Identity UID]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
@@ -3831,7 +3847,6 @@ flowchart LR
     LINKED_DELETE_RULES[Decision: one deletion rule per kind of link]
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES -. rule for live use, Identity included .-> RECORD_COLOCATION_DESIGN
-    POLICY_DELETE_REFERENCED -. before catalog references switch .-> UID_CANONICAL_REFERENCES
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
 
@@ -3909,13 +3924,23 @@ the name references to switch, one PR each:
 - **Environment references:** [templates](https://github.com/agentydragon/ducktape/pull/23562),
   [owner claim lookup](https://github.com/agentydragon/ducktape/pull/23568),
   [acting Identity](https://github.com/agentydragon/ducktape/pull/23572) and
-  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Roll PolicyService first,
-  then Environments, then the callers. Verify legacy bindings before requiring pins from callers.
-- **Policy catalog:** a binding's PolicySets, a rule's EgressCredential and a grant's
-  KubernetesRoleSets and the name in the policy record key. After the
-  [standing registration writer](https://github.com/agentydragon/ducktape/pull/24102) and
-  Crossplane provider roll out, verify every active standing registration has the intended
-  Identity UID and its original credential ID. Then retire name-only registration resolution.
+  [caller checks](https://github.com/agentydragon/ducktape/pull/23573). Earlier on 2026-12-12,
+  staging Environment schema v10 had six Sandbox records with acting Identity
+  name/UID pairs matching live Identities, template UIDs matching live templates, and no template
+  pin trigger. No backfill was needed. This verifies those staging records only; it does not
+  establish that every client, writer or supported rollback image uses direct UIDs. Keep unresolved
+  template references pinned across later same-name creates.
+- **Policy catalog:** bindings' PolicySet references, rules' EgressCredential pins, grants' RoleSet
+  references, Identity subject pins and active WorkloadRegistration subjects carry UID pins.
+  At 2026-12-12 18:46 PST, staging Policy schema v22
+  had 14 bindings with 169 PolicySet references, six grants with 22 RoleSet references, 48
+  EgressCredential pins, 14 subject Identity pins and 10 active registrations with exact Identity
+  UID pins. The binding PolicySet and grant RoleSet UID references matched their legacy list/map
+  projections. Four standing credentials remained `READY` and unchanged. This inventory does not
+  establish client or rollback-image compatibility. Crossplane [#24303](https://github.com/agentydragon/ducktape/pull/24303),
+  launcher [#24302](https://github.com/agentydragon/ducktape/pull/24302)
+  and standing-registration cleanup [#24311](https://github.com/agentydragon/ducktape/pull/24311)
+  have merged. The remaining rollout follows [the Policy Controller procedure](../policy_controller/README.md#retiring-the-old-set-fields).
 - **Attribution:** [egress decisions](https://github.com/agentydragon/ducktape/pull/23560)
   and [optional mailbox sender provenance](https://github.com/agentydragon/ducktape/pull/23558).
   The authenticated Identity identifies the sender.
@@ -3931,22 +3956,26 @@ its own.
 
 **Removal follows each rollout (operator, 2026-12-11).** Track a cleanup for each reference
 as it moves. Roll out UID-aware readers, migrate writers and backfill only references with
-reliable evidence. Verify the deployed writers and readers have stopped relying on names.
-Then remove the former string reference fields, name-based joins and fallback lookups,
-temporary triggers and dual writes in a follow-up PR. Reserve retired protobuf field
-numbers and names. Test a fresh install and an upgrade with a same-name replacement.
-Keep display names only where a user needs them. Do not invent UIDs for historical rows.
+reliable evidence. Before making a writer direct-only or removing wire fields, verify every client
+and supported rollback image understands the UID contract. Keep binding/grant set projections
+through the direct-only writer cutover. A physical migration may remove those projections only when
+no supported image can write them. Reserve retired protobuf field numbers and names. Test a fresh
+install and an upgrade with a same-name replacement. Keep display names only where a user needs
+them. Do not invent UIDs for historical rows.
 
-- For policy [readers](https://github.com/agentydragon/ducktape/pull/23574),
-  [writers](https://github.com/agentydragon/ducktape/pull/23577) and
-  [credentials](https://github.com/agentydragon/ducktape/pull/23578), freeze target deletion
-  and name reuse through [backfill](https://github.com/agentydragon/ducktape/pull/23585).
-  Migration 20 runs at startup. Hold that release until all older policy writers have drained.
-  Retire the name-keyed UID maps and legacy name resolution
-  once callers use direct UID references. Preserve the distinction between an unresolved target
-  and an old record awaiting migration.
-- Environment templates and acting Identities need the old-writer paths retired after the
-  controller rollout. A restart must never resolve a replacement by name.
+- Policy reference [backfills 20 and 22](../policy_controller/README.md#direct-set-reference-backfill)
+  are in source; Policy schema v22 is the verified staging version above. The remaining layers of native stack #24319 are
+  [App #24316](https://github.com/agentydragon/ducktape/pull/24316) →
+  [direct-only writer/wire #24317](https://github.com/agentydragon/ducktape/pull/24317) →
+  [physical migration #24318](https://github.com/agentydragon/ducktape/pull/24318). Gate the
+  direct-only writer and wire removal on all clients and supported rollback images using direct
+  references. Run the physical migration only when no supported image can write the old
+  binding/grant set lists and UID maps. Preserve the distinction between an unresolved target and
+  an old record awaiting migration.
+- Environment template UIDs and acting Identity UID pairs are stored by EnvironmentService.
+  The [template trigger](https://github.com/agentydragon/ducktape/pull/24236) is gone and
+  [creates and rebinds](https://github.com/agentydragon/ducktape/pull/24242) require the acting
+  Identity UID. A restart must never resolve a replacement by name.
 - Move egress callers to exact Identity queries before retiring the old name filter.
   Keep legacy decisions with unknown attribution distinguishable.
 - Remove mandatory sender Sandbox names as part of the
@@ -3958,20 +3987,24 @@ names remain in lookups, display copies and Git declarations.
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
 **Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
-likewise refuse or cascade or something on the deletion you quoted". Today PolicyService deletes a
-PolicySet, EgressCredential or KubernetesRoleSet without checking who names it; it refuses only an
-owned EgressCredential. Referrers keep the name. A binding grants nothing for a missing set, which
-binding diagnostics report, and grants again with no write to the binding once a set of that name
-exists. **Open decision**, no recommendation yet:
+likewise refuse or cascade or something on the deletion you quoted". PolicyService currently deletes
+a PolicySet, EgressCredential or KubernetesRoleSet without checking its referrers; it refuses only
+an owned EgressCredential. Bindings and grants now carry UID references as well as legacy name
+lists and UID maps, while credential rules carry UID pins. A UID-aware reader treats a deleted
+target as missing, and a same-name record does not satisfy that pin. Older name-based readers can
+still follow the compatibility representation. Keep deletion and name reuse paused during that
+client and rollback-image cutover. The delete policy for dangling UID references remains an open
+decision, with no recommendation yet:
 
 - **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
   same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
   a set and its binding together would converge as Crossplane retries the set's delete.
 - **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
   restore a Git-declared referrer on its next reconcile.
-- **Allow, as today:** the reference dangles. Once references hold UIDs
-  (`UID_CANONICAL_REFERENCES`), recreating the record no longer grants again; each referrer must be
-  rewritten.
+- **Allow:** the UID reference dangles. Recreating the record under the same name does not satisfy
+  the pin; each referrer must explicitly adopt the new UID. This behavior depends on the client
+  cutover above, so keep name-reuse operations paused until old readers and supported rollback
+  images are gone.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
 alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
@@ -4103,7 +4136,12 @@ Trace caller authentication, policy checks, storage constraints, receipts, CLI a
 Classify each Sandbox dependency as principal, target, execution provenance or lifetime owner.
 Track concrete replacements wherever the authenticated Identity should be the principal.
 
-For mail, allow an authorized Identity without a Sandbox to send and recover its receipt.
+**Mail prerequisite, deferred for design.** Define which sender Identity may send mail to
+which recipient Identity and how a target Session maps to that recipient. Decide grant
+scope and defaults before broadening sender admission. Coordinate with
+`SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`.
+
+Once authorized, an Identity without a Sandbox should be able to send and recover its receipt.
 Key ownership, retry deduplication and quotas by Identity UID across Sandboxes. Preserve
 optional authenticated Sandbox provenance, including the original on retry. Cover a sender
 without a Sandbox, two Sandboxes sharing one Identity, same-name replacement, spoofed
@@ -4250,37 +4288,6 @@ rollout, check the applied app/Gateway revisions and, with disposable resources,
 running rebind cases and the credential-refused cleanup/retry path. Identity-system acceptance owns
 cutover scenarios; missing live evidence alone is not a separate gate when suitable automated
 evidence exists.
-
-### `SANDBOX_LANGFUSE_IDENTITY_FILTER` — filter Sandbox traces by Identity
-
-**In progress at the operator's request, 2026-12-12.** Use the bound Identity name and UID
-for Sandbox trace links in both the Sandbox and Thread menus. Sandboxes sharing an Identity
-share this view. Keep the Thread menu's Session link scoped to its public Session ID.
-[LLM ingress](../llm_ingress/internal/server/config.go) supplies `agentplane.identity` and
-`agentplane.identity_uid`. [LiteLLM tests](../../cluster/cdk8s/litellm/test_config.py) cover
-promotion of both fields into trace attributes.
-
-**Exit:** check both menus against the configured Langfuse fields. A same-name replacement
-must have a distinct filter. Hide the link when the exact binding is unavailable.
-
-### `POLICY_BINDING_WATCH_UID` — watch bindings for one Identity UID
-
-**In progress at the operator's request, 2026-12-12.** Replace the name selector on
-`WatchPolicyBindings` with an exact UID. Use the recorded subject UID for snapshots and
-updates. Keep the separate ServiceAccount and collection selectors. The Identity list must
-also group the collection by UID. This can ship independently of ServiceAccount retirement.
-
-**Exit:** verify that a watch cannot pick up a same-name successor's bindings, including
-after reconnect. A missing UID must never widen a single-Identity watch.
-
-### `ACTION_POLICY_IDENTITY_SUBJECT` — read an Identity's effective Action policy
-
-**In progress, 2026-12-12 (#23658 and #23660).** Let an admitted caller select an exact Identity by name and UID
-on `GetActionPolicy` and `WatchActionPolicy`. Apply the same read authority and operator-only
-diagnostics as for explicit ServiceAccount reads. Preserve omitted-subject self reads.
-Expose the effective rules in evaluation order on the Identity page and the Sandbox Identity
-tab. A replaced Identity must never inherit a stale watch. Roll Action Service before the App.
-Track removal of the ServiceAccount form under `POLICY_SUBJECTS_IDENTITY_ONLY`.
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 

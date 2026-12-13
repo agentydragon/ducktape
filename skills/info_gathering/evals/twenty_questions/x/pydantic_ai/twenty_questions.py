@@ -2,14 +2,11 @@
 
 The guesser uses ask_yes_no_question and guess_answer tools (which internally
 invoke the simulator) plus an optional exec tool for scratch computation.
-tool_choice='required' ensures every guesser response is a tool call.
 """
 
-import argparse
 import asyncio
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
@@ -20,22 +17,9 @@ from pydantic_ai.result import RunContext
 from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.toolsets.function import FunctionToolset
 
-from mcp_infra.exec.docker.server import ContainerExecServer
-from mcp_infra.exec.docker.types import BindMount
-from skills.eval_infra.docker_exec import scratch_exec_server
-from skills.eval_infra.eval_sandbox import SKILL_PATH
-from skills.eval_infra.skill_staging import StagedSkill, stage_skill
-from skills.info_gathering.evals.harness import output_dir_from_args, run_output_paths, save_summary
-from skills.info_gathering.evals.twenty_questions.prompts import (
-    build_guesser_system,
-    first_user_message,
-    load_sim_prompt,
-)
-from skills.info_gathering.evals.twenty_questions.result_types import Correct, LogEntry, Player, Result, RunSummary
-from skills.info_gathering.evals.twenty_questions.x.shared.cli import add_common_args, resolve_args
-from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord, write_transcript
-from skills.info_gathering.evals.twenty_questions.x.shared.variants import VARIANTS
-from skills.info_gathering.info_gathering_skill_spec import SPEC as INFO_GATHERING_SKILL_SPEC
+from skills.info_gathering.evals.twenty_questions.result_types import Correct, Player
+from skills.info_gathering.evals.twenty_questions.x.shared.cli import Game, run_comparison
+from skills.info_gathering.evals.twenty_questions.x.shared.game_record import GameRecord
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +58,6 @@ sim_agent: Agent[None, SimAction] = Agent(
 @dataclass
 class GameState(GameRecord):
     sim_history: list[ModelMessage] | None = None
-
-
-def _make_model_id(api: str, model: str) -> str:
-    if api == "openai":
-        return f"openai:{model}"
-    return f"anthropic:{model}"
 
 
 def _build_game_toolset(*, state: GameState, model_id: str | None, sim_instructions: str) -> FunctionToolset[None]:
@@ -166,8 +144,7 @@ async def run_game_loop(
     opening: str,
     turn_limit: int,
     guesser_toolsets: list[AbstractToolset[None]] | None = None,
-) -> tuple[Result, int, list[LogEntry], int]:
-    """Run the game loop, returning (result, turns_played, log_entries, invalid_input_count)."""
+) -> GameRecord:
     state = GameState(turn_limit=turn_limit)
 
     game_toolset = _build_game_toolset(state=state, model_id=model_id, sim_instructions=sim_instructions)
@@ -193,89 +170,22 @@ async def run_game_loop(
         )
         guesser_history = guesser_run.all_messages()
 
-    return state.finish(), state.turn, state.log_entries, state.invalid_input_count
+    return state
 
 
-async def run_twenty_questions(
-    *,
-    name: str,
-    model_id: str,
-    model_name: str,
-    api: str,
-    variant_name: str,
-    output_dir: Path,
-    staged: StagedSkill,
-    exec_server: ContainerExecServer | None = None,
-) -> RunSummary:
-    variant = VARIANTS[variant_name]
-    calls_path, summary_path = run_output_paths(name, output_dir)
-
-    sim_instructions = load_sim_prompt(secret=variant.secret, turn_limit=variant.turn_limit)
-    guesser_instructions = build_guesser_system(skill=staged.md_text)
-    opening = first_user_message(variant.domain_description, variant.turn_limit)
-
-    guesser_toolsets: list[AbstractToolset[None]] | None = None
-    if exec_server is not None:
-        guesser_toolsets = [MCPToolset(exec_server)]
-
-    result, turn, log_entries, invalid_input_count = await run_game_loop(
-        model_id=model_id,
-        guesser_instructions=guesser_instructions,
-        sim_instructions=sim_instructions,
-        opening=opening,
-        turn_limit=variant.turn_limit,
-        guesser_toolsets=guesser_toolsets,
+async def play(game: Game) -> GameRecord:
+    return await run_game_loop(
+        model_id=f"{game.api}:{game.model}",
+        guesser_instructions=game.guesser_system,
+        sim_instructions=game.variant.sim_prompt(),
+        opening=game.variant.first_user_message(),
+        turn_limit=game.variant.turn_limit,
+        guesser_toolsets=[MCPToolset(game.exec_server)],
     )
-
-    write_transcript(calls_path, log_entries)
-
-    summary = RunSummary(
-        eval_name=name,
-        framework="pydantic_ai",
-        model=model_name,
-        api=api,
-        turns=turn,
-        result=result,
-        invalid_input_count=invalid_input_count,
-    )
-    save_summary(summary=summary, summary_path=summary_path)
-    return summary
-
-
-async def _async_main(args: argparse.Namespace) -> None:
-    name = f"20q_{args.variant}"
-    output_dir = output_dir_from_args(args)
-    model_id = _make_model_id(args.api, args.model)
-    staged = stage_skill(INFO_GATHERING_SKILL_SPEC, output_dir / "skill_extract")
-    skill_bind = BindMount(host_path=staged.files_path.resolve(), container_path=SKILL_PATH, mode="ro")
-
-    logger.info("=" * 60)
-    logger.info("  %s  |  %s  |  %s (pydantic_ai)", name, args.model, args.api)
-    logger.info("=" * 60)
-
-    async with scratch_exec_server(binds=[skill_bind]) as exec_server:
-        summary = await run_twenty_questions(
-            name=name,
-            model_id=model_id,
-            model_name=args.model,
-            api=args.api,
-            variant_name=args.variant,
-            output_dir=output_dir,
-            staged=staged,
-            exec_server=exec_server,
-        )
-    logger.info("%s", summary)
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-
-    p = argparse.ArgumentParser(description="Twenty Questions eval (PydanticAI)")
-    add_common_args(p)
-    args = p.parse_args()
-    resolve_args(args)
-
-    asyncio.run(_async_main(args))
+    asyncio.run(run_comparison(framework="pydantic_ai", description="Twenty Questions eval (PydanticAI)", play=play))
 
 
 if __name__ == "__main__":

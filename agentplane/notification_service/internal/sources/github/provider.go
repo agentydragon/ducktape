@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
@@ -61,21 +60,9 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 // now, the source is deferred, and the cause shows on the shared row that failed rather than on the subscription.
 func (p *Provider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) (result error) {
 	started := time.Now()
-	if p.metrics != nil {
-		p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
-	}
+	p.metrics.attempt(ctx, started, due.NextSourceCheckAt)
 	defer func() {
-		outcome := reconciliationOutcome(ctx, result)
-		if p.metrics != nil {
-			p.metrics.finish(ctx, started, outcome)
-		}
-		if outcome == "error" {
-			slog.WarnContext(ctx, "GitHub subscription reconciliation failed",
-				"outcome", outcome,
-				"error_type", fmt.Sprintf("%T", result),
-				"duration_seconds", time.Since(started).Seconds(),
-			)
-		}
+		p.metrics.finish(ctx, started, reconciliationOutcome(ctx, result))
 	}()
 
 	source, sourceOK := due.Source.(sourceadapter.GitHubSource)

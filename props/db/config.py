@@ -10,7 +10,6 @@ import base64
 
 import asyncpg
 import psycopg2
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -24,13 +23,16 @@ class DatabaseConfig(BaseSettings):
     Reads from PG* environment variables automatically via pydantic-settings.
     """
 
-    model_config = SettingsConfigDict(env_prefix="PG", frozen=True, populate_by_name=True)
+    # Keep the prefix on field-name fallback too, so USER cannot supply a missing PGUSER.
+    model_config = SettingsConfigDict(
+        env_prefix="PG", alias_generator=lambda name: "PG" + name.upper(), frozen=True, populate_by_name=True
+    )
 
-    host: str = Field(alias="PGHOST")
-    port: int = Field(alias="PGPORT")
-    database: str = Field(alias="PGDATABASE")
-    user: str = Field(alias="PGUSER")
-    password: str = Field(alias="PGPASSWORD")
+    host: str
+    port: int
+    database: str
+    user: str
+    password: str
 
     @property
     def basic_auth_token(self) -> str:
@@ -56,13 +58,7 @@ class DatabaseConfig(BaseSettings):
 
     def to_env_dict(self) -> dict[str, str]:
         """Convert connection config to PostgreSQL environment variables."""
-        return {
-            "PGHOST": self.host,
-            "PGPORT": str(self.port),
-            "PGDATABASE": self.database,
-            "PGUSER": self.user,
-            "PGPASSWORD": self.password,
-        }
+        return {key: str(value) for key, value in self.model_dump(by_alias=True).items()}
 
     def with_database(self, database: str) -> DatabaseConfig:
         """Return a copy with different database name."""

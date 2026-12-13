@@ -144,10 +144,9 @@ test("a moved default export keeps its public key but an anonymous class takes t
     const out = path.join(tmp, dir);
     const move = { source: "entry.mjs", target: "types.mjs", units: [0, 1] };
     writeFileSync(ops, JSON.stringify([move, ...renames]));
-    const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
-    assert.ifError(run.error);
+    const run = operations(entry, ops, out);
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(JSON.parse(run.stdout).certificateStartup, undefined);
+    assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
     if (renames.length) {
       const types = readFileSync(path.join(out, "types.mjs"), "utf8");
       assert.match(types, /const Box = class /);

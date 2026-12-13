@@ -1,8 +1,6 @@
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep :testing
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import BinaryIO
 from unittest.mock import patch
 
 import pytest_bazel
@@ -11,15 +9,15 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from ai_session_archive.database import FileVersionRow, ResticSnapshotRow, SnapshotFileRow
-from ai_session_archive.ingest import ArchiveSource, SnapshotIngestor
+from ai_session_archive.ingest import SnapshotIngestor
 from ai_session_archive.models import Harness
-from ai_session_archive.restic import ResticChange, ResticFile, ResticRepository, ResticSnapshot
+from ai_session_archive.restic import ResticChange, ResticFile, ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot
+from ai_session_archive.testing import TRANSCRIPT_PATH, MemoryResticRepository, new_ingestor
 
 pytest_plugins = ["testing.postgres_fixtures", "ai_session_archive.testing"]
 
 MACHINE_ID = "discovery-ledger-test"
-PATH = "/.claude/projects/project/session.jsonl"
 START = datetime(2026, 10, 1, tzinfo=UTC)
 
 
@@ -33,47 +31,12 @@ def _snapshot(number: int, parent_id: str | None = None) -> ResticSnapshot:
     )
 
 
-class MemoryResticRepository(ResticRepository):
-    def __init__(self, snapshots: list[ResticSnapshot]) -> None:
-        super().__init__(binary="unused", environment={})
-        self.snapshots = snapshots
-        self.listed_files: list[str] = []
-        self.diffed: list[tuple[str, str]] = []
-        self.dumped: list[str] = []
-        self.on_dump: Callable[[str], None] | None = None
-        self.contents: dict[str, bytes] = {}
-        self.diff_changes: dict[tuple[str, str], list[ResticChange]] = {}
-        self.listed_files_by_snapshot: dict[str, list[ResticFile]] = {}
-
-    def list_snapshots(self) -> list[ResticSnapshot]:
-        return list(self.snapshots)
-
-    def list_files(self, snapshot_id: str, path: str | None = None) -> list[ResticFile]:
-        self.listed_files.append(snapshot_id)
-        return self.listed_files_by_snapshot.get(
-            snapshot_id, [ResticFile(path=PATH, file_type="file", byte_size=1, modified_at=None)]
-        )
-
-    def diff_snapshots(self, before_id: str, after_id: str) -> list[ResticChange]:
-        self.diffed.append((before_id, after_id))
-        return self.diff_changes.get((before_id, after_id), [ResticChange(path=PATH, modifier="M")])
-
-    def dump_to(self, snapshot_id: str, path: str, destination: BinaryIO) -> None:
-        self.dumped.append(snapshot_id)
-        if self.on_dump is not None:
-            self.on_dump(snapshot_id)
-        destination.write(self.contents.get(snapshot_id, b'{"type":"user","message":{"content":"same"}}\n'))
-
-
 def _ingestor(engine: Engine, repository: MemoryResticRepository) -> SnapshotIngestor:
-    return SnapshotIngestor(
+    return new_ingestor(
         sessionmaker(engine, expire_on_commit=False),
-        ArchiveSource(
-            machine_id=MACHINE_ID,
-            display_name="Discovery ledger test host",
-            restic=repository,
-            roots=(HarnessRoot(Harness.CLAUDE, "/.claude"),),
-        ),
+        repository,
+        HarnessRoot(Harness.CLAUDE, "/.claude"),
+        machine_id=MACHINE_ID,
     )
 
 
@@ -116,7 +79,7 @@ def test_new_snapshots_are_discovered_on_next_run_without_resetting_existing_row
     repository = MemoryResticRepository([first])
     ingestor = _ingestor(postgres_engine, repository)
     assert ingestor.ingest().snapshots_complete == 1
-    repository.snapshots.append(second)
+    repository.add_snapshot(second)
     assert ingestor.ingest().snapshots_complete == 2
     assert repository.dumped == [first.id, second.id]
     assert repository.diffed == [(first.id, second.id)]
@@ -146,7 +109,7 @@ def test_inventory_keeps_non_files_and_unclassified_paths_out_of_extraction(post
     snapshot = _snapshot(1)
     repository = MemoryResticRepository([snapshot])
     repository.listed_files_by_snapshot[snapshot.id] = [
-        ResticFile(path=PATH, file_type="symlink", byte_size=23, modified_at=START),
+        ResticFile(path=TRANSCRIPT_PATH, file_type="symlink", byte_size=23, modified_at=START),
         ResticFile(path="/other.jsonl", file_type="symlink", byte_size=7, modified_at=None),
         ResticFile(path="/other.txt", file_type="file", byte_size=1, modified_at=None),
     ]
@@ -155,10 +118,10 @@ def test_inventory_keeps_non_files_and_unclassified_paths_out_of_extraction(post
     assert repository.dumped == []
     with sessionmaker(postgres_engine)() as db:
         rows = {row.path: row for row in db.scalars(select(SnapshotFileRow))}
-        assert set(rows) == {PATH, "/other.jsonl"}
+        assert set(rows) == {TRANSCRIPT_PATH, "/other.jsonl"}
         assert rows["/other.jsonl"].status == "unclassified"
         assert rows["/other.jsonl"].session_id is None
-        link = rows[PATH]
+        link = rows[TRANSCRIPT_PATH]
         assert (link.status, link.file_type, link.byte_size, link.modified_at) == ("not_indexed", "symlink", 23, START)
         assert link.error
         assert link.session_id is not None
@@ -169,9 +132,10 @@ def test_diff_imports_question_and_replaced_files_and_keeps_unknown_changes_fail
     second = _snapshot(2, parent_id=first.id)
     repository = MemoryResticRepository([first, second])
     replaced = "/.claude/projects/project/replaced.jsonl"
+    repository.contents[second.id][replaced] = repository.contents[second.id][TRANSCRIPT_PATH]
     unknown = "/.claude/projects/project/unknown.jsonl"
     repository.diff_changes[(first.id, second.id)] = [
-        ResticChange(path=PATH, modifier="?"),
+        ResticChange(path=TRANSCRIPT_PATH, modifier="?"),
         ResticChange(path=replaced, modifier="-"),
         ResticChange(path=replaced, modifier="+"),
         ResticChange(path=replaced, modifier="+"),
@@ -187,7 +151,7 @@ def test_diff_imports_question_and_replaced_files_and_keeps_unknown_changes_fail
     with sessionmaker(postgres_engine)() as db:
         rows = db.scalars(select(SnapshotFileRow).where(SnapshotFileRow.snapshot_id == second.id))
         assert {row.path: (row.change_kind, row.status) for row in rows} == {
-            PATH: ("?", "complete"),
+            TRANSCRIPT_PATH: ("?", "complete"),
             replaced: ("-,+", "complete"),
             unknown: ("X", "failed"),
             "/other.jsonl": ("-", "unclassified"),
@@ -323,7 +287,8 @@ def test_pruned_parent_row_is_not_used_as_diff_base(postgres_engine: Engine) -> 
         old_row = db.get(ResticSnapshotRow, (MACHINE_ID, first.id))
         assert old_row is not None
         old_row.processing_status = "failed"
-    repository.snapshots = [second]
+    repository.snapshots.clear()
+    repository.add_snapshot(second)
     report = ingestor.ingest()
     assert report.snapshots_seen == report.snapshots_complete == 1
     assert report.snapshots_incomplete == 0
@@ -331,7 +296,7 @@ def test_pruned_parent_row_is_not_used_as_diff_base(postgres_engine: Engine) -> 
     assert repository.diffed == []
     with sessionmaker(postgres_engine)() as db:
         row = db.get(ResticSnapshotRow, (MACHINE_ID, second.id))
-        file_row = db.get(SnapshotFileRow, (MACHINE_ID, second.id, PATH))
+        file_row = db.get(SnapshotFileRow, (MACHINE_ID, second.id, TRANSCRIPT_PATH))
         old_row = db.get(ResticSnapshotRow, (MACHINE_ID, first.id))
     assert old_row is not None
     assert old_row.processing_status == "failed"
@@ -351,13 +316,13 @@ def test_modified_file_inherits_version_across_snapshots_without_path_changes(po
         (snapshots[1].id, snapshots[2].id): [],
         (snapshots[2].id, snapshots[3].id): [],
     }
-    repository.contents[snapshots[-1].id] = b'{"type":"assistant","message":{"content":"changed"}}\n'
+    repository.contents[snapshots[-1].id][TRANSCRIPT_PATH] = b'{"type":"assistant","message":{"content":"changed"}}\n'
 
     report = _ingestor(postgres_engine, repository).ingest()
     assert report.files_failed == 0
     with sessionmaker(postgres_engine)() as db:
-        first = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[0].id, PATH))
-        last = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[-1].id, PATH))
+        first = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[0].id, TRANSCRIPT_PATH))
+        last = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[-1].id, TRANSCRIPT_PATH))
         assert first is not None
         assert last is not None
         assert first.file_version_id is not None
@@ -376,14 +341,14 @@ def test_deleted_file_stops_version_inheritance_across_unchanged_snapshots(postg
     ]
     repository = MemoryResticRepository(snapshots)
     repository.diff_changes = {
-        (snapshots[0].id, snapshots[1].id): [ResticChange(path=PATH, modifier="-")],
+        (snapshots[0].id, snapshots[1].id): [ResticChange(path=TRANSCRIPT_PATH, modifier="-")],
         (snapshots[1].id, snapshots[2].id): [],
     }
-    repository.contents[snapshots[-1].id] = b'{"type":"assistant","message":{"content":"new file"}}\n'
+    repository.contents[snapshots[-1].id][TRANSCRIPT_PATH] = b'{"type":"assistant","message":{"content":"new file"}}\n'
 
     assert _ingestor(postgres_engine, repository).ingest().files_failed == 0
     with sessionmaker(postgres_engine)() as db:
-        last = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[-1].id, PATH))
+        last = db.get(SnapshotFileRow, (MACHINE_ID, snapshots[-1].id, TRANSCRIPT_PATH))
         assert last is not None
         assert last.file_version_id is not None
         version = db.get(FileVersionRow, last.file_version_id)
@@ -398,13 +363,13 @@ def test_independent_inventory_stops_version_inheritance(postgres_engine: Engine
     fourth = _snapshot(4, parent_id=independent.id)
     repository = MemoryResticRepository([first, second, independent, fourth])
     repository.diff_changes[(first.id, second.id)] = []
-    repository.diff_changes[(independent.id, fourth.id)] = [ResticChange(path=PATH, modifier="+")]
+    repository.diff_changes[(independent.id, fourth.id)] = [ResticChange(path=TRANSCRIPT_PATH, modifier="+")]
     repository.listed_files_by_snapshot[independent.id] = []
-    repository.contents[fourth.id] = b'{"type":"assistant","message":{"content":"new file"}}\n'
+    repository.contents[fourth.id][TRANSCRIPT_PATH] = b'{"type":"assistant","message":{"content":"new file"}}\n'
 
     assert _ingestor(postgres_engine, repository).ingest().files_failed == 0
     with sessionmaker(postgres_engine)() as db:
-        last = db.get(SnapshotFileRow, (MACHINE_ID, fourth.id, PATH))
+        last = db.get(SnapshotFileRow, (MACHINE_ID, fourth.id, TRANSCRIPT_PATH))
         assert last is not None
         assert last.file_version_id is not None
         version = db.get(FileVersionRow, last.file_version_id)

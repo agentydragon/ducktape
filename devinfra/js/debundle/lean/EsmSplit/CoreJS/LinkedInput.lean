@@ -1046,8 +1046,8 @@ def decodeSingletonSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) 
 whole world requests. Other declarations use the linked lowering. Units that use
 `import()` or `import.meta` lower as in a graph member (`BodyFormat.operations`). -/
 def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (absentKeys : List String)
-    (emptyMap := false) : Except String DecodedSource :=
-  decodeSourceNodes (.operations ⟨entry, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+    (emptyMap := false) (profile : HostProfile := .openWorldReferences) : Except String DecodedSource :=
+  decodeSourceNodes (.operations ⟨entry, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
     nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
@@ -1055,8 +1055,8 @@ follow the preceding files in the graph-wide identity space. The graph checker
 pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String)
-    (emptyMap := false) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) .openWorldReferences
+    (emptyMap := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
+  let parsed ← (parse (.operations ⟨name, emptyMap⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 

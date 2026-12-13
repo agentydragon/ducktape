@@ -193,8 +193,13 @@ export async function replayD3Shape(output) {
     source,
     "a4b7d66db2dfa93ad77a6912cf088851cd8987b26c0e913d44c270ce314850f5",
     (api) => observe(api, exports),
-    outputEntry
+    { flags: ["--host-promise", "ecmascript"], outputEntry }
   );
-  if (result.verdict.status === "accepted") checkPlacement(artifact.inputs, result);
+  if (result.verdict.status === "accepted") {
+    const { verdict } = result;
+    assert.equal(verdict.guarantees.length, 52);
+    assert.equal(verdict.reference.units, 151);
+    checkPlacement(artifact.inputs, result);
+  }
   return result;
 }

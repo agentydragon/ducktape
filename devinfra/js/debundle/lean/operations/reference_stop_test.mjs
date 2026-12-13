@@ -1,23 +1,40 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
 function split(files, units, flags = ["--placement-only"], expectedStatus = 0) {
+  return runSplit(files, units, flags, expectedStatus).verdict;
+}
+
+function runSplit(files, units, flags, expectedStatus = 0) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reference-stop-"));
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units }]));
   const run = spawnSync(process.env.OPERATIONS, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
   assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  return { verdict: JSON.parse(run.stdout), root };
+}
+
+async function checkPublished({ verdict, root }, expected) {
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+  for (const dir of [root, path.join(root, "out")]) {
+    const namespace = await import(pathToFileURL(path.join(dir, "entry.mjs")));
+    assert.deepEqual({ ...namespace }, expected);
+  }
 }
 
 // Writing an array's `length` stops the model in every world.
@@ -27,11 +44,12 @@ const truncating = {
     " export const result = [early, registry, late];",
 };
 
-test("a run that ends normally covers every move", () => {
-  const verdict = split({ "entry.mjs": "const a = [1]; const b = { k: 2 }; export const result = [a, b];" }, [1]);
-  assert.equal(verdict.reference.end, "normal");
+test("a run that ends normally covers every move", async () => {
+  const files = { "entry.mjs": "const a = [1]; const b = { k: 2 }; export const result = [a, b];" };
+  const moved = runSplit(files, [1], []);
+  await checkPublished(moved, { result: [[1], { k: 2 }] });
   assert.deepEqual(
-    verdict.guarantees.map((g) => g.coverage),
+    moved.verdict.guarantees.map((g) => g.coverage),
     ["covered"]
   );
 });
@@ -367,6 +385,19 @@ const nest = (n) =>
   `function heavy() { let s = 0; for (let i = 0; i < ${n}; i++) for (let j = 0; j < ${n}; j++)` +
   ` for (let k = 0; k < ${n}; k++) s += k; return s; } heavy();`;
 
+test("a feature probe selects the observed Array.isArray function", () => {
+  const source = `
+    const fallback = () => false;
+    function select(Array) { return Array.isArray || fallback; }
+    const check = select(Array);
+    if (check !== Array.isArray || !check([]) || check({ length: 0 })) throw 1;
+    if (select({ isArray: undefined }) !== fallback) throw 2;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("Array.isArray follows nested Proxy targets without trap lookup", () => {
   const source = `const marker = 1;
     const handler = new Proxy({}, { get() { throw "trap lookup"; } });
@@ -391,6 +422,20 @@ test("the reference world starts dynamic imports during synchronous evaluation",
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the reference timer accepts the largest UInt32 budget and rejects overflow before evaluation", () => {
+  const files = { "entry.mjs": "const marker = 1; export { marker };" };
+  const flags = (ms) => ["--reference-budget-ms", String(ms)];
+  for (const ms of [2 ** 32, 2 ** 32 + 1]) {
+    const verdict = split(files, [0], flags(ms), 1);
+    assert.match(verdict.reason, /--reference-budget-ms exceeds 4294967295/);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+  const ok = split(files, [0], flags(2 ** 32 - 1));
+  assert.equal(ok.reference.end, "normal");
+  assert.equal(ok.certificateStartup.candidateCertifiedNormal, true);
 });
 
 test("a finite loop nest within the budget runs to the end", () => {
@@ -612,6 +657,85 @@ test("the reference world recognizes Array.prototype.at in a feature probe", () 
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+const enumerateKeys = `
+  function namesOf(set) {
+    let names = "";
+    for (const key in set) names += key;
+    return names;
+  }
+`;
+
+test("Set.prototype reflection cannot certify the model's declaration order", () => {
+  const check = 'if (Object.getOwnPropertyNames(Set.prototype)[1] !== "add") throw 42;';
+  const enumerate = `
+    Object.defineProperty(Set.prototype, "add", { enumerable: true });
+    Object.defineProperty(Set.prototype, "has", { enumerable: true });
+    ${enumerateKeys}
+    if (namesOf(new Set()) !== "addhas") throw 42;
+  `;
+  for (const source of [check, enumerate]) {
+    assert.throws(
+      () => vm.runInNewContext(source),
+      (error) => error === 42
+    );
+  }
+  for (const body of [
+    check,
+    enumerate,
+    "Reflect.ownKeys(Object.getPrototypeOf(new Set()));",
+    "Object.getOwnPropertySymbols(Set.prototype);",
+    "Object.getOwnPropertyNames(new Proxy(Set.prototype, {}));",
+    "Object.getOwnPropertyDescriptors(Set.prototype);",
+  ]) {
+    const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
+    const verdict = split(files, [0], ["--host-promise", "ecmascript"], 1);
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, "Set.prototype own-key order is not modeled", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
+test("known key order on Set instances and explicit proxy traps remains observable", () => {
+  const source = `
+    const set = new Set();
+    set.z = 1;
+    set.a = 2;
+    const own = Object.getOwnPropertyNames(set);
+    if (own.length !== 2 || own[0] !== "z" || own[1] !== "a") throw 1;
+    ${enumerateKeys}
+    if (namesOf(set) !== "za") throw 2;
+    if (Object.getOwnPropertyDescriptor(Set.prototype, "add").value !== set.add) throw 3;
+    const proxy = new Proxy(Set.prototype, { ownKeys() { return ["has", "add"]; } });
+    const trapped = Reflect.ownKeys(proxy);
+    if (trapped.length !== 2 || trapped[0] !== "has" || trapped[1] !== "add") throw 4;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("Set.add stores object identities and a saved method survives replacement", () => {
+  const source = `
+    const set = new Set();
+    const first = {};
+    const twin = {};
+    const saved = Set.prototype.add;
+    if (typeof saved !== "function" || set.add !== saved || set.add(first) !== set) throw 1;
+    first.changed = true;
+    if (set.add(first) !== set || !set.has(first) || set.has(twin) || set.size !== 1) throw 2;
+    Set.prototype.add = Set.prototype.has;
+    if (set.add(twin) !== false || set.size !== 1) throw 3;
+    set.insert = saved;
+    if (set.insert(twin) !== set || set.size !== 2 || !set.has(twin)) throw 4;
+    let caught = false;
+    try { ({ add: saved }).add(first); } catch { caught = true; }
+    if (!caught) throw 5;
+  `;
+  vm.runInNewContext(source);
+  const verdict = split({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
 test("the reference world visits Set entries added by a callback", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -775,7 +899,7 @@ test("the reference world uses SameValueZero and indexed reads for Array.include
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
-test("the reference world executes the modeled integer typed arrays", () => {
+test("the reference world executes the modeled integer typed arrays", async () => {
   const files = {
     "entry.mjs": `const marker = 1;
       const words = new Int32Array([4294967295, 1]);
@@ -784,10 +908,18 @@ test("the reference world executes the modeled integer typed arrays", () => {
       if (words[0] !== -1 || words[1] !== 9 || words.length !== 2) throw 0;
       export { marker };`,
   };
-  assert.match(split(files, [0]).reference.reason, /Int32Array/);
-  const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
-  assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const missing = runSplit(files, [0], [], 1);
+  assert.match(missing.verdict.reference.reason, /Int32Array/);
+  assert.equal(existsSync(path.join(missing.root, "out")), false);
+
+  const config = path.join(process.env.TEST_TMPDIR, "standalone.json");
+  writeFileSync(config, JSON.stringify({ profile: "standalone-ecmascript", version: 1 }));
+  for (const flags of [
+    ["--host-promise", "ecmascript"],
+    ["--deployment", config],
+  ]) {
+    await checkPublished(runSplit(files, [0], flags), { marker: 1 });
+  }
 });
 
 test("the reference world concatenates sparse arrays and spreadable objects", () => {

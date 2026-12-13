@@ -41,3 +41,7 @@ kubectl -n litellm exec -i deploy/litellm -- python - gemini-3.8-flash-high clau
 - `gemini-3.8-flash-high` and `claude-opus-4-6-thinking` returned HTTP 400, “unknown provider for model”, on both replay and fresh input.
 - The upstream CLIProxyAPI registry advertised `gemini-3.8-flash-tiered` under `antigravity`. On its Messages endpoint, Flash Lite → that exact ID returned HTTP 200 and recalled the passphrase. Staging has no Responses route for that ID. Reproduce with `kubectl -n litellm exec -i deploy/litellm -- python - proxy gemini-3.5-flash-lite gemini-3.8-flash-tiered < messages_probe.py`.
 - The same registry labels both `claude-sonnet-4-6` and `claude-opus-4-6` as `anthropic`. Success through the staging Sonnet route establishes replay through the bridge. The billing account used for inference was not verified.
+
+## GPT-6 Luna synthetic tool replay
+
+[Replay a tool call and its result](luna_responses.py) after replacing the earlier prefix with an encrypted summary. The [December 12 run and instructions](luna_responses_2026_12_12.md) cover exact recall and the separate check for encrypted reasoning in the retained turn.

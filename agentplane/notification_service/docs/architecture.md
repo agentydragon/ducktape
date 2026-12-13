@@ -86,17 +86,16 @@ keep both identities, while immutable creation parameters serve idempotency.
 Shared access and subject refreshes use leases, persisted backoff and generation fences. Network
 calls run outside database locks. The [REST client](../internal/sources/github/client/client.go) returns
 rate-limit errors immediately so the provider can persist retries instead of sleeping inside a lease.
-Installation lifecycle webhooks invalidate cached grants and
-in-flight refreshes. Appending mailbox entries and advancing the checkpoint recheck access generations and expiry under the
-same lock as invalidation; a lost lease cannot overwrite a newer observation.
+Installation lifecycle webhooks invalidate cached grants and in-flight refreshes before acceptance.
+The [page and checkpoint checks](transactions.md#mailbox-append-then-checkpoint) take the same
+lock as invalidation. The Dispatcher call between them runs outside that lock.
 
 Subject-to-revision associations are additive and repository-qualified. They do not grant access
 to a fork: matching also requires its validated installation/repository grant. Delivery-subject
 links support events without a SHA; later association discovery can select earlier retained CI
-receipts. Receipt positions are serialized against subscription creation. Expiring a raw body leaves
-its receipt, compact fact and subject links intact. Expiring the receipt at fact retention cascades to its
-subject links without removing mailbox entries the Dispatcher already stores. Receipts predating the first retention
-migration use that migration's timestamp because their ingestion times were not recorded.
+receipts. The [receipt transaction](transactions.md#github-receipt-and-publication) sets the
+subscription boundary even when the worker publishes the links later. See
+[GitHub event retention](../README.md#github-event-retention) for the lifetime of each record.
 
 Shared failure observations belong to their access/subject records, not copies on every
 subscription or mailbox history. These are current-state records, not temporal versions. See

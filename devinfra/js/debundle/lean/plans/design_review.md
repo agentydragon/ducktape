@@ -2,6 +2,53 @@
 
 IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Start with **D1** on the [Operations path](../operations/PLAN.md#the-first-theorem). Use the [small specs](../operations/PLAN.md#small-specs) to choose which model changes come next.
 
+## Architecture and order of work
+
+The [adopted branch](https://github.com/agentydragon/ducktape/pull/24229)
+describes a destination. Its deletions and single mode are proposals relative
+to `devel`. Two failures constrain the design:
+
+- [Trusted footprints](../docs/lessons_learned.md#the-footprint-analysis-is-the-weak-input)
+  let the proof succeed with incorrect inputs. A read of `obj.x` can invoke a
+  getter or a Proxy. A supposedly standard method can have been replaced.
+  Use summaries to **find** a layout. For acceptance, prove their premises on
+  the linked program or check the transformation independently.
+- [Recorded startup](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
+  required an exact sequence of clock values, random draws, browser properties
+  and sort decisions. A new API could block an unrelated move. A matching run
+  left the other branches unchecked. Keep browser recordings for differential
+  tests. A new API alone should never require a new field in a proof witness.
+
+Work across these boundaries in small steps:
+
+1. **Operations proposes a layout (D1, E3).** Keep ownership, naming, import
+   planning and emission here. Prefer the original linked order. Give the
+   checker the actual installed programs, including template setup, live
+   bindings and the display used by each program. Check the staged bytes
+   against the result before publishing. See the [Operations plan](../operations/PLAN.md).
+2. **CoreJS defines JavaScript behavior (B1–B10).** Model the operations
+   independently of any split or package. Start with a writable global and
+   one intrinsic: save its value, replace it in a callback, then use the
+   saved and fresh values. Check identity, lookup and throws against Node
+   and applicable Test262 cases. This tests the boundary between ECMAScript
+   objects and embedder services before changing every built-in.
+3. **The world supplies interactions (A1–A3, C1–C5).** Give a property read
+   and a callback-capable call a common request/reply specification. Relate
+   [`step`, observations and `talk`](../EsmSplit/CoreJS/World.lean) to it.
+   State which objects have escaped, how callbacks can reenter, and which
+   replies each assumption permits. Prove that a missing answer blocks the
+   claim; an absent property and a JavaScript throw have their own behavior.
+4. **The proof relates continuations (D1–D4).** First handle equal linked
+   schedules with an arbitrary host interaction in the prefix. Then let
+   unrelated private state differ across an exchange. Expose lemmas for
+   requests, sequencing and abrupt exits so changing an evaluator result
+   does not require editing every move proof. Reuse the same theorem for a
+   small input and the editor.
+
+Retire the recorded startup requirement when that proof covers publication.
+Do not expand the tape to reach the next package. Track replay consumers,
+older proof paths and the Rust comparison separately under E.
+
 ## D. Proof
 
 - [ ] **D1. Behavior.** Prove that accepted CoreJS moves and renames preserve interactions and endings for every admissible reply. Apply the result to the actual installed programs. Reject a test mutation that changes only the branch a recording missed. Two evaluator stops prove nothing about that branch.
@@ -30,7 +77,7 @@ IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0
 - [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.
 - [x] **B8. Module order.** [`Program.evalOrder`](../EsmSplit/CoreJS/Eval.lean) documents synchronous traversal, live cells in cycles, uncaught throw and the exclusion of top-level await.
 - [ ] **B9. Spec names.** Apply the [modeling rule](../README.md#modeling-an-ecmascript-algorithm) to `baseConstructorResult` and host property access. State each shortcut and its guard.
-- [ ] **B10. Conformance.** Run a pinned test262 subset alongside the [Node comparisons](../model/README.md). Report unsupported cases separately from mismatches.
+- [x] **B10. Initial conformance subset.** The [model tests](../model/README.md#test262-execution) run pinned Test262 cases for Proxy get/set, catch/throw, errors, property definition and string code points. The diagnostics test distinguishes unsupported cases from mismatches. Expand with each model change and keep the Node comparisons.
 
 ## C. World interface
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
@@ -16,10 +17,7 @@ import (
 // closes the listener and joins Serve; caller cleanups registered later run first.
 func Serve(t testing.TB, server *grpc.Server) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	serveOn(t, server, listener)
 	return listener.Addr().String()
 }

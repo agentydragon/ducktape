@@ -9,7 +9,6 @@ py_library(
     deps = [
         "@pypi//asyncpg",
         "@pypi//psycopg2_binary",
-        "@pypi//pydantic",
         "@pypi//pydantic_settings",
         "@pypi//sqlalchemy",
     ],

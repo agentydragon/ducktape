@@ -76,7 +76,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "binding", Namespace: namespace, Generation: 3},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}, PolicySets: []string{"set"},
+			Subject: policyapi.Subject{Namespace: namespace, Name: "bound"},
 		},
 		Status: policyapi.Status{Conditions: []metav1.Condition{{
 			Type: "EnvironmentReady", Status: metav1.ConditionTrue, Reason: "Applied", LastTransitionTime: metav1.Now(),
@@ -87,6 +87,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "read"}}},
 	}
 	insertPolicy(t, store, set)
+	binding.Spec.PolicySetRefs = []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}}
 	insertPolicy(t, store, binding)
 
 	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "bound", UID: "sa-uid"}}

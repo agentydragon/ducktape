@@ -124,7 +124,13 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
+	desired := cr.Spec.ForProvider
+	if err := desired.ProjectReferences(); err != nil {
+		return nil, err
+	}
+	names, explicit := desired.PolicySets, desired.PolicySetUIDs
+	desired.PolicySets, desired.PolicySetUIDs = nil, nil
+	spec, err := resourceproto.Encode(desired, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}
@@ -137,13 +143,12 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			identityPolicy = *configured.Identity
 		}
 	}
-	sets, err := resolveNamedUIDs(
-		ctx, spec.GetPolicySets(), previous.GetPolicySetUids(), spec.GetPolicySetUids(), setPolicies, "policySets", policySetUID(service),
+	spec.PolicySetRefs, err = resolveSetReferences(
+		ctx, names, explicit, previous != nil, previous.GetPolicySetRefs(), setPolicies, "policySets", policySetUID(service),
 	)
 	if err != nil {
 		return nil, err
 	}
-	spec.PolicySetUids = sets
 	identity := spec.GetSubject().GetIdentity()
 	if identity == nil {
 		if configured != nil && configured.Identity != nil {
@@ -212,7 +217,12 @@ func bindings(service PolicyService) records.Operations[*v1alpha1.PolicyBinding,
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicyBindingSpec], error) {
 			response, err := service.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name, CreateIdempotencyKey: createKey})
 			got := response.GetBinding()
-			return records.Record[*resourcepb.PolicyBindingSpec]{Key: keyOf(got.GetIdentity()), Spec: got.GetSpec()}, err
+			// Ignore the redundant names and UID map returned during the server rollout.
+			spec := got.GetSpec()
+			if spec != nil {
+				spec = &resourcepb.PolicyBindingSpec{Subject: spec.Subject, ExpiresAt: spec.ExpiresAt, PolicySetRefs: spec.PolicySetRefs}
+			}
+			return records.Record[*resourcepb.PolicyBindingSpec]{Key: keyOf(got.GetIdentity()), Spec: spec}, err
 		},
 		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicyBindingSpec) error {
 			_, err := service.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, IdempotencyKey: key, Spec: spec})

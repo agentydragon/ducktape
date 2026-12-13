@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import EsmSplit.CoreJS.Runtime.Object.Properties
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
@@ -26,13 +27,35 @@ def modeledRealmAddr? (value : Val) : Option Addr :=
   if value == .host IntrinsicName.functionPrototypeToString then some functionToString
   else (integerViewRealmAddr? value).orElse fun _ => errorRealmAddr? value
 
+/-- Route observed constructor identities to the selected family. Keep
+the default Chromium addresses for the web snapshot. -/
+def snapshotConstructor (snapshot : Option ErrorRealmSnapshot) (a : Addr) : Addr :=
+  let family := fun node =>
+    if a == chromiumErrorConstructor then errorFamilyCtor node none
+    else match NativeErrorKind.all.find? (fun k => a == nativeErrorConstructor k) with
+      | some k => errorFamilyCtor node (some k)
+      | none => a
+  match snapshot with
+  | some .node => family true
+  | some .standard => family false
+  | _ => a
+
+theorem snapshotConstructor_region (snapshot : Option ErrorRealmSnapshot) (a : Addr)
+    (root : a.region = 0) : (snapshotConstructor snapshot a).region = 0 := by
+  unfold snapshotConstructor
+  cases snapshot with
+  | none => exact root
+  | some s =>
+    cases s <;> simp only <;> repeat' split
+    all_goals first | rfl | exact root
+
 /-- Global bindings and host properties can both name the same realm object.
 Raw observations are also used to check host premises and keep their original form. -/
 def readObservedRef (ref : HostRef) : M W Val := do
   let value ← readHostRef ref
   if value == .host IntrinsicName.functionPrototypeToString then return .obj functionToString
   return (integerViewRealmAddr? value).elim
-    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value .obj else value) .obj
+    (if W.errorRealm.isSome then (errorRealmAddr? value).elim value (fun a => .obj (snapshotConstructor W.errorRealm a)) else value) .obj
 
 /-- A successful evaluator-facing reference read came from a legal world
 reply. Value conversion after the read cannot manufacture a reply. -/
@@ -119,12 +142,20 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
 
+/-- An Error without an own message inherits from the same prototype the
+program can mutate via the active realm's constructor. -/
+def snapshotErrorProto : Option ErrorRealmSnapshot → Addr
+  | none => errorProto
+  | some .chromium => chromiumErrorProto
+  | some .node => errorFamilyProto true none
+  | some .standard => errorFamilyProto false none
+
 def readHostMember (name k : String) : M W Val := do
   match ← errorOwnString name (.str k) with
   | none => readObservedRef (.property name k)
   | some (some message) => pure (.str message)
   | some none =>
-    getFrom (fun _ _ _ => unknown "accessor on Error prototype") errorProto (.host name) (.str k)
+    getFrom (fun _ _ _ => unknown "accessor on Error prototype") (snapshotErrorProto W.errorRealm) (.host name) (.str k)
 
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
@@ -151,6 +182,10 @@ def hostMember (name k : String) : M W Val :=
         else if (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
             (k == "bind" && name == Object.setPrototypeOfHandle) then
           readInheritedHostMethod name k
+        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
+        -- fixed on the intrinsic constructor. Its methods remain writable.
+        else if name == CollectionKind.set.identity && k == "prototype" then
+          pure (.obj (collectionProto .set))
         else readHostMember name k
 
 end CoreJS

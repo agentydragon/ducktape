@@ -222,11 +222,21 @@ grafana_dashboard(
     ],
 )
 
+py_library(
+    name = "home_network",
+    srcs = ["home_network.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
 grafana_dashboard(
     name = "home_network_overview",
     srcs = ["home_network_overview.py"],
     deps = [
         ":foundation",
+        ":home_network",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -303,11 +313,20 @@ grafana_dashboard(
     ],
 )
 
+py_library(
+    name = "agentplane_panels",
+    srcs = ["agentplane_panels.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
 grafana_dashboard(
     name = "agentplane",
     srcs = ["agentplane.py"],
     deps = [
-        ":foundation",
+        ":agentplane_panels",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -322,7 +341,7 @@ grafana_dashboard(
     name = "agentplane_notifications",
     srcs = ["agentplane_notifications.py"],
     deps = [
-        ":foundation",
+        ":agentplane_panels",
         "@pypi//grafana_foundation_sdk",
     ],
 )

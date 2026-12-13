@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"slices"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -33,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -149,10 +150,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 // stops the server with a watch still open. Cleanup also runs on early failure.
 func serveAdmin(t *testing.T, server *adminServer) (address string, shutdown func()) {
 	t.Helper()
-	bound, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	bound := listenertest.Loopback(t)
 	served := make(chan error, 1)
 	go func() { served <- serving("admin", server.Serve(bound)) }()
 	shutdown = sync.OnceFunc(func() {
@@ -379,17 +377,12 @@ const (
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
-	index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: rulesPolicyName},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: resources.EgressRuleType, Hosts: []string{rulesHost}},
-		}},
-	})
+	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
 	index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name}},
-			PolicySets: []string{rulesPolicyName},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name, UID: testAgent.UID}},
+			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})
 	return index

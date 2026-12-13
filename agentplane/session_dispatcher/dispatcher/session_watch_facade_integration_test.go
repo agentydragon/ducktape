@@ -14,6 +14,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -68,22 +69,11 @@ func TestSessionWatchGeneratedJSONFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("HTTP status = %d", response.StatusCode)
-	}
-	decoder := json.NewDecoder(response.Body)
+	stream := grpcstream.Gateway(t, response)
 	read := func() *dispatcherpb.WatchSessionsResponse {
 		t.Helper()
-		var envelope struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := decoder.Decode(&envelope); err != nil {
-			t.Fatal(err)
-		}
 		frame := &dispatcherpb.WatchSessionsResponse{}
-		if err := protojson.Unmarshal(envelope.Result, frame); err != nil {
-			t.Fatal(err)
-		}
+		stream.Read(frame)
 		if frame.GetResumeToken() == "" {
 			t.Fatal("missing stream checkpoint")
 		}

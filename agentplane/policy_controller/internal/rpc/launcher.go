@@ -130,7 +130,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 		slices.Sort(operations)
 		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "session_access", Operations: slices.Compact(operations), TargetIdentity: target})
 		if slices.Contains(operations, "create") {
-			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name}}}})
+			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session", "read"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name, UID: string(target.UID)}}}})
 		}
 	}
 	if len(actions) != 0 {
@@ -213,19 +213,20 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 				return err
 			}
-			// Normalize legacy grants for comparison only. Never replace a stored pin.
-			if stored.Spec.PolicySetUIDs == nil {
-				stored.Spec.PolicySetUIDs = binding.Spec.PolicySetUIDs
-			}
-			if subject := stored.Spec.Subject.Identity; subject != nil && subject.UID == "" && record.IdentityUID.Valid {
-				subject.UID = record.IdentityUID.UUID.String()
-			}
 			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
-			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
+			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil
 		}
 	})
 	return policyError(ctx, err)
+}
+
+// A retry can cross the rollout that stops storing the name list and UID map.
+// Only the ordered pins identify the granted sets, including any replacements.
+func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
+	a.PolicySets, a.PolicySetUIDs = nil, nil
+	b.PolicySets, b.PolicySetUIDs = nil, nil
+	return reflect.DeepEqual(a, b)
 }

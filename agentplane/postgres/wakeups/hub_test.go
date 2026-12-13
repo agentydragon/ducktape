@@ -319,10 +319,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 }
 
 func TestListenStartupCanBeCanceledDuringHandshake(t *testing.T) {
-	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	blackhole := listenertest.Loopback(t)
 	defer blackhole.Close()
 	accepted := make(chan net.Conn, 1)
 	go func() {

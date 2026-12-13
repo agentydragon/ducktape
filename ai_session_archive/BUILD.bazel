@@ -354,12 +354,12 @@ py_test(
     name = "test_codex_parent_links",
     size = "medium",
     srcs = ["test_codex_parent_links.py"],
+    data = ["//third_party/restic"],
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     deps = [
         ":database",
         ":models",
-        ":restic",
         ":source_paths",
         ":testing",
         "//:conftest",

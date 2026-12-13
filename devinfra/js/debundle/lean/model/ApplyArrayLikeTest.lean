@@ -64,7 +64,7 @@ private def run (input : Json) : Except String Json := do
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason state => return Json.mkObj [("out", toJson state.out), ("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in apply fixture"
-  | .fuel => throw "apply fixture exhausted fuel"
+  | .fuel => return Json.mkObj [("fuelExhausted", .bool true)]
   | .violated promise => throw s!"apply fixture violated {promise}"
 
 def main : IO Unit := do

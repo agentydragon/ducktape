@@ -8,6 +8,9 @@ namespace CoreJS.ExactLiteralMove
 
 namespace AuthoredFixture
 
+-- These runs only observe cells. Keep the initial realm as a shared constant.
+attribute [local cbv_opaque] builtins
+
 /-- The authored placement of public fixture 8ccb05394d872465. -/
 def spec : EsmSplit.Spec :=
   { entry := "entry.mjs"

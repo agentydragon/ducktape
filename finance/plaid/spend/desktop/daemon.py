@@ -97,7 +97,7 @@ class PlaidSpendBusInterface(ServiceInterface):
 
     @method(name="GetView")
     def get_view(self) -> DBusString:
-        return json.dumps(self.owner.view, separators=(",", ":"))
+        return self.owner.view_json
 
     @method(name="GetPaceHistory")
     async def get_pace_history(self) -> DBusString:
@@ -126,25 +126,6 @@ class PlaidSpendBusInterface(ServiceInterface):
     @dbus_signal(name="ViewChanged")
     def view_changed(self, view: DBusString) -> DBusString:
         return view
-
-    def update_properties(
-        self,
-        status: str | None = None,
-        error: str | None = None,
-        last_attempt_at: float | None = None,
-        next_retry_at: float | None = None,
-    ) -> None:
-        changed: dict[str, Any] = {}
-        if status is not None:
-            changed["Status"] = status
-        if error is not None:
-            changed["LastError"] = error
-        if last_attempt_at is not None:
-            changed["LastAttemptAt"] = last_attempt_at
-        if next_retry_at is not None:
-            changed["NextRetryAt"] = next_retry_at
-        if changed:
-            self.emit_properties_changed(changed)
 
 
 class PlaidSpendDaemon:
@@ -225,31 +206,37 @@ class PlaidSpendDaemon:
         self._network_wake.set()
 
     def _set_status(self, status: str, error: str) -> None:
-        status_changed = status != self.status
-        error_changed = error != self.error
-        self.status = status
-        self.error = error
+        changed: dict[str, str] = {}
+        if status != self.status:
+            self.status = status
+            changed["Status"] = status
+        if error != self.error:
+            self.error = error
+            changed["LastError"] = error
         if status in ("error", "authentication-required") and error:
             self._last_error_at = time.time()
             self._persist_cache()
         if status in ("authentication-required", "authorizing"):
             self._set_next_retry_at(0.0)
-        self.bus_interface.update_properties(
-            status=status if status_changed else None, error=error if error_changed else None
-        )
+        if changed:
+            self.bus_interface.emit_properties_changed(changed)
 
     def _set_last_attempt_at(self, timestamp: float) -> None:
         if timestamp == self.last_attempt_at:
             return
         self.last_attempt_at = timestamp
         self._persist_cache()
-        self.bus_interface.update_properties(last_attempt_at=timestamp)
+        self.bus_interface.emit_properties_changed({"LastAttemptAt": timestamp})
 
     def _set_next_retry_at(self, timestamp: float) -> None:
         if timestamp == self.next_retry_at:
             return
         self.next_retry_at = timestamp
-        self.bus_interface.update_properties(next_retry_at=timestamp)
+        self.bus_interface.emit_properties_changed({"NextRetryAt": timestamp})
+
+    @property
+    def view_json(self) -> str:
+        return json.dumps(self.view, separators=(",", ":"))
 
     def _set_view(self, view: dict[str, Any]) -> None:
         self.view = view
@@ -257,7 +244,7 @@ class PlaidSpendDaemon:
         self._last_error_at = 0.0
         self._persist_cache()
         self._retry_delay = 2.0
-        self.bus_interface.view_changed(json.dumps(view, separators=(",", ":")))
+        self.bus_interface.view_changed(self.view_json)
 
     def _persist_cache(self) -> None:
         _write_cached_snapshot(

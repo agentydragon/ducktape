@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/testlog"
 )
 
 func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.T) {
@@ -48,4 +49,30 @@ func TestSourceJobsPublishWithoutADestinationAndWaitForTheirDeadline(t *testing.
 	if worked, err := w.ProcessOne(t.Context()); err != nil || worked {
 		t.Fatalf("after webhook = %v, %v; want no work before the next deadline", worked, err)
 	}
+}
+
+func TestFailedGitHubReadReportsOneRetry(t *testing.T) {
+	h := newHarness(t)
+	sub := h.follow(pullRequestSource(7), "follow")
+	h.provider.appID++ // The binding belongs to a different App now.
+	w := sources.Worker{Store: h.store, Providers: map[string]sources.Provider{"github": h.provider}}
+	logs := testlog.Capture(t)
+	if worked, err := w.ProcessOne(t.Context()); err != nil || !worked {
+		t.Fatalf("source step = %v, %v", worked, err)
+	}
+	warnings := logs.Records(t, "level", "WARN")
+	if len(warnings) != 1 {
+		t.Fatalf("want one warning for the failed read, got %v", warnings)
+	}
+	saved := h.subscription(sub.ID)
+	if saved.Failure == nil || saved.RetryAt == nil {
+		t.Fatal("the subscription has no saved retry")
+	}
+	retry := warnings[0]
+	requireEqual(t, retry["msg"], "notification source retry")
+	requireEqual(t, retry["provider"], saved.SourceProvider)
+	requireEqual(t, retry["subscription"], sub.ID.String())
+	requireEqual(t, retry["kind"], string(saved.Failure.Kind))
+	requireEqual(t, retry["cause"], saved.Failure.Message)
+	requireEqual(t, retry["retry_seconds"], sources.DefaultRetry.Seconds())
 }

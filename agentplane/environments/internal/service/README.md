@@ -17,8 +17,9 @@ The receiver admits workload SVIDs naming the live Identity and exact service SV
 It rejects Kubernetes bearers and performs no TokenReview. Actions delegation uses a service SVID
 and typed effective-Identity/provenance metadata on explicitly configured methods. Read, management,
 launcher and operator grants remain independent. Identity callers can list/get/watch only Sandboxes
-whose current `spec.identity.name` names that Identity, with its exact current UID. Recreating an
-Identity follows the Sandbox's deliberate name binding; credentials for the old UID are refused.
+whose current acting Identity pin exactly matches their live name and UID. Recreating an Identity
+under the same name does not transfer access; the Sandbox must be explicitly rebound to the new UID.
+Credentials for the old UID are refused.
 A target handle is the Sandbox namespace, name and UID; absent, replaced and unauthorized targets
 remain `NOT_FOUND`.
 

@@ -110,6 +110,12 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
       throw s!"unlinked imported name {x}"
     return .var x
   | some .global =>
+    -- [Object Environment Records](https://tc39.es/ecma262/#sec-object-environment-records).
+    -- These own properties exist at startup. No global object alias or unqualified
+    -- delete is available to remove them. GetValue and PutValue still run at the
+    -- point of use, and an identifier call keeps its undefined receiver.
+    if let some kind := profile.writableIntegerView? x then
+      return .get (.prim .integerViewGlobals []) (.str kind.name)
     if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
@@ -533,9 +539,10 @@ private structure LinkedExprScope where
 
 private def linkedIdentifierTarget (cx : Lowering) (scope : LinkedExprScope) (id : ESTree.Identifier) :
     Except LoweringError Target := do
-  let .var name ←
-    reference cx.imports (scope.inFunction || scope.allowClassLocals) id
-        cx.profile | throw "expected a binding in linked assignment"
+  let ref ← reference cx.imports (scope.inFunction || scope.allowClassLocals) id cx.profile
+  if let .get (.prim .integerViewGlobals []) key := ref then
+    return .member (.prim .integerViewGlobals []) key
+  let .var name := ref | throw "expected a binding in linked assignment"
   -- Glue imports keep the original module reference annotation. Local references shadow imports.
   if id.binding != some .nested && cx.imports.contains name then
     return .frozen name
@@ -871,6 +878,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let targetName :=
       match target, left with
       | .var name, .identifier id | .frozen name, .identifier id => cx.bindingName id name
+      | .member (.prim .integerViewGlobals []) _, .identifier id => .fixed id.name
       | _, _ => .fixed ""
     let named := linkedExprScoped cx scope targetName
     match op with
@@ -1336,7 +1344,7 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
     -- The evaluator hoists body vars at entry. Only admit that hoisting when
     -- it cannot shadow a reference in a default or merge a body's var with the parameter cell.
     let reads := freeStmts initializers.toList
-    if bodyVars.any reads.contains then
+    if bodyVars.any (fun x => bound.contains x || reads.contains x) then
       throw "body var overlaps default parameters or their references"
     return .defaults slots.toList arity initializers.toList stmts
   -- Static keys and identifier targets have no parameter expressions. The reads

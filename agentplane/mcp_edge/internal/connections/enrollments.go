@@ -110,18 +110,19 @@ func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment,
 func lockEnrollmentWhere(ctx context.Context, tx *sql.Tx, column string, value any) (enrollment, error) {
 	var e enrollment
 	var issuer, subject, displayName *string
-	var caller, identity []byte
+	var identityName *string
+	var identityUID *uuid.UUID
 	var connectionID *uuid.UUID
 	var connectionVersion *int64
 	err := tx.QueryRowContext(
 		ctx, `
 		SELECT id, issuer, client_id, client_name, redirect_uri, upstream_url, expires_at, version, operator_issuer,
-			operator_subject, verdict, caller, caller_identity, display_name, connection_id, connection_version,
+			operator_subject, verdict, caller_identity_name, caller_identity_uid, display_name, connection_id, connection_version,
 			exchange_claimed_at
 		FROM connection_enrollment WHERE `+column+` = $1 FOR UPDATE`, value,
 	).Scan(
 		&e.id, &e.issuer, &e.clientID, &e.clientName, &e.redirectURI, &e.upstreamURL, &e.expiresAt, &e.version,
-		&issuer, &subject, &e.verdict, &caller, &identity, &displayName, &connectionID, &connectionVersion,
+		&issuer, &subject, &e.verdict, &identityName, &identityUID, &displayName, &connectionID, &connectionVersion,
 		&e.claimedAt,
 	)
 	if err != nil {
@@ -130,15 +131,11 @@ func lockEnrollmentWhere(ctx context.Context, tx *sql.Tx, column string, value a
 	if issuer != nil && subject != nil {
 		e.operator = &Operator{Issuer: *issuer, Subject: *subject}
 	}
-	if caller != nil || identity != nil {
-		var allowedIdentity *auth.Identity
-		if identity != nil {
-			decoded, err := decodeIdentity(identity)
-			if err != nil {
-				return e, err
-			}
-			allowedIdentity = &decoded
-		}
+	allowedIdentity, err := identityFromColumns(identityName, identityUID)
+	if err != nil {
+		return e, err
+	}
+	if allowedIdentity != nil {
 		e.allowed = &allowance{identity: allowedIdentity}
 		switch {
 		case connectionID != nil && connectionVersion != nil:
@@ -202,7 +199,7 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			return status.Error(codes.Aborted, "enrollment version changed")
 		}
 		decided := verdictDeny
-		var identity any
+		var identityName, identityUID any
 		var displayName *string
 		var connectionID *uuid.UUID
 		var connectionVersion *int64
@@ -218,9 +215,11 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 				return status.Error(codes.FailedPrecondition, refusedCaller.Error())
 			}
 			decided = verdictAllow
-			if identity, err = encodeIdentity(*d.allow.identity); err != nil {
+			uid, err := parseIdentityUID(*d.allow.identity)
+			if err != nil {
 				return err
 			}
+			identityName, identityUID = d.allow.identity.Name, uid
 			switch choice := d.allow.connection.(type) {
 			case newConnection:
 				displayName = &choice.displayName
@@ -239,9 +238,9 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE connection_enrollment SET verdict = $2, version = version + 1, caller_identity = $3::jsonb,
-				display_name = $4, connection_id = $5, connection_version = $6
-			WHERE id = $1`, e.id, decided, identity, displayName, connectionID, connectionVersion); err != nil {
+			UPDATE connection_enrollment SET verdict = $2, version = version + 1, caller_identity_name = $3,
+				caller_identity_uid = $4, display_name = $5, connection_id = $6, connection_version = $7
+			WHERE id = $1`, e.id, decided, identityName, identityUID, displayName, connectionID, connectionVersion); err != nil {
 			return err
 		}
 		result = decisionResult{verdict: decided}

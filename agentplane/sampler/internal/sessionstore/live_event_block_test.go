@@ -3,11 +3,14 @@ package sessionstore
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
 
 func queryLiveTail(t *testing.T, store *Store, sessionID string, through uint64, profile eventblock.Profile) []packingEntry {
@@ -162,6 +165,51 @@ func TestLiveTailGuardPreservesRollbackOnMalformedCompressedRow(t *testing.T) {
 	}
 }
 
+func TestJournalSealRollsBackOnShortDelete(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	appendAPBTestJournalThrough(t, store, session.ID, 3)
+	prefix := eventFrames(t, store, session.ID, 1, 3)
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
+	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel)
+
+	// Suppress one deletion after the block has been installed. The delete count
+	// must still abort the transaction, including the earlier cursor and wakeup.
+	postgres.Exec(t, store.DB(), `
+		CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RETURN NULL; END $$;
+		CREATE TRIGGER keep_second BEFORE DELETE ON sampler_event
+		FOR EACH ROW WHEN (OLD.sequence = 2) EXECUTE FUNCTION keep_row()`)
+	failed := observe(func() {
+		err := appendOneJournalEvent(t.Context(), store, session.ID)
+		if err == nil || !strings.Contains(err.Error(), "deleted 3 live journal rows") {
+			t.Fatalf("short delete error = %v", err)
+		}
+	})
+	if failed[OutboxChannel] {
+		t.Fatal("aborted seal woke the exporter")
+	}
+	if cursor, err := store.CurrentCursor(t.Context(), session.ID); err != nil || cursor != 3 {
+		t.Fatalf("aborted seal cursor=%d err=%v, want cursor 3", cursor, err)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 0 {
+		t.Fatalf("aborted seal left %d blocks", got)
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 3), prefix)
+
+	postgres.Exec(t, store.DB(), `DROP TRIGGER keep_second ON sampler_event`)
+	committed := observe(func() {
+		if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !committed[OutboxChannel] {
+		t.Fatal("committed seal did not wake the exporter")
+	}
+	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 4)[:3], prefix)
+}
+
 func TestJournalPackingBoundaries(t *testing.T) {
 	profile := eventblock.Profile{TargetBytes: 1024, TargetEntries: 8, Level: 1}
 	entries := []packingEntry{
@@ -179,7 +227,11 @@ func TestJournalPackingBoundaries(t *testing.T) {
 	check := func(through uint64, flush bool, want []cut) {
 		t.Helper()
 		var got []cut
-		err := packJournal(entries, profile, through, flush, func(source []packingEntry, block []byte) error {
+		packer, err := eventblock.NewPacker(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = packJournal(entries, packer, through, flush, func(source []packingEntry, block []byte) error {
 			got = append(got, cut{source[0].sequence, source[len(source)-1].sequence, block != nil})
 			return nil
 		})
@@ -190,4 +242,70 @@ func TestJournalPackingBoundaries(t *testing.T) {
 	closed := []cut{{1, 1, true}, {3, 3, true}, {4, 4, false}}
 	check(7, false, closed)
 	check(6, true, append(closed, cut{5, 6, true}, cut{7, 7, true}))
+}
+
+func TestLiveJournalPackerReuse(t *testing.T) {
+	store := New(nil, 0, nil)
+	store.eventBlockProfile = eventblock.DefaultProfile(2)
+	pack := func(value byte, hold func()) error {
+		entries := []packingEntry{
+			{sequence: 1, frame: bytes.Repeat([]byte{value}, 4096)},
+			{sequence: 2, frame: []byte("end")},
+		}
+		var block []byte
+		err := store.packLiveJournal(entries, 2, func(_ []packingEntry, payload []byte) error {
+			if hold != nil {
+				hold()
+			}
+			block = payload
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if block == nil {
+			return errors.New("expected a sealed block")
+		}
+		return verifyJournalBlock(block, 1, 2, entries)
+	}
+	if err := pack('a', nil); err != nil {
+		t.Fatal(err)
+	}
+	first := store.idleJournalPacker.Load()
+	if err := pack('b', nil); err != nil {
+		t.Fatal(err)
+	}
+	if first == nil || store.idleJournalPacker.Load() != first {
+		t.Fatal("sequential flushes did not reuse the packer")
+	}
+
+	// Hold the first block write open until a second flush has finished.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- pack('c', func() { close(entered); <-release }) }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("flush ended before the write: %v", err)
+	}
+	err := pack('d', nil)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if cached := store.idleJournalPacker.Load(); cached == nil || cached == first {
+		t.Fatal("expected to retain the first packer returned")
+	}
+
+	store.eventBlockProfile.TargetEntries = 3
+	entries := []packingEntry{{sequence: 1, frame: []byte("a")}, {sequence: 2, frame: []byte("b")}}
+	if err := store.packLiveJournal(entries, 2, func([]packingEntry, []byte) error {
+		return errors.New("sealed a partial tail with the old profile")
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

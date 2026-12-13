@@ -192,8 +192,10 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .numericArray o => do
     pure (.numbers (← readNumericArray (← fromW o)))
   | .setEntry receiver index => do
-    let entries ← readPrimitiveSet (← fromW receiver)
-    pure (.setEntry entries[index]?)
+    let entries ← readSet (← fromW receiver)
+    match entries[index]? with
+    | some key => pure (.setEntry (some (← toW key.val)))
+    | none => pure (.setEntry none)
   | .call f this args => requestCall (fun run => run) call f this args
   | .construct f args => do
     pure (.value (← toW (← construct (← fromW f) (← args.mapM fromW))))
@@ -217,6 +219,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
+  | .prim .integerViewGlobals _ => unknown "global object record requires identifier resolution"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
   | .done _ | .throw _ | .unknown _ => unknown "model: an ending is not a request"
@@ -597,6 +600,8 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
   if name == Object.getOwnPropertyDescriptorsHandle then
     sync (getOwnPropertyDescriptors (args.headD .undef))
+  else if name == Object.hasOwnHandle then
+    sync (objectHasOwn (args.headD .undef) (args[1]?.getD .undef))
   else if let some op := CollectionCall.local? name this args then
     sync (op.run this args)
   else do

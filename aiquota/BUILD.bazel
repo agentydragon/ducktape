@@ -98,12 +98,15 @@ py_library(
 py_test(
     name = "test_desktop",
     srcs = ["test_desktop.py"],
+    data = ["//aiquota/gnome:aiquota_zip"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //aiquota/gnome:aiquota_zip)"},
     deps = [
         ":cache",
         ":config",
         ":desktop_lib",
         ":models",
         "//:conftest",
+        "//gnome/testing:view_daemon",
         "//util:net",
         "@pypi//dbus_fast",
         "@pypi//httpx",
@@ -111,6 +114,7 @@ py_test(
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 

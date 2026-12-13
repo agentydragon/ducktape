@@ -86,6 +86,7 @@ class GitHubRetentionSettings(BaseModel):
 
 
 class GitHubSettings(GitHubRetentionSettings):
+    async_receipts: bool
     wake_mode: Literal["app", "shadow", "targeted"]
     api_url: HttpEndpointUrl = Field(
         default=AnyHttpUrl("https://api.github.com"),

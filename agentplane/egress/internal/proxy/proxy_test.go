@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -142,7 +143,7 @@ type lab struct {
 }
 
 var keyCredential = resources.Credential{
-	Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
+	UID: policytest.CredentialUID("key"), Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
 	Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
 }
 
@@ -243,7 +244,7 @@ func (l *lab) seedEgress() {
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
 	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key", UID: keyCredential.UID},
 		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
 	})
 }
@@ -277,13 +278,12 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 
 // allow grants runner exactly rules, replacing what it was granted.
 func (l *lab) allow(rules ...policyapi.Rule) {
-	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "egress", Namespace: policyNamespace}, Spec: policyapi.PolicySetSpec{Rules: rules},
-	})
+	l.index.Rules.PutPolicySet(policytest.Set(policyNamespace, "egress", rules...))
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}, PolicySets: []string{"egress"},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
 }

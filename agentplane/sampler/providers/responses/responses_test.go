@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -290,21 +291,15 @@ type terminalTotals struct {
 
 func terminalMetrics(t *testing.T) terminalTotals {
 	t.Helper()
-	var data metricdata.ResourceMetrics
-	if err := terminalMetricsReader.Collect(t.Context(), &data); err != nil {
-		t.Fatal(err)
-	}
 	var totals terminalTotals
-	for _, scope := range data.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			switch m.Name {
-			case "sampler_terminal_wire_reads":
-				p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
-				totals.readCount, totals.readSum = p.Count, p.Sum
-			case "sampler_terminal_first_read_to_commit_seconds":
-				p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
-				totals.timeCount, totals.seconds = p.Count, p.Sum
-			}
+	for _, m := range metrics.Collect(t, terminalMetricsReader) {
+		switch m.Name {
+		case "sampler_terminal_wire_reads":
+			p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
+			totals.readCount, totals.readSum = p.Count, p.Sum
+		case "sampler_terminal_first_read_to_commit_seconds":
+			p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+			totals.timeCount, totals.seconds = p.Count, p.Sum
 		}
 	}
 	return totals
@@ -1074,7 +1069,8 @@ type streamObservations struct {
 	fail    error
 }
 
-func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	s.batches = append(s.batches, len(records))
 	if s.fail != nil {
 		return s.fail
@@ -1195,5 +1191,99 @@ func TestEnvironmentPrefixReindexesClone(t *testing.T) {
 		if err != nil || call.SourceRecord != i+1 {
 			t.Fatalf("call=%+v err=%v", call, err)
 		}
+	}
+}
+
+type overlapSink struct {
+	providertest.EvidenceRecorder
+	// Model a read ready at the store fence, a miss, or a rejected batch.
+	take bool
+	fail error
+}
+
+func (s *overlapSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	if next != nil {
+		if s.take {
+			// Synchronize the test at the point where the real store checks
+			// readiness, independent of goroutine scheduling.
+			select {
+			case wire := <-next:
+				records = append(records, protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: wire}})
+			case <-time.After(5 * time.Second):
+				return errors.New("no overlapping read")
+			}
+		}
+		if s.fail != nil {
+			return s.fail
+		}
+	}
+	return s.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestOverlappingWirePersistence(t *testing.T) {
+	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	failure := errors.New("store rejected batch")
+	for _, tc := range []struct {
+		name     string
+		take     bool
+		fail     error
+		batches  []int
+		progress int
+	}{
+		{"ready", true, nil, []int{1, 1, 1, 1, 2, 2, 1}, 4},
+		{"late", false, nil, []int{1, 1, 1, 1, 1, 1, 1, 1, 1}, 4},
+		{"failed joint commit", true, failure, []int{1, 1, 1, 1}, 1},
+		{"failed with blocked read", false, failure, []int{1, 1, 1, 1}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &overlapSink{take: tc.take, fail: tc.fail}
+			progress := 0
+			stopped := make(chan struct{})
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				second := checkedRefill(func(p []byte) (int, error) {
+					if progress != 1 {
+						t.Error("read ahead before first projection committed")
+					}
+					return copy(p, delta), io.EOF
+				})
+				third := checkedRefill(func(p []byte) (int, error) {
+					defer close(stopped)
+					if !tc.take && tc.fail != nil {
+						<-r.Context().Done()
+						return 0, r.Context().Err()
+					}
+					return copy(p, delta), io.EOF
+				})
+				body := io.MultiReader(strings.NewReader(delta), second, third, strings.NewReader(done), checkedRefill(func([]byte) (int, error) {
+					t.Error("read past terminal")
+					return 0, io.EOF
+				}))
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), Config{Dialect: DialectLite}, sink, nil, false, protocol.ProviderHooks{Progress: func() error {
+				progress++
+				return nil
+			}})
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("returned with a pending read")
+			}
+			wantWire := delta + delta + delta + done
+			var wantTerminal uint64 = 1
+			if tc.fail != nil {
+				wantWire = delta + delta
+				wantTerminal = 0
+				if !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) {
+					t.Fatalf("expected persistence failure, got %v", err)
+				}
+			}
+			after := terminalMetrics(t)
+			if !errors.Is(err, tc.fail) || !slices.Equal(sink.Batches, tc.batches) || string(sink.Wire) != wantWire || progress != tc.progress || sink.SemanticProgress != tc.progress || after.readCount-before.readCount != wantTerminal || after.readSum-before.readSum != int64(wantTerminal) {
+				t.Fatalf("error %v batches %v progress %d durable %d wire %q terminal before %+v after %+v", err, sink.Batches, progress, sink.SemanticProgress, sink.Wire, before, after)
+			}
+		})
 	}
 }

@@ -23,6 +23,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
@@ -190,7 +191,7 @@ func (f *deliveryFixture) start(t *testing.T, hub *wakeups.Hub) {
 func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
-	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: f.sandbox.GetUid()}, Harness: sessionpb.Harness_HARNESS_CODEX}}}}
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: f.sandbox.Name, Uid: f.sandbox.GetUid()})}
 	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.sandbox.Name, f.sandbox.GetUid(), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)

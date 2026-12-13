@@ -170,9 +170,17 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 	}
 	var natives []native
 	missing := unavailableSets{reason: policyapi.PolicySetUnavailable, kind: "PolicySets"}
-	for _, setName := range spec.PolicySets {
+	if len(spec.PolicySetRefs) == 0 {
+		return expansion{reason: policyapi.PolicySetUnavailable, message: "missing PolicySet references"}, nil
+	}
+	for _, ref := range spec.PolicySetRefs {
+		setName := ref.Name
 		var set policyapi.PolicySet
-		if err := r.readSet(ctx, types.NamespacedName{Namespace: r.PolicyNamespace, Name: setName}, &set); err != nil {
+		record, err := r.Policies.ReferencedSet(ctx, identitystore.Set, ref.UID)
+		if err == nil {
+			err = record.Decode(&set)
+		}
+		if err != nil {
 			if !policyNotFound(err) {
 				return expansion{}, err
 			}
@@ -180,7 +188,7 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 			missing.names = append(missing.names, setName)
 			continue
 		}
-		if pins := spec.PolicySetUIDs; pins != nil && (pins[setName] == "" || pins[setName] != string(set.UID)) {
+		if set.Name != ref.Name || !policyapi.MatchesUID(ref.UID, string(set.UID)) {
 			missing.names = append(missing.names, setName)
 			continue
 		}

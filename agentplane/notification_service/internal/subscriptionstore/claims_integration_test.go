@@ -1,7 +1,6 @@
 package subscriptionstore
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -54,15 +53,6 @@ func (f fixture) requireNoSourceDue(t *testing.T) {
 	}
 }
 
-func (f fixture) nextSourceWorkAt(t *testing.T) *time.Time {
-	t.Helper()
-	next, err := f.NextSourceWorkAt(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return next
-}
-
 func (f fixture) source(t *testing.T, claim Claim) *DueSubscription {
 	t.Helper()
 	due, err := f.Source(t.Context(), claim)
@@ -90,11 +80,6 @@ func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest 
 }
 
 func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
-	testConcurrentClaims(t, (*Store).ClaimSource)
-}
-
-func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (*Claim, error)) {
-	t.Helper()
 	f := newClaimFixture(t)
 	const subscriptions, workers = 6, 12
 	want := map[uuid.UUID]bool{}
@@ -110,7 +95,7 @@ func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (
 	failures := make(chan error, workers)
 	for range workers {
 		group.Go(func() {
-			claim, err := claimDue(f.Store, context.Background())
+			claim, err := f.ClaimSource(t.Context())
 			if err != nil {
 				failures <- err
 				return

@@ -95,6 +95,25 @@ def test_materialize_rule_forwards_empty_browser_import_map() -> None:
     assert [move["target"] for move in verdict["moves"]] == ["main/loader.mjs"]
 
 
+def test_failed_retry_invalidates_previous_verdict(authored_materialization: tuple[Path, Path, Path]) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; export { answer };")
+    main()
+    assert json.loads(report.read_bytes())["status"] == "accepted"
+    published = (out / "main" / "answer.mjs").read_bytes()
+
+    # The new program passes startup, but cannot replace the nonempty output directory.
+    entry.write_text("const answer = 43; export { answer };")
+    with pytest.raises(RuntimeError, match="Operations exited 1") as exc:
+        main()
+    verdict = json.loads(str(exc.value).partition("\n")[2])
+    assert verdict["status"] == "rejected"
+    assert verdict["reference"]["end"] == "normal"
+    assert "directory not empty" in verdict["reason"].lower()
+    assert (out / "main" / "answer.mjs").read_bytes() == published
+    assert not report.exists()
+
+
 def test_materialize_reads_window_deployment(
     authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

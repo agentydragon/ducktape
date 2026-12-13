@@ -17,8 +17,7 @@ py_library(
         "//gmail_archiver/cli:labels",
         "//gmail_archiver/cli:options",
         "//gmail_archiver/planners:aliexpress",
-        "//gmail_archiver/planners:anthem_eob",
-        "//gmail_archiver/planners:anthem_reimbursement",
+        "//gmail_archiver/planners:anthem",
         "//gmail_archiver/planners:anthropic",
         "//gmail_archiver/planners:dbsa",
         "//gmail_archiver/planners:doordash",
@@ -133,6 +132,7 @@ py_library(
     deps = [
         "//gmail_api:filters",
         "//gmail_api:messages",
+        "//gmail_api:model",
         "@pypi//pydantic",
     ],
 )
@@ -217,7 +217,6 @@ py_test(
     srcs = ["test_filter_sync.py"],
     deps = [
         ":filter_sync",
-        ":gmail_api_models",
         ":gmail_yaml_filters_models",
         "//:conftest",
         "//gmail_api:labels",

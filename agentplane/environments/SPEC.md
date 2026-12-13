@@ -331,6 +331,10 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 - A Sandbox's acting Identity is an exact name and UID in its policy namespace. Admission lets
   the binding change before the controller's first status report or at `status.stopStage: Stopped`.
+- A missing or stale UID is never recovered from the current name, a claim, or a `WorkloadCredential`.
+  It blocks new starts, and claim sync drops any claim that is not backed by an exact live pin. An
+  operator can explicitly rebind a stopped Sandbox; authoring resolves the selected name to a live UID
+  and checks a supplied UID before writing it.
 - The controller and Session admission require the bound UID to match the live Identity. Reusing a
   name leaves the earlier binding unavailable until the operator explicitly rebinds it. The controller creates no
   ServiceAccount and no `PolicyBinding` for it; what it may do comes from the Identity's bindings,
@@ -364,7 +368,8 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
   running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
-  no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.
+  no claim call is made. `identity_claims` is required; deployment configuration controls whether claims
+  are enabled.
 
 ## Runtime lifecycle calls
 

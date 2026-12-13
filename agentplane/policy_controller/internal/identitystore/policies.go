@@ -66,6 +66,16 @@ func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (Polic
 	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND name = $2`, kind, name))
 }
 
+// ReferencedSet reads an exact incarnation. Never bind a newly created set
+// to an old reference, even when the old name is available again.
+func (s *Store) ReferencedSet(ctx context.Context, kind PolicyKind, pin string) (PolicyRecord, error) {
+	uid, err := uuid.Parse(pin)
+	if err != nil || uid == uuid.Nil {
+		return PolicyRecord{}, ErrPolicyNotFound
+	}
+	return scanPolicy(s.db.QueryRowContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 AND uid = $2`, kind, uid))
+}
+
 func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, error) {
 	return policies(ctx, s.db, kind)
 }

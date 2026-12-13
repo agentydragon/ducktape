@@ -46,7 +46,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
 	if inputs.ListEnvironments, err = catalog.NewServiceInput[ListEnvironmentsArgs](patternBudget, ActionListEnvironments,
-		"List one page of existing Environments to choose a Session target. Caller Identity sees only Environments currently bound to it. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and pass the prior page’s opaque `next_page_token` as `page_token` to continue under the same authority. At cutover from the previous input schema, resubmit in-flight reads with the same cursor value under `page_token`. Empty pages are valid. The result is the EnvironmentService.ListEnvironments response, including its caller-filtered `items` and `next_page_token`.",
+		"List one page of existing Environments to choose a Session target. Caller Identity sees Environments currently bound to it or covered by an explicit Environment read grant. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and pass the prior page’s opaque `next_page_token` as `page_token` to continue under the same authority. At cutover from the previous input schema, resubmit in-flight reads with the same cursor value under `page_token`. Empty pages are valid. The result is the EnvironmentService.ListEnvironments response, including its caller-filtered `items` and `next_page_token`.",
 		"List environments", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}

@@ -10,7 +10,6 @@ package connections
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -48,6 +47,9 @@ func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.Identity
 }
 
 func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
+	if _, err := parseIdentityUID(identity); err != nil || identity.Name == "" {
+		return false, nil
+	}
 	uid, found, err := s.identityUIDs.GetIdentityUID(ctx, identity.Name)
 	if err != nil {
 		return false, err
@@ -75,10 +77,8 @@ const (
 
 // grant is one consented OAuth authorization of a Connection. Only its status changes.
 type grant struct {
-	id, connectionID uuid.UUID
-	revision         int32
-	// caller preserves legacy ServiceAccount consent facts. New grants record their exact Identity instead.
-	caller                 *auth.Account
+	id, connectionID       uuid.UUID
+	revision               int32
 	identity               *auth.Identity
 	issuer, clientID       string
 	status                 grantStatus
@@ -124,38 +124,25 @@ func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
 	return postgres.ReadTransaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, f)
 }
 
-// accountDocument is a ServiceAccount as the JSONB columns hold it.
-type accountDocument struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-}
-
-type identityDocument struct {
-	Name string `json:"name"`
-	UID  string `json:"uid"`
-}
-
-func decodeAccount(document []byte) (auth.Account, error) {
-	var account accountDocument
-	if err := json.Unmarshal(document, &account); err != nil || account.Namespace == "" || account.Name == "" {
-		return auth.Account{}, fmt.Errorf("%w: ServiceAccount %s", errStored, document)
+func parseIdentityUID(identity auth.Identity) (uuid.UUID, error) {
+	uid, err := uuid.Parse(identity.UID)
+	if err != nil || uid.String() != identity.UID {
+		return uuid.Nil, errors.New("Identity UID must be a canonical UUID")
 	}
-	return auth.Account(account), nil
+	return uid, nil
 }
 
-func encodeIdentity(identity auth.Identity) ([]byte, error) {
-	return json.Marshal(identityDocument(identity))
-}
-
-func decodeIdentity(document []byte) (auth.Identity, error) {
-	var identity identityDocument
-	if err := json.Unmarshal(document, &identity); err != nil || identity.Name == "" || identity.UID == "" {
-		return auth.Identity{}, fmt.Errorf("%w: Identity %s", errStored, document)
+func identityFromColumns(name *string, uid *uuid.UUID) (*auth.Identity, error) {
+	if name == nil && uid == nil {
+		return nil, nil
 	}
-	return auth.Identity{Name: identity.Name, UID: identity.UID}, nil
+	if name == nil || *name == "" || uid == nil {
+		return nil, fmt.Errorf("%w: incomplete Identity reference", errStored)
+	}
+	return &auth.Identity{Name: *name, UID: uid.String()}, nil
 }
 
-const connectionColumns = `id, display_name, version, created_at, updated_at, bound_identity`
+const connectionColumns = `id, display_name, version, created_at, updated_at, bound_identity_name, bound_identity_uid`
 
 func scanConnections(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]connection, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -166,17 +153,16 @@ func scanConnections(ctx context.Context, tx *sql.Tx, query string, args ...any)
 	var connections []connection
 	for rows.Next() {
 		var c connection
-		var boundIdentity []byte
-		if err := rows.Scan(&c.id, &c.displayName, &c.version, &c.createdAt, &c.updatedAt, &boundIdentity); err != nil {
+		var boundIdentityName *string
+		var boundIdentityUID *uuid.UUID
+		if err := rows.Scan(&c.id, &c.displayName, &c.version, &c.createdAt, &c.updatedAt, &boundIdentityName, &boundIdentityUID); err != nil {
 			return nil, err
 		}
-		if boundIdentity != nil {
-			identity, err := decodeIdentity(boundIdentity)
-			if err != nil {
-				return nil, err
-			}
-			c.boundIdentity = &identity
+		identity, err := identityFromColumns(boundIdentityName, boundIdentityUID)
+		if err != nil {
+			return nil, err
 		}
+		c.boundIdentity = identity
 		connections = append(connections, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -197,7 +183,7 @@ func attachGrants(ctx context.Context, tx *sql.Tx, connections []connection) err
 		index[c.id] = i
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id, connection_id, revision, original_caller, original_identity, issuer, client_id, status, created_at,
+		SELECT id, connection_id, revision, original_identity_name, original_identity_uid, issuer, client_id, status, created_at,
 			activated_at, revoked_at
 		FROM external_connection_grant WHERE connection_id = ANY($1::uuid[]) ORDER BY revision`, pq.Array(ids))
 	if err != nil {
@@ -206,27 +192,19 @@ func attachGrants(ctx context.Context, tx *sql.Tx, connections []connection) err
 	defer rows.Close()
 	for rows.Next() {
 		var g grant
-		var caller, identity []byte
+		var identityName *string
+		var identityUID *uuid.UUID
 		if err := rows.Scan(
-			&g.id, &g.connectionID, &g.revision, &caller, &identity, &g.issuer, &g.clientID, &g.status, &g.createdAt,
+			&g.id, &g.connectionID, &g.revision, &identityName, &identityUID, &g.issuer, &g.clientID, &g.status, &g.createdAt,
 			&g.activatedAt, &g.revokedAt,
 		); err != nil {
 			return err
 		}
-		if caller != nil {
-			decoded, err := decodeAccount(caller)
-			if err != nil {
-				return err
-			}
-			g.caller = &decoded
+		identity, err := identityFromColumns(identityName, identityUID)
+		if err != nil {
+			return err
 		}
-		if identity != nil {
-			decoded, err := decodeIdentity(identity)
-			if err != nil {
-				return err
-			}
-			g.identity = &decoded
-		}
+		g.identity = identity
 		owner := &connections[index[g.connectionID]]
 		owner.grants = append(owner.grants, g)
 	}
@@ -318,17 +296,18 @@ func changeConnection(
 	changed.version++
 	changed.updatedAt = now()
 	// NULL while the Connection is unbound.
-	var bound any
+	var boundName, boundUID any
 	if changed.boundIdentity != nil {
-		document, err := encodeIdentity(*changed.boundIdentity)
+		uid, err := parseIdentityUID(*changed.boundIdentity)
 		if err != nil {
 			return changed, err
 		}
-		bound = document
+		boundName, boundUID = changed.boundIdentity.Name, uid
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE external_connection SET display_name = $2, bound_identity = $3::jsonb, version = $4, updated_at = $5
-		WHERE id = $1`, changed.id, changed.displayName, bound, changed.version, changed.updatedAt); err != nil {
+		UPDATE external_connection SET display_name = $2, bound_identity_name = $3, bound_identity_uid = $4,
+			version = $5, updated_at = $6 WHERE id = $1`,
+		changed.id, changed.displayName, boundName, boundUID, changed.version, changed.updatedAt); err != nil {
 		return changed, err
 	}
 	return changed, notify(ctx, tx)

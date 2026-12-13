@@ -70,8 +70,6 @@ import (
 )
 
 const (
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// maxConnections and idleConnections size the pool: four kept and two more under load.
 	maxConnections  = 6
 	idleConnections = 4
@@ -262,10 +260,15 @@ func orchestrationExecutors(
 	directWait, patternBudget time.Duration, caller serviceexec.Peers,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutorWithProfiles(
+		executor, err := orchestrationv1.NewExecutorWithProfiles(
 			key, binding, policy, environment, dispatcher,
 			caller.Environment, caller.Dispatcher, directWait, patternBudget,
 		)
+		if err != nil {
+			return nil, err
+		}
+		group, _ := groups.Group(key)
+		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
 	})
 }
 
@@ -699,16 +702,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(listener)) }()
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	admission.Drain()
 	drain()
-	stopped, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	graceful.Stop(stopped, grpcServer)
 	<-worked

@@ -13,7 +13,9 @@ private def run (mode path : String) : IO Json := do
     return toJson (← IO.ofExcept (NativeJs.constructorSites (← IO.FS.readFile path)))
   unless mode == "parse" || mode == "parse-with-import-writes" do
     throw (IO.userError "expected parse, parse-with-import-writes or constructor-sites")
-  let result ← NativeJs.readModule path
+  let source ← NativeJs.readSource path
+  let result ← IO.ofExcept ((NativeJs.resolveSource source).mapError fun why =>
+    s!"source rejected: {path}: {why}")
   let program := ESTree.Encode.program result.program
   return if mode == "parse" then program else
     Json.mkObj [("program", program), ("writtenImports", toJson result.writtenImports)]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -160,7 +161,8 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 // retryAfter. The failure's start moves only when its kind changes. A subscription that was cancelled, expired
 // or renewed since it was read as source (its version moved) keeps its state.
 func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
+	var updated bool
+	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		failed := now()
 		result, err := tx.ExecContext(ctx, `
 			UPDATE subscription SET next_attempt = $4,
@@ -171,8 +173,18 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 		if err != nil {
 			return err
 		}
-		return notifyIfChanged(ctx, tx, result)
+		updated, err = notifyIfChanged(ctx, tx, result)
+		return err
 	})
+	if err != nil || !updated {
+		return err
+	}
+	slog.WarnContext(ctx, "notification source retry", "subscription", source.ID,
+		"provider", source.SourceProvider, "kind", kind, "cause", message, "retry_seconds", retryAfter.Seconds())
+	if kind == model.FailureProcessingError {
+		s.recordMailboxRetry(ctx, source.SourceProvider, message)
+	}
+	return nil
 }
 
 // SourceDeferred postpones the subscription's next attempt to until, without recording a failure.
@@ -184,14 +196,15 @@ func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscrip
 		if err != nil {
 			return err
 		}
-		return notifyIfChanged(ctx, tx, result)
+		_, err = notifyIfChanged(ctx, tx, result)
+		return err
 	})
 }
 
-func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) error {
+func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) (bool, error) {
 	changed, err := result.RowsAffected()
 	if err != nil || changed == 0 {
-		return err
+		return false, err
 	}
-	return notify(ctx, tx)
+	return true, notify(ctx, tx)
 }

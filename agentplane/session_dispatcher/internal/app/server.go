@@ -204,20 +204,17 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	// Only the app may reopen or archive a Session.
-	admissionRule, err := auth.Services([]string{peertls.AppURI})
+	appOnly, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	dispatcherMethods := dispatcher.Methods(dispatcherRule)
-	methods := auth.HealthMethods()
-	maps.Copy(methods, dispatcherMethods)
-	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
 	closeRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		return err
 	}
-	methods[dispatcherpb.SessionDispatcher_CloseSession_FullMethodName] = closeRule
+	methods := auth.HealthMethods()
+	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if c.DispatcherServiceDelegation != nil {
 		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)
@@ -247,17 +244,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()
 
-	var result error
-	select {
-	case err := <-failed:
-		result = err
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	cancel()
-	closing, release := context.WithTimeout(context.Background(), 5*time.Second)
+	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, server)
 	return result

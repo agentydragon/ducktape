@@ -52,6 +52,7 @@ const (
 	replacementSandboxUID = "00000000-0000-4000-8000-00000000000b"
 	executionUID          = "execution-uid"
 	executionIdentityName = "workspace-identity"
+	resumePolicySetUID    = "00000000-0000-4000-8000-00000000000c"
 )
 
 var sandboxKey = types.NamespacedName{Namespace: testNamespace, Name: testSandbox}
@@ -181,7 +182,7 @@ func serveEnvironmentService(
 	identityDelegation bool,
 ) grpc.ClientConnInterface {
 	t.Helper()
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), nil, nil, nil, []string{peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI}, nil)
+	methods, err := environmentservice.Callers{Operators: []string{peertls.AppURI, peertls.ActionsURI, peertls.NotificationsURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +273,7 @@ func identityResumeRules(identity auth.Identity, selectors []policyapi.Environme
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
 	rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-targets"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-targets", UID: types.UID(resumePolicySetUID)},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "environment", Operations: []string{"resume"}, Environments: selectors,
 		}}},
@@ -280,8 +281,8 @@ func identityResumeRules(identity auth.Identity, selectors []policyapi.Environme
 	rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-grant"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
-			PolicySets: []string{"resume-targets"}, ExpiresAt: expiresAt,
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "resume-targets", UID: resumePolicySetUID}}, ExpiresAt: expiresAt,
 		},
 	})
 	return rules
@@ -343,7 +344,9 @@ func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
 	objects := testObjects(t, sandbox, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	policy.CreateIdentityAndWait(t, "target-agent")
+	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
+	sandbox.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, sandbox)
 	rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: testSandbox}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 	request := resumeRequest(testSandboxUID, 4)
@@ -363,7 +366,9 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "another-agent"}
 	objects := testObjects(t, sandbox, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	policy.CreateIdentityAndWait(t, "another-agent")
+	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
+	sandbox.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, sandbox)
 	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
 	err := h.delegatedResume(t, caller, 3)
 	if status.Code(err) != codes.NotFound {
@@ -464,7 +469,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		target := policy.CreateIdentityAndWait(t, "target-agent")
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
@@ -487,7 +492,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		sandbox.Spec.Identity.UID = target.UID
 		recordstoretesting.Record(t, objects.db, sandbox)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
-		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
+		rules := identityResumeRules(caller, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent", UID: target.UID}}}, nil)
 		patches := 0
 		// The rebinding changes the row under the resume's write, which then conflicts.
 		faulty := objects.withFaults(func(ctx context.Context) error {

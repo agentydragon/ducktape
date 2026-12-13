@@ -1,4 +1,5 @@
-import { Box, Crate, Failure, Made, Timeout, made } from "./entry.mjs";
+import { Box, Crate, Failure, Made, Timeout, made, startup } from "./entry.mjs";
+console.log(...startup);
 const failure = new Failure("lost");
 const timeout = new Timeout("late");
 console.log(failure instanceof Failure, failure.name, failure.message, timeout instanceof Timeout, timeout.name);

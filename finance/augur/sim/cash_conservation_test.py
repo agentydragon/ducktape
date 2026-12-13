@@ -47,20 +47,14 @@ from finance.augur.sim.jurisdictions import load_jurisdiction
 from finance.augur.sim.market_path import MarketPath, Series
 from finance.augur.sim.money import USD
 from finance.augur.sim.private_equity import TenderPolicy
-from finance.augur.sim.property import (
-    CapitalImprovement,
-    Housing,
-    MortgageFinancing,
-    Parcel,
-    ScheduledPurchase,
-    ScheduledSale,
-)
+from finance.augur.sim.property import CapitalImprovement, Housing, Parcel, ScheduledSale
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.schedule import Recurring
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.situs import compile_situs
 from finance.augur.sim.testing.accounts import ref
 from finance.augur.sim.testing.bills import biller
+from finance.augur.sim.testing.housing import financing, purchase
 from finance.augur.sim.testing.issuer_protocol import at_month, issuer_protocol
 from finance.augur.sim.testing.rollouts import book
 from finance.augur.sim.testing.scripted import Scripted, sell_into_cash
@@ -269,33 +263,19 @@ def property_sale_world() -> World:
     world.declare_housing(
         Housing(
             purchases=(
-                ScheduledPurchase(
-                    month=0,
-                    cause_id="buy-house",
-                    property_id=PropertyId("house"),
+                purchase(
+                    "buy-house",
+                    PropertyId("house"),
                     # The seller's lower assessed value makes month 1 carry a supplemental bill too.
                     parcel=Parcel(
                         situs=compile_situs(load_jurisdiction(JurisdictionId("san_francisco")), currency=USD),
                         prior_assessed_value=USD.quanta(400_000),
                     ),
                     market=PROPERTY_LOCATION_ID,
-                    buyer_agent_id=ALICE,
-                    buyer_account_id=CHECKING,
-                    seller_agent_id=AgentId("seller"),
-                    seller_account_id=CHECKING,
-                    purchase_price=USD.quanta(500_000),
-                    down_payment=USD.quanta(100_000),
-                    buyer_closing_cost=0,
-                    rented_fraction_ppb=0,
-                    land_value_fraction_ppb=rate_to_ppb(Decimal("0.2")),
-                    mortgage=MortgageFinancing(
-                        liability_id=LiabilityId("house-mortgage"),
-                        lender_agent_id=AgentId("bank"),
-                        lender_account_id=CHECKING,
-                        principal=USD.quanta(400_000),
-                        annual_interest_rate_ppb=rate_to_ppb(Decimal("0.06")),
-                        term_months=360,
-                    ),
+                    buyer=ALICE,
+                    seller=AgentId("seller"),
+                    price=500_000,
+                    mortgage=financing(LiabilityId("house-mortgage"), AgentId("bank"), principal=400_000),
                 ),
             ),
             sales=(

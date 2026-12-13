@@ -17,6 +17,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 
 	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -179,16 +180,12 @@ func (transport *firecrackerTransport) handle(connection net.Conn) {
 
 func startGuestManagementFixture(t *testing.T, service *guestManagementService, rejectFirst int32) (*firecrackerTransport, string, string) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	server := grpc.NewServer()
 	managementpb.RegisterGuestManagementServer(server, service)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+	target := grpcserver.Serve(t, server)
 
-	transport, socketPath := newFirecrackerTransport(t, listener.Addr().String(), rejectFirst)
+	transport, socketPath := newFirecrackerTransport(t, target, rejectFirst)
 	credentialsDir := filepath.Join(t.TempDir(), "credentials")
 	if err := os.Mkdir(credentialsDir, 0o700); err != nil {
 		t.Fatal(err)

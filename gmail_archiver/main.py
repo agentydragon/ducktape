@@ -26,16 +26,12 @@ from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.models import Email
 from gmail_archiver.plan import Plan, Planner
 from gmail_archiver.plan_display import display_plan, summarize_plan
+from gmail_archiver.planners import anthem, anthropic, dbsa, usps
 from gmail_archiver.planners.aliexpress import AliExpressPlanner
-from gmail_archiver.planners.anthem_eob import AnthemEobPlanner
-from gmail_archiver.planners.anthem_reimbursement import AnthemReimbursementPlanner
-from gmail_archiver.planners.anthropic import AnthropicReceiptPlanner
-from gmail_archiver.planners.dbsa import DbsaEventPlanner
 from gmail_archiver.planners.doordash import DoorDashPlanner
 from gmail_archiver.planners.one_medical import OneMedicalPlanner
 from gmail_archiver.planners.spruce import SprucePlanner
 from gmail_archiver.planners.square import SquarePlanner
-from gmail_archiver.planners.usps import UspsPlanner
 
 app = typer.Typer(help="Archive old Gmail emails based on extracted dates")
 app.add_typer(filters_app, name="filters")
@@ -64,12 +60,12 @@ def autoclean_inbox(dry_run: DryRunDefaultTrueOption = True, token_file: TokenFi
     extractor = EmailTemplateExtractor()
     planners: list[Planner] = [
         AliExpressPlanner(),
-        AnthropicReceiptPlanner(),
+        anthropic.RECEIPTS,
         DoorDashPlanner(),
-        UspsPlanner(),
-        DbsaEventPlanner(extractor),
-        AnthemEobPlanner(),
-        AnthemReimbursementPlanner(),
+        usps.INFORMED_DELIVERY,
+        dbsa.events(extractor),
+        anthem.EOBS,
+        anthem.REIMBURSEMENTS,
         SquarePlanner(),
         OneMedicalPlanner(),
         SprucePlanner(),
@@ -387,9 +383,7 @@ def classify_event(
 
     # Create Email object from raw bytes (using dummy metadata for local .eml)
     message_id = eml_file.stem
-    email = Email(
-        id=message_id, thread_id=None, label_ids=[], internal_date=datetime.now(UTC), snippet=None, raw_bytes=raw_bytes
-    )
+    email = Email(id=message_id, label_ids=[], internal_date=datetime.now(UTC), raw_bytes=raw_bytes)
 
     console.print("\n[bold]Email Details:[/bold]")
     console.print(f"  Message ID: {message_id}")

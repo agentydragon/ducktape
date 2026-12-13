@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 )
 
@@ -50,7 +51,7 @@ func (a *Adapter) StartProcess(ctx context.Context, r *executorpb.StartProcessRe
 		ctx, a, r, response, &response.Status, &response.NativeFrames,
 		"process/start", executorStart{
 			ProcessID: r.ProcessId, Argv: r.Argv, Cwd: r.Cwd,
-			EnvPolicy: environmentPolicy(r.EnvironmentPolicy), Env: environment,
+			EnvPolicy: envpolicy.FromProto(r.EnvironmentPolicy), Env: environment,
 			TTY: r.Tty, PipeStdin: r.PipeStdin, Arg0: r.Arg0,
 		},
 		func(native *executorStarted) {
@@ -181,23 +182,4 @@ func (a *Adapter) CloseFile(ctx context.Context, r *executorpb.CloseFileRequest)
 		ctx, a, r, response, &response.Status, &response.NativeFrames,
 		"fs/close", executorFSClose{HandleID: r.HandleId}, nil,
 	)
-}
-
-func environmentPolicy(policy *executorpb.ExecutionEnvironmentPolicy) *executorEnvPolicy {
-	if policy == nil {
-		return nil
-	}
-	exclude := policy.Exclude
-	if exclude == nil {
-		exclude = []string{}
-	}
-	set := policy.Set
-	if set == nil {
-		set = map[string]string{}
-	}
-	includeOnly := policy.IncludeOnly
-	if includeOnly == nil {
-		includeOnly = []string{}
-	}
-	return &executorEnvPolicy{Inherit: policy.Inherit, IgnoreDefaultExcludes: policy.IgnoreDefaultExcludes, Exclude: exclude, Set: set, IncludeOnly: includeOnly}
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -393,10 +394,7 @@ func startActionsBinary(
 	if err != nil {
 		t.Fatal(err)
 	}
-	bound, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	bound := listenertest.Loopback(t)
 	defer bound.Close()
 	file, err := bound.File()
 	if err != nil {
@@ -529,15 +527,8 @@ func startEdge(
 	upstream *oidcUpstream,
 ) (string, string) {
 	t.Helper()
-	grpcListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = grpcListener.Close()
-		t.Fatal(err)
-	}
+	grpcListener := listenertest.Loopback(t)
+	httpListener := listenertest.Loopback(t)
 	serving := ca.Issue(t, peertls.MCPEdgeURI)
 	upstreamSecret := filepath.Join(t.TempDir(), "upstream-secret")
 	if err := os.WriteFile(upstreamSecret, []byte(upstreamClientSecret), 0o600); err != nil {

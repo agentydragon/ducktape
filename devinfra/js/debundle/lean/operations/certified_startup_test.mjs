@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
 function run(source, { flags = [], units = [0], status, batch = false }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
@@ -27,6 +28,66 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
   assert.equal(verdict.allOutcomesFailure, undefined);
+});
+
+test("Error layout is explicit evidence, including absence, descriptors and inherited reads", () => {
+  const host = ["--host-promise", "ecmascript"];
+  const presence = `"captureStackTrace" in Error`;
+  const missing = run(exact + presence + ";", { flags: host, status: 1 });
+  assert.equal(missing.reference.end, "stopped");
+  assert.match(missing.reason, /unclassified host in captureStackTrace/);
+  assert.equal(missing.certificateStartup, undefined);
+
+  const probes = {
+    node: `
+      const d = Object.getOwnPropertyDescriptor(Error, "captureStackTrace");
+      if (!("captureStackTrace" in Error) || typeof d.value !== "function" ||
+          d.value !== Error.captureStackTrace || !d.writable || d.enumerable || !d.configurable) throw 1;
+      if (TypeError.captureStackTrace !== d.value || Error.stackTraceLimit !== 10 || "isError" in Error) throw 2;
+      delete Error.captureStackTrace;
+      if ("captureStackTrace" in TypeError) throw 3;
+    `,
+    standard: `
+      if ("captureStackTrace" in Error || typeof Error.captureStackTrace !== "undefined" ||
+          Object.getOwnPropertyDescriptor(Error, "captureStackTrace") !== undefined) throw 4;
+      if ("stackTraceLimit" in Error || "captureStackTrace" in RangeError) throw 5;
+      Function.prototype.captureStackTrace = 17;
+      if (!("captureStackTrace" in Error) || Error.captureStackTrace !== 17) throw 6;
+    `,
+  };
+  for (const [realm, layout] of Object.entries(probes)) {
+    const probe =
+      layout +
+      `
+      const inherited = new Error();
+      const own = Error("own");
+      Error.prototype.message = "changed";
+      if (inherited.message !== "changed" || own.message !== "own") throw 7;
+    `;
+    const flags = [...host, "--reference-error-realm", realm];
+    const setup = realm === "standard" ? "delete Error.captureStackTrace; delete Error.stackTraceLimit;" : "";
+    const file = path.join(process.env.TEST_TMPDIR, `error-${realm}.mjs`);
+    writeFileSync(file, setup + exact + probe);
+    const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(native.error);
+    assert.equal(native.status, 0, native.stderr);
+    const verdict = run(exact + probe, { flags, status: 0 });
+    assert.equal(verdict.referenceErrorRealm, realm);
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const mismatch = run(exact + `if ((${presence}) === ${realm === "node"}) throw 7;`, { flags, status: 1 });
+    assert.equal(mismatch.reference.end, "threw");
+    assert.equal(mismatch.certificateStartup, undefined);
+  }
+});
+
+test("reference BigInt identity does not authorize approximating an integer with a Number", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source = exact + 'const convert = BigInt; if (typeof convert !== "function" || convert !== BigInt) throw 1;';
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const conversion = run(source + 'convert("9007199254740993");', { flags, status: 1 });
+  assert.equal(conversion.reference.end, "stopped");
+  assert.match(conversion.reason, /unimplemented host function %BigInt%/);
+  assert.equal(conversion.certificateStartup, undefined);
 });
 
 test("single move and one-move batch require the same startup evidence", () => {
@@ -67,6 +128,187 @@ test("a closure can move ahead of a regular-expression literal", () => {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
+
+test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    `
+    const r = new RegExp("cat", void 0);
+    if (r.source !== "cat" || r.flags !== "") throw 1;
+  `;
+  const verdict = run(source, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  // A non-string flags argument can invoke user code during conversion.
+  const rejected = run(exact + 'new RegExp("cat", { toString() { throw 1; } });', { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /RegExp constructor requires/);
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("trim strips ECMAScript whitespace at the edges and preserves UTF-16 inside", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    const value = "\ufeff\t\ud800 a\u200b\u2028\u00a0".trim();
+    if (value !== "\ud800 a\u200b" || "\n\r ".trim() !== "") throw 1;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const rejected = run(exact + 'if ("a b".trim() !== "ab") throw 1;', { flags, status: 1 });
+  assert.equal(rejected.reference.end, "threw");
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("RegExp split keeps edge fields, consumes runs, and respects the limit", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    const sep = /\s+/;
+    const fields = " \tA\n\u00a0B ".split(sep);
+    if (fields.join("|") !== "|A|B|" || sep.lastIndex !== 0) throw 1;
+    if ("".split(sep).length !== 1 || "x y z".split(sep, 2).join("-") !== "x-y") throw 1;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const custom =
+    exact +
+    String.raw`
+    const sep = /\s+/;
+    sep[Symbol.split] = () => { throw 1; };
+    "x y".split(sep);
+  `;
+  const rejected = run(custom, { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /unsupported RegExp separator/);
+  assert.equal(rejected.certificateStartup, undefined);
+});
+
+test("global RegExp replacement matches individual literal code units", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    const spaces = / /g;
+    if ("a  b ".replace(spaces, "|") !== "a||b|" || spaces.lastIndex !== 0) throw 1;
+    if ("😀éé".replace(/é/g, "xy") !== "😀xyxy") throw 2;
+    if ("a-b-c".replace(/-/g, "") !== "abc") throw 3;
+  `;
+  runInNewContext(body);
+  const verdict = run(exact + body, { flags, status: 0 });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("literal replacement rejects other match widths, syntax, substitutions and hooks", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [body, expected] of [
+    ['"ab".replace(/./g, "_")', "__"],
+    ['"😀".replace(/😀/g, "_")', "_"],
+    ['"ax".replace(/x/g, "[$&]")', "a[x]"],
+    ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
+  ]) {
+    assert.equal(runInNewContext(body), expected);
+    const verdict = run(exact + body, { flags, status: 1 });
+    assert.equal(verdict.reference.end, "stopped", body);
+    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", body);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+
+test("anchored RegExp captures follow ordered choices, greedy repeats and backtracking", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const source =
+    exact +
+    String.raw`
+    if (!/^\d+$/.test("12") || /^\d+$/.test("1A")) throw 4;
+    const m = "ab12 3".match(/^(a|ab)(\d{1,4})\s*(\d)([X-Z]+)?$|^$/);
+    if (m.length !== 5 || m[1] !== "ab" || m[2] !== "12" || m[3] !== "3" || m[4] !== undefined) throw 1;
+    const r = "aab".match(/^((a)|b)+$/);
+    if (r[1] !== "b" || r[2] !== undefined) throw 2;
+    if ("xy".match(/^x$/) !== null || "123".match(/^(\d+)(\d)$/)[1] !== "12") throw 3;
+  `;
+  assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  const rejected = run(exact + String.raw`"xx".match(/^(x)\1$/);`, { flags, status: 1 });
+  assert.equal(rejected.reference.end, "stopped");
+  assert.match(rejected.reason, /unsupported RegExp match pattern/);
+});
+
+test("anchored matching observes overrides and refuses unmodeled access", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const ignored = `const r = /^x$/; Object.defineProperty(r, "flags", { get() { throw 1; } }); "x".match(r);`;
+  assert.equal(runInNewContext(ignored)[0], "x");
+  assert.equal(run(exact + ignored, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  for (const [setup, end] of [
+    ["delete proto[Symbol.match];", "stopped"],
+    ["proto[Symbol.match] = () => { throw 1; };", "threw"],
+    ["Object.setPrototypeOf(r, { get [Symbol.match]() { throw 1; } });", "threw"],
+    ["Object.defineProperty(r, 'global', { get() { throw 1; } });", "threw"],
+    ["r.lastIndex = { valueOf() { throw 1; } };", "stopped"],
+    ["Object.defineProperty(Array.prototype, 'input', { set(v) { throw 1; } });", "stopped"],
+  ]) {
+    const probe = `const r = /^x$/; const proto = Object.getPrototypeOf(r); ${setup} "x".match(r);`;
+    if (end === "threw")
+      assert.throws(
+        () => runInNewContext(probe),
+        (error) => error === 1,
+        setup
+      );
+    const source = exact + probe;
+    const verdict = run(source, { flags, status: 1 });
+    assert.equal(verdict.reference.end, end, setup + ": " + verdict.reason);
+    assert.equal(verdict.certificateStartup, undefined);
+  }
+});
+// Keep mutations of the shared prototypes local to each native control.
+function splitStartup(body, thrown, status) {
+  const source = String.raw`"use strict"; const sep = /\s+/; ` + body;
+  if (thrown === undefined) runInNewContext(source);
+  else
+    assert.throws(
+      () => runInNewContext(source),
+      (error) => error === thrown
+    );
+  return run(exact + source, { flags: ["--host-promise", "ecmascript"], status });
+}
+
+test("RegExp instances share a callable @@split that masks an inherited hook", () => {
+  const verdict = splitStartup(
+    `Object.prototype[Symbol.split] = () => { throw 19; };
+     if (sep[Symbol.split] === Object.prototype[Symbol.split]) throw 16;
+     if (typeof sep[Symbol.split] !== "function" || sep[Symbol.split] !== /other/[Symbol.split]) throw 18;
+     if ("a b".split(sep).join("|") !== "a|b") throw 17;`,
+    undefined,
+    0
+  );
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("direct observation of RegExp @@split cannot certify the wrong branch", () => {
+  const verdict = splitStartup('if (typeof sep[Symbol.split] === "function") throw 18;', 18, 1);
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.certificateStartup, undefined);
+});
+
+test("a direct intrinsic @@split call stops outside the String.split fast path", () => {
+  const verdict = splitStartup('if (sep[Symbol.split]("a b").length !== 2) throw 17;', undefined, 1);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reason, /RegExp\.prototype\[Symbol\.split\]/);
+  assert.equal(verdict.certificateStartup, undefined);
+});
+
+const deleteSplit = "delete Object.getPrototypeOf(/other/)[Symbol.split];";
+for (const [label, change, thrown] of [
+  ["deleted", deleteSplit, 17],
+  ["inherited", "Object.prototype[Symbol.split] = () => { throw 19; };" + deleteSplit, 19],
+  ["own override", "sep[Symbol.split] = () => { throw 20; };", 20],
+  ["shared override", "Object.getPrototypeOf(/other/)[Symbol.split] = () => { throw 21; };", 21],
+]) {
+  test(`RegExp split refuses a non-intrinsic @@split: ${label}`, () => {
+    const verdict = splitStartup(change + 'if ("a b".split(sep).length !== 2) throw 17;', thrown, 1);
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reason, /unsupported RegExp separator or prototype/);
+    assert.equal(verdict.certificateStartup, undefined);
+  });
+}
 
 test("an ambient RegExp call cannot use the literal exchange proof", () => {
   const source = `

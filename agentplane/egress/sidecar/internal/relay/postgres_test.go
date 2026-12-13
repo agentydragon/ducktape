@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func startTestPostgresRelay(t *testing.T, c config) (*sidecar, string, <-chan error) {
@@ -129,10 +131,7 @@ func TestPostgresRelayShutdownClosesAndDrainsActiveConnections(t *testing.T) {
 
 func TestPostgresListenerSetupFailurePreventsSidecarStartup(t *testing.T) {
 	central := startTestCentralProxy(t)
-	occupied, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	occupied := listenertest.Loopback(t)
 	defer occupied.Close()
 	c := testSidecarConfig(central.listener.Addr().String(), central.client)
 	c.PostgresListenAddress = occupied.Addr().String()

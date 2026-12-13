@@ -29,9 +29,7 @@ type Ingest struct {
 	AppID          int64
 	DeliveryID     uuid.UUID
 	InstallationID int64
-	// Repository is nil for an installation event that names none.
-	Repository *githubmodel.Repository
-	Event      string
+	Event          string
 	// Digest identifies the delivery's content: SHA-256 over the event name, a NUL byte and the raw body.
 	Digest []byte
 	// Payload is the raw body, a JSON object.
@@ -39,6 +37,14 @@ type Ingest struct {
 	// Fact is the event-specific notification projection; it never duplicates the entire body.
 	Fact   json.RawMessage
 	Action *string
+	Projection
+}
+
+// Projection is the durable work absent from the receipt columns. It must remain
+// readable across rolls and independent of optional raw body retention.
+type Projection struct {
+	// Repository is nil for an installation event that names none.
+	Repository *githubmodel.Repository
 	// HeadSHA is the commit the event is about, if it is about one.
 	HeadSHA *string
 	// Subjects are the subjects the event refers to, all in Repository.
@@ -54,50 +60,133 @@ type Ingest struct {
 	Lifecycle *githubmodel.PRLifecycleObservation
 }
 
-// IngestTx deduplicates and persists one delivery with its source facts under the shared GitHub lock.
-// The caller owns the transaction and any generic mailbox publication that follows this write.
-func IngestTx(ctx context.Context, tx transaction.Tx, ingest Ingest, at time.Time) (bool, error) {
+// receiptLock serializes position allocation through commit across receivers. A
+// transaction needing both locks must take the shared GitHub state lock first.
+const receiptLock = 0x4748524350
+
+// ReceiveTx returns whether a new receipt was stored and whether it needs a worker.
+// During rollout an inline writer joins an existing queue rather than overtaking it.
+func ReceiveTx(ctx context.Context, tx transaction.Tx, ingest Ingest, async bool) (bool, bool, error) {
 	if len(ingest.Fact) == 0 {
 		fact, err := facts.Project(ingest.Event, ingest.Payload)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		ingest.Fact = fact
 	}
 	if !json.Valid(ingest.Fact) {
-		return false, errors.New("GitHub delivery fact is not valid JSON")
+		return false, false, errors.New("GitHub delivery fact is not valid JSON")
 	}
-	if err := Lock(ctx, tx); err != nil {
-		return false, err
+	fence := ingest.Event == "installation" || ingest.Event == "installation_repositories"
+	if !async || fence {
+		if err := Lock(ctx, tx); err != nil {
+			return false, false, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", receiptLock); err != nil {
+		return false, false, err
 	}
 	var digest []byte
 	err := tx.QueryRowContext(ctx, `SELECT digest FROM github_delivery WHERE app_id = $1 AND delivery_id = $2`,
 		ingest.AppID, ingest.DeliveryID).Scan(&digest)
 	if err == nil {
 		if !bytes.Equal(digest, ingest.Digest) {
-			return false, ErrDeliveryReused
+			return false, false, ErrDeliveryReused
 		}
-		return false, nil
+		return false, false, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+		return false, false, err
 	}
-	if err := storeDelivery(ctx, tx, ingest, at); err != nil {
-		return false, err
+	if !async {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&async); err != nil {
+			return false, false, err
+		}
 	}
-	return true, nil
+	var repositoryID sql.NullInt64
+	if ingest.Repository != nil {
+		repositoryID = sql.NullInt64{Int64: ingest.Repository.ID, Valid: true}
+	}
+	var position int64
+	var receivedAt time.Time
+	var rawPayload any
+	if len(ingest.Payload) != 0 {
+		rawPayload = string(ingest.Payload)
+	}
+	if err := tx.QueryRowContext(ctx, `
+        INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, digest, payload, fact)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb) RETURNING position, received_at`,
+		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action,
+		ingest.Digest, rawPayload, string(ingest.Fact)).Scan(&position, &receivedAt); err != nil {
+		return false, false, err
+	}
+	// Revocation must fence cached grants and in-flight refreshes before HTTP 202.
+	if fence {
+		if err := ensureInstallation(ctx, tx, ingest); err != nil {
+			return false, false, err
+		}
+		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
+			return false, false, err
+		}
+	}
+	if !async {
+		return true, false, applyDelivery(ctx, tx, position, ingest, receivedAt)
+	}
+	projection, err := json.Marshal(ingest.Projection)
+	if err != nil {
+		return false, false, err
+	}
+	// Native event rows use jsonb. Reject values they cannot store (such as
+	// escaped NUL) before acknowledging, even with raw body retention off.
+	_, err = tx.ExecContext(ctx, "INSERT INTO github_delivery_work (delivery_position, projection) VALUES ($1, $2::jsonb::json)", position, string(projection))
+	return true, true, err
 }
 
-func storeDelivery(ctx context.Context, tx transaction.Tx, ingest Ingest, at time.Time) error {
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
-		ingest.AppID, ingest.InstallationID); err != nil {
-		return err
+// ApplyNextTx serializes workers before selecting the oldest receipt. The caller
+// publishes subscription wakes in this same transaction, so rollback restores work.
+func ApplyNextTx(ctx context.Context, tx transaction.Tx) (*Ingest, error) {
+	// A stale or coalesced wake need not queue behind refreshes.
+	var pending bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM github_delivery_work)").Scan(&pending); err != nil || !pending {
+		return nil, err
 	}
-	if ingest.Event == "installation" || ingest.Event == "installation_repositories" {
-		if err := invalidateInstallation(ctx, tx, ingest.AppID, ingest.InstallationID); err != nil {
-			return err
-		}
+	if err := Lock(ctx, tx); err != nil {
+		return nil, err
+	}
+	var position int64
+	var at time.Time
+	var raw []byte
+	var d Ingest
+	err := tx.QueryRowContext(ctx, `
+        SELECT w.delivery_position, w.projection, d.app_id, d.installation_id, d.event, d.action, d.received_at
+        FROM (SELECT * FROM github_delivery_work ORDER BY delivery_position LIMIT 1) w
+        JOIN github_delivery d ON d.position = w.delivery_position`).Scan(&position, &raw, &d.AppID, &d.InstallationID, &d.Event, &d.Action, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, &d.Projection); err != nil {
+		return nil, err
+	}
+	if err := applyDelivery(ctx, tx, position, d, at); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM github_delivery_work WHERE delivery_position = $1", position)
+	return &d, err
+}
+
+func ensureInstallation(ctx context.Context, tx transaction.Tx, ingest Ingest) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO github_installation (app_id, installation_id, generation) VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`,
+		ingest.AppID, ingest.InstallationID)
+	return err
+}
+
+func applyDelivery(ctx context.Context, tx transaction.Tx, position int64, ingest Ingest, at time.Time) error {
+	if err := ensureInstallation(ctx, tx, ingest); err != nil {
+		return err
 	}
 	if ingest.Repository != nil {
 		if _, err := tx.ExecContext(ctx,
@@ -228,20 +317,9 @@ func storeDelivery(ctx context.Context, tx transaction.Tx, ingest Ingest, at tim
 			}
 		}
 	}
-	var repositoryID sql.NullInt64
-	if ingest.Repository != nil {
-		repositoryID = sql.NullInt64{Int64: ingest.Repository.ID, Valid: true}
-	}
-	var position int64
-	var rawPayload any
-	if len(ingest.Payload) != 0 {
-		rawPayload = string(ingest.Payload)
-	}
-	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO github_delivery (app_id, delivery_id, installation_id, repository_id, event, action, head_sha, digest, payload, fact, commit_normalized, pr_normalized, pr_normalized_action)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11, $12, $13) RETURNING position`,
-		ingest.AppID, ingest.DeliveryID, ingest.InstallationID, repositoryID, ingest.Event, ingest.Action, ingest.HeadSHA,
-		ingest.Digest, rawPayload, string(ingest.Fact), commitNormalized, prNormalized, prNormalizedAction).Scan(&position); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+        UPDATE github_delivery SET head_sha = $2, commit_normalized = $3, pr_normalized = $4, pr_normalized_action = $5
+        WHERE position = $1`, position, ingest.HeadSHA, commitNormalized, prNormalized, prNormalizedAction); err != nil {
 		return err
 	}
 	for _, key := range ingest.Subjects {

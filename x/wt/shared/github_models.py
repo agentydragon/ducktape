@@ -5,7 +5,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
 
 
 class GitHubError(Exception):
@@ -45,11 +46,13 @@ class PRState(StrEnum):
 
 
 class PullRequestList(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel)
+
     number: int
-    head_ref_name: str = Field(alias="headRefName")
+    head_ref_name: str
     state: PRState
     title: str
-    merged_at: str | None = Field(None, alias="mergedAt")
+    merged_at: str | None = None
 
 
 class PRData(BaseModel):
