@@ -3,7 +3,7 @@
   interface WindowEntry {
     id: string;
     value: {
-      rows: [string, { entityIndex?: string; item?: unknown; viewState?: unknown }][];
+      rows: [string, { entityIndex?: string; item?: unknown }][];
       lowest: string;
       highest?: string;
     };
@@ -65,7 +65,9 @@
       for (const entry of saved) {
         const value = entry.value;
         if (missing === "oldest") {
-          value.rows = value.rows.filter(([, row]) => row.viewState);
+          const oldest = value.rows.findIndex(([, row]) => (row.entityIndex ?? "0") === value.lowest);
+          if (oldest < 0) throw new Error("Missing lowest row before corruption");
+          value.rows.splice(oldest, 1);
         } else if (missing === "legacy") {
           // A missing suffix looks contiguous if the upper boundary is inferred from surviving rows.
           if (value.highest == null) throw new Error("No upper boundary");

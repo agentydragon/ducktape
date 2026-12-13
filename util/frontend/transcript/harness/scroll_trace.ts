@@ -1,4 +1,5 @@
 function startScrollTrace(element: HTMLElement) {
+  const controller = new AbortController();
   const trace = {
     frame: 0,
     samples: [] as { frame: number; top: number }[],
@@ -10,17 +11,25 @@ function startScrollTrace(element: HTMLElement) {
     stableFrames: 0,
     stable: false,
   };
-  element.addEventListener("scroll", () => {
-    trace.samples.push({ frame: trace.frame, top: element.scrollTop });
-    trace.ended = false;
-    trace.stable = false;
-    trace.stableFrames = 0;
-  });
-  element.addEventListener("scrollend", () => {
-    trace.scrollEnds++;
-    trace.ended = true;
-    trace.scrollendTop = element.scrollTop;
-  });
+  element.addEventListener(
+    "scroll",
+    () => {
+      trace.samples.push({ frame: trace.frame, top: element.scrollTop });
+      trace.ended = false;
+      trace.stable = false;
+      trace.stableFrames = 0;
+    },
+    { signal: controller.signal }
+  );
+  element.addEventListener(
+    "scrollend",
+    () => {
+      trace.scrollEnds++;
+      trace.ended = true;
+      trace.scrollendTop = element.scrollTop;
+    },
+    { signal: controller.signal }
+  );
   const sample = () => {
     trace.frame++;
     if (trace.gestureDone && trace.ended && element.dataset.layoutSettled === "true") {
@@ -32,10 +41,17 @@ function startScrollTrace(element: HTMLElement) {
       trace.stableFrames = 0;
       trace.lastTop = element.scrollTop;
     }
-    requestAnimationFrame(sample);
+    frame = requestAnimationFrame(sample);
   };
-  requestAnimationFrame(sample);
-  return trace;
+  let frame = requestAnimationFrame(sample);
+  return {
+    trace,
+    stop() {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      return trace;
+    },
+  };
 }
 
 Object.assign(window, { startScrollTrace });

@@ -288,13 +288,16 @@ def _entity_handles(requests: list[Request]) -> set[str]:
     }
 
 
-def _bodies_read(requests: list[Request]) -> int:
-    """How many bodies the requests' reads of payload chunks named."""
-    return sum(
-        len(json.loads(request.post_data or "{}")["params"]) // 2
-        for request in requests
-        if request.method == "POST" and "/sync/chunks/" in request.url
-    )
+def _body_owners_read(requests: list[Request]) -> list[str]:
+    """Read the owner bindings from chunk subsets, preserving duplicate reads."""
+    owners: list[str] = []
+    for request in requests:
+        if request.method == "POST" and "/sync/chunks/" in request.url:
+            subset = json.loads(request.post_data or "{}")
+            bindings = re.findall(r"owner_id\s*=\s*\$(\d+)", subset["where"])
+            assert bindings, subset
+            owners.extend(subset["params"][key] for key in bindings)
+    return owners
 
 
 async def install_cache_probe(page: Page) -> None:
@@ -384,7 +387,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
-        assert _bodies_read(requests) == 1
+        assert _body_owners_read(requests) == ["test-navigation-item-128"]
     finally:
         release.set()
 
@@ -433,7 +436,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     # Before the reader scrolls: the window reads the bodies of every row it holds (its 90 rows are messages),
     # not only those the view mounted.
     async with asyncio.timeout(30):
-        while _bodies_read(of(threads[0])) < 60:
+        while len(set(_body_owners_read(of(threads[0])))) < 60:
             await chunks_read.wait()
             chunks_read.clear()
     await page.set_viewport_size(DESKTOP.size)
@@ -445,7 +448,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     # of the window, the first window's 90 and the page's 30.
     while True:
         chunks_read.clear()
-        if _bodies_read(of(threads[0])) >= 120:
+        if len(set(_body_owners_read(of(threads[0])))) >= 120:
             break
         async with asyncio.timeout(30):
             await chunks_read.wait()
@@ -499,7 +502,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     query = parse_qs(urlsplit(read.url).query)
     assert (query["handle"], query["offset"][0] not in {"now", "-1"}) == ([handle], True)
     # Nor is a body already held: the one read is the message that arrived.
-    assert _bodies_read(returned) <= 1
+    assert _body_owners_read(returned) in ([], ["test-navigation-item-away"])
 
     # The pages loaded before the reader left are still held: the next one is the page before them.
     await region.hover()
