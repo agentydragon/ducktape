@@ -204,9 +204,7 @@ func FencesValidTx(ctx context.Context, q transaction.Tx, fences []AccessFence) 
 func AddRevisionsTx(ctx context.Context, tx transaction.Tx, key SubjectKey, revisions []githubmodel.HeadRevision) (bool, error) {
 	changed := false
 	for _, revision := range revisions {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO github_repository (repository_id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			revision.Repository.ID, revision.Repository.Name); err != nil {
+		if err := ensureRepository(ctx, tx, revision.Repository.ID, revision.Repository.Name); err != nil {
 			return false, err
 		}
 		result, err := tx.ExecContext(ctx, `
