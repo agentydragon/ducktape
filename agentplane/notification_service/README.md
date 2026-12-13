@@ -165,10 +165,14 @@ The service exports these reconciliation metrics through the shared OTLP metrics
   time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
   subscription; it does not measure webhook delivery gaps or branch-head recovery.
 
-Only the fixed `outcome` values are metric attributes. The service enables cumulative OTLP metric export in its
-Deployment. Failed reads also produce a structured warning with the error type and duration; the log excludes the
-error text, webhook body, repository, branch, commit SHA and credentials. There is no backlog count metric: the
-current scheduler read returns the earliest scheduled or lease deadline, not a faithful count of queued work.
+Only the fixed `outcome` values are metric attributes. The service exports cumulative OTLP metrics.
+A failed read counts toward `error` even if cancellation or renewal prevents a retry. Look for
+`notification source retry` to see which retries committed. Each warning identifies the subscription,
+provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
+a retry even when webhook receipt and publication succeeded.
+
+The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
+The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
 
 The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
 GitHub-state advisory lock, including deadline and canceled attempts. The lock wait and hold histograms
