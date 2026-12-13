@@ -23,6 +23,9 @@ export function checkMove(source, units, expectedExit, flags = []) {
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.status, expectedExit === 0 ? "accepted" : "rejected", result.stdout);
   assert.equal(existsSync(out), expectedExit === 0);
+  // Even normal completion here is diagnostic: this helper requests a preview.
+  assert.equal(verdict.certificateStartup, undefined);
+  if (expectedExit === 0) assert.equal(verdict.mode, "placement-only");
   if (expectedExit === 1) assert.equal(verdict.refusal?.operation, 1, result.stdout);
   return verdict;
 }
