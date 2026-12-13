@@ -28,8 +28,8 @@ func (b *Buffer) String() string {
 	return b.data.String()
 }
 
-// Records returns the structured records with the requested message.
-func (b *Buffer) Records(t testing.TB, message string) []map[string]any {
+// Records returns the structured records matching a string field.
+func (b *Buffer) Records(t testing.TB, field, value string) []map[string]any {
 	t.Helper()
 	var records []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
@@ -40,7 +40,7 @@ func (b *Buffer) Records(t testing.TB, message string) []map[string]any {
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
 			t.Fatalf("log line is not JSON: %v: %s", err, line)
 		}
-		if record["msg"] == message {
+		if record[field] == value {
 			records = append(records, record)
 		}
 	}

@@ -414,7 +414,7 @@ func TestRefusedDeliveriesAreLoggedBoundedAndRedacted(t *testing.T) {
 			signed := d.signature
 			d.post(t, r.URL).expect(t, c.status, refusal{Detail: c.detail})
 
-			records := logs.Records(t, "GitHub webhook rejected")
+			records := logs.Records(t, "msg", "GitHub webhook rejected")
 			if len(records) != 1 {
 				t.Fatalf("%d rejection records, want 1: %s", len(records), logs)
 			}
@@ -459,7 +459,7 @@ func TestBodyLimitIsInclusiveAndCheckedBeforeTheSignature(t *testing.T) {
 	over := signedDelivery("issue_comment", issueCommentOfSize(t, bodyLimit+1))
 	over.signature = sign([]byte("a body that was not sent"))
 	over.post(t, r.URL).expect(t, http.StatusRequestEntityTooLarge, refusal{Detail: "GitHub payload exceeds configured limit"})
-	records := logs.Records(t, "GitHub webhook rejected")
+	records := logs.Records(t, "msg", "GitHub webhook rejected")
 	if len(records) != 1 || records[0]["reason"] != "body_too_large" || records[0]["status"] != float64(http.StatusRequestEntityTooLarge) || records[0]["delivery_id"] != over.id {
 		t.Fatalf("oversized webhook log: %v", records)
 	}
