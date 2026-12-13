@@ -17,6 +17,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -287,15 +288,6 @@ func TestDeleteIdentityDeletesTheNamedIncarnationOnly(t *testing.T) {
 	})
 }
 
-func receive(t *testing.T, stream grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse]) *policypb.WatchIdentitiesResponse {
-	t.Helper()
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return frame
-}
-
 func watchIdentities(t *testing.T, f *backendFixture) grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse] {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -313,27 +305,27 @@ func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
 			f.create(t, fmt.Sprintf("agent-%02d", i))
 		}
 		stream := watchIdentities(t, f)
-		if first, second := receive(t, stream), receive(t, stream); len(first.GetSnapshot().GetIdentities()) != snapshotChunk ||
+		if first, second := grpcstream.Recv(t, stream), grpcstream.Recv(t, stream); len(first.GetSnapshot().GetIdentities()) != snapshotChunk ||
 			len(second.GetSnapshot().GetIdentities()) != 70-snapshotChunk || first.Revision != nil || second.Revision != nil {
 			t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
 		}
-		complete := receive(t, stream)
+		complete := grpcstream.Recv(t, stream)
 		if complete.GetSnapshotComplete() == nil || complete.GetRevision() != 70 {
 			t.Fatalf("snapshot_complete = %v", complete)
 		}
 
 		late := f.create(t, "late")
-		upsert := receive(t, stream)
+		upsert := grpcstream.Recv(t, stream)
 		if upsert.GetUpsert().GetIdentity().GetUid() != late.GetIdentity().GetUid() || upsert.GetRevision() != late.GetRevision() {
 			t.Fatalf("upsert = %v, want %v", upsert, late)
 		}
 		deleted := f.deleteIdentity(t, late)
-		removed := receive(t, stream)
+		removed := grpcstream.Recv(t, stream)
 		if removed.GetRemoved().GetUid() != late.GetIdentity().GetUid() || removed.GetRevision() != deleted.GetRevision() {
 			t.Fatalf("removed = %v, want the late Identity at revision %v", removed, deleted.Revision)
 		}
 		successor := f.create(t, "late")
-		if upsert := receive(t, stream); upsert.GetUpsert().GetIdentity().GetUid() != successor.GetIdentity().GetUid() {
+		if upsert := grpcstream.Recv(t, stream); upsert.GetUpsert().GetIdentity().GetUid() != successor.GetIdentity().GetUid() {
 			t.Fatalf("upsert = %v, want the successor %v", upsert, successor)
 		}
 	})
@@ -444,11 +436,11 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatalf("surviving Identity after the restart = %v, %v", got, err)
 	}
 	stream := watchIdentities(t, second)
-	snapshot := receive(t, stream)
+	snapshot := grpcstream.Recv(t, stream)
 	if len(snapshot.GetSnapshot().GetIdentities()) != 2 {
 		t.Fatalf("snapshot after the restart = %v", snapshot)
 	}
-	if complete := receive(t, stream); complete.GetRevision() != 4 {
+	if complete := grpcstream.Recv(t, stream); complete.GetRevision() != 4 {
 		t.Fatalf("snapshot_complete after the restart = %v, want revision 4", complete)
 	}
 }
@@ -459,7 +451,7 @@ func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 	f := newBackendFixture(t, url)
 	stream := watchIdentities(t, f)
 	// An empty record set sends no snapshot chunk.
-	if first := receive(t, stream); first.GetSnapshotComplete() == nil {
+	if first := grpcstream.Recv(t, stream); first.GetSnapshotComplete() == nil {
 		t.Fatalf("first frame = %v, want snapshot_complete", first)
 	}
 	db := rawDatabase(t, url)
@@ -467,7 +459,7 @@ func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 		INSERT INTO identity (uid, name, description, revision, created_at) SELECT gen_random_uuid(), 'silent', 'written without a NOTIFY', revision, now() FROM bumped`); err != nil {
 		t.Fatal(err)
 	}
-	frame := receive(t, stream)
+	frame := grpcstream.Recv(t, stream)
 	if frame.GetUpsert().GetIdentity().GetName() != "silent" || frame.GetRevision() != 1 {
 		t.Fatalf("frame = %v, want the silent upsert at revision 1", frame)
 	}

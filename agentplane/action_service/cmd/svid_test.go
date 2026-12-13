@@ -22,6 +22,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -112,15 +113,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for {
-				frame, err := watch.Recv()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if frame.GetSnapshotComplete() != nil {
-					break
-				}
-			}
+			grpcstream.Snapshot(t, watch)
 			workload.Revoke(t)
 			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 			if status.Code(err) != codes.Unauthenticated {
