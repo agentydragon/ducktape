@@ -50,9 +50,6 @@ type githubPRLifecyclePayload struct {
 }
 
 func ensureGitHubReviewRefresh(ctx context.Context, tx transaction.Tx, key ReviewRefreshKey) error {
-	if err := key.validate(); err != nil {
-		return err
-	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_review_refresh
 		(app_id, installation_id, repository_id, subject_kind, subject_key, generation)
 		VALUES ($1, $2, $3, 'pull_request', $4, 0) ON CONFLICT DO NOTHING`,
