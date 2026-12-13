@@ -26,14 +26,21 @@ private def result (key : String) (args : List Expr) : IO Unit := do
     | throw (IO.userError s!"Math.{key} did not return a number")
   if number.isNaN then IO.println "NaN" else IO.println number.toBits.toNat
 
+private def expectMissing (world : World) (key : String) : IO Unit := do
+  match evaluate world key [.num 2, .num 3] with
+  | .unknown (.unansweredHostRef (.property owner name)) _ =>
+    unless owner == IntrinsicName.math && name == key do
+      throw (IO.userError s!"unexpected missing observation for Math.{key}")
+  | _ => throw (IO.userError s!"assumed an unobserved Math.{key}")
+
 def main : IO Unit := do
   let negativeZero := Float.ofBits 0x8000000000000000
   for key in ["imul", "trunc"] do
-    match evaluate standard key [.num 2, .num 3] with
-    | .unknown (.unansweredHostRef (.property owner name)) _ =>
-      unless owner == IntrinsicName.math && name == key do
-        throw (IO.userError s!"unexpected missing observation for Math.{key}")
-    | _ => throw (IO.userError s!"assumed an unobserved Math.{key}")
+    expectMissing standard key
+  -- The concrete reference realm answers these reads. The layout promise
+  -- alone still leaves the writable member to the chosen world.
+  for key in ["atan2", "cos", "sin", "sqrt"] do
+    expectMissing (HostPremises.ecmascript.specialize World.probe) key
   let .ok (.num sign) _ := evaluate standard "sign" [.num 2]
     | throw (IO.userError "Math.sign was not available from the ECMAScript premise")
   unless sign == 1 do
@@ -50,7 +57,7 @@ def main : IO Unit := do
     throw (IO.userError "Math.atan2 ignored the observed function identity")
   unless evaluate standard "atan2" [.num Num.nan, .obj []] matches .unknown .. do
     throw (IO.userError "Math.atan2 skipped the second conversion after NaN")
-  for key in ["imul", "trunc", "min", "max", "sign", "atan2"] do
+  for key in ["imul", "trunc", "min", "max", "sign", "atan2", "cos", "sin", "sqrt"] do
     unless evaluate observed key [.obj []] matches .unknown .. do
       throw (IO.userError s!"assumed object coercion in Math.{key}")
   for fn in ["min", "max"] do
@@ -76,5 +83,10 @@ def main : IO Unit := do
   for args in [[], [.num 1], [.str "-0", .str "-1"], [.bool true, .null],
       [.str "1", .num 2, .str "ignored"], [.str "bad", .num 1]] do
     result "atan2" args
+  for key in ["cos", "sin", "sqrt"] do
+    for args in [[], [.num 0], [.num negativeZero], [.num (-1)], [.num 1], [.num 2], [.num Num.nan],
+        [.num Num.inf], [.num (-Num.inf)], [.str "-0"], [.str "4", .num 7], [.str "bad"], [.null],
+        [.bool true]] do
+      result key args
 
 end

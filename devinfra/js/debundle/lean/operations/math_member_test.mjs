@@ -130,3 +130,25 @@ test("a NaN first argument cannot hide an effectful second conversion", () => {
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
+
+test("strict startup calls stored trigonometric functions and a square root", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-components-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const cosine = Math.cos;
+    const sine = Math.sin;
+    const root = Math.sqrt;
+    const radius = root("9");
+    export const x = radius * cosine(-0);
+    export const negativeY = Object.is(radius * sine(-0), -0);
+    if (cosine === sine || x !== 3 || !negativeY || !Object.is(root(-0), -0)) throw 1;
+    `
+  );
+  const { verdict, out } = runOperations(standard, 0, "cosine.mjs", 0, source);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { x: 3, negativeY: true });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+});

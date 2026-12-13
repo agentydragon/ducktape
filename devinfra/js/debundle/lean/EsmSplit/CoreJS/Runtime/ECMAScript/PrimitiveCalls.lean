@@ -21,7 +21,8 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
     (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32 | atan2
+  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
+  | atan2 | cos | sin | sqrt
   deriving BEq
 
 def numericOperation? : String → Option NumericOperation
@@ -29,6 +30,9 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.min%" => some .min
   | "parseFloat" => some .parseFloat
   | "%Math.atan2%" => some .atan2
+  | "%Math.cos%" => some .cos
+  | "%Math.sin%" => some .sin
+  | "%Math.sqrt%" => some .sqrt
   | "%Math.abs%" => some .abs
   | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
@@ -45,7 +49,7 @@ def referenceMathMember? (owner key : String) : Option HostValue := do
   guard (owner == IntrinsicName.math)
   let fn := (IntrinsicIdentity.member "Math" key).handle
   match ← numericOperation? fn with
-  | .atan2 => return .identity fn
+  | .atan2 | .cos | .sin | .sqrt => return .identity fn
   | _ => none
 
 private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except Abort Float := do
@@ -63,6 +67,11 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
     let y ← toNumber first.val
     let x ← toNumber (args[1]?.getD Primitive.undef).val
     return Float.atan2 y x
+  -- Use the platform binary64 operations for the implementation-approximated
+  -- results. In particular, sin and sqrt preserve -0 and cos(±0) is 1.
+  | .cos => return (← toNumber first.val).cos
+  | .sin => return (← toNumber first.val).sin
+  | .sqrt => return (← toNumber first.val).sqrt
   | .abs => return (← toNumber first.val).abs
   | .sign =>
     let n ← toNumber first.val

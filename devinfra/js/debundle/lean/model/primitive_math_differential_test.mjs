@@ -67,6 +67,22 @@ const native = [
   Math.atan2(true, null),
   Math.atan2("1", 2, "ignored"),
   Math.atan2("bad", 1),
+  ...[Math.cos, Math.sin, Math.sqrt].flatMap((fn) => [
+    fn(),
+    fn(0),
+    fn(-0),
+    fn(-1),
+    fn(1),
+    fn(2),
+    fn(NaN),
+    fn(Infinity),
+    fn(-Infinity),
+    fn("-0"),
+    fn("4", 7),
+    fn("bad"),
+    fn(null),
+    fn(true),
+  ]),
 ];
 const output = execFileSync(process.env.PRIMITIVE_MATH, { encoding: "utf8" });
 assert.deepEqual(output.trimEnd().split("\n"), native.map(bits));
