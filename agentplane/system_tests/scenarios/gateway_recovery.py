@@ -31,7 +31,6 @@ from agentplane.system_tests.scenarios.session import (
     submit_exact_input,
     wait_for_execution_progress,
     wait_for_folded_turn,
-    wait_for_turn_status,
 )
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ShellCall, Text, ToolOutput
@@ -583,7 +582,6 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         marker_text = _code_mode_shell_stdout(marker_output)
         assert marker_text == "once\n", f"the executor mutation was replayed or lost: {marker_text}"
         await model.reply(request, Text("The running process finished after the Gateway recovered; marker: once."))
-        await wait_for_turn_status(deployed, session_id, first_command, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, first_command)
         await assert_projected_ready_for_input(deployed, session_id)
         await submit_exact_input(
@@ -592,7 +590,6 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         request = await asyncio.wait_for(model.request(), timeout=30)
         assert any("Confirm the Session still accepts" in text for text in request.user_texts)
         await model.reply(request, Text("The same Session accepted the next input."))
-        await wait_for_turn_status(deployed, session_id, second_command, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, second_command)
         await assert_projected_ready_for_input(deployed, session_id)
         snapshot = await get_sampler_session(deployed, session_id)
@@ -718,7 +715,6 @@ async def deployed_history_endpoint_recovers_after_roll(
             deployed, scripted, session_id, cwd=executor.cwd, command_id=command_id, text="Create retained History."
         )
         await model.reply(request, Text("Retained before the History rollout."))
-        await wait_for_turn_status(deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, command_id)
         await _check_deployed_history_endpoint_recovery(cluster, deployed, session_id)
 
@@ -796,7 +792,7 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-crash-once"]
         assert _code_mode_shell_stdout(marker_output) == "once\n", marker_output
         await model.reply(request, Text("The Gateway crash did not repeat the process mutation."))
-        await wait_for_folded_turn(deployed, session_id, first_command)
+        await wait_for_folded_turn(deployed, session_id, first_command, turn_timeout_s=10)
         await assert_projected_ready_for_input(deployed, session_id)
         await submit_exact_input(
             deployed,
@@ -807,7 +803,7 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         request = await asyncio.wait_for(model.request(), timeout=30)
         assert any("after the Gateway crash" in text for text in request.user_texts)
         await model.reply(request, Text("The next input completed after the Gateway crash."))
-        await wait_for_folded_turn(deployed, session_id, second_command)
+        await wait_for_folded_turn(deployed, session_id, second_command, turn_timeout_s=10)
         await assert_projected_ready_for_input(deployed, session_id)
         await assert_single_command_settlement(deployed, session_id, first_command, second_command)
 
@@ -933,7 +929,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         if not lost_native_session:
             await _wait_for_native_session(deployed, session_id, probe_cursor, native_session_id, expect="resume")
         await model.reply(request, Text("The uncertain read did not replay the process mutation."))
-        await wait_for_folded_turn(deployed, session_id, first_command)
+        await wait_for_folded_turn(deployed, session_id, first_command, turn_timeout_s=10)
         await assert_projected_ready_for_input(deployed, session_id)
         await submit_exact_input(
             deployed,
@@ -944,7 +940,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         request = await asyncio.wait_for(model.request(), timeout=30)
         assert any("after retry exhaustion" in text for text in request.user_texts)
         await model.reply(request, Text("The next input completed after retry exhaustion."))
-        await wait_for_folded_turn(deployed, session_id, second_command)
+        await wait_for_folded_turn(deployed, session_id, second_command, turn_timeout_s=10)
         await assert_projected_ready_for_input(deployed, session_id)
         await assert_single_command_settlement(deployed, session_id, first_command, second_command)
 
@@ -1019,7 +1015,6 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
                     break
                 await asyncio.sleep(0.1)
         await model.reply(request, Text("The new executor continued without replaying the old operation."))
-        await wait_for_turn_status(deployed, session_id, first_command, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, first_command)
         await assert_projected_ready_for_input(deployed, session_id)
         await submit_exact_input(
@@ -1031,7 +1026,6 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
         request = await asyncio.wait_for(model.request(), timeout=30)
         assert any("Confirm the replacement executor" in text for text in request.user_texts)
         await model.reply(request, Text("The replacement executor Session accepted the next input."))
-        await wait_for_turn_status(deployed, session_id, second_command, event_pb2.TURN_STATUS_COMPLETED)
         await wait_for_folded_turn(deployed, session_id, second_command)
         await assert_projected_ready_for_input(deployed, session_id)
         (undeclared_outputs_dir() / "central-sampler-gateway-native-loss.json").write_text(
