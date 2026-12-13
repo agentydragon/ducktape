@@ -35,13 +35,13 @@ def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
 /-- One source trace determines both the candidate ending and every
 subsequent live entry read, including a read that throws. -/
 theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
-    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .runs)
+    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .allOutcomes)
     (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
     (trace : StartupTrace source fuel final ending) :
     (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
       ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
         StartupRead after display fuel name addr ending (readCell addr final) := by
-  have runs : Strength.Holds .runs (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
+  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
   cases ending with
   | ok =>
     obtain ⟨_, done⟩ := trace
@@ -105,7 +105,7 @@ Preview layouts retain only the unconditional syntax check. -/
 @[expose]
 def StandaloneStartup (state : ProvenCoreJS) (actual : Except String Program) : Prop :=
   actual = .ok state.program ∧
-    ∀ output, actual = .ok output → state.strength = .runs →
+    ∀ output, actual = .ok output → state.strength = .allOutcomes →
       ∀ w, HostPromise.Worlds state.promises w → ∀ fuel final,
         runProgram w [] fuel state.baseline = .ok () final →
         StartupMatch state.baseline output w [] fuel final
@@ -130,7 +130,7 @@ def MatchedStartup (ps : List HostPromise) (before after : Program) : Prop :=
 theorem StartupCompletes.transfer {ps before after} {strength : Strength}
     (completed : StartupCompletes ps before)
     (holds : strength.Holds (HostPromise.Worlds ps) before after)
-    (exactRun : strength = .runs) : MatchedStartup ps before after := by
+    (exactRun : strength = .allOutcomes) : MatchedStartup ps before after := by
   obtain ⟨w, n, final, admitted, normal⟩ := completed
   rw [exactRun] at holds
   exact ⟨w, n, final, admitted, certifiedStartup holds admitted normal⟩

@@ -117,6 +117,7 @@ def unOp : String → D UnOp
   | "typeof" => pure .typeof
   | "void" => pure .void
   | "toString" => pure .toString
+  | "string" => pure .string
   | op => fail s!"unknown unary operator {op}"
 
 def binOp : String → D BinOp

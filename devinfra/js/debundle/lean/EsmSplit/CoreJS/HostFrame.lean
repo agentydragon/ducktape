@@ -355,6 +355,41 @@ private theorem reachFrame_objectFreeze {r R cells A} (away : Away r R A)
   exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.freeze
     (fun o n edge => Or.inl (freeze_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
 
+private theorem seal_nodes (o : Obj) : o.seal.nodes = o.nodes := by
+  have same (p : Property) : p.seal.nodes = p.nodes := by cases p <;> rfl
+  simp [Obj.seal, Obj.nodes, List.flatMap_map, same]
+
+private theorem reachFrame_integrityCall {r R cells A} (away : Away r R A)
+    (call : IntegrityCall) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (integrityCall call v : M W Val) := by
+  have bool (b : Bool) : SafeVal A (.bool b) := by simp [SafeVal, Val.nodes]
+  cases v
+  case obj a =>
+    apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
+    intro o _
+    cases call with
+    | preventExtensions reflect =>
+      exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.preventExtensions
+        (fun o n edge => Or.inl edge)).bind fun _ _ => reachFrame_pure r R cells A _ (by split <;> first | exact bool _ | exact safe)
+    | isExtensible => exact reachFrame_pure r R cells A _ (bool _)
+    | «seal» =>
+      simp only
+      split
+      · exact reachFrame_unknown r R cells A _ _
+      exact (reachFrame_writeObj away a (safeVal_obj.1 safe) Obj.seal
+        (fun o n edge => Or.inl (seal_nodes o ▸ edge))).bind fun _ _ => reachFrame_pure r R cells A _ safe
+    | test =>
+      simp only
+      split
+      · exact reachFrame_unknown r R cells A _ _
+      exact reachFrame_pure r R cells A _ (bool _)
+  case host | error => exact reachFrame_unknown r R cells A _ _
+  all_goals
+    rcases call with ((_ | _) | (_ | _) | _ | _)
+    any_goals exact reachFrame_typeError _
+    any_goals exact reachFrame_pure r R cells A _ safe
+    all_goals exact reachFrame_pure r R cells A _ (bool _)
+
 private theorem reachFrame_integerViewGetter {r R cells A} (away : Away r R A)
     (key : String) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (SafeVal A) (integerViewGetter key v : M W Val) := by
@@ -496,6 +531,11 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       | cons a rest => exact safe a (by simp)
     split
     · apply reachFrame_objectFreeze away
+      cases args with
+      | nil => simp [SafeVal, Val.nodes]
+      | cons a rest => exact safe a (by simp)
+    split
+    · apply reachFrame_integrityCall away
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)

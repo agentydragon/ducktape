@@ -21,7 +21,7 @@ integer index on an inherited typed array is absent but suppresses creation. The
 names its exact heap update, including the enumeration revision, and preserves
 every other component of the state. No setter or host function runs. -/
 theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : String}
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true)
     (unsealed : W.sealedBy receiver = none)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
     (ordinaryMiss : missingIntegerIndexOwner s receiver (.str key) = none)
@@ -81,7 +81,7 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
   simp only [inspectReceiver, M.bind_apply, get, noView]
   rw [dispatch]
   simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup,
-    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible, ordinary, noView,
+    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible, Bool.not_true, ordinary, noView,
     Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite,
     Option.isNone_some, Option.getD_some]
   simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]
@@ -94,7 +94,7 @@ theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o
     (base : readVar env baseName s = .ok (.obj receiver) s)
     (name : readVar env keyName s = .ok (.str key) s)
     (value : readVar env valueName s = .ok v s)
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true)
     (unsealed : W.sealedBy receiver = none)
     (allows : s.rootAllowsOwnData receiver key v)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)

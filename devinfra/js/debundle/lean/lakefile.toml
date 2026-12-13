@@ -6,6 +6,12 @@ name = "hash"
 git = "https://github.com/pure-algebra/lean4-hash.git"
 rev = "ab7eda433f0390fde7aa240189761540c9744c79"
 
+# Footprint analysis (`lower`) and translation validator (`translate`).
+[[lean_lib]]
+name = "TranslationValidation"
+srcDir = "x/translation_validation"
+roots = ["Effects", "Intrinsics", "IntrinsicMembers", "LowerMain", "Translate", "TranslateInput", "TranslateMain"]
+
 [[lean_lib]]
 name = "EsmSplit"
 
@@ -31,7 +37,8 @@ srcDir = "operations"
 
 [[lean_exe]]
 name = "lower"
-root = "EsmSplit.LowerMain"
+root = "LowerMain"
+srcDir = "x/translation_validation"
 
 [[lean_exe]]
 name = "evalorder"
@@ -40,7 +47,8 @@ srcDir = "x/es_order"
 
 [[lean_exe]]
 name = "translate"
-root = "EsmSplit.TranslateMain"
+root = "TranslateMain"
+srcDir = "x/translation_validation"
 
 [[lean_exe]]
 name = "corejs"

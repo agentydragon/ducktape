@@ -261,6 +261,14 @@ the resulting default attributes, plus the permitted `set: undefined` and
 Test262 to inspect a thrown engine `TypeError` remain outside this subset; the
 model still treats engine-error identity and properties as unknown.
 
+[`test262_object_integrity_test`](BUILD.bazel) runs eleven unmodified cases for
+`Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
+`Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
+non-extensible prototype still lets an instance gain its own property. Refused
+additions and deletions throw an engine `TypeError`, so
+[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+directly, together with the primitive arguments.
+
 [`test262_catch_throw_test`](BUILD.bazel) runs three unmodified cases from the
 pinned Test262 archive. The optional-binding case checks that a throw from a
 bindingless catch propagates. `S12.14_A9_T1.js` checks that a caught primitive
