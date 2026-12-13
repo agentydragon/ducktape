@@ -103,7 +103,7 @@ func policies(ctx context.Context, db policyQueryer, kind PolicyKind) ([]PolicyR
 
 // BindingCatalog reads the revision, bindings and sets as one snapshot, without blocking writers.
 func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, sets []PolicyRecord, err error) {
-	err = postgres.Transaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+	err = postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `SELECT revision FROM policy_revision`).Scan(&revision); err != nil {
 			return err
 		}
