@@ -13704,7 +13704,7 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/notifications
     github:
-      async_receipts: false
+      async_receipts: true
       wake_mode: shadow
       api_url: https://api.github.com/
       request_timeout_s: 5
