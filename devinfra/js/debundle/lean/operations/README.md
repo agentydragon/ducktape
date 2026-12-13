@@ -1066,12 +1066,21 @@ list differs from the derived one starts with
 
 ### No back edges
 
-A moved owner may not read a binding that stays in its chunk (owner decision,
-2026-12-04). Such a spec misstates the original module DAG: bundlers emit
-dependencies first, and nothing imports from the entry. The check keeps
-refusing these moves. Import cycles between moved owners are admitted: a read
-of a later owner puts both in one run. A read through a name the chunk already
-exports is not refused today ([facade pattern](#existing-esm-graphs)).
+The recovery policy (2026-12-04) calls for no imports from a moved owner
+back into its chunk. Such a dependency misstates the original module DAG:
+bundlers emit dependencies first, and nothing imports from the entry.
+Import cycles between moved owners are separate: a read of a later owner
+puts both in one run.
+
+The checker preserves the chunk's public names and live cells. It refuses
+to expose a private binding, but a read through an existing export can pass
+the linked schedule check. **An accepted split can therefore contain a physical
+back edge.** In the [closure test](closure_test.mjs), moving `mul` leaves
+`main/multiply.mjs` importing `scale` from `../entry.mjs` when the entry
+already exports `scale`. The function reads it only after startup. Moving
+`scale` with `mul` removes the import even when `scale` is private. To check
+the recovery policy, inspect the generated imports independently of the
+startup certificate.
 
 A refusal caused by such a read (the chunk would gain an export) carries
 `missingDependencies`, one row per binding and reading module:
