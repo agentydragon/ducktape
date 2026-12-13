@@ -71,6 +71,15 @@ export function displayRef(value: string | number, kind?: GrocyReferenceKind): R
   return kind ? <GrocyReference kind={kind} id={value} /> : <Code>{value}</Code>;
 }
 
+export function stockAmount(amount: number, unit?: string | number | null): ReactNode {
+  if (unit == null) return `${amount} stock ${amount === 1 ? "unit" : "units"}`;
+  return (
+    <>
+      {amount} {displayRef(unit, "quantity_units")}
+    </>
+  );
+}
+
 export const batchError: z.ZodType<{ kind: "error"; error: string }> = z.strictObject({
   kind: z.literal("error"),
   error: z.string(),

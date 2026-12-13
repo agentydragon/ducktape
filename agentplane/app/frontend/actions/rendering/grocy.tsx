@@ -20,6 +20,7 @@ import {
   listArguments,
   objectLink,
   reference,
+  stockAmount,
   useGrocyReferences,
   useGrocyRequestReferences,
 } from "./grocy_shared";
@@ -202,8 +203,8 @@ function editChanges(
     [
       "Minimum stock",
       item.min_stock_amount != null &&
-        (item.min_stock_amount === 0 ? "Disable low-stock threshold" : `${item.min_stock_amount} stock units`),
-      current?.minimumStock === undefined ? undefined : `${current.minimumStock} stock units`,
+        (item.min_stock_amount === 0 ? "Disable low-stock threshold" : stockAmount(item.min_stock_amount)),
+      current?.minimumStock === undefined ? undefined : stockAmount(current.minimumStock),
     ],
     [
       "Default shelf life",

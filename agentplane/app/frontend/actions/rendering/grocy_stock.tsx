@@ -13,6 +13,7 @@ import {
   grocyRequest,
   objectLink,
   reference,
+  stockAmount,
 } from "./grocy_shared";
 import { defineResultPreview, type ResultPreview } from "./result_entry";
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
@@ -176,8 +177,7 @@ function scopedAmount(item: {
 }) {
   return (
     <Line>
-      <strong>{displayRef(item.product, "products")}</strong> · {item.amount}{" "}
-      {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")} in{" "}
+      <strong>{displayRef(item.product, "products")}</strong> · {stockAmount(item.amount, item.qu)} in{" "}
       {displayRef(item.location, "locations")}
     </Line>
   );
@@ -404,7 +404,7 @@ const volatileResult = defineResultPreview(
             </Line>
             {rows.map((row, i) => (
               <Line key={i}>
-                {objectLink("product", row.product_id, row.product.name)} · {row.amount} stock units
+                {objectLink("product", row.product_id, row.product.name)} · {stockAmount(row.amount)}
                 {row.best_before_date && ` · ${row.best_before_date}`}
               </Line>
             ))}
@@ -417,7 +417,7 @@ const volatileResult = defineResultPreview(
           {result.missing_products.map((item) => (
             <Line key={item.id}>
               {objectLink("product", item.id, item.product?.name ?? item.name ?? "Open product")} ·{" "}
-              {item.amount_missing} stock units short
+              {stockAmount(item.amount_missing)} short
             </Line>
           ))}
         </Stack>
@@ -441,7 +441,7 @@ const openedReceipt = defineResultPreview(
       {result.map((row, i) => (
         <Stack gap={2} key={i}>
           <Line>
-            Marked {row.amount} stock units as opened · {objectLink("product", row.product_id, "Open product")}
+            Marked {stockAmount(row.amount)} as opened · {objectLink("product", row.product_id, "Open product")}
           </Line>
           {row.transaction_id && (
             <Disclosure summary="Transaction reference">
@@ -460,7 +460,7 @@ function OpenStock({ args }: PreviewProps<z.infer<typeof openArgs>>): ReactNode 
   return (
     <Stack gap={4}>
       <Line>
-        {args.amount} stock units of {displayRef(args.productId, "products")}
+        {stockAmount(args.amount)} of {displayRef(args.productId, "products")}
       </Line>
       {args.stock_entry_id && <Line>Exact stock entry · {args.stock_entry_id}</Line>}
       {args.allow_subproduct_substitution && <Line>Use variant stock if needed</Line>}
@@ -542,8 +542,8 @@ export const grocyStockRenderers: readonly GrocyRenderer[] = [
             {args.items.map((item, i) => (
               <Stack gap={2} key={i}>
                 <Line>
-                  <strong>{displayRef(item.product, "products")}</strong> · Set total to {item.new_amount}{" "}
-                  {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")}
+                  <strong>{displayRef(item.product, "products")}</strong> · Set total to{" "}
+                  {stockAmount(item.new_amount, item.qu)}
                 </Line>
                 <Line>Storage for added units · {displayRef(item.location, "locations")}</Line>
                 <Fields
@@ -562,8 +562,7 @@ export const grocyStockRenderers: readonly GrocyRenderer[] = [
             items={args.items}
             show={(item) => (
               <Line>
-                {displayRef(item.product, "products")} · Set total to {item.new_amount}{" "}
-                {item.qu == null ? "stock units" : displayRef(item.qu, "quantity_units")} ·{" "}
+                {displayRef(item.product, "products")} · Set total to {stockAmount(item.new_amount, item.qu)} ·{" "}
                 {displayRef(item.location, "locations")}
               </Line>
             )}
@@ -581,8 +580,7 @@ export const grocyStockRenderers: readonly GrocyRenderer[] = [
         ({ args }) => (
           <Stack gap={4}>
             <Line>
-              <strong>{displayRef(args.product, "products")}</strong> · {args.amount}{" "}
-              {displayRef(args.qu, "quantity_units")}
+              <strong>{displayRef(args.product, "products")}</strong> · {stockAmount(args.amount, args.qu)}
             </Line>
             <Line>
               {displayRef(args.from_location, "locations")} → {displayRef(args.to_location, "locations")}
@@ -594,7 +592,7 @@ export const grocyStockRenderers: readonly GrocyRenderer[] = [
         ({ args }) => (
           <Stack gap={4}>
             <Line>
-              {args.amount} {displayRef(args.qu, "quantity_units")} · {displayRef(args.product, "products")}
+              {stockAmount(args.amount, args.qu)} · {displayRef(args.product, "products")}
             </Line>
             <Line>
               {displayRef(args.from_location, "locations")} → {displayRef(args.to_location, "locations")}

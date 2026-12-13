@@ -15,6 +15,7 @@ import {
   listArguments,
   objectLink,
   reference,
+  stockAmount,
   useGrocyRequestReferences,
   useGrocyReferences,
 } from "./grocy_shared";
@@ -204,8 +205,7 @@ function ShoppingAdd({ args }: { args: AddItems }): JSX.Element {
                 </>
               ) : (
                 <>
-                  {amount} stock {amount === 1 ? "unit" : "units"} of{" "}
-                  <strong>{displayRef(item.product, "products")}</strong> for {list}
+                  {stockAmount(amount)} of <strong>{displayRef(item.product, "products")}</strong> for {list}
                 </>
               )}
             </Line>
