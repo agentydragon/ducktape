@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,6 +153,13 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	})
 	if err != nil || len(found) != 2 {
 		t.Fatalf("independent delivery and execution revisions: %v, %v", found, err)
+	}
+	history, err := store.ListExecutionFailureAcknowledgements(ctx, session, nil, 1)
+	if err != nil || len(history) != 1 || history[0].NoticeRevision != execution {
+		t.Fatalf("execution history: %v, %v", history, err)
+	}
+	if !slices.Contains(found, history[0]) {
+		t.Fatalf("batch %v does not contain the execution acknowledgement from history %v", found, history[0])
 	}
 	if rows, err := store.FindNoticeAcknowledgements(ctx, secondOperator, []NoticeRevision{execution}); err != nil || len(rows) != 0 {
 		t.Fatalf("another operator's execution lookup: %v, %v", rows, err)
