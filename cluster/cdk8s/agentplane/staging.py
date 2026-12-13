@@ -1068,7 +1068,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             instances=2,
             wal_archive=True,
             profile=cluster.OVH_PIRAEUS_SSD,
-            size="96Gi",
+            size="128Gi",
             resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
