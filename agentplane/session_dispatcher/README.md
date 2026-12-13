@@ -181,6 +181,18 @@ Allow space for both copies and their indexes. Reads and appends wait during the
 Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
 and reclaims their content.
 
+Migration 47 shares event bytes across Sessions when the provider, source event key and exact
+payload all match. It locks the view and its underlying tables during backfill. A digest indexes
+the tuple and a byte comparison guards against substituting different content. An event key
+can still have different payloads in different mailboxes. Within one mailbox the original
+conflict and subscription merge rules apply. Direct messages always get separate content rows.
+
+Concurrent appends hold a key-share lock on reused content through delivery insertion.
+Retention locks affected content in UUID order and checks remaining references in a separate
+statement under PostgreSQL's default read committed isolation. Acknowledging or deleting one
+recipient's entry cannot remove another's payload. Neither the internal content ID nor the
+digest is part of the RPC contract.
+
 ## Optional central sampler
 
 The optional `central_sampler` configures one gRPC target and its service TLS credentials.
