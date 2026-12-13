@@ -633,8 +633,8 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		&policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: policyapi.PolicyBindingSpec{
-				Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
-				PolicySets: []string{"test-policy-set"},
+				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
+				PolicySetRefs: policyapi.RequestedSets([]string{"test-policy-set"}),
 			},
 		},
 	)

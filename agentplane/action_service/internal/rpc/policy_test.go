@@ -257,7 +257,7 @@ func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets,
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyapi.RequestedSets(sets),
 		},
 	}
 	n.identities.SeedPolicies(t, binding)
@@ -398,8 +398,8 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
-			PolicySets: []string{"test-set", "test-refused-set", "test-missing-set"},
+			Subject:       policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
+			PolicySetRefs: policyapi.RequestedSets([]string{"test-set", "test-refused-set", "test-missing-set"}),
 		},
 	}
 	namespace.identities.SeedPolicies(t, binding)

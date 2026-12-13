@@ -331,7 +331,7 @@ func tokenContext(t *testing.T, token string) context.Context {
 }
 
 func binding(name, subject string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), ResourceVersion: "1", Generation: 1}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: "tools", Name: subject}, PolicySets: sets}}
+	return &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), ResourceVersion: "1", Generation: 1}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: "tools", Name: subject}, PolicySetRefs: policyapi.RequestedSets(sets)}}
 }
 
 func testSandbox(name, uid string) *sandboxRecord {

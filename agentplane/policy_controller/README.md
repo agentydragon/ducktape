@@ -142,13 +142,17 @@ RBAC. Roll back to the dual-write release with migration 22 applied if necessary
 A map-only writer can erase direct references on edit. If one ran, repeat the
 check and repair affected rows from their recorded pins before proceeding.
 
-Keep the wire and storage projections while the app reads binding names and
-Crossplane compares both representations. Move those consumers and their
-rollback images to direct references before stopping projection. After the last
-dual writer retires, remove stored lists and maps in a new migration under the
-policy writer lock. Preserve reference order, duplicate names, stale pins and
-zero UUIDs. Reserve the retired wire numbers. Keep name-based declarations and
-their lookup policy separate from authorization.
+Before deploying the direct-only writer, upgrade the app, Crossplane provider,
+launcher retry comparison and their rollback images. Verify that readers consume
+field 5 alone and that edits and retries preserve exact pins when fields 2 and 4
+are absent. Repeat the check above **before** the first direct-only write.
+PolicyService reserves fields 2 and 4 and writes only ordered references. Existing
+dual-format rows remain readable. Crossplane still accepts names for lookup.
+
+During mixed deployment a direct-only row has neither old field. Check projection
+agreement only on rows that still have either field. After the last dual writer
+and its rollback image retire, remove stored lists and maps under the policy
+writer lock. Preserve order, duplicate names, stale pins and zero UUIDs.
 
 ### Running the catalog without Kubernetes
 
