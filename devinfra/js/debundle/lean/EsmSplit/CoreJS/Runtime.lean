@@ -110,6 +110,31 @@ def logArg : Val → Except Abort String
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
+/-- Add `reaction` to a pending slot; a settled slot is unchanged. -/
+def PromiseSlot.react (reaction : PromiseReaction) : PromiseSlot → PromiseSlot
+  | .pending reactions => .pending (reactions ++ [reaction])
+  | slot => slot
+
+/-- FulfillPromise or RejectPromise (§ 27.2.1.4, § 27.2.1.7) of a promise that `pending` says is pending with
+`reactions`: record the result, then TriggerPromiseReactions (§ 27.2.1.8) enqueues one job for each reaction. -/
+def settlePending (promise : Addr) (reactions : List PromiseReaction) (reject : Bool) (value : Val) : M W Unit := do
+  modifyObj promise fun o => { o with promise := some (if reject then .rejected value else .fulfilled value) }
+  enqueueJobs (reactions.map (·.job (if reject then .reject else .fulfill) value))
+
+/-- A `then` handler (§ 27.2.5.4 steps 3–4): kept when callable, else empty. -/
+def promiseHandler (v : Val) : M W (Option Val) := do
+  let type ← lift (unop (← getState) .typeof v)
+  pure (if type = .str "function" then some v else none)
+
+/-- PerformPromiseThen (§ 27.2.5.4.1) with handlers already checked. A pending promise keeps the reaction; a
+settled one enqueues its job now. -/
+def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit := do
+  match (← getNonProxyObj promise).promise with
+  | some (.pending _) => modifyObj promise fun o => { o with promise := o.promise.map (PromiseSlot.react reaction) }
+  | some (.fulfilled value) => enqueueJobs [reaction.job .fulfill value]
+  | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
+  | none => unknown "PerformPromiseThen requires a modeled Promise"
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -194,18 +219,25 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let value := arg 1
     let obj ← getNonProxyObj promise
     match obj.promise with
-    | some .pending =>
+    | some (.pending reactions) =>
       if reject then
-        modifyObj promise (fun o => { o with promise := some (.rejected value) })
+        settlePending promise reactions true value
         pure .undef
       else
         match value with
         | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
         | _ =>
-          modifyObj promise (fun o => { o with promise := some (.fulfilled value) })
+          settlePending promise reactions false value
           pure .undef
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
+  | .performPromiseThen => do
+    let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
+    let onFulfilled ← promiseHandler (arg 1)
+    let onRejected ← promiseHandler (arg 2)
+    performPromiseThen promise
+      { capability := some { promise := arg 3, resolve := arg 4, reject := arg 5 }, onFulfilled, onRejected }
+    pure .undef
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc (Promise.pendingObject promiseProto)

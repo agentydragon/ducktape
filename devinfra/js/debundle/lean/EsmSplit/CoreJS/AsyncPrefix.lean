@@ -17,21 +17,20 @@ namespace CoreJS.AsyncPrefix
 variable {W : World}
 
 def pendingObject (prototype : Addr) : Obj :=
-  { proto := some prototype, props := [], promise := some .pending }
+  { proto := some prototype, props := [], promise := some (.pending []) }
 
 def allocate (prototype : Addr) : M W Addr :=
   alloc (pendingObject prototype)
 
 /-- Internal settlement operates only on a fresh pending promise from this
 boundary. It never changes the object's ordinary properties or prototype. -/
-def settle (promise : Addr) (result : PromiseSlot) : M W Val := do
+def settle (promise : Addr) (reject : Bool) (value : Val) : M W Val := do
   let obj ← getNonProxyObj promise
-  match obj.promise, result with
-  | some .pending, .fulfilled _ | some .pending, .rejected _ =>
-    modifyObj promise fun o => { o with promise := some result }
+  match obj.promise with
+  | some (.pending reactions) =>
+    settlePending promise reactions reject value
     pure (.obj promise)
-  | _, _ =>
-    unknown "model: expected a pending promise and a settlement"
+  | _ => unknown "model: expected a pending promise"
 
 /-- An object-like resolution would read its `then` property and may schedule a
 job. Rejection stores the thrown value without inspecting it. -/
@@ -39,8 +38,8 @@ def complete (promise : Addr) : Except Val Val → M W Val
   | .ok value =>
     match value with
     | .obj _ | .host _ | .error .. => unknown "async object resolution requires thenable semantics"
-    | _ => settle promise (.fulfilled value)
-  | .error reason => settle promise (.rejected reason)
+    | _ => settle promise false value
+  | .error reason => settle promise true reason
 
 def finish (promise : Addr) : Res W Val → Res W Val
   | .ok value s => complete promise (.ok value) s

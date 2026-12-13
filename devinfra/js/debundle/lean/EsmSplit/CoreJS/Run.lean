@@ -543,7 +543,7 @@ def showObj (o : Obj) : String :=
   let promise :=
     match o.promise with
     | none => ""
-    | some .pending => " promise: pending"
+    | some (.pending reactions) => s!" promise: pending {reactions.length} reactions"
     | some (.fulfilled value) => s!" promise: fulfilled {showVal value}"
     | some (.rejected reason) => s!" promise: rejected {showVal reason}"
   s!"{o.proto.map showAddr} {o.props.map fun (k, p) => (showKey k, showProperty p)} {o.code.map showCode} {o.array} {repr o.integerView} {repr o.regexp}{promise}"

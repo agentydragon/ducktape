@@ -14,7 +14,7 @@ private def checkReuse : M ECMAScriptStartup.world Unit := do
   let rejected ← call (.host Promise.reject) (.host Promise.identity) [fulfilled]
   let pending ← call (.host Promise.prototypeThen) fulfilled []
   for (promise, expected) in [(fulfilled, PromiseSlot.fulfilled (.num 5)),
-      (rejected, .rejected fulfilled), (pending, .pending)] do
+      (rejected, .rejected fulfilled), (pending, .pending [])] do
     let before := (← getState).objectCount
     let result ← resolve [promise]
     let .obj addr := result | unknown "expected a Promise"

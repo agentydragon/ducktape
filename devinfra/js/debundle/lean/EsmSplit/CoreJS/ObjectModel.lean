@@ -140,8 +140,27 @@ inductive Code where
   independent of changes to the function's public `prototype` property. -/
   | opaque (code part : Nat) (cells : List (Option Addr)) (constructor : Bool)
 
+/-- A PromiseCapability Record (ECMA-262 § 27.2.1.1). -/
+structure PromiseCapability where
+  promise : Val
+  resolve : Val
+  reject : Val
+  deriving DecidableEq
+
+/-- The two PromiseReaction Records (§ 27.2.1.2) one PerformPromiseThen registers. It always appends one to
+[[PromiseFulfillReactions]] and one to [[PromiseRejectReactions]] with the same capability, so one entry holds the
+pair. A handler is `none` when it was not callable (an empty handler, which passes the argument through). -/
+structure PromiseReaction where
+  capability : Option PromiseCapability
+  onFulfilled : Option Val
+  onRejected : Option Val
+  deriving DecidableEq
+
+/-- [[PromiseState]] and [[PromiseResult]] (§ 27.2.6). A pending promise also holds its reactions, oldest first;
+settling it turns them into jobs (TriggerPromiseReactions, § 27.2.1.8). [[PromiseIsHandled]] and
+HostPromiseRejectionTracker are not modeled. -/
 inductive PromiseSlot where
-  | pending
+  | pending (reactions : List PromiseReaction)
   | fulfilled (value : Val)
   | rejected (reason : Val)
   deriving DecidableEq
