@@ -85,6 +85,9 @@ private def literal (key : String) : Except String Expr := do
       return .str (← illFormedString (key.drop 4).toString)
     if key.startsWith "s:" then
       return .str (key.drop 2).toString
+    if key.startsWith "bi:" then
+      let some n := ((key.drop 3).toString.toNat?) | throw s!"invalid BigInt literal {key}"
+      return .prim (.bigint n) []
     if key.startsWith "n:" then
       let s := (key.drop 2).toString
       let n := Num.ofString s
@@ -448,6 +451,7 @@ private def compoundOperator? : ESTree.AssignmentOperator → Option BinOp
   | .binary .shl => some .shl
   | .binary .shr => some .shr
   | .binary .ushr => some .ushr
+  | .binary .exp => some .exp
   | _ => none
 
 /-- Private names below a node, in field-name order. -/
@@ -644,7 +648,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
-    (checkPrivateNames := true) (scripted := false) : Except LoweringError Func := do
+    (checkPrivateNames := true) (scripted := false) (suspends := false) : Except LoweringError Func := do
   -- Linked lowering retains the entire parsed method and its lexical arrows. The
   -- closure keeps its home object, and invocation with a refusal always stops replay.
   let refusal (why : String) :=
@@ -669,7 +673,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
   let some site := f.site | throw (refusal "missing source unit")
   let privateCells := ((privateNamesIn node).filter privates.contains).eraseDups.map privateTable
   return .opaque name kind self arity site.unit site.part (captures.toList ++ privateCells)
-      (if scripted then none else some reason)
+      (if scripted then .world else if suspends then .suspended else .refused reason)
 
 /-- Each closure reads the selected arm's actual cells. Creating it does not
 evaluate its argument. A spread still attempts iteration at the original argument position. -/
@@ -1028,7 +1032,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | .ne =>
       return .binary .ne left right
     | .exp =>
-      throw s!"unsupported linked binary operator {op.toString}"
+      return .binary .exp left right
   | .privateIn name right =>
     -- `#x in o`: a brand check against the table of the enclosing class that declares `#x`.
     if cx.privates.contains name then
@@ -1189,7 +1193,8 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
             deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
                 "async generator invocation requires asynchronous suspension semantics")
     return .complete
-        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator invocation requires suspension semantics")
+        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
+            (suspends := tags.all (· == "Identifier")))
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
@@ -1454,8 +1459,10 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .mk name .classCtor false slots body)
   | .complete body =>
     -- An opaque body may depend on the derived constructor's home object or new.target.
-    if let some (_, _, _, why) := body.opaqueBody then
-      throw (why.getD "unsupported derived constructor body")
+    if let some (_, _, _, invocation) := body.opaqueBody then
+      throw (match invocation with
+        | .refused why => why
+        | _ => "unsupported derived constructor body")
     checkFunctionOverlap body.body
     return (before, args, body)
   | .defaults slots arity initializers body =>

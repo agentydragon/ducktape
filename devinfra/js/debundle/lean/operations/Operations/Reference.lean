@@ -32,6 +32,9 @@ inductive Stop where
   | fuel
   /-- The unit modified an object the world seals (`World.sealed`). -/
   | violated (promise : String)
+  /-- An engine error went uncaught. Its message is model text, not the engine's, so the
+  model claims nothing about it (`StopsWith`). -/
+  | engineError (message : String)
 
 inductive Ending where
   | normal
@@ -49,6 +52,7 @@ private def Stop.report : Stop → String × String
     (cause, reason.message)
   | .fuel => ("fuel", "the evaluation bound ran out")
   | .violated promise => ("promise-violated", promise)
+  | .engineError message => ("engine-error", s!"uncaught engine error: {message}")
 
 /-- The actual linked original completes startup in a modeled world that
 satisfies the promises used by the layout checker. -/
@@ -88,6 +92,7 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
     let stopped (stop : Stop) := result (.stopped stop unit.id position)
       (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
     match reason with
+    | .threw (.error _ message) => stopped (.engineError message)
     | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
     | .unknown why => stopped (.unknown why)
     | .fuel => stopped .fuel

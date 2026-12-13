@@ -10,13 +10,28 @@ namespace CoreJS
 
 variable {W : World}
 
-private theorem binop_nodes (op : BinOp) (a b v : Val) (hostObject : String → Option HostObjectIdentity)
-    (h : binop op a b hostObject = .ok v) :
+private theorem binopNumeric_nodes (op : BinOp) (a b v : Val) (hostObject : String → Option HostObjectIdentity)
+    (h : binopNumeric op a b hostObject = .ok v) :
     v.nodes = [] := by
-  cases op <;> simp only [binop, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at h
+  cases op <;> simp only [binopNumeric, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at h
   all_goals
     repeat' (split at h)
     all_goals cases h <;> rfl
+
+private theorem bigintArith_nodes (op : BinOp) (x y : Int) (v : Val) (h : bigintArith op x y = .ok v) :
+    v.nodes = [] := by
+  simp only [bigintArith, Functor.map, Except.map] at h
+  split at h <;> cases h <;> rfl
+
+private theorem binop_nodes (op : BinOp) (a b v : Val) (hostObject : String → Option HostObjectIdentity)
+    (h : binop op a b hostObject = .ok v) :
+    v.nodes = [] := by
+  unfold binop at h
+  split at h <;> (repeat' split at h) <;>
+    first
+    | exact binopNumeric_nodes _ _ _ _ _ h
+    | exact bigintArith_nodes _ _ _ _ h
+    | cases h
 
 /-- The primitive binary operators cannot return an object. -/
 theorem reachFrame_binop {r R cells A} (op : BinOp) (left right : Val) :
@@ -323,14 +338,23 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
           (putRef' ref hr v hv).bind fun _ _ => reachFrame_pure r R cells A v hv
     · exact reachFrame_pure r R cells A old ho
   | update t inc pre =>
-    exact
-      (target t).bind fun ref hr =>
-        (getRef' ref hr).bind fun v _ =>
-          (reachFrame_toNumber v).bind fun old _ =>
-            let new := if inc then old + 1.0 else old - 1.0
-            (putRef' ref hr (.num new) (fun _ hn => by cases hn)).bind fun _ _ =>
-              reachFrame_pure r R cells A (Val.num (if pre then new else old))
-                (fun _ hn => by cases hn)
+    simp only [evalExpr]
+    apply (target t).bind
+    intro ref hr
+    apply (getRef' ref hr).bind
+    intro v _
+    split
+    · rename_i old _
+      exact
+        (putRef' ref hr (.bigint (if inc then old + 1 else old - 1)) (fun _ hn => by cases hn)).bind fun _ _ =>
+          reachFrame_pure r R cells A
+            (Val.bigint (if pre then (if inc then old + 1 else old - 1) else old)) (fun _ hn => by cases hn)
+    · exact
+        (reachFrame_toNumber v).bind fun old _ =>
+          let new := if inc then old + 1.0 else old - 1.0
+          (putRef' ref hr (.num new) (fun _ hn => by cases hn)).bind fun _ _ =>
+            reachFrame_pure r R cells A (Val.num (if pre then new else old))
+              (fun _ hn => by cases hn)
   | call f es =>
     exact
       (eval f).bind fun v hv =>

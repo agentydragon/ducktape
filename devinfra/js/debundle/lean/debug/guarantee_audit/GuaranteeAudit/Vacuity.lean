@@ -39,11 +39,11 @@ theorem preserves_of_noVerdict {worlds : World → Prop} {source candidate : Pro
       rw [run] at this
       exact this.elim
   · constructor
-    · rintro ⟨n, t, run, _⟩
+    · rintro ⟨_, n, t, run, _⟩
       have := hs w hw display n
       rw [run] at this
       exact this.elim
-    · rintro ⟨n, t, run, _⟩
+    · rintro ⟨_, n, t, run, _⟩
       have := hc w hw display n
       rw [run] at this
       exact this.elim

@@ -30,6 +30,16 @@ private def source (body : List CoreJS.Stmt) : Program :=
          body := (List.range body.length).zip body
          exports := [("result", "result")] }] }
 
+/-- The graph state of an import-free `entry.mjs`. -/
+private def graphSource (text : String) : IO GraphState := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  IO.ofExcept (GraphState.init [] "entry.mjs" input)
+
+private def moveIn (state : GraphState) (request : MoveOperation) : Except String GraphState :=
+  (state.apply (.move request) []).mapError (·.reason)
+
 private def extract (target : String) (units : List Nat) (importOrder : List String := []) :
     MoveOperation :=
   { source := "entry.mjs", target, units, importOrder := .exact importOrder }
@@ -57,36 +67,36 @@ private def checkResult (baseline output : Program) : IO Unit := do
   unless exports World.probe baseline == some [("result", ← resultCell output)] do
     throw (IO.userError "the operation changed the public live cell")
 
-private def reject (state : ProvenCoreJS) (request : MoveOperation) (reason : String) : IO Unit := do
-  match applyChecked state request with
+private def reject (state : GraphState) (request : MoveOperation) (reason : String) : IO Unit := do
+  match moveIn state request with
   | .error actual =>
     unless actual.startsWith reason do
       throw (IO.userError s!"expected refusal starting with '{reason}', got '{actual}'")
   | .ok _ => throw (IO.userError s!"accepted invalid operation {repr request}")
 
 private def testChain : IO Unit := do
-  let baseline := source [.decl .const "a" (.num 7), .decl .const "b" (.var "a"),
-    .decl .const "result" (.var "b")]
+  let input ← graphSource "const a = 7; const b = a; export const result = b;"
+  let baseline := input.installed
   let first := extract "a.mjs" [0]
   let second := extract "b.mjs" [1] ["a.mjs"]
-  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) first)
-  checkModule movedA.program "a.mjs" [0] []
-  checkModule movedA.program "entry.mjs" [1, 2] [⟨"a.mjs", [("a", "a")]⟩]
-  checkResult baseline movedA.program
-  let movedB ← IO.ofExcept (applyChecked movedA second)
-  checkModule movedB.program "a.mjs" [0] []
-  checkModule movedB.program "b.mjs" [1] [⟨"a.mjs", [("a", "a")]⟩]
-  checkModule movedB.program "entry.mjs" [2] [⟨"b.mjs", [("b", "b")]⟩]
-  unless movedB.program.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
+  let movedA ← IO.ofExcept (moveIn input first)
+  checkModule movedA.layout.installed "a.mjs" [0] []
+  checkModule movedA.layout.installed "entry.mjs" [1, 2] [⟨"a.mjs", [("a", "a")]⟩]
+  checkResult baseline movedA.layout.installed
+  let movedB ← IO.ofExcept (moveIn movedA second)
+  checkModule movedB.layout.installed "a.mjs" [0] []
+  checkModule movedB.layout.installed "b.mjs" [1] [⟨"a.mjs", [("a", "a")]⟩]
+  checkModule movedB.layout.installed "entry.mjs" [2] [⟨"b.mjs", [("b", "b")]⟩]
+  unless movedB.layout.installed.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
     throw (IO.userError "wrong module evaluation order")
-  checkResult baseline movedB.program
-  let .ordered links := movedB.proof | throw (IO.userError "the ordered moves discarded their link proof")
-  have _exports : SameExports movedB.baseline movedB.program := links.sameExports
+  checkResult baseline movedB.layout.installed
+  let .ordered links := movedB.layout.proof | throw (IO.userError "the ordered moves discarded their link proof")
+  have _exports : SameExports movedB.installed movedB.layout.installed := links.sameExports
   -- Only the entry export changes. Both cells contain 7 and every executable
   -- unit still captures the same addresses.
-  let wrong := { movedB.program with modules := movedB.program.modules.map fun m =>
-    if m.name == movedB.program.entry then { m with exports := [("result", "b")] } else m }
-  if (← resultCell wrong) == (← resultCell movedB.program) then
+  let wrong := { movedB.layout.installed with modules := movedB.layout.installed.modules.map fun m =>
+    if m.name == movedB.layout.installed.entry then { m with exports := [("result", "b")] } else m }
+  if (← resultCell wrong) == (← resultCell movedB.layout.installed) then
     throw (IO.userError "the edit did not retarget the live cell")
   for swaps in [false, true] do
     let .error refusal := checkMoveSchedule [] baseline wrong swaps
@@ -103,29 +113,17 @@ private def testChain : IO Unit := do
     reject movedA { second with importOrder := .exact order } "dependency import order"
 
 private def testRequestedOrder : IO Unit := do
-  let baseline := source [.decl .const "a" (.num 7), .decl .const "x" (.num 8),
-    .decl .const "b" (.var "a"), .decl .const "y" (.var "x"),
-    .decl .const "result" (.var "b")]
-  let movedA ← IO.ofExcept (applyChecked (initial [] baseline) (extract "a.mjs" [0]))
-  let movedX ← IO.ofExcept (applyChecked movedA (extract "x.mjs" [1]))
-  let movedPair ← IO.ofExcept (applyChecked movedX (extract "pair.mjs" [3, 2] ["x.mjs", "a.mjs"]))
-  checkModule movedPair.program "pair.mjs" [2, 3] [⟨"x.mjs", [("x", "x")]⟩, ⟨"a.mjs", [("a", "a")]⟩]
-  unless movedPair.program.evalOrder == ["x.mjs", "a.mjs", "pair.mjs", "entry.mjs"] do
+  let input ← graphSource "const a = 7; const x = 8; const b = a; const y = x; export const result = b;"
+  let baseline := input.installed
+  let movedA ← IO.ofExcept (moveIn input (extract "a.mjs" [0]))
+  let movedX ← IO.ofExcept (moveIn movedA (extract "x.mjs" [1]))
+  let movedPair ← IO.ofExcept (moveIn movedX (extract "pair.mjs" [3, 2] ["x.mjs", "a.mjs"]))
+  checkModule movedPair.layout.installed "pair.mjs" [2, 3] [⟨"x.mjs", [("x", "x")]⟩, ⟨"a.mjs", [("a", "a")]⟩]
+  unless movedPair.layout.installed.evalOrder == ["x.mjs", "a.mjs", "pair.mjs", "entry.mjs"] do
     throw (IO.userError "the requested dependency order did not drive evaluation")
-  checkResult baseline movedPair.program
-  if movedPair.proof matches .ordered _ then
+  checkResult baseline movedPair.layout.installed
+  if movedPair.layout.proof matches .ordered _ then
     throw (IO.userError "an initializer exchange claimed ordered links")
-
-private def opaqueWorld (shouldThrow : Bool) : World where
-  σ := Nat
-  init := 0
-  step := fun _ _ _ state => (.unknown "unexpected host call", state)
-  talk := fun told state =>
-    match told, state with
-    | .run 1 0 (.prim .undef) (.prim .undef) [] false, 0 => (.readVar 0, 1)
-    | .value (.prim (.bool true)), 1 =>
-      (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
-    | _, _ => (.unknown "unexpected opaque conversation", state)
 
 private def mapRead (getter : Bool) (ref : HostRef) (s : Nat) : Option (HostValue × Nat) :=
     if ref == .binding "Map" then
@@ -163,53 +161,6 @@ private def testCollectionSites : IO Unit := do
     | .error "unit 0: cannot discharge the native Map lookup at this site" => pure ()
     | _ => throw (IO.userError "moving the lookup after the mutation should fail")
 
-private def testRetainedOpaque : IO Unit := do
-  let items : List LinkedInput.SourceItem :=
-    [.executable 0 (.decl .const "seed" (.bool true)),
-      .executable 1 (.opaque 1 [] [] ["seed"] .world),
-      .executable 2 (.decl .const "result" (.bool true))]
-  let entry : CoreJS.Module :=
-    ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
-  let baseline : Program := ⟨entry.name, [entry]⟩
-  let decoded : LinkedInput.DecodedSource :=
-    { nodes := #[default, default, default]
-      program := baseline
-      source := entry
-      singleton := rfl
-      localExports := []
-      hasTemplates := false
-      sourceItems := items
-      localExportProjection := rfl
-      executableProjection := rfl
-      sourceOrdinals := rfl
-      sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
-  let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
-  let bundle := OrderPreservingSplit.summarize baseline
-  let request : EsmSplit.Spec :=
-    { entry := entry.name
-      modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
-      sequential := true
-      order := ["worker.mjs"] }
-  let built ← IO.ofExcept
-    (PlacementConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
-  checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
-  checkModule built.program "worker.mjs" [0] []
-  let some [("result", resultCell)] := exports World.probe baseline
-    | throw (IO.userError "source lost its result export")
-  for program in [baseline, built.program] do
-    unless exports World.probe program == some [("result", resultCell)] do
-      throw (IO.userError "retained opaque code changed the result export cell")
-    let .ok () normal := runProgram (opaqueWorld false) [] 16 program
-      | throw (IO.userError "the opaque expression did not return normally")
-    unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
-      throw (IO.userError "the opaque expression did not read the capture and continue")
-    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) [] 16 program
-      | throw (IO.userError "the opaque expression did not propagate its throw")
-    let some uninitialized := abrupt.cellAt resultCell
-      | throw (IO.userError "abrupt evaluation lost the allocated result cell")
-    unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
-      throw (IO.userError "the opaque throw lost its world state or ran the continuation")
-
 /-- An ordered check can compare two schedules containing the same opaque
 provider. Neither that tag nor the installed layout certifies its lowering. -/
 private def testOrderedStandIn : IO Unit := do
@@ -219,10 +170,10 @@ private def testOrderedStandIn : IO Unit := do
     "import { total } from './dependency.mjs'; const scale = 3; export const result = total * scale;")
   let file ← IO.ofExcept (GraphModule.fromAST entry main.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let parsed ← IO.ofExcept (NativeJs.resolveSource "const factor = 2n; export const total = Number(3n * factor);")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource "const parts = [, ...[2]]; export const total = 3 * parts[1];")
   let provider ← IO.ofExcept (GraphModule.fromAST dep parsed.program)
-  let .error why := input.push provider | throw (IO.userError "lowered an unsupported BigInt")
-  unless why == "dependency.mjs: statement 0: unsupported literal" do throw (IO.userError why)
+  let .error why := input.push provider | throw (IO.userError "lowered an unsupported array hole")
+  unless why == "dependency.mjs: statement 0: unsupported array hole" do throw (IO.userError why)
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
   match initialized : GraphState.init [] entry preview with
@@ -349,7 +300,7 @@ private def testDirectCallContinuation : IO Unit := do
     [(0, .decl .let_ "live" (.bool false)),
      (1, .funDecl (.mk (.fixed "callback") .normal false []
        [.expr (.assign (.var "live") (.bool true)), .ret (.var "live")])),
-     (2, .funDecl (.opaque (.fixed "host") .normal false 1 2 0 [] (some "test host")))]
+     (2, .funDecl (.opaque (.fixed "host") .normal false 1 2 0 [] (.refused "test host")))]
   let tail (afterCall : Expr) : List (Nat × CoreJS.Stmt) :=
     [(3, .decl .const "reply" (.call (.var "host") [.var "callback"])), (4, .throw afterCall)]
   let before : Program := ⟨"entry", [⟨"entry", [], pre ++ tail (.var "reply"), exported⟩]⟩
@@ -441,39 +392,33 @@ private def reachRegistration (p : Program) : IO (ReachedRegistration p) := do
     | _ => throw (IO.userError "expected two initializers")
   else throw (IO.userError "link did not finish at root")
 
-private def privateSource (text : String) : IO ProvenCoreJS := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
-  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
-  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
-  IO.ofExcept (initialDecoded [] decoded)
-
-private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO ProvenCoreJS :=
-  privateSource <| "function off() { return false; } function on() { return true; } " ++
+private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO GraphState :=
+  graphSource <| "function off() { return false; } function on() { return true; } " ++
     "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
     "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
     "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
 
 private def testNumericChain : IO Unit := do
-  let program := fun flag arg => privateSource <|
+  let program := fun flag arg => graphSource <|
     "function id(x) { return x; } const hidden = " ++ flag ++
     "; export const result = id(" ++ arg ++ "); throw result;"
-  let p := (← program "false" "2").baseline
+  let p := (← program "false" "2").installed
   for (arg, expected) in [("1 + 1", Val.num 2), ("1 + 2", Val.num 3)] do
     let input ← program "true" arg
-    let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [0]))
-    let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.baseline moved.program)))
-    let pair ← IO.ofExcept (checkProbePair p input.baseline)
+    let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [0]))
+    let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
+    let pair ← IO.ofExcept (checkProbePair p input.installed)
     match PrivatePrefix.check pair.before pair.after .numeric with
     | some e =>
       unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
-      let actual ← IO.ofExcept (checkProbePair p moved.program)
+      let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
       let some checked := PrivateChain.check e actual World.probe []
         | throw (IO.userError "rejected isolated numeric chain")
       have _runs := checked.exports links.orderedLinks 95
       pure ()
     | none =>
       if expected == .num 2 then throw (IO.userError "missed equal numeric inputs")
-    for (actual, value) in [(p, Val.num 2), (moved.program, expected)] do
+    for (actual, value) in [(p, Val.num 2), (moved.layout.installed, expected)] do
       let some [("result", cell)] := exports World.probe actual | throw (IO.userError "missing result")
       let .throw v final := runProgram World.probe [] 100 actual | throw (IO.userError "lost suffix")
       unless v == value && (final.cellAt cell).bind Binding.value == some value do
@@ -481,20 +426,20 @@ private def testNumericChain : IO Unit := do
 
 private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
   let suffix := if throwSuffix then "throw result;" else "const seen = result;"
-  let p := (← privateProgram "false" expose abrupt suffix).baseline
+  let p := (← privateProgram "false" expose abrupt suffix).installed
   let input ← privateProgram "true" expose abrupt suffix
-  let pair ← IO.ofExcept (checkProbePair p input.baseline)
+  let pair ← IO.ofExcept (checkProbePair p input.installed)
   let some e := PrivatePrefix.check pair.before pair.after
     | throw (IO.userError "failed to derive the one-cell prefix")
-  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
-  let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.baseline moved.program)))
-  let actual ← IO.ofExcept (checkProbePair p moved.program)
+  let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
+  let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
+  let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
   if let some checked := PrivateChain.check e actual World.probe [] then
     if expose then throw (IO.userError "accepted a capturing callback")
     have _runs := checked.exports links.orderedLinks 96
     pure ()
   else unless expose do throw (IO.userError "rejected an isolated callback")
-  for (program, flag) in [(p, false), (moved.program, true)] do
+  for (program, flag) in [(p, false), (moved.layout.installed, true)] do
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing export")
     unless cell == e.cut.site.result do throw (IO.userError "wrong result address")
     let expected := if expose then Val.bool flag else .num 7
@@ -511,16 +456,16 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
 
 private def testPrivateAlias : IO Unit := do
   let alias := "export { hidden as leaked };"
-  let p := (← privateProgram "false" false false alias).baseline
+  let p := (← privateProgram "false" false false alias).installed
   let input ← privateProgram "true" false false alias
-  let pair ← IO.ofExcept (checkProbePair p input.baseline)
+  let pair ← IO.ofExcept (checkProbePair p input.installed)
   let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
-  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
-  let actual ← IO.ofExcept (checkProbePair p moved.program)
+  let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
+  let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
   unless PrivateChain.eligible e World.probe [] [] do throw (IO.userError "expected result-only guard to pass")
   if (PrivateChain.check e actual World.probe []).isSome then
     throw (IO.userError "accepted alias for private cell")
-  for (program, flag) in [(p, false), (moved.program, true)] do
+  for (program, flag) in [(p, false), (moved.layout.installed, true)] do
     let some names := exports World.probe program | throw (IO.userError "missing exports")
     let some leaked := names.lookup "leaked" | throw (IO.userError "missing alias")
     let .ok () final := runProgram World.probe [] 100 program | throw (IO.userError "alias case stopped")
@@ -536,11 +481,11 @@ private def sameRest : MatchEq (List LinkedUnit) :=
     return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
 
 private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
-  let p := (← privateProgram "off(read)" expose abrupt suffix).baseline
+  let p := (← privateProgram "off(read)" expose abrupt suffix).installed
   let input ← privateProgram "on(read)" expose abrupt suffix
-  let q := input.baseline
-  let moved ← IO.ofExcept (applyChecked input (extract "worker.mjs" [3]))
-  let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.program)))).orderedLinks
+  let q := input.installed
+  let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
+  let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.layout.installed)))).orderedLinks
   let l ← reachRegistration p
   let r ← reachRegistration q
   unless l.rest.isEmpty == suffix.isEmpty do throw (IO.userError "lost executable suffix")
@@ -553,7 +498,7 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO 
     let some ⟨rest⟩ := sameRest r.rest l.rest | throw (IO.userError "changed suffix")
     if same : r.site.id = l.site.id ∧ r.site.callee = l.site.callee ∧
         r.site.argument = l.site.argument ∧ r.site.result = l.site.result then
-      have right : Reaches moved.program [] callFn 98 l.site.id (l.site.withRest callFn 96 l.rest)
+      have right : Reaches moved.layout.installed [] callFn 98 l.site.id (l.site.withRest callFn 96 l.rest)
           (l.state.assign l.hidden (.bool true)) := by
         simpa only [TerminalCall.withRest, TerminalCall.pending, same.1, same.2.1,
             same.2.2.1, same.2.2.2, rest, changed] using links.openCall r.hit
@@ -570,7 +515,7 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO 
       else unless suffix == "throw hidden;" do throw (IO.userError "rejected public suffix")
     else throw (IO.userError "changed dispatch")
   else unless expose do throw (IO.userError "rejected an inaccessible cell")
-  for (program, flag) in [(p, false), (moved.program, true)] do
+  for (program, flag) in [(p, false), (moved.layout.installed, true)] do
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
     unless cell == l.site.result do throw (IO.userError "changed public root")
     let expected := if expose then Val.bool flag else .num 7
@@ -592,30 +537,27 @@ end
 open CoreJS.HoistedFunctionLink in
 private def testMovedOpenCall : IO Unit := do
   let text := "function make(x) { return x; } const arg = 7; export const result = make(arg); throw result;"
-  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
-  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
-  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
-  let state ← IO.ofExcept (initialDecoded [] decoded)
-  let linked ← IO.ofExcept (checkLink state.baseline)
+  let state ← graphSource text
+  let linked ← IO.ofExcept (checkLink state.installed)
   if root : linked.ready.region = 0 then
     match cut : captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert) with
     | [first, (id, .decl .const x (.call f args), env), last] =>
       match reached : suspend callFn 22 [first] id env x f args [last] linked.ready with
       | .ok pending atCall =>
-        have hit : Reaches state.baseline [] callFn 22 id pending atCall :=
+        have hit : Reaches state.installed [] callFn 22 id pending atCall :=
           ⟨linked, [first], env, x, f, args, [last], root, cut, reached⟩
-        match accepted : applyChecked state (extract "worker.mjs" [0]) with
-        | .error why => throw (IO.userError why)
+        match accepted : state.apply (.move (extract "worker.mjs" [0])) [] with
+        | .error why => throw (IO.userError why.reason)
         | .ok moved =>
-          if ordered : (moved.proof matches .ordered _) = true then
-            have output := applyChecked_openCall accepted ordered hit
-            have _run : runProgram World.probe [] 24 moved.program = pending.invoke (callFn 22) atCall :=
+          if ordered : (moved.layout.proof matches .ordered _) = true then
+            have output := (GraphState.apply_orderedLinks accepted ordered).openCall hit
+            have _run : runProgram World.probe [] 24 moved.layout.installed = pending.invoke (callFn 22) atCall :=
               output.runProgram
-            checkModule moved.program "worker.mjs" [0] []
-            let .throw (.num actual) _ := runProgram World.probe [] 24 moved.program
+            checkModule moved.layout.installed "worker.mjs" [0] []
+            let .throw (.num actual) _ := runProgram World.probe [] 24 moved.layout.installed
               | throw (IO.userError "the moved call did not reach the throw")
             unless actual == 7 do throw (IO.userError "the moved call lost its argument")
-            let some [("result", cell)] := exports World.probe moved.program
+            let some [("result", cell)] := exports World.probe moved.layout.installed
               | throw (IO.userError "missing result export")
             let .throw (.num value) final := pending.invoke (fun _ _ _ => pure (.num 11)) atCall
               | throw (IO.userError "the continuation did not throw the reply")
@@ -632,25 +574,21 @@ that observes the first result cell distinguishes the opposite order. -/
 private def testMovedPrefix : IO Unit := do
   let text := "function pass(x) { return x; } function seed() { return 7; } " ++
     "const first = pass(seed); const result = pass(seed); export { first, result };"
-  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
-  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes parsed.program text)
-  let decoded ← IO.ofExcept (LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs" [])
-  let input ← IO.ofExcept (initialDecoded [] decoded)
-  let state ← IO.ofExcept (applyChecked input (extract "functions.mjs" [0, 1]))
+  let state ← IO.ofExcept (moveIn (← graphSource text) (extract "functions.mjs" [0, 1]))
   let move (id : Nat) := extract "call.mjs" [id] ["functions.mjs"]
-  let .error refusal := applyCheckedNaming state (move 3)
+  let .error refusal := state.apply (.move (move 3)) []
     | throw (IO.userError "accepted the second call ahead of the first")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.movedUnits.map (·.id) == [3] && failure.crossedUnits.map (·.id) == [2] do
     throw (IO.userError s!"wrong call order witness: {repr failure}")
-  match accepted : applyCheckedNaming state (move 2) with
+  match accepted : state.apply (.move (move 2)) [] with
   | .error why => throw (IO.userError why.reason)
   | .ok moved =>
-    let .isTrue ordered := (inferInstance : Decidable ((moved.proof matches .ordered _) = true))
+    let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
       | throw (IO.userError "the first call lost ordered links")
-    unless (moved.program.find "call.mjs").map (fun m => m.body.map Prod.fst) == some [2] do
+    unless (moved.layout.installed.find "call.mjs").map (fun m => m.body.map Prod.fst) == some [2] do
       throw (IO.userError "the first call did not move")
-    let linked ← IO.ofExcept (checkLink state.baseline)
+    let linked ← IO.ofExcept (checkLink state.installed)
     let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0))
       | throw (IO.userError "link did not finish in the root region")
     match cut : executableUnits linked with
@@ -660,19 +598,19 @@ private def testMovedPrefix : IO Unit := do
       | some first =>
         let dispatch : Nat → Call World.probe := fun _ _ _ _ s =>
           if ((s.cellAt first.result).bind Binding.value).isSome then .ok (.num 22) s else .ok (.num 11) s
-        have start : AfterPrefix state.baseline [] dispatch 20 [a, b] linked.ready := by
+        have start : AfterPrefix state.installed [] dispatch 20 [a, b] linked.ready := by
           rw [← cut]
           exact .start linked root
         match reply : first.pending.invoke (dispatch 22) { linked.ready with region := first.id + 1 } with
         | .ok () after =>
-          have cursor := applyCheckedNaming_afterPrefix accepted ordered (start.resume found reply)
+          have cursor := GraphState.apply_afterPrefix accepted ordered (start.resume found reply)
           match second : directInitializer? after b with
           | some site =>
             have _next := cursor.reaches second
-            let output ← IO.ofExcept (checkLink moved.program)
+            let output ← IO.ofExcept (checkLink moved.layout.installed)
             let .ok () final := DirectCallSchedule.run dispatch 24 (unitsOf output.linked) output.ready
               | throw (IO.userError "the moved calls did not complete")
-            let some cells := exports World.probe moved.program | throw (IO.userError "missing exports")
+            let some cells := exports World.probe moved.layout.installed | throw (IO.userError "missing exports")
             unless cells.lookup "first" == some first.result && cells.lookup "result" == some site.result &&
                 (final.cellAt first.result).bind Binding.value == some (.num 11) &&
                 (final.cellAt site.result).bind Binding.value == some (.num 22) do
@@ -776,11 +714,8 @@ def test : IO Unit := do
   testReversedStartupImports
   testChain
   testRequestedOrder
-  testRetainedOpaque
   testOrderedStandIn
-  let forwardRead := source [.decl .const "a" (.var "b"), .decl .const "b" (.num 7),
-    .decl .const "result" (.var "a")]
-  reject (initial [] forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
+  reject (← graphSource "const a = b; const b = 7; export const result = a;") (extract "b.mjs" [1]) "move changes executable source order"
 
 end EsmSplit.Approaches.Operations
 

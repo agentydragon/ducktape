@@ -152,6 +152,7 @@ def logArg : Val → Except Abort String
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
+  | .bigint n => pure (.bigint n)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .valueTypeof => lift (unop (← getState) .typeof (arg 0))

@@ -108,7 +108,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
       runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
       M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-      Obj.proxy, ObjKind.proxy?]
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
@@ -169,7 +169,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
       runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
     simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
       M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-      Obj.proxy, ObjKind.proxy?]
+      Obj.proxy, ObjKind.proxy?, ObjKind.generator?]
     rfl
   rw [dispatch] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
