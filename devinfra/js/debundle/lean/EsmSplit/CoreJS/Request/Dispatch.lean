@@ -370,23 +370,6 @@ private theorem pendingPromiseObject_edges {A : HeapNode → Prop} (root : A (.o
   subst node
   exact root
 
-private theorem promiseSettlement_edges {A : HeapNode → Prop} {o : Obj} {v : Val}
-    (hv : SafeVal A v) (reject : Bool) :
-    ∀ node ∈ ({o with promise := some (if reject then .rejected v else .fulfilled v)}).nodes,
-      node ∈ o.nodes ∨ A node := by
-  intro node h
-  cases reject <;>
-    simp only [Bool.false_eq_true, ite_false, ite_true, Obj.nodes, Obj.internalNodes, List.mem_append,
-      Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil, PromiseSlot.nodes] at h
-  all_goals
-    simp only [Obj.nodes, Obj.internalNodes, List.mem_append]
-    rcases h with props | (((map | value) | cursor) | proxy)
-    · exact Or.inl (Or.inl props)
-    · exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl map))))
-    · exact Or.inr (hv _ value)
-    · exact Or.inl (Or.inr (Or.inl (Or.inr cursor)))
-    · exact Or.inl (Or.inr (Or.inr proxy))
-
 private theorem reachFrame_iteratorResult {r R cells A}
     (root : A (.obj objectProto)) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (value : Val) (done : Bool) (safe : SafeVal A value) :
@@ -464,6 +447,40 @@ private theorem reachFrame_mapIteratorNext {r R cells A} (away : Away r R A)
             · exact Or.inl (by simp only [Obj.nodes, Obj.internalNodes, List.mem_append]; exact Or.inr (Or.inr proxy))
       · exact finished
     · exact reachFrame_typeError _
+
+private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode)
+    (h : n ∈ ({ o with promise := o.promise.map (PromiseSlot.react reaction) }).nodes) :
+    n ∈ o.nodes ∨ n ∈ reaction.nodes := by
+  by_cases added : n ∈ reaction.nodes
+  · exact Or.inr added
+  · left
+    cases hp : o.promise with
+    | none => simpa [Obj.nodes, Obj.internalNodes, hp] using h
+    | some slot =>
+      cases slot <;>
+        simpa [Obj.nodes, Obj.internalNodes, hp, PromiseSlot.react, PromiseSlot.nodes, added] using h
+
+private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
+    (hp : A (.obj promise)) (reaction : PromiseReaction) (safe : ∀ n ∈ reaction.nodes, A n) :
+    ReachFrame G r R cells A (fun _ => True) (performPromiseThen promise reaction : M W Unit) := by
+  unfold performPromiseThen
+  apply (reachFrame_getNonProxyObj away hp).bind
+  intro obj _
+  split
+  · exact reachFrame_modifyObj away promise hp _
+      (fun o n h => (react_nodes reaction o n h).imp id (safe n)) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)
+  · exact reachFrame_enqueueJobs _
+  · exact reachFrame_enqueueJobs _
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem reachFrame_promiseHandler {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
+    ReachFrame G r R cells A (fun handler => ∀ h ∈ handler, SafeVal A h) (promiseHandler v : M W (Option Val)) := by
+  unfold promiseHandler
+  apply (reachFrame_unop away .typeof v safe).bind
+  intro type _
+  split
+  · exact reachFrame_pure r R cells A (some v) (fun h member => by cases member; exact safe)
+  · exact reachFrame_pure r R cells A none (fun h member => by cases member)
 
 theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
     (hf : CallFramed G r R cells A call) (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
@@ -587,22 +604,41 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       apply (reachFrame_getNonProxyObj away address).bind
       intro obj _
       split
-      · cases reject
+      · rename_i reactions _
+        cases reject
         · simp only [Bool.false_eq_true, ↓reduceIte]
           generalize resolution : args.getD 1 .undef = value at hv ⊢
           cases value <;> first
             | exact reachFrame_unknown r R cells A _ _
-            | exact (reachFrame_modifyObj away promise address _
-                (fun o => promiseSettlement_edges (o := o) hv false)
-                (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+            | exact (AsyncPrefix.settlePending_reachFrame away address reactions false hv).bind
                 fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
         · simp only [↓reduceIte]
-          exact (reachFrame_modifyObj away promise address _
-            (fun o => promiseSettlement_edges (o := o) hv true)
-            (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩)).bind
+          exact (AsyncPrefix.settlePending_reachFrame away address reactions true hv).bind
             fun _ _ => reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
       · exact reachFrame_unknown r R cells A _ _
+    · exact reachFrame_unknown r R cells A _ _
+  | performPromiseThen =>
+    simp only [prim]
+    split
+    · rename_i promise h
+      have hp := safe_arg safe 0
+      rw [h] at hp
+      apply (reachFrame_promiseHandler away _ (safe_arg safe 1)).bind
+      intro onFulfilled fulfilledSafe
+      apply (reachFrame_promiseHandler away _ (safe_arg safe 2)).bind
+      intro onRejected rejectedSafe
+      refine (reachFrame_performPromiseThen away (safeVal_obj.1 hp) _ ?_).bind fun _ _ =>
+        reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+      intro n member
+      simp only [PromiseReaction.nodes, PromiseCapability.nodes, Option.toList_some, List.flatMap_cons,
+        List.flatMap_nil, List.append_nil, List.mem_append, List.mem_flatMap, Option.mem_toList] at member
+      rcases member with (((capPromise | capResolve) | capReject) | ⟨handler, held, inside⟩) | ⟨handler, held, inside⟩
+      · exact safe_arg safe 3 n capPromise
+      · exact safe_arg safe 4 n capResolve
+      · exact safe_arg safe 5 n capReject
+      · exact fulfilledSafe handler held n inside
+      · exact rejectedSafe handler held n inside
     · exact reachFrame_unknown r R cells A _ _
   | dynamicImport target =>
     apply

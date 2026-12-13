@@ -52,8 +52,15 @@ def Property.nodes : Property → List HeapNode
 @[simp 1100] theorem DisplayName.nodes_property (name : DisplayName) : name.property.nodes = [] := by
   cases name <;> rfl
 
+def PromiseCapability.nodes (c : PromiseCapability) : List HeapNode :=
+  c.promise.nodes ++ c.resolve.nodes ++ c.reject.nodes
+
+def PromiseReaction.nodes (r : PromiseReaction) : List HeapNode :=
+  r.capability.toList.flatMap PromiseCapability.nodes ++ r.onFulfilled.toList.flatMap Val.nodes ++
+    r.onRejected.toList.flatMap Val.nodes
+
 def PromiseSlot.nodes : PromiseSlot → List HeapNode
-  | .pending => []
+  | .pending reactions => reactions.flatMap PromiseReaction.nodes
   | .fulfilled value | .rejected value => value.nodes
 
 def ProxySlots.nodes (p : ProxySlots) : List HeapNode :=

@@ -24,13 +24,6 @@ inductive ReactionType where
   | reject
   deriving DecidableEq
 
-/-- A PromiseCapability Record (§ 27.2.1.1). -/
-structure PromiseCapability where
-  promise : Val
-  resolve : Val
-  reject : Val
-  deriving DecidableEq
-
 /-- A job the program enqueued (HostEnqueuePromiseJob, § 9.5.5). These are the two Job Abstract Closures
 ECMAScript creates (§ 27.2.2). An `await` continuation is a `reaction` whose handler resumes the async function,
 as in Await (§ 27.7.5.3). -/
@@ -132,6 +125,17 @@ def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
 
 /-- HostEnqueuePromiseJob (§ 9.5.5): the job runs after every earlier one. -/
 def enqueueJob (job : Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.push job }
+
+/-- HostEnqueuePromiseJob for each of `jobs`, in order. -/
+def enqueueJobs (jobs : List Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs ++ jobs.toArray }
+
+/-- The NewPromiseReactionJob (§ 27.2.2.1) for the `type` side of `reaction`. -/
+def PromiseReaction.job (reaction : PromiseReaction) (type : ReactionType) (argument : Val) : Job :=
+  .reaction type reaction.capability
+    (match type with
+      | .fulfill => reaction.onFulfilled
+      | .reject => reaction.onRejected)
+    argument
 
 def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)
