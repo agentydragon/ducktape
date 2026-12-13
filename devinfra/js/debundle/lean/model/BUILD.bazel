@@ -26,6 +26,7 @@ eslint_test(
 
 _DIFFERENTIAL_DATA = [
     "cases.mjs",
+    "differential_oracle.mjs",
     "generate.mjs",
     "host_request_cases.mjs",
     "module_cases.mjs",
@@ -37,6 +38,12 @@ _DIFFERENTIAL_DATA = [
     "//devinfra/js/debundle/lean:corejs",
     "//devinfra/js/debundle/lean/x/es_order:evalorder",
 ]
+
+js_test(
+    name = "differential_oracle_test",
+    data = ["differential_oracle.mjs"],
+    entry_point = "differential_oracle_test.mjs",
+)
 
 _DIFFERENTIAL_ENV = {
     "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
@@ -163,8 +170,19 @@ js_test(
 
 js_test(
     name = "test262_conformance_diagnostics_test",
-    data = [":test262_conformance"],
+    args = [
+        "$(rootpath @test262//:harness/sta.js)",
+        "$(rootpath @test262//:harness/assert.js)",
+    ],
+    copy_data_to_bin = False,
+    data = [
+        ":test262_conformance",
+        "//devinfra/js/debundle/lean/native_js",
+        "@test262//:harness/assert.js",
+        "@test262//:harness/sta.js",
+    ],
     entry_point = "test262_conformance_diagnostics_test.mjs",
+    env = {"TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/lean/native_js:native_js)"},
 )
 
 js_test(
