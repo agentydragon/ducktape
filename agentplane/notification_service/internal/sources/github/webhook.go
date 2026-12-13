@@ -207,8 +207,14 @@ type correlation struct {
 	// sha is the commit the event is about.
 	sha      *string
 	subjects []githubmodel.Subject
-	// head is where a pull request's head commit lives, which for a fork is not the repository of the event.
-	head *githubmodel.Repository
+	pr       *webhookPullRequest
+}
+
+// Keep the exact-key PR fields and fork identity for lifecycle and review observations.
+type webhookPullRequest struct {
+	number         int64
+	fields         object
+	headRepository *githubmodel.Repository
 }
 
 // A correlator reads the part of a body that its event adds to the envelope, which GitHub names in a header, not
@@ -260,7 +266,11 @@ func pullRequestEvent(body object) (correlation, error) {
 	if err != nil {
 		return correlation{}, err
 	}
-	return correlation{sha: &sha, subjects: []githubmodel.Subject{githubmodel.PullRequestSubject{Number: number}}, head: headRepository}, nil
+	return correlation{
+		sha:      &sha,
+		subjects: []githubmodel.Subject{githubmodel.PullRequestSubject{Number: number}},
+		pr:       &webhookPullRequest{number: number, fields: pullRequest, headRepository: headRepository},
+	}, nil
 }
 
 func issueEvent(body object) (correlation, error) {
@@ -481,10 +491,14 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	if common.repository != nil && found.sha != nil {
 		revision := githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha}
 		ingest.Revisions = append(ingest.Revisions, revision)
-		if found.head != nil {
-			ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{Repository: *found.head, SHA: *found.sha})
+		if found.pr != nil && found.pr.headRepository != nil {
+			ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{Repository: *found.pr.headRepository, SHA: *found.sha})
 		}
 		switch event {
+		case string(githubmodel.EventPullRequest):
+			ingest.Lifecycle, err = found.pr.lifecycle(revision.SHA, common.action)
+		case string(githubmodel.EventPullRequestReview):
+			ingest.Review, err = webhookReview(body, found.pr.number, common.action)
 		case string(githubmodel.EventCheckRun):
 			ingest.CheckRun, err = webhookCheckRun(body, common.action, revision)
 		case string(githubmodel.EventStatus):
@@ -493,10 +507,6 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		if err != nil {
 			return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
 		}
-	}
-	ingest.Review, ingest.Lifecycle, err = webhookPRState(body, event, common.action)
-	if err != nil {
-		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
 	}
 
 	// Enforce the same storage bounds as REST observations before an invalid
