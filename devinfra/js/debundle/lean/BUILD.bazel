@@ -697,6 +697,27 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_writable_global",
+    srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
+    module_system = True,
+    deps = [":corejs_class_parents"],
+)
+
+lean_proof_test(
+    name = "writable_global_axioms_test",
+    modules = ["EsmSplit.CoreJS.WritableGlobal"],
+    required_theorems = [
+        "CoreJS.WritableGlobal.initial",
+        "CoreJS.WritableGlobal.objectReference",
+        "CoreJS.WritableGlobal.overwrite",
+        "CoreJS.WritableGlobal.privateRecord",
+        "CoreJS.WritableGlobal.read",
+        "CoreJS.WritableGlobal.savedComparison",
+    ],
+    deps = [":corejs_writable_global"],
+)
+
+lean_library(
     name = "corejs_window_guard",
     srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
     module_system = True,
