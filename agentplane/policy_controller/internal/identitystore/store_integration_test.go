@@ -146,7 +146,7 @@ func TestPolicySetJSONKeepsSchemaBytesAndBindingChecks(t *testing.T) {
 		VALUES ('PolicySet', 'opaque', $1, 1, $2)`, firstUID, set)
 	const insertBinding = `INSERT INTO policy_object (kind, name, uid, revision, object)
 		VALUES ('PolicyBinding', 'binding', $1, 1, $2)`
-	postgres.Exec(t, db, insertBinding, secondUID, `{"spec":{"expiresAt":"2026-12-01T00:00:00Z"}}`)
+	postgres.Exec(t, db, insertBinding, secondUID, `{"spec":{"policySets":["missing"],"expiresAt":"2026-12-01T00:00:00Z"}}`)
 	if err := schema.Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
