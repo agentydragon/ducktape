@@ -1220,6 +1220,9 @@ flowchart LR
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
+    CENTRAL_SAMPLER_BACKGROUND_REPLAY[Unscheduled: verify retained turns on each provider route]
+    CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
+    CENTRAL_SAMPLER_BACKGROUND_REPLAY -->|per route| CENTRAL_SAMPLER_BACKGROUND_ROLLOUT
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
     AGENT_JSON_PERSISTENCE[Project attribution, Identity and GitHub state into typed columns]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
@@ -1525,16 +1528,26 @@ showed no prompt-token increase. Budget for the larger prompts; any omission at 
 
 ### `CENTRAL_SAMPLER_BACKGROUND_COMPACTION` — summarize while sampling continues
 
-**Unscheduled; operator requested tracking, 2026-10-30 PDT.** Ordinary Anthropic compaction is
-[implemented and deployed](../sampler/docs/anthropic_acceptance.md). [Design and acceptance](../sampler/plans/anthropic.md#background-compaction).
-Add an opt-in flag for eager compaction on Anthropic and Chat Completions routes. At an early
-context-usage threshold, send a compaction request for a recorded prefix while the agent continues
-ordinary turns. When the summary is ready and usage reaches a later threshold, atomically replace
-only that prefix at a provider-request boundary. Keep the entire suffix, including messages added
-between taking the snapshot and applying the summary. Give the background request its own pending
-state and reject stale results after context or ownership changes. Exit: deterministic concurrent-turn, suffix-preservation, restart and failure-isolation
-coverage, plus one bounded direct real-model continuation from the background summary. No worker
-or priority is assigned, and this follow-up does not gate ordinary Anthropic compaction.
+**Unscheduled.** Implement [background compaction](../sampler/plans/background_compaction.md)
+behind a per-route opt-in. Start early and replace only the captured prefix at the first safe
+request boundary after readiness. Keep ordinary compaction available at the existing threshold.
+Exit when delayed-response and PostgreSQL tests cover both dispatch paths, exact suffix replay,
+owner changes, restart and failure isolation. Ordinary [Anthropic compaction](../sampler/docs/anthropic_acceptance.md)
+is already deployed and independent of this work.
+
+### `CENTRAL_SAMPLER_BACKGROUND_REPLAY` — verify kept turns on a route
+
+**Unscheduled, independent of implementation.** Run the [bounded continuation probe](../sampler/plans/background_compaction.md#proof-and-rollout)
+on Responses Lite and direct Anthropic Messages. Record separate evidence for Chat Completions
+before enabling it. A route passes when both synthetic codes survive, tool pairing is intact
+and the provider accepts the retained reasoning. Record unsupported routes individually.
+
+### `CENTRAL_SAMPLER_BACKGROUND_ROLLOUT` — enable a verified route
+
+**Unscheduled.** Requires the implementation and successful replay on the selected route.
+Enable one route at a time. Verify a concurrent turn and continuation on the deployed sampler,
+compare blocking time and cost, and check the [fallback](../sampler/plans/background_compaction.md#when-to-start-and-when-to-wait).
+Other routes can stay synchronous.
 
 ### `ACTION_CATALOG_WATCH` — keep the sampler's Action catalog current
 

@@ -35,34 +35,10 @@ thinking/compaction compatibility for the chosen model.
 
 ## Background compaction
 
-Ordinary on-demand compaction is implemented. Background compaction has no assigned worker or priority.
-[Anthropic's background-compaction recipe](https://platform.claude.com/docs/en/build-with-claude/compaction-background)
-uses the same summarization request concurrently with ordinary sampling; the
-application owns the concurrency and later swap.
-
-Persist a snapshot identity and exact summarized prefix boundary when starting the
-request. Continue appending ordinary turns against the original context. At the next
-provider-request boundary after a valid result arrives, atomically replace exactly
-that prefix with the signed block and retain every appended message in order. Allow
-only one pending compaction per Session. Fence result application by ownership and
-context generation; an interrupt, reset, model/config change or another context rewrite
-must not let a stale result overwrite current context. Failed or uncertain background
-compaction preserves the full context and does not by itself invalidate a concurrent
-ordinary turn. Define restart reconciliation without replaying uncertain provider or
-executor effects. The current single-pending-intent representation needs a distinct
-background operation; do not weaken its foreground-effect fencing.
-
-Start with headroom for turns generated while compaction runs, and include both
-concurrent requests in concurrency, rate and spend limits. Preserve Anthropic's
-[kept-thinking conditions](https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks):
-unchanged kept messages and compatible model, system and tools. Verify actual sent
-input after the swap; a retained display history does not prove model-context fidelity.
-
-Exit: delayed-response fixtures prove continued tool-using turns, exact suffix
-preservation, one-pending behavior, stale-result rejection, restart reconciliation and
-failure isolation. A bounded direct real-model case summarizes a prefix while another
-turn completes, then continues from the signed block plus retained suffix. Confirm
-model-specific thinking behavior when that model supports the relevant check.
+Ordinary on-demand compaction is deployed. The
+[shared plan](background_compaction.md#anthropic-messages) covers the signed block, kept thinking,
+effort controls and first-request swap. The [task DAG](../../plans/task_dag.md#central_sampler_background_compaction--summarize-while-sampling-continues)
+tracks implementation and per-route verification.
 
 ## Optional Langfuse export
 

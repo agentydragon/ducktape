@@ -13,7 +13,9 @@ The operator listed the directions without ranking them.
 ## Open plans and gates
 
 - [Central Anthropic follow-ups](../sampler/plans/anthropic.md) — deferred BuildBuddy
-  credentials, background compaction, dynamic tools and optional Langfuse export
+  credentials, dynamic tools and optional Langfuse export
+- [Background compaction](../sampler/plans/background_compaction.md) — summarize a prefix
+  while the sampler continues to append turns
 - [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
   regressions and remaining delegation usability/exposure, followed by Codex feature candidates
 - [Service and storage boundary review](service_and_storage_boundaries.md) — which records need
