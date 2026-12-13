@@ -522,7 +522,7 @@ export function coreFromParsed(
           if (node.arguments.length !== 1 || node.arguments[0].type === "SpreadElement")
             refuse(node, "String with other than one argument");
           expr(node.arguments[0]);
-          emit("unary", "toString");
+          emit("unary", "string");
         } else if (callee.type === "MemberExpression") {
           member(callee);
           emit("callMethod", args(node.arguments));

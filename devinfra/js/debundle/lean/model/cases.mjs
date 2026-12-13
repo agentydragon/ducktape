@@ -883,6 +883,18 @@ export const cases = [
     `,
   },
   {
+    name: "String converts a symbol to its descriptive string",
+    source: `
+      let caught = "no";
+      try {
+        console.log(String(Symbol.iterator), String(Symbol.toPrimitive), String(1), String(null));
+      } catch (e) {
+        caught = "yes";
+      }
+      console.log(caught);
+    `,
+  },
+  {
     name: "string subtraction rounds at binary64 boundaries",
     end: "normal",
     source: `
