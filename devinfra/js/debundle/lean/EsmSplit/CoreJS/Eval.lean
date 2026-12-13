@@ -317,7 +317,7 @@ def strictArgumentsObject (vs : List Val) : Obj :=
   let indices :=
     vs.zipIdx.map fun (v, i) => (PropertyKey.str (toString i), Property.data v true true true)
   let poison := Val.host IntrinsicName.throwTypeError
-  { proto := some objectProto,
+  { proto := some objectProto, kind := .strictArguments,
     props :=
       indices ++
         [(PropertyKey.str "length", Property.data (.num (Float.ofNat vs.length)) true false true),
