@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
+from uuid import uuid4
 
 import grpc
 import httpx
@@ -283,6 +284,23 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
                 assert all([json.loads(line)["error"]["code"] == 1 async for line in lines])
         async with asyncio.timeout(5):
             await peer.service.cancelled.wait()
+
+
+async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncClient, peer: Peer) -> None:
+    visible, hidden = str(uuid4()), str(uuid4())
+    path = "/upstream/app/v1/draft-threads"
+    account = (await http.get(path)).raise_for_status().json()["accountKey"]
+    for thread in (visible, hidden):
+        peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
+        drafts = f"/upstream/app/v1/threads/{thread}/drafts"
+        assert (await http.get(drafts)).raise_for_status().json()["accountKey"] == account
+        body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
+        (await http.post(drafts, json=body)).raise_for_status()
+    assert set((await http.get(path)).raise_for_status().json()["threadIds"]) == {visible, hidden}
+    del peer.service.sessions[hidden]
+    assert (await http.get(path)).raise_for_status().json()["threadIds"] == [visible]
+    peer.service.sessions[hidden] = peer.service.sessions[visible]
+    assert (await http.get(path)).status_code == 503
 
 
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(

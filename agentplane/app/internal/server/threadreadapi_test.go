@@ -17,8 +17,6 @@ import (
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -71,24 +69,20 @@ func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *stri
 }
 
 type threadReadDispatcherFake struct {
-	session     *dispatcherpb.Session
-	err         error
-	calls       int
-	requestedID string
+	session *dispatcherpb.Session
+	err     error
+	wantID  string
 }
 
 func (f *threadReadDispatcherFake) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	f.calls++
-	f.requestedID = request.GetSessionId()
+	if request.GetSessionId() != f.wantID {
+		return nil, status.Errorf(codes.Internal, "requested Session %q, want %q", request.GetSessionId(), f.wantID)
+	}
 	return &dispatcherpb.GetSessionResponse{Session: f.session}, f.err
 }
 
-func threadReadIdleSession(id uuid.UUID) *dispatcherpb.Session {
-	return &dispatcherpb.Session{SessionId: id.String(), Status: &dispatcherpb.SessionStatus{Activity: &dispatcherpb.SessionActivity{
-		Kind: &dispatcherpb.SessionActivity_Observed{Observed: &harnesshostpb.Session{SessionId: id.String(), Host: &harnesshostpb.Session_EnvironmentHosted{
-			EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{Setup: sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED, Harness: &harnesshostpb.HarnessAttachment{State: harnesshostpb.HarnessAttachment_STATE_DETACHED}},
-		}}},
-	}}}
+func threadReadSession(id uuid.UUID) *dispatcherpb.Session {
+	return &dispatcherpb.Session{SessionId: id.String()}
 }
 
 func TestListThreadMetadataPagesAppRowsWithoutHistory(t *testing.T) {
@@ -264,8 +258,8 @@ func TestThreadMutationGateway(t *testing.T) {
 	}
 }
 
-// The App stores the operator's attention only after it establishes access to the requested Session.
-func TestNoticeAcknowledgementScope(t *testing.T) {
+// Each draft and notice operation requires both the requested Session and a verified operator.
+func TestDraftAndNoticeScope(t *testing.T) {
 	id := uuid.New()
 	notice := &apppb.CommandNoticeRevision{CommandId: "c", ReceiptVersion: proto.Int64(40000000000000001)}
 	for _, tc := range []struct {
@@ -276,10 +270,12 @@ func TestNoticeAcknowledgementScope(t *testing.T) {
 	}{
 		{"missing Session", nil, status.Error(codes.NotFound, "Session missing"), codes.NotFound},
 		{"forbidden", nil, status.Error(codes.PermissionDenied, "Session forbidden"), codes.PermissionDenied},
-		{"different Session", threadReadIdleSession(uuid.New()), nil, codes.Unavailable},
+		{"missing reply", nil, nil, codes.Unavailable},
+		{"no operator", threadReadSession(id), nil, codes.Unauthenticated},
+		{"different Session", threadReadSession(uuid.New()), nil, codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: &threadReadDispatcherFake{session: tc.session, err: tc.err}})
+			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}})
 			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{ThreadId: id.String(), Notice: notice})
 			if status.Code(err) != tc.code {
 				t.Fatalf("acknowledge: %v", err)
@@ -291,6 +287,14 @@ func TestNoticeAcknowledgementScope(t *testing.T) {
 			_, err = h.ListCommandNoticeAcknowledgements(t.Context(), &apppb.ListCommandNoticeAcknowledgementsRequest{ThreadId: id.String()})
 			if status.Code(err) != tc.code {
 				t.Fatalf("history: %v", err)
+			}
+			_, err = h.ListThreadDrafts(t.Context(), &apppb.ThreadMetadataTarget{ThreadId: id.String()})
+			if status.Code(err) != tc.code {
+				t.Fatalf("list drafts: %v", err)
+			}
+			_, err = h.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{ThreadId: id.String()})
+			if status.Code(err) != tc.code {
+				t.Fatalf("write draft: %v", err)
 			}
 		})
 	}

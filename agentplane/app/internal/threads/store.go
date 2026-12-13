@@ -1,4 +1,4 @@
-// Package threads stores App-owned titles for Sessions.
+// Package threads stores App-owned Thread metadata, drafts and notice acknowledgements.
 package threads
 
 import (
@@ -16,6 +16,18 @@ const (
 	UpdatesChannel = "agentplane_thread_updates"
 	MaxPage        = 200
 )
+
+// Operator identifies the same OIDC account across browser logins and App replicas.
+type Operator struct {
+	Issuer  string
+	Subject string
+}
+
+// OperatorScope confines drafts and notice acknowledgements to one account and Session.
+type OperatorScope struct {
+	Operator
+	ThreadID uuid.UUID
+}
 
 // Thread is App-owned metadata for one Session.
 type Thread struct {
