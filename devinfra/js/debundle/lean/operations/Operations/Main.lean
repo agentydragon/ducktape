@@ -110,6 +110,15 @@ private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (request
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes module absentKeys emptyMap profile
   return if source.hasTemplates || requests.any (· matches .batch .. | .phases ..) then none else some (source, uses)
 
+/-- The module name of a dependency-free input at path `name`: its first operation's module.
+An input that uses `import()` or `import.meta` resolves against its path, so it keeps it. -/
+private def logicalEntry (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
+    Except String String := do
+  let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
+  if module != name && (← LocationUses.scan [(name, nodes)]).dependent then
+    throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
+  return module
+
 /-- Record a refused operation in `refusal` before failing. -/
 private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
   | .ok value => pure value
@@ -514,6 +523,9 @@ private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (pa
         (StandaloneStartup state) fun _ read =>
           .ok ⟨standaloneStartup_readback state (read.trans (congrArg Except.ok prepared))⟩
       return layout.program
+  -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
+  let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
+  let entry := { entry with name }
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root standIns (requests.flatMap (·.modules))
     absentKeys emptyMap guarantees.frameMap.isSome profile

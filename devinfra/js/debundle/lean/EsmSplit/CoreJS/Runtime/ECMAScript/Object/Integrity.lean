@@ -18,7 +18,7 @@ def Property.freeze : Property → Property
   | .named name _ enumerable _ => .named name false enumerable false
 
 def Obj.freeze (o : Obj) : Obj :=
-  {o with frozen := true, props := o.props.map fun (key, p) => (key, p.freeze)}
+  {o with extensible := false, props := o.props.map fun (key, p) => (key, p.freeze)}
 
 theorem Obj.withWrite_freeze (o : Obj) : Obj.withWrite Obj.freeze o = o.freeze := by
   have same (p : Property) : p.freeze.enumerable = p.enumerable := by cases p <;> rfl

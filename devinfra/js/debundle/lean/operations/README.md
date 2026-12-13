@@ -1779,12 +1779,17 @@ function that writes it. Its consumer sees the same values in both trees.
 
 JavaScript exposes a binding's spelling as the `name` of a function or class
 named after it, in `Function.prototype.toString`, and in engine error text.
-CoreJS relates layouts under a common display table. Both reference and
-deployment startup use the original spelling. Operations therefore refuses
-to rename a binding that supplies a function or class name, including the
-[named rename fixture](fixtures/rename_named/). For example, renaming
-`const task = () => 1` changes `task.name` and can turn normal startup into
-a throw. Renaming `const task = function fixed() {}` keeps the name `fixed`.
+CoreJS reads the name from the display table (`State.display`). As described
+in [SPEC § Renamed spellings](../SPEC.md#acceptance), the schedule proof
+compares both layouts under the same spelling. It does not compare runs
+under two different spellings.
+
+The CLI's startup check is stricter: reference and deployment startup use
+the original spelling. Operations therefore refuses to rename a binding
+that supplies a function or class name, including those in the
+[named rename fixture](fixtures/rename_named/). Renaming `const task = () => 1`
+changes `task.name` and can turn normal startup into a throw. Renaming
+`const task = function fixed() {}` keeps the name `fixed`.
 
 For browser comparison, an atomic authored `--placement-only --renames=on`
 preview without a deployment can print these names. Its `unsafeNameChanges`

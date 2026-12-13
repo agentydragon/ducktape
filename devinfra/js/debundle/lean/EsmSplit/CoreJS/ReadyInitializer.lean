@@ -306,7 +306,7 @@ private theorem applyDesc_configurable {cur : Option Property}
 /-- An ordinary extensible object whose properties are all configurable,
 except properties named in `K`. -/
 def Open (s : State W) (a : Addr) (K : List String) : Prop :=
-  ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
+  ∃ o, s.objAt a = some o ∧ o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧
     ∀ q ∈ o.props, q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k
 
 theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
