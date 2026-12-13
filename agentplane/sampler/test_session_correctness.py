@@ -18,7 +18,6 @@ from typing import Any, Literal, override
 import grpc
 import pytest
 import pytest_bazel
-from sqlalchemy import text
 from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
@@ -29,7 +28,7 @@ from agentplane.proto import event_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.sampler.settings import Settings
 from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
-from agentplane.sampler.testing_store import IntentSnapshot, Store
+from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/sampler:testing_fixtures
@@ -270,13 +269,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
         for attempt in range(attempts):
             async with await endpoint.next() as exchange:
                 if attempts > 1 and attempt == attempts - 1:
-                    async with store.engine.begin() as connection:
-                        await connection.execute(
-                            text(
-                                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
-                                "WHERE provider_command_id='first' AND provider_attempt_no=1"
-                            )
-                        )
+                    await expire_retry_window(store, "first")
                 if frozen_body is None:
                     frozen_body = exchange.request.body
                 else:
@@ -315,30 +308,15 @@ async def test_turn_outcomes_preserve_safe_continuation(
         )
         assert command.outcome == sampler_pb2.COMMAND_OUTCOME_FAILED
         assert command.failure_reason
-        intents = await store.intents()
-        async with store.engine.connect() as connection:
-            attempt_rows = (
-                await connection.execute(
-                    text(
-                        "SELECT id::text, provider_attempt_no, provider_attempt_budget "
-                        "FROM sampler_intent WHERE provider_command_id=:command_id "
-                        "AND effect_kind='sampling' ORDER BY provider_attempt_no"
-                    ),
-                    {"command_id": "first"},
-                )
-            ).all()
-        intents_by_id = {intent.id: intent for intent in intents}
-        attempts_for_command = [intents_by_id[row.id] for row in attempt_rows]
-        assert len(attempts_for_command) == attempts
-        assert [row.provider_attempt_no for row in attempt_rows] == list(range(1, attempts + 1))
-        assert all(row.provider_attempt_budget == 3 for row in attempt_rows)
+        sampling_intents = await store.assert_abandoned_attempts(
+            "first", "sampling", await store.intents(), count=attempts
+        )
         failure_class = "transient" if failure in {"429", "503", "partial"} else "permanent"
         assert all(
             intent.result is not None
-            and intent.result.get("status") == "abandoned"
             and intent.result.get("failure_class") == failure_class
             and intent.result.get("failure_reason")
-            for intent in attempts_for_command
+            for intent in sampling_intents
         )
         if failure == "partial":
             assert not (tmp_path / "partial-provider-call-ran").exists()
