@@ -85,6 +85,9 @@ private def literal (key : String) : Except String Expr := do
       return .str (← illFormedString (key.drop 4).toString)
     if key.startsWith "s:" then
       return .str (key.drop 2).toString
+    if key.startsWith "bi:" then
+      let some n := ((key.drop 3).toString.toNat?) | throw s!"invalid BigInt literal {key}"
+      return .prim (.bigint n) []
     if key.startsWith "n:" then
       let s := (key.drop 2).toString
       let n := Num.ofString s
@@ -324,7 +327,7 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
     ESTreeName.stringLiteral l
   | .privateName _ | .computed _ => throw "expected an identifier"
 
-private def isAnonymousDefinition : Option ESTree.Expr → Bool
+def isAnonymousDefinition : Option ESTree.Expr → Bool
   | some (.arrow _) => true
   | some (.function_ f) => f.id.isNone
   | some (.class_ c) => c.id.isNone
@@ -448,6 +451,7 @@ private def compoundOperator? : ESTree.AssignmentOperator → Option BinOp
   | .binary .shl => some .shl
   | .binary .shr => some .shr
   | .binary .ushr => some .ushr
+  | .binary .exp => some .exp
   | _ => none
 
 /-- Private names below a node, in field-name order. -/
@@ -644,7 +648,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
-    (checkPrivateNames := true) (scripted := false) : Except LoweringError Func := do
+    (checkPrivateNames := true) (scripted := false) (suspends := false) : Except LoweringError Func := do
   -- Linked lowering retains the entire parsed method and its lexical arrows. The
   -- closure keeps its home object, and invocation with a refusal always stops replay.
   let refusal (why : String) :=
@@ -669,7 +673,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
   let some site := f.site | throw (refusal "missing source unit")
   let privateCells := ((privateNamesIn node).filter privates.contains).eraseDups.map privateTable
   return .opaque name kind self arity site.unit site.part (captures.toList ++ privateCells)
-      (if scripted then none else some reason)
+      (if scripted then .world else if suspends then .suspended else .refused reason)
 
 /-- Each closure reads the selected arm's actual cells. Creating it does not
 evaluate its argument. A spread still attempts iteration at the original argument position. -/
@@ -795,6 +799,20 @@ private def hasAsyncSuspension (n : Node) : Bool :=
   anyNode (fun
     | .expr (.await _) | .stmt (.forOf true ..) => true
     | _ => false) n
+
+/-- An `await` statement at the top level of an async function body, with its target and operand:
+`await e;` (`inl none`), `x = await e;` (`inl x`), or a single-declarator `var`, `let` or `const x = await e;`. -/
+private def awaitStatement? :
+    ESTree.Stmt → Option ((Option ESTree.Identifier ⊕ (ESTree.VariableKind × ESTree.Identifier)) × ESTree.Expr)
+  | .expression (.await operand) _ => some (.inl none, operand)
+  | .expression (.assign .assign (.identifier x) (.await operand)) _ => some (.inl (some x), operand)
+  | .declaration (.variable d) =>
+    match d.kind, d.declarations.toList with
+    | .var, [⟨_, .identifier x, some (.await operand)⟩]
+    | .let_, [⟨_, .identifier x, some (.await operand)⟩]
+    | .const, [⟨_, .identifier x, some (.await operand)⟩] => some (.inr (d.kind, x), operand)
+    | _, _ => none
+  | _ => none
 
 private def functionBodyNode : ESTree.FunctionBody → Node
   | .block stmts => .stmt (.block stmts)
@@ -1028,7 +1046,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     | .ne =>
       return .binary .ne left right
     | .exp =>
-      throw s!"unsupported linked binary operator {op.toString}"
+      return .binary .exp left right
   | .privateIn name right =>
     -- `#x in o`: a brand check against the table of the enclosing class that declares `#x`.
     if cx.privates.contains name then
@@ -1189,18 +1207,19 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
             deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
                 "async generator invocation requires asynchronous suspension semantics")
     return .complete
-        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator invocation requires suspension semantics")
+        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
+            (suspends := tags.all (· == "Identifier")))
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
-      if !hasAsyncSuspension (functionBodyNode f.body) then
+      if !hasAsyncSuspension (functionBodyNode f.body) || f.body matches .block _ then
         let params ← parameters.toList.mapM fun param => do
           let id ← liftStringError (patternIdentifier param)
           liftStringError (localBinding id)
         if params.Nodup then
           let lowered :=
             match f.body with
-            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true)
+            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true) (awaits := true)
             | .expression e =>
               if arrow then (linkedExpr (inner prepared) true (.fixed "") e).map fun result => [.ret result]
               else .error (.unclassified "expected an async function body block")
@@ -1454,8 +1473,10 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     return (initializers ++ before, args, .mk name .classCtor false slots body)
   | .complete body =>
     -- An opaque body may depend on the derived constructor's home object or new.target.
-    if let some (_, _, _, why) := body.opaqueBody then
-      throw (why.getD "unsupported derived constructor body")
+    if let some (_, _, _, invocation) := body.opaqueBody then
+      throw (match invocation with
+        | .refused why => why
+        | _ => "unsupported derived constructor body")
     checkFunctionOverlap body.body
     return (before, args, body)
   | .defaults slots arity initializers body =>
@@ -1739,11 +1760,30 @@ private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope
     stmts := stmts.push stmt
   return stmts
 /-- Keep every declarator in its enclosing statement list. Linking or function
-instantiation hoists its vars, and block instantiation creates its lexical bindings. -/
+instantiation hoists its vars, and block instantiation creates its lexical bindings.
+With `awaits`, the list is an async function body: an `await` statement (`awaitStatement?`) becomes a
+`const` that holds the operand's value and a `Prim.await` marker, and any other `await` is refused. -/
 private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts : Array ESTree.Stmt)
-    (allowFunctions := false) : Except LoweringError (List Stmt) := do
+    (allowFunctions := false) (awaits := false) : Except LoweringError (List Stmt) := do
   let mut result := #[]
   for stmt in stmts do
+    if awaits then
+      if let some (target, operand) := awaitStatement? stmt then
+        if hasAsyncSuspension (.ofExpr operand) then
+          throw "await inside an awaited expression"
+        let target ←
+          match target with
+          | .inl none => pure AwaitTarget.discard
+          | .inl (some id) => AwaitTarget.assign <$> liftStringError (localBinding id)
+          | .inr (kind, id) => do
+            pure (AwaitTarget.declare (← liftStringError (parseDeclKind kind)) (← liftStringError (localBinding id)))
+        let value := s!":await:{result.size}"
+        result := result ++
+          #[.decl .const value (← linkedExpr cx true (.fixed "") operand),
+            .expr (.prim (.await target) [.var value])]
+        continue
+      if hasAsyncSuspension (.stmt stmt) then
+        throw "await outside a top-level await statement"
     match stmt with
     | .declaration (.variable d) =>
       result := result ++ (← linkedBlockDeclarations cx scope d result.size)

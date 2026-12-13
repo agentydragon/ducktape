@@ -86,7 +86,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
   let codes := domExceptionConstants.map Prod.fst
   unless (← ownKeys dom) == ["length", "name", "prototype"].map .str ++ codes &&
       (← ownKeys domPrototype) == ["code", "name", "message"].map .str ++ codes ++
-        [.str "constructor", .wellKnownSymbol .toStringTag] do
+        [.str "constructor", .symbol (.wellKnown .toStringTag)] do
     unknown "pinned DOMException own keys changed"
   let name ← getOwnPropertyDescriptor domPrototype (.str "name")
   unless (← getProp call name (.str "get")) == .host "get DOMException.prototype.name" &&
@@ -107,7 +107,7 @@ private def modeledHeritage : M realm (List Bool) := do
   let domProtoParent ← prim call .getPrototypeOf [domPrototype]
   let abortCode ← getProp call domException (.str "ABORT_ERR")
   let protoCode ← getProp call domPrototype (.str "ABORT_ERR")
-  let tag ← getProp call domPrototype (.wellKnownSymbol .toStringTag)
+  let tag ← getProp call domPrototype (.symbol (.wellKnown .toStringTag))
   let stackTraceLimit ← getProp call error (.str "stackTraceLimit")
   let captureStackTrace ← getProp call error (.str "captureStackTrace")
   checkDescriptors call error domException domPrototype

@@ -46,11 +46,11 @@ private def concatScenario : M concatWorld (List Bool) := do
     { proto := some inheritedPrototype,
       props := [(.str "length", .data (.num 2) true true true),
         (.str "1", .data (.str "object") true true true)] }
-  setProp call (.obj spreadable) (.wellKnownSymbol .isConcatSpreadable) (.bool true)
+  setProp call (.obj spreadable) (.symbol (.wellKnown .isConcatSpreadable)) (.bool true)
 
   let plain ← eval (.obj [.init (.str "kind") (.str "plain")])
   let notSpreadable ← eval (.arr [.num 9])
-  setProp call notSpreadable (.wellKnownSymbol .isConcatSpreadable) (.bool false)
+  setProp call notSpreadable (.symbol (.wellKnown .isConcatSpreadable)) (.bool false)
 
   let method ← getProp call receiver (.str "concat")
   let result ← call method receiver [sparse, .obj spreadable, plain, notSpreadable]
@@ -66,7 +66,7 @@ private def concatScenario : M concatWorld (List Bool) := do
   let notSpreadValue ← getProp call result (.str "7")
 
   let receiverWithHook ← eval (.arr [.num 4])
-  setProp call receiverWithHook (.wellKnownSymbol .isConcatSpreadable) (.bool false)
+  setProp call receiverWithHook (.symbol (.wellKnown .isConcatSpreadable)) (.bool false)
   let receiverResult ← call method receiverWithHook [.str "tail"]
   let receiverLength ← getProp call receiverResult (.str "length")
   let receiverElement ← getProp call receiverResult (.str "0")
@@ -84,7 +84,7 @@ private def throwingHookScenario : M concatWorld Bool := do
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "concat hook")])
         ⟨[], .undef, none⟩ []) }
   let source ← alloc { proto := some objectProto, props := [] }
-  defineOwn source (.wellKnownSymbol .isConcatSpreadable)
+  defineOwn source (.symbol (.wellKnown .isConcatSpreadable))
     { get := some (.obj getter), configurable := some true }
   let eval := evalExpr 500 ⟨[], .undef, none⟩
   let call := callFn 500
@@ -125,7 +125,7 @@ private def fractionalSpreadableLength : M concatWorld Val := do
   let call := callFn 500
   let receiver ← eval (.arr [])
   let source ← eval (.obj [.init (.str "length") (.num 1.5), .init (.str "0") (.str "first")])
-  setProp call source (.wellKnownSymbol .isConcatSpreadable) (.bool true)
+  setProp call source (.symbol (.wellKnown .isConcatSpreadable)) (.bool true)
   let method ← getProp call receiver (.str "concat")
   call method receiver [source]
 

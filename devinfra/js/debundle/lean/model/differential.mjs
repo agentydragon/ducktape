@@ -160,7 +160,7 @@ checkpoint("reading host names");
 const hostNames = spawnSync(corejs, ["--host-names"], { encoding: "utf8" });
 assert.equal(hostNames.status, 0, `corejs --host-names failed: ${hostNames.stderr}`);
 const host = JSON.parse(hostNames.stdout);
-const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "string"].includes(typeof v);
+const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "bigint", "string"].includes(typeof v);
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
@@ -202,6 +202,7 @@ const encode = (v) => {
   if (v === null) return ["n"];
   if (typeof v === "boolean") return ["b", v];
   if (typeof v === "number") return ["d", bits(v)];
+  if (typeof v === "bigint") return ["bi", `${v}`];
   if (Reflect.apply(isWellFormed, v, [])) return ["s", v];
   const units = [];
   for (let i = 0; i < v.length; i++) units[i] = Reflect.apply(charCodeAt, v, [i]);

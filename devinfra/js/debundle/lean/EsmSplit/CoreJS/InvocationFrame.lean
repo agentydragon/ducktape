@@ -132,6 +132,42 @@ private theorem regexpWordReplaceEligible_put {r R A} (away : Away r R A)
       | _ => rfl
   | _ => rfl
 
+private theorem reachFrame_startGenerator {r R cells A} (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) {callee : Addr} (hc : A (.obj callee))
+    {this : Val} (ht : SafeVal A this) {args : List Val} (ha : ∀ a ∈ args, SafeVal A a) :
+    ReachFrame G r R cells A (SafeVal A) (startGenerator callee this args : M W Val) := by
+  unfold startGenerator
+  apply (reachFrame_getNonProxyObj away hc).bind
+  intro f nodes
+  split
+  · rename_i proto writable enumerable configurable found
+    have hp : A (.obj proto) := nodes _ (by
+      simp only [Obj.nodes, List.mem_append, List.mem_flatMap]
+      exact Or.inl (Or.inl (Or.inr ⟨_, lookup_mem found, by simp [Property.nodes, Val.nodes]⟩)))
+    refine (reachFrame_alloc _ ?_ outside).bind fun a fresh => reachFrame_pure r R cells A _ (safeVal_obj.2 fresh)
+    intro node mem
+    simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy, Obj.generator,
+      ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?, SuspendedStart.nodes, List.mem_append, List.mem_flatMap,
+      Option.toList_some, Option.toList_none, List.mem_cons, List.not_mem_nil,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_cons, List.map_nil] at mem
+    rcases mem with (protoNode | absurd) | absurd | calleeNode | thisNode | ⟨arg, argMem, argNode⟩
+    · rw [protoNode]; exact hp
+    · exact absurd.elim
+    · exact absurd.elim
+    · rw [calleeNode]; exact hc
+    · exact ht _ thisNode
+    · exact ha arg argMem _ argNode
+  · exact reachFrame_unknown r R cells A _ _
+
+private theorem programGenerator_put {r R A} (away : Away r R A) {this : Val} (ht : SafeVal A this)
+    {s : State W} {H : Array Obj} {C : Array Binding} :
+    (s.put r H C).programGenerator this = s.programGenerator this := by
+  cases this with
+  | obj a =>
+    have har : a.region ≠ r := away.region _ (safeVal_obj.1 ht)
+    simp only [State.programGenerator, State.objAt_put, ite_eq_right har]
+  | _ => rfl
+
 private theorem hostAnswers_put {r R A} (away : Away r R A)
     (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
     (name : String) (this : Val) (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
@@ -191,31 +227,52 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
   have answersPut (s : State W) (H : Array Obj) (C : Array Binding) :
       hostAnswers (s.put r H C) name this args = hostAnswers s name this args :=
     hostAnswers_put away regexpRoot s H C name this args ha
+  have answered : ReachFrame G r R cells A (SafeVal A) (fun s =>
+      (if hostAnswers s name this args then hostCall name this args else worldCall) s) := by
+    constructor
+    · intro s H C hs hr
+      rw [answersPut s H C]
+      by_cases h : hostAnswers s name this args = true
+      · rw [ite_eq_left h]
+        exact hostFrame.replace s H C hs hr
+      · rw [ite_eq_right h]
+        exact worldFrame.replace s H C hs hr
+    · intro s hs hr
+      by_cases h : hostAnswers s name this args = true
+      · rw [ite_eq_left h]
+        exact hostFrame.preserves s hs hr
+      · rw [ite_eq_right h]
+        exact worldFrame.preserves s hs hr
+    · intro s hs hr
+      by_cases h : hostAnswers s name this args = true
+      · rw [ite_eq_left h]
+        exact hostFrame.accessible s hs hr
+      · rw [ite_eq_right h]
+        exact worldFrame.accessible s hs hr
+  have stop := reachFrame_unknown (W := W) (G := G) (α := Val) r R cells A (SafeVal A)
+    "resuming a generator requires suspension semantics"
+  have resumesPut (s : State W) (H : Array Obj) (C : Array Binding) :
+      ((s.put r H C).programGenerator this && IntrinsicName.resumesGenerator name) =
+        (s.programGenerator this && IntrinsicName.resumesGenerator name) := by
+    rw [programGenerator_put away ht]
   change ReachFrame G r R cells A (SafeVal A) (fun s =>
-    (if hostAnswers s name this args then hostCall name this args else worldCall) s)
+    (if (s.programGenerator this && IntrinsicName.resumesGenerator name) then
+        unknown "resuming a generator requires suspension semantics"
+      else (if hostAnswers s name this args then hostCall name this args else worldCall)) s)
   constructor
   · intro s H C hs hr
-    rw [answersPut s H C]
-    by_cases h : hostAnswers s name this args = true
-    · rw [ite_eq_left h]
-      exact hostFrame.replace
-        s H C hs hr
-    · rw [ite_eq_right h]
-      exact worldFrame.replace s H C hs hr
+    rw [resumesPut s H C]
+    cases h : (s.programGenerator this && IntrinsicName.resumesGenerator name)
+    · simpa only [Bool.false_eq_true, ↓reduceIte] using answered.replace s H C hs hr
+    · simpa only [↓reduceIte] using stop.replace s H C hs hr
   · intro s hs hr
-    by_cases h : hostAnswers s name this args = true
-    · rw [ite_eq_left h]
-      exact hostFrame.preserves
-        s hs hr
-    · rw [ite_eq_right h]
-      exact worldFrame.preserves s hs hr
+    cases h : (s.programGenerator this && IntrinsicName.resumesGenerator name)
+    · simpa only [Bool.false_eq_true, ↓reduceIte] using answered.preserves s hs hr
+    · simpa only [↓reduceIte] using stop.preserves s hs hr
   · intro s hs hr
-    by_cases h : hostAnswers s name this args = true
-    · rw [ite_eq_left h]
-      exact hostFrame.accessible
-        s hs hr
-    · rw [ite_eq_right h]
-      exact worldFrame.accessible s hs hr
+    cases h : (s.programGenerator this && IntrinsicName.resumesGenerator name)
+    · simpa only [Bool.false_eq_true, ↓reduceIte] using answered.accessible s hs hr
+    · simpa only [↓reduceIte] using stop.accessible s hs hr
 
 /-- `new` of a host value: a conversation that hands the world the new target and the arguments. -/
 private theorem reachFrame_hostNew {r R cells A n}
@@ -369,7 +426,15 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
           ReachFrame G r R cells A (SafeVal A)
             (do
               let env ← enterFunction f closed this args
-              Flow.functionResult (← execStmts n env f.body) : M W Val)) :
+              Flow.functionResult (← execStmts n env f.body) : M W Val))
+    (runAsync :
+      ∀ f closed this args promise,
+        Env.Safe A closed →
+          SafeVal A this →
+          (∀ a ∈ args, SafeVal A a) →
+          A (.obj promise) →
+          ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
+            (do runAsyncBody (execStmts n) promise (← enterFunction f closed this args) f.body : M W (Option Val))) :
     CallFramed G r R cells A (callFn (n + 1) : Call W) := by
   intro callee this args hc ht ha
   by_cases reflectedGet : callee = .host IntrinsicName.reflectGet
@@ -432,22 +497,24 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         exact
           reachFrame_invokesOpaque conversation _ _ _ hc ht ha code part inner
             (fun a h => opaque_cells_safe caps h) false
+      | awaitResume => exact reachFrame_unknown r R cells A _ _
       | closure f closed fields =>
         simp only []
         split
         · exact reachFrame_typeError "class constructor cannot be invoked without 'new'"
         · cases h : f.opaqueBody with
           | none =>
-            have runBody := run f closed this args caps ht ha
             by_cases isAsync : f.kind.isAsync = true
             · simpa only [ite_eq_left isAsync] using
-                (AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside runBody)
-            · simpa only [ite_eq_right isAsync] using runBody
+                (AsyncPrefix.invokeBody_reachFrame away promiseProto promiseRoot outside
+                  fun promise hp => runAsync f closed this args promise caps ht ha hp)
+            · simpa only [ite_eq_right isAsync] using run f closed this args caps ht ha
           | some body =>
-            rcases body with ⟨code, part, free, refusal⟩
-            cases refusal with
-            | some reason => exact reachFrame_unknown r R cells A _ _
-            | none =>
+            rcases body with ⟨code, part, free, invocation⟩
+            cases invocation with
+            | refused reason => exact reachFrame_unknown r R cells A _ _
+            | suspended => exact reachFrame_startGenerator away outside (safeVal_obj.1 hc) ht ha
+            | world =>
               have safeThis : SafeVal A (if f.kind.isArrow then closed.this else this) := by
                 split
                 · exact Env.Safe.this caps
@@ -485,6 +552,7 @@ theorem reachFrame_isConstructor {r R cells A} (away : Away r R A) (v : Val) (hv
           · exact yes
           · exact reachFrame_unknown r R cells A _ _
       | «opaque» code part cells ctor => exact reachFrame_pure r R _ A ctor trivial
+      | awaitResume => exact no
 
 private theorem objectProto_safe {A : HeapNode → Prop} {o : Obj} (safe : ∀ n ∈ o.nodes, A n)
     {parent : Addr} (hp : o.proto = some parent) : SafeVal A (.obj parent) :=
@@ -579,11 +647,11 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
       reachFrame_pure r R cells A _ trivial
   · refine (allocate _ ?_).bind ?_
     · intro node mem
-      simp [collectionObject, Obj.nodes, List.mem_flatMap,
-        show (CollectionKind.set == CollectionKind.map) = false by decide] at mem
-      rcases mem with rfl | ⟨_, ⟨p, _, rfl⟩, edge⟩
+      simp [collectionObject, Obj.nodes, List.mem_flatMap, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at mem
+      rcases mem with rfl | ⟨_, hmem, edge⟩
       · exact setRoot
-      · cases p <;> cases edge
+      · obtain ⟨p, _, rfl⟩ := hmem
+        cases p <;> cases edge
     intro address found
     exact reachFrame_pure r R cells A _ (safeVal_obj.2 found)
 
@@ -635,7 +703,7 @@ theorem reachFrame_readMapPair {r R cells A} (away : Away r R A)
   | error kind message =>
     unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
-  | undef | null | bool _ | bigint _ | num _ | str _ | wellKnownSymbol _ | symbol _ | registeredSymbol _ =>
+  | undef | null | bool _ | bigint _ | num _ | str _ | symbol _ =>
     unfold readMapPair
     exact reachFrame_unknown r R cells A _ _
 
@@ -667,8 +735,7 @@ theorem reachFrame_constructMap {r R cells A} (away : Away r R A)
       reachFrame_pure r R cells A _ (mapEntries_fold_safe pairs [] accessible (by simp))
   · refine (allocate _ ?_).bind ?_
     · intro node member
-      simp [collectionObject, Obj.nodes, List.mem_flatMap,
-        show (CollectionKind.map == CollectionKind.set) = false by decide] at member
+      simp [collectionObject, Obj.nodes, List.mem_flatMap, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at member
       rcases member with rfl | ⟨key, value, mem, edge⟩
       · exact mapRoot
       · rcases edge with keyEdge | valueEdge
@@ -770,7 +837,7 @@ private theorem reachFrame_constructProxy {r R cells A} (away : Away r R A)
     · intro addr h
       exact reachFrame_pure r R cells A (Val.obj addr) (safeVal_obj.2 h)
     · intro node h
-      simp [proxyObject, Obj.nodes, ProxySlots.nodes] at h
+      simp [proxyObject, Obj.nodes, ProxySlots.nodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at h
       rcases h with rfl | rfl
       · exact ht
       · exact hh
@@ -801,7 +868,8 @@ theorem reachFrame_constructHost {r R cells A} (away : Away r R A)
         reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
       simp only [collectionObject, Obj.nodes, Obj.internalNodes, Option.toList_some, List.map_cons, List.map_nil,
         List.flatMap_nil, Option.toList_none, List.append_nil] at h
-      split at h <;> split at h <;> simp at h <;> subst node <;> exact collectionRoot _
+      rename_i k _ _ _ _ _ _
+      cases k <;> simp [Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy] at h <;> subst node <;> exact collectionRoot _
     · exact hother
   · split
     · exact reachFrame_constructPrimitiveSet away (collectionRoot .set) iteratorRoot allocate _
@@ -898,6 +966,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
       have active := reachFrame_getNonProxyObj (W := W) (G := G) (cells := cells) away (safeVal_obj.1 safeCallee)
       cases code with
       | host name => exact reachFrame_hostNew conversation name target args safeTarget safeArgs
+      | awaitResume => exact reachFrame_typeError "not a constructor"
       | derived =>
         exact active.bind fun original safeObj => parentRun original safeObj args safeArgs
       | derivedFields closed fs =>
@@ -1028,10 +1097,11 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
             case ret v => exact finish v (hflow v rfl)
             all_goals exact finish Val.undef (fun _ hn => by cases hn)
           | some data =>
-            rcases data with ⟨code, part, free, refusal⟩
-            cases refusal with
-            | some reason => exact reachFrame_unknown r R cells A _ _
-            | none =>
+            rcases data with ⟨code, part, free, invocation⟩
+            cases invocation with
+            | refused reason => exact reachFrame_unknown r R cells A _ _
+            | suspended => exact reachFrame_unknown r R cells A _ _
+            | world =>
               simp only []
               apply (reachFrame_toW r R cells A (.obj a) safeCallee).bind
               intro f _

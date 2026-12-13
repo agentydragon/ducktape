@@ -76,12 +76,16 @@ private def ranges : List Char → Option (List (Nat × Nat))
     guard (c.isAlphanum || (c == '-' && tail.isEmpty))
     return (c.toNat, c.toNat) :: (← ranges tail)
 
+/-- Plain alphanumerics and ordered ranges in a non-Unicode character class. -/
+public def classTest (body : List Char) : Option (UInt16 → Bool) := do
+  let rs ← ranges body
+  return fun u => rs.any fun (lo, hi) => lo ≤ u.toNat && u.toNat ≤ hi
+
 private def atom : List Char → Option (Matcher × List Char)
   | '[' :: tail => do
     let body := tail.takeWhile (· != ']')
     let ']' :: rest := tail.drop body.length | none
-    let rs ← ranges body
-    return (one (fun u => rs.any fun (lo, hi) => lo ≤ u.toNat && u.toNat ≤ hi), rest)
+    return (one (← classTest body), rest)
   | '\\' :: 'd' :: tail =>
     some (one (fun u => 48 ≤ u.toNat && u.toNat ≤ 57), tail)
   | '\\' :: 's' :: tail =>

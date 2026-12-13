@@ -74,7 +74,8 @@ test("decline object coercion and fresh symbols whose descriptions are unavailab
 test("String of a moved binding reaches the original uncaught TypeError", async () => {
   const { verdict, entry } = run("const a = 2; throw new TypeError(String(a)); export { a };", 1);
   await assert.rejects(import(entry), { name: "TypeError", message: "2" });
-  assert.equal(verdict.reference.end, "threw", JSON.stringify(verdict));
+  assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
+  assert.equal(verdict.reference.cause, "engine-error");
   assert.equal(verdict.reference.position, 1);
 });
 

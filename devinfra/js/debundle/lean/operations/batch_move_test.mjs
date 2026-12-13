@@ -17,28 +17,75 @@ function split(name, operations, input = entry, flags = []) {
   const result = spawnSync(process.env.OPERATIONS, [...flags, input, file, out], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.signal, null, result.stderr);
-  return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  const verdict = JSON.parse(result.stdout);
+  if (result.status === 1) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  return { out, status: result.status, verdict };
 }
 
 const tree = (dir) =>
   Object.fromEntries(readdirSync(dir).map((file) => [file, readFileSync(path.join(dir, file), "utf8")]));
 
-// Prints the log and the exports in a fresh process.
+// Run each entry in a fresh module cache. Include the public names since
+// JSON.stringify alone drops the export whose value is undefined.
 const observe = (file) =>
   execFileSync(
     process.execPath,
-    ["--input-type=module", "-e", `const m = await import(${JSON.stringify(file)}); console.log(JSON.stringify(m));`],
+    [
+      "--input-type=module",
+      "-e",
+      `
+      const api = await import(process.argv[1]);
+      console.log(JSON.stringify(Object.keys(api)), JSON.stringify(api));
+    `,
+      file,
+    ],
     { encoding: "utf8" }
   );
 
+// The fixture logs only primitives and exports the undefined return of
+// console.log. The Window startup model supplies exactly that behavior.
+const deployment = { version: 1, profile: "window" };
+const profile = path.join(tmp, "window.json");
+writeFileSync(profile, JSON.stringify(deployment));
+
+function certified(name, operations, input = entry, flags = []) {
+  const args = input === entry ? ["--deployment", profile, ...flags] : flags;
+  const run = split(name, operations, input, args);
+  const { verdict, out } = run;
+  assert.equal(run.status, flags.includes("--keep-going") ? 2 : 0, JSON.stringify(verdict));
+  assert.equal(verdict.status, run.status === 2 ? "partial" : "accepted");
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const original = observe(input);
+  if (input === entry) {
+    assert.deepEqual(verdict.deployment, deployment);
+    assert.equal(verdict.certificateStartup.modeledConsoleLog, "primitive-output-then-undefined");
+    assert.equal(original, 'ready 42\nlate\n["late","result"] {"result":42}\n');
+  }
+  assert.equal(observe(path.join(out, path.basename(input))), original);
+  return run;
+}
+
+test("without a console model, all-outcomes equivalence alone cannot certify the batch", () => {
+  const { status, verdict } = split("no-console", [{ op: "batch", moves }]);
+  assert.equal(status, 1);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "console" });
+});
+
 test("a batch publishes the same modules as its moves one at a time", () => {
-  const batch = split("batch", [{ op: "batch", moves }], entry, ["--placement-only"]);
-  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  const sequential = split("sequential", moves, entry, ["--placement-only"]);
-  assert.equal(sequential.status, 0, JSON.stringify(sequential.verdict));
+  const batch = certified("batch", [{ op: "batch", moves }]);
+  const sequential = certified("sequential", moves);
   assert.deepEqual(tree(batch.out), tree(sequential.out));
   assert.deepEqual(Object.keys(tree(batch.out)).sort(), ["a.mjs", "b.mjs", "entry.mjs"]);
-  assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
 });
 
 test("moving a statement twice preserves its original ordinal and bindings", () => {
@@ -51,10 +98,8 @@ test("moving a statement twice preserves its original ordinal and bindings", () 
   const refused = split("compact-ordinal", [first, wrong], input);
   assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
   assert.match(refused.verdict.reason, /source unit 1 belongs to `interleaved\.mjs`/);
-  assert.equal(existsSync(refused.out), false);
 
-  const accepted = split("forward-original", [first, forward], input);
-  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  const accepted = certified("forward-original", [first, forward], input);
   const files = tree(accepted.out);
   for (const [name, binding] of [
     [source, "b"],
@@ -66,7 +111,6 @@ test("moving a statement twice preserves its original ordinal and bindings", () 
       [binding]
     );
   }
-  assert.equal(observe(path.join(accepted.out, source)), observe(input));
 });
 
 test("only the successful occurrence of a repeated batch has a level in the final log", () => {
@@ -77,8 +121,10 @@ test("only the successful occurrence of a repeated batch has a level in the fina
     moves: [{ source: "entry.mjs", target: "ready.mjs", units: [2], importOrder: ["b.mjs"] }],
   };
   const log = [dependent, seed, dependent, dependent, effect];
-  const kept = split("retry-batch", log, entry, ["--placement-only", "--keep-going"]);
-  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  const stopped = split("retry-atomic", log, entry, ["--deployment", profile]);
+  assert.equal(stopped.status, 1);
+  assert.equal(stopped.verdict.refusal.operation, 1);
+  const kept = certified("retry-batch", log, entry, ["--keep-going"]);
   assert.deepEqual(kept.verdict.accepted, [2, 3, 5]);
   assert.deepEqual(
     kept.verdict.guarantees.map(({ operation }) => operation),
@@ -88,15 +134,14 @@ test("only the successful occurrence of a repeated batch has a level in the fina
   assert.deepEqual([early.operation, stale.operation], [1, 4]);
   assert.deepEqual(early.request, dependent);
   assert.deepEqual(stale.request, dependent);
+  assert.equal(early.reason, stopped.verdict.refusal.reason);
   assert.match(early.reason, /missing entry\.mjs/);
   assert.match(stale.reason, /target `b\.mjs` must be a new module/);
-  const strict = split("retry-replay", [seed, dependent, effect], entry, ["--placement-only"]);
-  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  const strict = certified("retry-replay", [seed, dependent, effect]);
   assert.deepEqual(tree(kept.out), tree(strict.out));
-  assert.equal(observe(path.join(kept.out, "entry.mjs")), observe(entry));
 });
 
-test("a bare import in a declared batch is not an exact dependency of a standalone move", () => {
+test("a declared import list adds a bare import, in a log of moves or in a batch", () => {
   const source = "ordered-entry.mjs";
   const input = path.join(tmp, source);
   writeFileSync(input, "const a = 1; const b = 2; export { a, b };");
@@ -104,15 +149,13 @@ test("a bare import in a declared batch is not an exact dependency of a standalo
     { source, target: "first.mjs", units: [0], importOrder: [] },
     { source, target: "second.mjs", units: [1], importOrder: ["first.mjs"] },
   ];
-  const standalone = split("exact-order", moves, input);
-  assert.equal(standalone.status, 1, JSON.stringify(standalone.verdict));
-  assert.match(standalone.verdict.reason, /dependency import order for `second.mjs` must list exactly \[\]/);
-  assert.equal(existsSync(standalone.out), false);
-
-  const batch = split("declared-order", [{ op: "batch", moves }], input);
-  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  assert.match(readFileSync(path.join(batch.out, "second.mjs"), "utf8"), /import ["']\.\/first\.mjs["']/);
-  assert.equal(observe(path.join(batch.out, source)), observe(input));
+  for (const [name, log] of [
+    ["declared-log", moves],
+    ["declared-batch", [{ op: "batch", moves }]],
+  ]) {
+    const result = certified(name, log, input);
+    assert.match(readFileSync(path.join(result.out, "second.mjs"), "utf8"), /import ["']\.\/first\.mjs["']/);
+  }
 });
 
 test("a batch accepts moves whose intermediate layout is refused", () => {
@@ -122,19 +165,16 @@ test("a batch accepts moves whose intermediate layout is refused", () => {
   assert.equal(sequential.status, 1);
   assert.equal(sequential.verdict.refusal.operation, 1);
   // In a batch, `b` declares its imports in the final layout: `a.mjs`, which the next move creates.
-  const batch = split("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }], entry, ["--placement-only"]);
-  assert.equal(batch.status, 0, JSON.stringify(batch.verdict));
-  assert.equal(observe(path.join(batch.out, "entry.mjs")), observe(entry));
+  certified("reversed-batch", [{ op: "batch", moves: [moves[1], moves[0]] }]);
 });
 
 test("a refused batch implicates the move that runs an effect early, and publishes nothing", () => {
   const early = { source: "entry.mjs", target: "late.mjs", units: [3] };
-  const { out, status, verdict } = split("refused", [{ op: "batch", moves: [...moves, early] }]);
+  const { status, verdict } = split("refused", [{ op: "batch", moves: [...moves, early] }]);
   assert.equal(status, 1);
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.refusal.operation, 1);
   assert.deepEqual(verdict.refusal.implicated, [3]);
-  assert.equal(existsSync(out), false);
 });
 
 test("a refused effect order leaves the earlier batch available to a corrected batch", () => {
@@ -149,8 +189,11 @@ test("a refused effect order leaves the earlier batch available to a corrected b
   });
   const early = effects(["late.mjs", "ready.mjs"]);
   const ordered = effects(["ready.mjs", "late.mjs"]);
-  const kept = split("keep-batches", [prefix, early, ordered], entry, ["--placement-only", "--keep-going"]);
-  assert.equal(kept.status, 2, JSON.stringify(kept.verdict));
+  const log = [prefix, early, ordered];
+  const stopped = split("effects-atomic", log, entry, ["--deployment", profile]);
+  assert.equal(stopped.status, 1);
+  assert.equal(stopped.verdict.refusal.operation, 2);
+  const kept = certified("keep-batches", log, entry, ["--keep-going"]);
   assert.deepEqual(kept.verdict.accepted, [1, 3]);
   assert.deepEqual(
     kept.verdict.guarantees.map(({ operation, level }) => [operation, level]),
@@ -161,6 +204,7 @@ test("a refused effect order leaves the earlier batch available to a corrected b
   );
   const [failure] = kept.verdict.refused;
   assert.equal(failure.operation, 2);
+  assert.equal(failure.reason, stopped.verdict.refusal.reason);
   assert.deepEqual(failure.request, early);
   assert.deepEqual(
     failure.scheduleFailure.movedUnits.map(({ id }) => id),
@@ -170,10 +214,8 @@ test("a refused effect order leaves the earlier batch available to a corrected b
     failure.scheduleFailure.crossedUnits.map(({ id }) => id),
     [2]
   );
-  const strict = split("ordered-batches", [prefix, ordered], entry, ["--placement-only"]);
-  assert.equal(strict.status, 0, JSON.stringify(strict.verdict));
+  const strict = certified("ordered-batches", [prefix, ordered]);
   assert.deepEqual(tree(kept.out), tree(strict.out));
-  assert.equal(observe(path.join(kept.out, "entry.mjs")), observe(entry));
 });
 
 test("a batch move that cannot be planned is implicated by position", () => {
@@ -190,11 +232,7 @@ test("startup phases infer both binding imports and effect-only predecessors", (
     { target: "ready.mjs", units: [2] },
     { target: "late.mjs", units: [3] },
   ];
-  const { out, status, verdict } = split("phases", [{ op: "phases", source: "entry.mjs", phases }], entry, [
-    "--placement-only",
-  ]);
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.deepEqual(observe(path.join(out, "entry.mjs")), observe(entry));
+  const { out } = certified("phases", [{ op: "phases", source: "entry.mjs", phases }]);
   assert.match(readFileSync(path.join(out, "late.mjs"), "utf8"), /import ["']\.\/ready\.mjs["']/);
 
   const reversed = split("reversed-phases", [
@@ -206,7 +244,6 @@ test("startup phases infer both binding imports and effect-only predecessors", (
   ]);
   assert.equal(reversed.status, 1);
   assert.match(reversed.verdict.reason, /startup order.*entry\.mjs unit 2.*entry\.mjs unit 3/);
-  assert.equal(existsSync(reversed.out), false);
 });
 
 test("extracting a reader before its provider leaves the reader's phase missing an import", () => {
@@ -223,9 +260,7 @@ test("extracting a reader before its provider leaves the reader's phase missing 
   // Both extractions work from the same layout. Moving seed first lets the
   // reader infer its final provider while offset keeps data.mjs live.
   function accepted(name, ...steps) {
-    const { out, status, verdict } = split(name, [setup, ...steps], input);
-    assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(observe(path.join(out, source)), observe(input));
+    const { out } = certified(name, [setup, ...steps], input);
     return out;
   }
   accepted("provider-only", provider);
@@ -235,19 +270,17 @@ test("extracting a reader before its provider leaves the reader's phase missing 
   assert.match(readFileSync(path.join(both, "reader.mjs"), "utf8"), /from "\.\/seed\.mjs"/);
 
   // The later phase cannot silently extend the earlier reader's import list.
-  const { out, status, verdict } = split("reader-first", [setup, reader, provider], input);
+  const { status, verdict } = split("reader-first", [setup, reader, provider], input);
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.refusal.operation, 3);
   assert.equal(verdict.refusal.reason, "reader.mjs: imports: missing seed.mjs (read by units [2])");
-  assert.equal(existsSync(out), false);
 });
 
 test("a phase preserves the current order even for otherwise exchangeable literals", () => {
   const input = path.join(tmp, "literals.mjs");
   writeFileSync(input, "const a = 1; const b = 2; export const sum = a + b;");
   const move = { source: "literals.mjs", target: "second.mjs", units: [1] };
-  const ordinary = split("ordinary-literals", [move], input);
-  assert.equal(ordinary.status, 0, JSON.stringify(ordinary.verdict));
+  certified("ordinary-literals", [move], input);
   const fixed = split(
     "phase-literals",
     [{ op: "phases", source: move.source, phases: [{ target: move.target, units: move.units }] }],
@@ -255,11 +288,10 @@ test("a phase preserves the current order even for otherwise exchangeable litera
   );
   assert.equal(fixed.status, 1);
   assert.match(fixed.verdict.reason, /expected literals\.mjs unit 0, found literals\.mjs unit 1/);
-  assert.equal(existsSync(fixed.out), false);
 
   // A preceding operation already moved b. The phase keeps that accepted
   // order while extracting a and leaving the public sum in the entry.
-  const next = split(
+  certified(
     "phase-after-move",
     [
       move,
@@ -271,6 +303,40 @@ test("a phase preserves the current order even for otherwise exchangeable litera
     ],
     input
   );
-  assert.equal(next.status, 0, JSON.stringify(next.verdict));
-  assert.equal(observe(path.join(next.out, "literals.mjs")), observe(input));
+});
+
+test("batch and phase splits keep retained readers and writers on the exported cell", async () => {
+  const source = "counter-entry.mjs";
+  const input = path.join(tmp, source);
+  writeFileSync(
+    input,
+    "export let count = 7; export function bump() { return ++count; } export function read() { return count; }"
+  );
+  const counter = { target: "counter.mjs", units: [0, 1] };
+  const reader = { target: "reader.mjs", units: [2] };
+  const batch = (importOrder) => ({
+    op: "batch",
+    moves: [
+      { source, ...counter },
+      { source, ...reader, importOrder },
+    ],
+  });
+  const missing = split("missing-counter", [batch([])], input);
+  assert.equal(missing.status, 1, JSON.stringify(missing.verdict));
+  assert.match(missing.verdict.reason, /missing counter\.mjs/);
+
+  async function exercise(file) {
+    const api = await import(file);
+    const { bump, read } = api;
+    return [read(), bump(), api.count, read(), api.bump(), api.count, read()];
+  }
+  const original = await exercise(input);
+  assert.deepEqual(original, [7, 8, 8, 8, 9, 9, 9]);
+  for (const [name, operation] of [
+    ["live-batch", batch([counter.target])],
+    ["live-phases", { op: "phases", source, phases: [counter, reader] }],
+  ]) {
+    const { out } = certified(name, [operation], input);
+    assert.deepEqual(await exercise(path.join(out, source)), original);
+  }
 });

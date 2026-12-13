@@ -85,10 +85,10 @@ observation. The host answers whether its intrinsic has a newer one. -/
 def symbolMember (k : String) : M W Val :=
   match WellKnownSymbol.ofMember? k with
   | some sym =>
-    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
       if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
-        pure (.wellKnownSymbol sym)
+        pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none => unknown "a property of host value %Symbol%"
 

@@ -83,7 +83,7 @@ for (const [kind, declaration, observe, units, options] of [
     "const g = function* () { yield a; };",
     "console.log([...g()]);",
     [0, 1],
-    { reason: "deferred function g: generator invocation requires suspension semantics" },
+    { reason: "resuming a generator requires suspension semantics" },
   ],
 ]) {
   test(`move a ${kind} with the constant it reads`, () =>

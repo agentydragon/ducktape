@@ -132,6 +132,7 @@ def binOp : String → D BinOp
   | "shl" => pure .shl
   | "shr" => pure .shr
   | "ushr" => pure .ushr
+  | "exp" => pure .exp
   | "eq" => pure .eq
   | "ne" => pure .ne
   | "strictEq" => pure .strictEq
@@ -220,7 +221,7 @@ def token (tag : String) (args : List Json) : D Unit := do
       push
           (.func
             (.opaque (.fixed (← str name)) (← funcKind (← str kind)) (← bool self) (← nat length)
-              (← nat code) (← nat part) free none))
+              (← nat code) (← nat part) free .world))
   | "funcExpr", [] =>
     do
       push (.expr (.func (← popFunc)))

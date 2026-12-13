@@ -75,10 +75,25 @@ final Boolean agrees.
 
 The checker derives the writer, argument and snapshot from the linked graph.
 Another function with an identical body cannot substitute for the named
-export. The option requires an atomic certified source log with no additional
+export. The option requires a certified source log with no additional
 host promises, error realm, browser import map assumption or deployment.
 It is unavailable for AST-only checks and authored placements. Without the
 option the default world stops at the unresolved `subscribe` binding.
+
+The default is an atomic log. To use `--keep-going`, pin the complete list of
+one-based accepted positions in the registration JSON, for example
+`"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
+runs **all** requests and compares the actual positions before startup. The
+accepted operations must be one move followed by one rename. The CLI reports
+the refusals and exits 2 on successful partial publication; an ID mismatch
+or propagated throw exits 1 with no certificate or output directory.
+
+The [replay test](ordered_second_site_test.mjs) adds `"second": "confirm"`.
+On a caught TDZ error, the host acknowledges the same callback after the
+snapshot. Propagating the error preserves the write and skips both the
+snapshot and confirmation. The proof covers one renamed private scalar in
+one source part, a synchronous Boolean writer and a fixed host protocol;
+it does not authorize arbitrary callback batches or host responses.
 
 ## Standalone ECMAScript deployment
 
@@ -176,17 +191,17 @@ The fundamental object is a CoreJS state that is already known to preserve the
 baseline program semantics. Conceptually, it has this shape:
 
 ```text
-ProvenCoreJS {
-  state: CoreJS,
-  preservesBaseline: SemanticallyEquivalent(baseline, state)
+GraphState {
+  layout: CoreJS,
+  preservesBaseline: SemanticallyEquivalent(baseline, layout)
 }
 ```
 
 An operation consumes one proven state and can only produce another proven
-state:
+state (`GraphState.apply`):
 
 ```text
-applyChecked : ProvenCoreJS -> Operation -> CheckResult ProvenCoreJS
+apply : GraphState -> Operation -> CheckResult GraphState
 ```
 
 The checker must establish the preservation result for every accepted
@@ -586,8 +601,9 @@ exported to the units that read it. Modules are strict, so a function declared
 in a nested block stays block-scoped. The
 [control-flow move test](control_flow_move_test.mjs) covers each kind.
 
-A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
-as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
+CoreJS can execute a top-level block with direct `var` declarations whose
+targets are identifiers. This includes blocks used as branches of an `if`
+or the body of a `for` loop with a `var` header. Each module-scoped
 `var` such a statement declares, such as the loop counter of
 `for (var i = 0; …)`, is a cell of the module that holds the statement. A
 move keeps every writer of those cells with the statement, and other modules
@@ -596,7 +612,8 @@ together with its writers. If another unit also declares one of its `var`
 names, the module allows no moves. The [retained loop fixture](fixtures/retained_var_loop/) keeps a
 registration loop in the entry while its input string moves. Its consumer
 reads the loop's final counter and sees an entry-local writer advance it.
-The same fixture also moves the loop together with that writer. The
+The same fixture also moves the loop together with that writer. Both
+splits require certified startup and run the consumer in Node. The
 [opaque `var` fixture](fixtures/opaque_var_blocks/) does the same for `if`
 and `try`: it moves an `if` that declares `counter` with its writer, and
 keeps an `if` and a `try` that declare `scaled` and `parsed` while their
@@ -634,8 +651,9 @@ and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
 
-A function declaration whose body Lean keeps opaque (async, generator,
-destructuring parameters, or syntax outside concrete lowering) uses the same
+A function declaration whose body Lean keeps opaque (async with an `await`
+that is not a top-level statement, generator, destructuring parameters, or
+syntax outside concrete lowering) uses the same
 check, whether it moves or stays. Linking installs it without running the
 body, so a move never reorders effects. Lean compares the linked closure: the
 body's code identity (original unit and callable site) and the cells it
@@ -655,7 +673,10 @@ The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 Lean does not interpret an opaque body. If module evaluation calls a
 deferred body, both modeled runs stop with the same unknown result, which
 the guarantee does not cover; the Node tests check that
-call.
+call. A generator whose parameters are plain identifiers is the exception:
+calling it runs no code and makes a generator object suspended at its start,
+which keeps the callee, receiver and arguments. Resuming it (`next`, `return`
+or `throw`) stops.
 
 A `const` object literal whose properties are synchronous methods with literal
 string keys can move as one unit. Each method must lower to a concrete CoreJS
@@ -789,7 +810,7 @@ Giving an inline function its own export would add an ESM cell and
 change the closure's allocation region. The operations guarantee compares
 the full CoreJS heap and binding state.
 
-For a standalone input, losing an entry import can change when a provider
+Losing an entry import can change when a provider
 evaluates even if another module still imports it. If the first plan fails
 and retaining the old entry requests gives a different schedule, the checker
 tries that schedule too. A request with no remaining named imports becomes a
@@ -818,8 +839,9 @@ For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. A statement keeps its ordinal
 even if it moves again. A moved declaration can import named or default
-bindings directly from the original providers under their original local names. For a standalone input, the
-first move still supplies the entry's logical output name.
+bindings directly from the original providers under their original local names. For an input without
+imports, the first operation's module is the entry's logical output name. An input that uses `import()` or
+`import.meta` must keep its file name.
 
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
@@ -1291,7 +1313,7 @@ to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two exports referencing the object allocated by the factory.
 
-A standalone move that extracts `export const first = …` and `export const second = …`
+A move that extracts `export const first = …` and `export const second = …`
 together with `first.current = first` can be refused when the generated entry
 cannot resolve both public names to their original cells. Declaring `first`
 and `second` locally and writing `export { first, second }` gives the checker
@@ -1362,8 +1384,10 @@ block and catch clause each write to a shadowing local of the same name.
 Here the CLI certifies startup. The original and emitted entries record
 `2` in the block, `5` in the catch, then `7` in both the finalizer and
 the callback. The [lexical block tests](lexical_block_test.mjs) also
-check the early read of an uninitialized local. Blocks that declare a
-module `var` or a block function still stop in these examples.
+check the early read of an uninitialized local. Nested `var` declarations
+and block functions still stop in these examples. In particular,
+`catch (x) { var x = 5; }` declares a module binding but writes to the
+catch parameter.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the new module would
@@ -1488,6 +1512,10 @@ module, the unit's ordinal, its `position` in the linked schedule, and a typed
 - `fuel`: the unit ran out of the evaluation bound (100000). Fuel bounds each
   loop's turns and the call depth, so an endless loop or recursion stops here in
   about 0.1 s.
+- `engine-error`: an error the engine raised (a `TypeError` from calling a
+  non-function, say) went uncaught. CoreJS's message for it is model text, not
+  the engine's operand-specific one, so no certificate equates two such throws.
+  `end: threw` is left for values the program throws.
 
 When a host reference goes unanswered, `cause` stays `reference-world` and
 `reference.unansweredHostRef` identifies the request: a `binding` with a
@@ -1612,7 +1640,7 @@ call before relaxing today's stable-read premise.
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
 holds one symbol per string for the whole agent, so CoreJS makes a registered
-symbol a function of its key (`Val.registeredSymbol`). `Symbol.for` reads and
+symbol a function of its key (`SymbolId.registered`). `Symbol.for` reads and
 writes no state, and which unit registers a key first is unobservable. The
 [symbol registry fixture](fixtures/symbol_registry/) moves two
 `Symbol.for("app.element")` declarations, together and the second alone, into
@@ -1724,9 +1752,7 @@ list can only choose among checked layouts.
 
 An omitted `importOrder` declares nothing: the target must have no
 dependencies when it is created, and later operations order its imports
-as before. On an import-free input, a log of single moves takes the
-standalone route, where `importOrder` must list exactly the target's
-dependencies, without bare entries.
+as before.
 
 The [lazy cycle fixtures](fixtures/lazy_cycles/) use lists to order an
 import cycle between moved modules. In `two_module`, `a.mjs` and `b.mjs`

@@ -196,8 +196,8 @@ partial def funcEq : MatchEq Func
     let ⟨r⟩ ← scalarEq rest rest'
     let ⟨b⟩ ← listEq stmtEq body body'
     return ⟨n ▸ k ▸ s ▸ p ▸ r ▸ b ▸ rfl⟩
-  | .opaque name kind self arity code part free refusal,
-    .opaque name' kind' self' arity' code' part' free' refusal' => do
+  | .opaque name kind self arity code part free invocation,
+    .opaque name' kind' self' arity' code' part' free' invocation' => do
     let ⟨n⟩ ← scalarEq name name'
     let ⟨k⟩ ← scalarEq kind kind'
     let ⟨s⟩ ← scalarEq self self'
@@ -205,7 +205,7 @@ partial def funcEq : MatchEq Func
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'
     let ⟨f⟩ ← scalarEq free free'
-    let ⟨r⟩ ← scalarEq refusal refusal'
+    let ⟨r⟩ ← scalarEq invocation invocation'
     return ⟨n ▸ k ▸ s ▸ a ▸ c ▸ p ▸ f ▸ r ▸ rfl⟩
   | _, _ => none
 partial def classMemberEq : MatchEq ClassMember

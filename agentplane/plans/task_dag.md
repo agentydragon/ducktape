@@ -3648,14 +3648,16 @@ Open Session means admission open. **Open decision**, not to be asked yet:
   EnvironmentService refuses with `FAILED_PRECONDITION` naming them until each is closed. Needs the
   Dispatcher's open Sessions visible to Environments without racing a concurrent `CreateSession`
   (claims, or a fenced check at delete time).
-- **Confirm (hard):** the delete names the open Sessions and needs an explicit confirmation (web UI
-  dialog, an API flag); a confirmed delete closes them first.
-- **Cascade:** deleting the Sandbox stops its Sessions as part of the delete.
+- **Explicit cascade:** refuse by default unless the caller requests that deletion stop open Sessions.
+- **Default cascade:** deleting the Sandbox stops its Sessions by default.
+
+The frontend decides whether to ask for confirmation. An explicit cascade request tells the
+service what to do with dependent Sessions, regardless of whether the caller showed a prompt.
 
 This is the Identity question in `RECORD_COLOCATION_DESIGN` (blocking claims, revoke-style delete
 with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together, under
-the live-use rule of `LINKED_DELETE_RULES`. A
-confirmed or cascading delete leaves its Sessions in the stopped state of `SESSION_AND_INBOX_LIFETIME`.
+the live-use rule of `LINKED_DELETE_RULES`. Either cascade leaves its Sessions in the stopped
+state of `SESSION_AND_INBOX_LIFETIME`.
 Facts bearing on it and the `EndSandbox` backstop: [question 5](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions).
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
@@ -4026,24 +4028,27 @@ lists what each delete does today and sorts links into four kinds. **Open decisi
 candidate rules:
 
 - **Ownership:** cascade, finished before the owner's delete completes.
-- **Live use:** one rule for every target, refuse or revoke. A confirmed delete that stops its users
-  first is refuse with an explicit cascade.
+- **Live use:** one rule for every target, refuse or revoke. Refusal by default could allow an
+  explicit cascade that stops users first.
 - **Configuration reference:** refuse while referenced.
 - **Attribution:** never block, never cascade; keep the UID.
 - **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
   checks.
-- **Retention (operator, 2026-12-05):** "well, for identities, deactivation is fine, they are small.
-  but for things like session logs in central sampler or history, they would not be. so it's a whole
-  thing - part of the thing how deletions should work". Candidate: small records (Identity,
-  Environment, Session) stay as deactivated stubs that attribution resolves to; bulky per-Session
-  data (History, sampler journals, mailbox contents) gets a delete path and a retention rule,
-  coordinated with `SESSION_AND_INBOX_LIFETIME`.
+- **Retention (operator preference, 2026-12-13):** prioritize [purging bulky History and sampler content](service_and_storage_boundaries.md#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete).
+  Either delete the Session entirely or retain a stub. Soft deletion is acceptable by default for small
+  records where simpler. Apply name uniqueness only to live records. Coordinate purge triggers
+  and mailbox retention with `SESSION_AND_INBOX_LIFETIME`.
 
 `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
 `RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.
 
-**Exit:** the operator's rule for each kind of link and for retaining bulky data, recorded as an ADR
-that the per-target nodes cite.
+First ask [what should stop and what should disappear](service_and_storage_boundaries.md#what-should-stop-and-what-should-disappear)
+for each resource. Distinguish retiring access and removing runtime effects from erasing data.
+
+**Exit:** record the operator's rule for each kind of link and for retaining bulky data in an ADR
+that the per-target nodes cite. Define one ownership model, including how grants with multiple
+links end. Describe how to migrate [existing ownership mechanisms](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
+to that model and retire divergent paths.
 
 ### `ENVIRONMENT_SERVICE_SOLE_OWNER` — EnvironmentService is the only reader and writer of Sandbox records
 
@@ -4227,12 +4232,15 @@ transaction instead of straddling authorities. Seams seen so far:
 - Session deletion vs provider subscriptions: the Dispatcher owns the inbox and Notification Service
   owns subscriptions. Decide how explicit Session deletion retires those subscriptions
   (`SESSION_AND_INBOX_LIFETIME`).
-- Teardown order across Identity, Sandbox and Session, and the delete rule's reference check, which
-  spans Kubernetes and the Dispatcher non-transactionally (`IDENTITY_OWNERSHIP_DESIGN`).
+- Teardown order across Identity, Sandbox and Session (`IDENTITY_OWNERSHIP_DESIGN`). Review
+  [claims across the three databases](service_and_storage_boundaries.md#when-is-a-distributed-identity-claim-worth-keeping),
+  including whether closed Sessions need a blocking claim or only historical attribution.
 - Sandbox-owned launcher grants and Session-owned inbox, History and receipts: decide how deletion
   reaches each owner. Identity-owned policy bindings already retire in the Identity transaction.
 - Read-your-writes across services: a watch-fed reader misses a just-created Identity (#20298).
 
+For each deletion option, identify [which changes must be atomic](service_and_storage_boundaries.md#when-does-deletion-favor-keeping-records-together)
+and which cleanup can follow later. Use those requirements to weigh record placement.
 For each edge, choose either to put both records in one store with one owner (transactional), or a named
 cross-service protocol: owner-driven cascade with fencing, tombstones, or an outbox. Do not move any
 record before deciding. Feeds `KUBERNETES_DECOUPLING_DESIGN`; the reference inventory in
@@ -4333,7 +4341,10 @@ permission for each recipient Identity. Producers own content schemas and subscr
 Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
 each other's delivery metadata.
 
-Store one immutable message per logical send and give each receiving mailbox its own entry
+[Dispatcher migrations 46 and 47](../session_dispatcher/README.md#mailbox-storage) separate
+content from deliveries and share identical provider events across Sessions. Notifications
+still appends per subscription. Direct messages still have one recipient. For multi-recipient
+sends, store one immutable message per logical send and give each receiving mailbox its own entry
 pointing to it. Each mailbox keeps its own cursor, acknowledgement, wakeup and retention rules.
 Retain the payload while any delivery needs it. A retry of the same send must not duplicate
 successful deliveries. Two intentional sends with identical bytes still get distinct message IDs.

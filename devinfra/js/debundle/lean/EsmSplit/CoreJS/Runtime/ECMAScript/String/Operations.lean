@@ -64,7 +64,7 @@ before inspecting the limit; the hook receives its original value. -/
 def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
   match receiver, separator with
   | .str text, .str delim =>
-    let method ← getProp call separator (.wellKnownSymbol .split)
+    let method ← getProp call separator (.symbol (.wellKnown .split))
     if method = .undef ∨ method = .null then
       splitFields (text.split delim) limit
     else

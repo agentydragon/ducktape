@@ -112,16 +112,42 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
 def logArg : Val → Except Abort String
   | .bigint n => pure (toString n ++ "n")
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => .error (.unknown "console.log writes a symbol")
+  | .symbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
   | v => do
     match (← toStr v).toString? with
     | some text => pure text
     | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
+/-- Add `reaction` to a pending slot; a settled slot is unchanged. -/
+def PromiseSlot.react (reaction : PromiseReaction) : PromiseSlot → PromiseSlot
+  | .pending reactions => .pending (reactions ++ [reaction])
+  | slot => slot
+
+/-- FulfillPromise or RejectPromise (§ 27.2.1.4, § 27.2.1.7) of a promise that `pending` says is pending with
+`reactions`: record the result, then TriggerPromiseReactions (§ 27.2.1.8) enqueues one job for each reaction. -/
+def settlePending (promise : Addr) (reactions : List PromiseReaction) (reject : Bool) (value : Val) : M W Unit := do
+  modifyObj promise (Obj.mapPromise fun _ => if reject then .rejected value else .fulfilled value)
+  enqueueJobs (reactions.map (·.job (if reject then .reject else .fulfill) value))
+
+/-- A `then` handler (§ 27.2.5.4 steps 3–4): kept when callable, else empty. -/
+def promiseHandler (v : Val) : M W (Option Val) := do
+  let type ← lift (unop (← getState) .typeof v)
+  pure (if type = .str "function" then some v else none)
+
+/-- PerformPromiseThen (§ 27.2.5.4.1) with handlers already checked. A pending promise keeps the reaction; a
+settled one enqueues its job now. -/
+def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit := do
+  match (← getNonProxyObj promise).promise with
+  | some (.pending _) => modifyObj promise (Obj.mapPromise (PromiseSlot.react reaction))
+  | some (.fulfilled value) => enqueueJobs [reaction.job .fulfill value]
+  | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
+  | none => unknown "PerformPromiseThen requires a modeled Promise"
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
+  | .bigint n => pure (.bigint n)
   | .regExpGet getter =>
     readRegExp call getter (arg 0)
   | .valueTypeof => lift (unop (← getState) .typeof (arg 0))
@@ -136,7 +162,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .wellKnownSymbol sym =>
     let value ← readHostRef (.property "Symbol" sym.member)
     if value == .host sym.description then
-      pure (.wellKnownSymbol sym)
+      pure (.symbol (.wellKnown sym))
     else
       unknown s!"ambient {sym.description} has an unsupported identity"
   | .freshSymbol =>
@@ -175,7 +201,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     if !(o.array && o.testIntegrity .frozen) then
       unknown "Array.from source is not a template array"
     else
-      match ← lookupProp a (.wellKnownSymbol .iterator) with
+      match ← lookupProp a (.symbol (.wellKnown .iterator)) with
       | some (.data (.host "Array.prototype.values") ..) =>
         pure v
       | _ =>
@@ -203,18 +229,26 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     let value := arg 1
     let obj ← getNonProxyObj promise
     match obj.promise with
-    | some .pending =>
+    | some (.pending reactions) =>
       if reject then
-        modifyObj promise (fun o => { o with promise := some (.rejected value) })
+        settlePending promise reactions true value
         pure .undef
       else
         match value with
         | .obj _ | .host _ | .error .. => unknown "Promise resolution requires thenable semantics"
         | _ =>
-          modifyObj promise (fun o => { o with promise := some (.fulfilled value) })
+          settlePending promise reactions false value
           pure .undef
     | some _ => pure .undef
     | none => unknown "settlement requires a modeled Promise"
+  | .await _ => unknown "await outside the top level of an async function body"
+  | .performPromiseThen => do
+    let .obj promise := arg 0 | unknown "PerformPromiseThen requires a modeled Promise"
+    let onFulfilled ← promiseHandler (arg 1)
+    let onRejected ← promiseHandler (arg 2)
+    performPromiseThen promise
+      { capability := some { promise := arg 3, resolve := arg 4, reject := arg 5 }, onFulfilled, onRejected }
+    pure .undef
   | .dynamicImport target => do
     -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
     let promise ← alloc (Promise.pendingObject promiseProto)

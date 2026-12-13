@@ -1,11 +1,12 @@
 // Each host keeps the standard global bindings. It makes one evaluator step
 // observable, so moving the initializer ahead of the log reverses two events.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { certifyMove, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
+import { certify } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });';
@@ -63,19 +64,8 @@ function checkReordering({ source, candidate, setup, units, promises = ["ecmascr
   writeFileSync(entry, source);
   writeFileSync(reordered, candidate);
   writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
-  const result = spawnSync(
-    process.env.OPERATIONS,
-    [...promises.flatMap((id) => ["--host-promise", id]), entry, log, out],
-    {
-      encoding: "utf8",
-    }
-  );
-  assert.ifError(result.error);
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, "rejected");
-  assert.ok(verdict.refusal.scheduleFailure, result.stdout);
-  assert.equal(existsSync(out), false);
+  const verdict = strictRefusal([...promises.flatMap((id) => ["--host-promise", id]), entry, log, out]);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   return {
     before: observeModule(entry, ...preloads),
     after: observeModule(reordered, ...preloads),
@@ -175,20 +165,11 @@ test("public-field installation must precede an observable record initializer", 
     }));`
   );
 
-  function split(name, units, status) {
+  function split(name, units) {
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--placement-only", "--host-promise", "ecmascript", entry, log, out],
-      {
-        encoding: "utf8",
-      }
-    );
-    assert.ifError(run.error);
-    assert.equal(run.status, status, run.stdout + run.stderr);
-    return { out, verdict: JSON.parse(run.stdout) };
+    return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
   const before = { output: "unset\n", error: "RangeError" };
@@ -197,13 +178,13 @@ test("public-field installation must precede an observable record initializer", 
 
   // Moving the declarations together keeps the actual field installation
   // and the record initializer in source order.
-  const ordered = split("ordered", [0, 1, 2, 3, 4], 0);
-  assert.equal(ordered.verdict.guarantee, "all-outcomes");
+  const ordered = split("ordered", [0, 1, 2, 3, 4]);
+  // The reference world has no globalThis; Window also stops at the callback write.
+  previewAfterRefusal(ordered.args, { level: "all-outcomes", stop: "globalThis" });
   assert.deepEqual(observeModule(path.join(ordered.out, "entry.mjs"), host), before);
 
-  const early = split("early", [0, 1, 2, 4], 1);
-  assert.match(early.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
-  assert.equal(existsSync(early.out), false);
+  const early = split("early", [0, 1, 2, 4]);
+  assert.match(strictRefusal(early.args).refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
 });
 
 test("clipboard probing can observe a later numeric initializer", () => {
@@ -342,39 +323,31 @@ function checkAcceptedEnum(name, promises, expected) {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
   const entry = path.join(fixture, "entry.mjs");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
-  function split(name, promises) {
-    const out = path.join(dir, name);
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      [
-        "--placement-only",
-        ...promises.flatMap((p) => ["--host-promise", p]),
-        entry,
-        path.join(fixture, "operations.json"),
-        out,
-      ],
-      { encoding: "utf8" }
-    );
-    assert.ifError(run.error);
-    return { run, out, verdict: JSON.parse(run.stdout) };
-  }
-  const accepted = split("accepted", promises);
-  assert.equal(accepted.run.status, 0, accepted.run.stdout + accepted.run.stderr);
+  const args = (out, keys) => [
+    ...keys.flatMap((key) => ["--host-promise", key]),
+    entry,
+    path.join(fixture, "operations.json"),
+    path.join(dir, out),
+  ];
+  // The per-key promises justify the pivot, not an exact exchange or ambient intrinsics.
+  const accepted = previewAfterRefusal(args("accepted", promises), {
+    level: "up-to-stop",
+    stop: name === "ordinary_enum" ? "Object" : "console",
+  });
   assert.deepEqual(
-    accepted.verdict.hostPromises.map((p) => p.id),
+    accepted.hostPromises.map((p) => p.id),
     promises
   );
   assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(dir, "accepted", "entry.mjs")), expected);
   for (const key of promises) {
-    const refused = split(
-      key.slice(key.indexOf(":") + 1),
-      promises.filter((p) => p !== key)
+    const refused = strictRefusal(
+      args(
+        key.slice(key.indexOf(":") + 1),
+        promises.filter((p) => p !== key)
+      )
     );
-    assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
-    assert.equal(refused.verdict.status, "rejected");
-    assert.deepEqual(refused.verdict.refusal.scheduleFailure.missingHostPromises, [key]);
-    assert.equal(existsSync(refused.out), false);
+    assert.deepEqual(refused.refusal.scheduleFailure.missingHostPromises, [key]);
   }
 }
 
@@ -476,20 +449,13 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--placement-only", "--host-promise", "ecmascript", entry, log, out],
-      {
-        encoding: "utf8",
-      }
-    );
-    assert.ifError(run.error);
-    return { run, out, verdict: JSON.parse(run.stdout) };
+    return { out, args: ["--host-promise", "ecmascript", entry, log, out] };
   }
 
+  // Window can log but cannot yet materialize the iterator returned by original.call(this).
   const accepted = split("ordered");
-  assert.equal(accepted.run.status, 0, accepted.run.stdout + accepted.run.stderr);
-  assert.deepEqual(accepted.verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
+  const preview = previewAfterRefusal(accepted.args, { level: "all-outcomes", stop: "console" });
+  assert.deepEqual(preview.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
     output: "iterate extensions\n",
@@ -499,10 +465,8 @@ test("extract a dense extension table spread with the iterator patch still ahead
 
   operations[0].imports = { "entry.mjs": ["formats.mjs", "iterator.mjs", "extensions.mjs"] };
   operations[0].moves[2].importOrder = ["extensions.mjs"];
-  const refused = split("advanced");
-  assert.equal(refused.run.status, 1, refused.run.stdout + refused.run.stderr);
-  assert.match(refused.verdict.reason, /cannot exchange units 2 and 3/);
-  assert.equal(existsSync(refused.out), false);
+  const refused = strictRefusal(split("advanced").args);
+  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
 });
 
 test("an inert function declaration preserves facts for a later own member read", () => {
@@ -521,13 +485,26 @@ test("an inert function declaration preserves facts for a later own member read"
     ].join("\n")
   );
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "formats.mjs", units: [0, 3] }]));
-  const accepted = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(accepted.error);
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  certifyMove(entry, operations, out);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
+
+test("an array expression that writes a nested member cannot be crossed by its read", () => {
+  const producer = 'const settings = { audio: { extension: "before" } };';
+  const mutation = '[settings.audio.extension = "after"];';
+  const read = "const formats = [settings.audio.extension];";
+  const visible = "export { formats };";
+  const result = checkReordering({
+    source: [producer, mutation, read, visible].join("\n"),
+    candidate: [producer, read, mutation, visible].join("\n"),
+    units: [0, 2],
+    promises: [],
+  });
+  assert.deepEqual(result.before, { output: "", exports: { formats: ["after"] } });
+  assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
+});
+
+const nativeIteration = ["--host-promise", "native-array-iteration"];
 
 test("advance two dense string-array spread initializers under native array iteration", () => {
   const fixture = path.join(import.meta.dirname, "fixtures", "array_spread");
@@ -535,22 +512,9 @@ test("advance two dense string-array spread initializers under native array iter
   const operations = path.join(fixture, "advance.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
   const out = path.join(dir, "split");
-  const refused = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(refused.error);
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.equal(JSON.parse(refused.stdout).status, "rejected");
-  assert.equal(existsSync(out), false);
-
-  const accepted = spawnSync(
-    process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "native-array-iteration", entry, operations, out],
-    { encoding: "utf8" }
-  );
-  assert.ifError(accepted.error);
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
-  assert.equal(JSON.parse(accepted.stdout).status, "accepted");
+  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
+  assert.ok(refused.refusal.scheduleFailure);
+  certify(entry, operations, out, nativeIteration);
   const expected = {
     output: "",
     exports: {
@@ -570,23 +534,10 @@ test("advance a dense spread whose producer runs after an opaque prefix", () => 
   const operations = path.join(fixture, "reacquired.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
   const out = path.join(dir, "split");
-  const invoke = (promise) => {
-    const result = spawnSync(
-      process.env.OPERATIONS,
-      ["--placement-only", "--host-promise", promise, entry, operations, out],
-      {
-        encoding: "utf8",
-      }
-    );
-    assert.ifError(result.error);
-    return result;
-  };
-  const refusal = invoke("ecmascript");
-  assert.equal(refusal.status, 1, refusal.stdout + refusal.stderr);
-  assert.ok(JSON.parse(refusal.stdout).refusal.scheduleFailure);
-  assert.equal(existsSync(out), false);
-  const accepted = invoke("native-array-iteration");
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
+  assert.ok(refused.refusal.scheduleFailure);
+  // An opaque log is outside the closed depth proof and console is unavailable.
+  previewAfterRefusal([...nativeIteration, entry, operations, out], { level: "up-to-stop", stop: "console" });
   const expected = { output: "initialize\n", exports: { prefixes: ["date:", "name:", "path:", "type:"] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
@@ -599,17 +550,12 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   const out = path.join(dir, "out");
   writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
-  const invoke = (...flags) =>
-    spawnSync(process.env.OPERATIONS, ["--placement-only", ...flags, entry, operations, out], { encoding: "utf8" });
-  const refused = invoke();
-  assert.ifError(refused.error);
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.equal(existsSync(out), false);
-  const accepted = invoke("--host-promise", "native-array-iteration");
-  assert.ifError(accepted.error);
-  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
-  assert.ok(["up-to-stop", "all-outcomes"].includes(JSON.parse(accepted.stdout).guarantee));
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { copy: [] } });
+  const refused = strictRefusal([entry, operations, out]);
+  assert.ok(refused.refusal.scheduleFailure);
+  certify(entry, operations, out, nativeIteration);
+  const expected = { output: "", exports: { copy: [] } };
+  assert.deepEqual(observeModule(entry), expected);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
 });
 
 test("advance two native spreads that finish before their flattened literal", () => {
@@ -624,15 +570,7 @@ test("advance two native spreads that finish before their flattened literal", ()
   const visible = "export { combined };";
   writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "combined.mjs", units: [0, 1, 3] }]));
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "native-array-iteration", entry, operations, out],
-    {
-      encoding: "utf8",
-    }
-  );
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+  certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { combined: [...first, ...second] } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -667,6 +605,7 @@ for (const [name, mutation, spreadUnit] of [
     };`,
     4,
   ],
+  ["aliased index assignment", 'const alias = extensions; alias[0] = "other";', 3],
   ["intervening index assignment", 'extensions[0] = "other";', 2],
   ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`, 3],
   ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],

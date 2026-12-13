@@ -21,7 +21,7 @@ private def mathExtremum (maximum : Bool) (args : List Primitive) : Except Abort
     (if maximum then -Num.inf else Num.inf)
 
 inductive NumericOperation where
-  | max | min | parseFloat | abs | sign | floor | trunc | imul | number | clz32
+  | max | min | parseFloat | abs | sign | floor | ceil | trunc | imul | number | clz32
   | atan2 | cos | sin | sqrt
   deriving BEq
 
@@ -36,6 +36,7 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.abs%" => some .abs
   | "%Math.sign%" => some .sign
   | "%Math.floor%" => some .floor
+  | "%Math.ceil%" => some .ceil
   | "%Math.trunc%" => some .trunc
   | "%Math.imul%" => some .imul
   | "Number" => some .number
@@ -78,6 +79,8 @@ private def evalNumeric (op : NumericOperation) (args : List Primitive) : Except
     -- Math.sign preserves both zero signs, unlike a comparison-based result.
     return if n.isNaN || n == 0 then n else if n < 0 then -1 else 1
   | .floor => return (← toNumber first.val).floor
+  -- Binary64 ceil keeps -0 for inputs in (-1, -0].
+  | .ceil => return (← toNumber first.val).ceil
   | .trunc =>
     let n ← toNumber first.val
     -- Stay in binary64 to preserve negative zero and infinities.
@@ -162,12 +165,16 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.unknown why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
+  | "String.prototype.charAt", .str text, args
   | "String.prototype.charCodeAt", .str text, args =>
     match toNumber (args.headD .undef).val with
     | .ok n =>
       let i := Num.truncInt n
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
-      some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
+      if fn == "String.prototype.charAt" then
+        some (.ret (.str (JSString.ofUnits unit.toList)))
+      else
+        some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
     | .error (.unknown why) => some (.unknown why)
   | "String.prototype.codePointAt", .str text, args =>
