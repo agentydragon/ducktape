@@ -220,6 +220,7 @@ flowchart LR
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
+    SESSION_CLOSE_SUBSCRIPTIONS[Unscheduled: cancel subscriptions on close and notify on reopen]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
@@ -385,14 +386,24 @@ The app's Session menu implements [close and reopen](../session_dispatcher/dispa
 Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
 the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
 whether close should ask the selected host to stop the Session, and what a Session whose Sandbox is not
-Ready should do when it wakes. Reopen does not ask the Notification Service to reconcile subscriptions:
-a closed Session keeps them, and sources retry their appends until it reopens.
+Ready should do when it wakes.
 
 Reconsider the queue-bypassing interrupt (operator, 2026-11-30): close sends its abort around the held
 queue, which sits wrong with the operator. The tension is that draining the queue first would make
 closing annoying, while a command that skips the queue breaks the rule that the queue orders everything
 a Session is asked to do. Revisit when the host-stop decision above is made; both ask how a close
 reaches the running turn.
+
+### `SESSION_CLOSE_SUBSCRIPTIONS` — cancel subscriptions on close
+
+**Unscheduled.** Today Notifications retries refused appends while a Session stays closed.
+Implement the [close and reopen decision](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
+for explicit close and archive. Account for Sessions already closed at rollout. This work is
+independent of the host-stop decision.
+
+**Exit.** Tests show that close ends active subscriptions and retries, preserves unread entries
+and underlying Actions, and produces one cancellation summary for the agent on reopen. Cover
+concurrent creation and renewal, service restarts and a quick reopen followed by new subscriptions.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
@@ -2344,18 +2355,16 @@ an explicit unarchive would require if the original has since been deleted. The 
 preserve History and cover Sessions already archived under the current behavior.
 
 The Dispatcher now knows whether a Session is archived when it admits work and rejects reopening
-while archived. Remaining design questions include notifications, a permanently disconnected host
-and archiving during an active turn.
+while archived. Remaining design questions include a permanently disconnected host and archiving
+during an active turn.
 
 For a central sampler Session, consider an explicit unarchive that allows another sampling turn
 in the same Session. Agentplane owns the Session and its continuation records, so it can retain
 them through archive and check the required bindings before admitting the next turn. Could Codex
 and Claude offer the same operation when their native continuation state is still available?
 
-Does the Notification Service also need to observe archive? Decide what should happen to
-notification delivery, unread entries and subscriptions while the Session is archived.
-[Notifications](../notification_service/api/notifications/notifications.proto) already offers inbox
-retirement and subscription cancellation. Whether archive invokes either is a design question.
+Archive follows the [subscription cancellation plan](#session_close_subscriptions--cancel-subscriptions-on-close).
+Unread entries survive. Unarchive alone leaves admission closed and the summary pending until reopen.
 Consider Sessions sharing an Environment and Sessions with zero attachments alongside
 [Session and inbox lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
 
@@ -3583,19 +3592,11 @@ There would be probably more to wire up if we do a proper session _deletion_ bey
 "Generally the stopped state and restart should be possible to do from the web ui". Today the
 thread menu's Close Session and Reopen Session call Dispatcher `CloseSession`/`ReopenSession`.
 Close refuses commands, mailbox appends and acknowledgements, holds the queue, interrupts the turn
-and stops notices. It cancels no provider subscription: their appends are refused and Notification
-Service records a processing error on each. Reopen restores admission only; nothing attaches a new
-Environment to a Session whose Sandbox was deleted. Sandbox deletion does not close the Session.
-Dispatcher archive marks the Session and closes admission; it does not delete the Session or History.
-Notification behavior remains part of `SESSION_ARCHIVE_CONTRACT`.
+and stops notices. Reopen restores admission. Sandbox deletion does not close the Session.
+Dispatcher archive marks the Session and closes admission without deleting the Session or History.
 
-- **Candidate for subscriptions on stop (operator, 2026-12-05):** "We might actually want to talk a
-  bit about what to do about subscriptions when you stop. I guess one way to do it might be to
-  enqueue a message to the effect of "hey you are being stopped, this removes your active
-  subscriptions, which are those: ... - if/when you get restarted make sure you reconnect and reread
-  their state and resub to them if you care about them"". Stop would cancel the Session's
-  subscriptions and leave a mailbox entry naming them, read after a restart. Options and a
-  suggested shape: [question 2](session_lifecycle.md#2-what-does-stop-do-to-subscriptions).
+- **Decided by the operator, 2026-12-12.** [Cancel subscriptions on close](#session_close_subscriptions--cancel-subscriptions-on-close)
+  and tell the agent what was cancelled on reopen. The agent can create new subscriptions as needed.
 - **Open: stop state and Crossplane reconciliation.** "Stopping / starting state and xpln
   reconciliation. I guess we might wanna think about that too". When the operator stops a Session,
   or a Session whose subscriptions are declared, does the reconciler restart or resubscribe it, or
