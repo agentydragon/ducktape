@@ -16,7 +16,7 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Acorn source layout.** Consider an authored Lean Operations YAML spec for a pinned Acorn release that recovers the upstream `acorn/src/` module layout as far as the emitted bundle and checker allow. Record any units that must stay grouped or in the entry. Add a small Node smoke test that imports the emitted entry and compares Acorn's parse output for representative JavaScript with the original package.
 
-- **Deferred async functions and methods.** Revisit hoisting, captured bindings, calls and promise outcomes after the basic CoreJS splitter handles useful synchronous regions. Stack and callable-source inspection need their own later contract.
+- **Deferred async functions and methods.** An async function body whose `await`s are all top-level statements (`await e;`, `x = await e;` for a local `x`, `const x = await e;`) runs to its first `await` and leaves the continuation as a Promise reaction; the continuation does not run yet. Other `await`s, async methods and async arrows with expression bodies stay deferred until the general suspension design. Stack and callable-source inspection need their own later contract.
 
 - **Remaining Rust resolver consumers.** The stock Operations CLI resolves the authored Excalidraw spec directly. Track remaining imported-placement consumers and the Rust deletion gate in the [Operations plan](operations/PLAN.md).
 

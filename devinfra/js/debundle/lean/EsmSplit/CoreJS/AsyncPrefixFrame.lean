@@ -109,15 +109,22 @@ private theorem complete_reachFrame {r R cells A} (away : Away r R A) (promise :
       | exact reachFrame_unknown r R cells A _ _
 
 theorem invokeBody_reachFrame {r R cells A} (away : Away r R A) (prototype : Addr)
-    (root : A (.obj prototype)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) {body : M W Val}
-    (run : ReachFrame G r R cells A (SafeVal A) body) :
+    (root : A (.obj prototype)) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    {body : Addr → M W (Option Val)}
+    (run : ∀ promise, A (.obj promise) →
+      ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value) (body promise)) :
     ReachFrame G r R cells A (SafeVal A) (invokeBody prototype body) := by
   unfold invokeBody
   apply (allocate_reachFrame prototype root outside).bind
   intro promise hp
-  apply run.attempt.bind
+  apply (run promise hp).attempt.bind
   intro outcome safe
-  cases outcome <;> exact complete_reachFrame (cells := cells) away promise hp _ safe
+  cases outcome with
+  | error reason => exact complete_reachFrame (cells := cells) away promise hp (.error reason) safe
+  | ok result =>
+    cases result with
+    | none => exact reachFrame_pure r R cells A (P := SafeVal A) (Val.obj promise) (safeVal_obj.2 hp)
+    | some value => exact complete_reachFrame (cells := cells) away promise hp (.ok value) (safe value rfl)
 
 end CoreJS.AsyncPrefix
 

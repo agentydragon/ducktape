@@ -1492,6 +1492,58 @@ export const cases = [
       a[1] = undefined; console.log(a.length, 1 in a, 2 in a);`,
     end: "normal",
   },
+  {
+    // Node's recording includes what its jobs print later, and the model ends with them pending, so the
+    // continuations print nothing.
+    name: "an async function runs to its first await and returns its pending promise",
+    source: `
+      async function first(x) {
+        console.log("start", x);
+        const y = await x;
+        return y;
+      }
+      async function inner() { return 4; }
+      async function second() {
+        let v = 1;
+        await inner();
+        v = 2;
+      }
+      const p = first(3);
+      const q = second();
+      console.log("caller", typeof p, p !== q);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a return before the first await settles the promise synchronously",
+    source: `
+      async function early(flag) {
+        if (flag) return "early";
+        await 0;
+      }
+      const p = early(true);
+      const q = early(false);
+      console.log(typeof p, p !== q);
+    `,
+    end: "normal",
+  },
+  {
+    name: "await of a thenable object stops before reading then",
+    source: `
+      async function run() {
+        console.log("before");
+        await { get then() { console.log("then read"); } };
+      }
+      run();
+    `,
+    end: "unknown",
+    expectedStop: {
+      region: 2,
+      detail: "await of an object other than an intrinsic Promise requires thenable semantics",
+      left: 0,
+      out: ["before"],
+    },
+  },
 ];
 
 // Splits for `differential.mjs`: the expected outcome for each placement of the bundle `source`. `refused`: it rejects

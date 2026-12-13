@@ -37,6 +37,13 @@ def codeMatch : MatchEq Code
     let ⟨env⟩ ← scalarEq e e'
     let ⟨inits⟩ ← listEq fieldMatch fields fields'
     return ⟨function ▸ env ▸ inits ▸ rfl⟩
+  | .awaitResume rest env target promise rejected, .awaitResume rest' env' target' promise' rejected' => do
+    let ⟨body⟩ ← listEq SyntaxMatch.stmtEq rest rest'
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨t⟩ ← scalarEq target target'
+    let ⟨p⟩ ← scalarEq promise promise'
+    let ⟨r⟩ ← scalarEq rejected rejected'
+    return ⟨body ▸ e ▸ t ▸ p ▸ r ▸ rfl⟩
   | .opaque code part cells ctor, .opaque code' part' cells' ctor' => do
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'

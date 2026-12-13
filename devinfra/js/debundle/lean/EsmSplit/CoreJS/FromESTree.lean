@@ -796,6 +796,20 @@ private def hasAsyncSuspension (n : Node) : Bool :=
     | .expr (.await _) | .stmt (.forOf true ..) => true
     | _ => false) n
 
+/-- An `await` statement at the top level of an async function body, with its target and operand:
+`await e;` (`inl none`), `x = await e;` (`inl x`), or a single-declarator `var`, `let` or `const x = await e;`. -/
+private def awaitStatement? :
+    ESTree.Stmt → Option ((Option ESTree.Identifier ⊕ (ESTree.VariableKind × ESTree.Identifier)) × ESTree.Expr)
+  | .expression (.await operand) _ => some (.inl none, operand)
+  | .expression (.assign .assign (.identifier x) (.await operand)) _ => some (.inl (some x), operand)
+  | .declaration (.variable d) =>
+    match d.kind, d.declarations.toList with
+    | .var, [⟨_, .identifier x, some (.await operand)⟩]
+    | .let_, [⟨_, .identifier x, some (.await operand)⟩]
+    | .const, [⟨_, .identifier x, some (.await operand)⟩] => some (.inr (d.kind, x), operand)
+    | _, _ => none
+  | _ => none
+
 private def functionBodyNode : ESTree.FunctionBody → Node
   | .block stmts => .stmt (.block stmts)
   | .expression e => .ofExpr e
@@ -1194,14 +1208,14 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
     if (arrow || (kind == .normal && declaration)) && tags.all (· == "Identifier") && !needsContext prepared then
-      if !hasAsyncSuspension (functionBodyNode f.body) then
+      if !hasAsyncSuspension (functionBodyNode f.body) || f.body matches .block _ then
         let params ← parameters.toList.mapM fun param => do
           let id ← liftStringError (patternIdentifier param)
           liftStringError (localBinding id)
         if params.Nodup then
           let lowered :=
             match f.body with
-            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true)
+            | .block stmts => linkedBlockBody (inner prepared) .function stmts (allowFunctions := true) (awaits := true)
             | .expression e =>
               if arrow then (linkedExpr (inner prepared) true (.fixed "") e).map fun result => [.ret result]
               else .error (.unclassified "expected an async function body block")
@@ -1742,11 +1756,30 @@ private partial def linkedBlockDeclarations (cx : Lowering) (scope : LinkedScope
     stmts := stmts.push stmt
   return stmts
 /-- Keep every declarator in its enclosing statement list. Linking or function
-instantiation hoists its vars, and block instantiation creates its lexical bindings. -/
+instantiation hoists its vars, and block instantiation creates its lexical bindings.
+With `awaits`, the list is an async function body: an `await` statement (`awaitStatement?`) becomes a
+`const` that holds the operand's value and a `Prim.await` marker, and any other `await` is refused. -/
 private partial def linkedBlockBody (cx : Lowering) (scope : LinkedScope) (stmts : Array ESTree.Stmt)
-    (allowFunctions := false) : Except LoweringError (List Stmt) := do
+    (allowFunctions := false) (awaits := false) : Except LoweringError (List Stmt) := do
   let mut result := #[]
   for stmt in stmts do
+    if awaits then
+      if let some (target, operand) := awaitStatement? stmt then
+        if hasAsyncSuspension (.ofExpr operand) then
+          throw "await inside an awaited expression"
+        let target ←
+          match target with
+          | .inl none => pure AwaitTarget.discard
+          | .inl (some id) => AwaitTarget.assign <$> liftStringError (localBinding id)
+          | .inr (kind, id) => do
+            pure (AwaitTarget.declare (← liftStringError (parseDeclKind kind)) (← liftStringError (localBinding id)))
+        let value := s!":await:{result.size}"
+        result := result ++
+          #[.decl .const value (← linkedExpr cx true (.fixed "") operand),
+            .expr (.prim (.await target) [.var value])]
+        continue
+      if hasAsyncSuspension (.stmt stmt) then
+        throw "await outside a top-level await statement"
     match stmt with
     | .declaration (.variable d) =>
       result := result ++ (← linkedBlockDeclarations cx scope d result.size)
