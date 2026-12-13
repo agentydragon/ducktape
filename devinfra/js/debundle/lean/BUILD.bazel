@@ -449,6 +449,7 @@ lean_binary(
         "//devinfra/js/debundle/lean/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/lean/lowering:__pkg__",
         "//devinfra/js/debundle/lean/model:__pkg__",
+        "//devinfra/js/debundle/lean/native_js:__pkg__",
         "//devinfra/js/debundle/lean/translation:__pkg__",
     ],
     deps = [":lower_modules"],
