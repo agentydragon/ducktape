@@ -194,11 +194,7 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 
 	dial := func(t *testing.T, tlsConfig *tls.Config) policypb.PolicyServiceClient {
 		t.Helper()
-		connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 		return policypb.NewPolicyServiceClient(connection)
 	}
 	clientTLS := func(serviceID string) *tls.Config {

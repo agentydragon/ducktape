@@ -170,15 +170,11 @@ func authoritySVIDClient(
 	clientTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return &pair, nil
 	}
-	connection, err := grpc.NewClient(
+	connection := grpcserver.NewClient(t,
 		address,
 		grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)),
 		grpc.WithNoProxy(),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = connection.Close() })
 	return dispatcherpb.NewSessionDispatcherClient(connection)
 }
 

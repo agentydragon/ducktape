@@ -23,6 +23,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -107,11 +108,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 				return &tls.Certificate{}, nil
 			}
 		}
-		connection, err := grpc.NewClient(socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return egressrulespb.NewEgressRulesClient(connection)
 	}
 	return rulesFixture{client: dial(true), noCertificate: dial(false), reader: reader}
