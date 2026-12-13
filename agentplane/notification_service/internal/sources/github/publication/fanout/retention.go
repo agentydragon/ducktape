@@ -51,16 +51,21 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 				return err
 			}
 		}
-		// A checkpoint outlives the observation it names, so one is dropped only once that observation is gone.
-		_, err := tx.ExecContext(ctx, `DELETE FROM github_subscription_observation g WHERE g.created_at < $1
-			AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
-			AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)`, cutoff)
-		if err != nil {
+		// One event can have many followers. Page orphaned checkpoints separately
+		// after deleting events. Any eligible page is safe, so avoid sorting the backlog.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM github_subscription_observation
+			WHERE (subscription_id, event, sequence) IN (
+				SELECT g.subscription_id, g.event, g.sequence FROM github_subscription_observation g
+				WHERE g.created_at < $1
+				AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
+				AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)
+				LIMIT $2
+			)`, cutoff, retentionPageSize); err != nil {
 			return err
 		}
 		// Old heads cease to be current snapshots once no live PR subscription follows them.
 		// Keep the active head's deduplication facts even when its checks have not changed recently.
-		_, err = tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE
+		_, err := tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE
 			(app_id, installation_id, repository_id, head_sha, event, entity_key) IN (
 				SELECT c.app_id, c.installation_id, c.repository_id, c.head_sha, c.event, c.entity_key
 				FROM github_commit_current c WHERE (c.payload->>'observedAt')::timestamptz < $1

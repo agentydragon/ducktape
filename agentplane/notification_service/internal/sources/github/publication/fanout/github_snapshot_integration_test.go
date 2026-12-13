@@ -3,6 +3,7 @@ package fanout
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -157,6 +158,45 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 			}
 			if got := postgres.Count(t, g.db, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 3 {
 				t.Fatalf("inaccessible snapshots remaining = %d, want three", got)
+			}
+		})
+	}
+}
+
+// Old checkpoints can outnumber their events because multiple subscriptions
+// record each observation. A retained event must still suppress replay.
+func TestObservationCheckpointRetention(t *testing.T) {
+	for _, event := range []githubmodel.EventName{githubmodel.EventCheckRun, githubmodel.EventPullRequestReview} {
+		t.Run(string(event), func(t *testing.T) {
+			g, sub, _ := snapshotSubscription(t, event, 1)
+			g.reconcileSubscription(t, sub)
+			cutoff := now().Add(-time.Hour)
+			expired := cutoff.Add(-time.Hour)
+			postgres.Exec(t, g.db, "UPDATE github_subscription_observation SET created_at = $2 WHERE subscription_id = $1", sub.ID, expired)
+			// Status checkpoints reference a different event even when sequence numbers coincide.
+			postgres.Exec(t, g.db, `INSERT INTO github_subscription_observation (subscription_id, event, sequence, created_at)
+				SELECT $1, 'status', i, $2 FROM generate_series(1, $3::int) i`, sub.ID, expired, retentionPageSize+1)
+			postgres.Exec(t, g.db, `INSERT INTO github_subscription_observation (subscription_id, event, sequence)
+				VALUES ($1, 'status', $2)`, sub.ID, retentionPageSize+2)
+
+			for pass, want := range []int{2, 1} {
+				if err := g.coordinator.Cleanup(t.Context(), cutoff); err != nil {
+					t.Fatal(err)
+				}
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_observation
+					WHERE subscription_id = $1 AND event = 'status'`, sub.ID); got != want {
+					t.Errorf("status checkpoints after pass %d = %d, want %d", pass+1, got, want)
+				}
+				if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subscription_observation
+					WHERE subscription_id = $1 AND event = $2`, sub.ID, string(event)); got != 1 {
+					t.Errorf("checkpoints for a retained %s after pass %d = %d, want one", event, pass+1, got)
+				}
+			}
+			if err := g.coordinator.Cleanup(t.Context(), now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if got := postgres.Count(t, g.db, "SELECT count(*) FROM github_subscription_observation WHERE subscription_id = $1", sub.ID); got != 0 {
+				t.Errorf("checkpoints after both event and checkpoint expiry = %d, want none", got)
 			}
 		})
 	}
