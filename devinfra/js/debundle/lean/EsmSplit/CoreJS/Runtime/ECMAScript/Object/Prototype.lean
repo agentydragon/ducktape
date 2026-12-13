@@ -26,6 +26,9 @@ namespace CoreJS
 @[match_pattern] abbrev Object.preventExtensionsHandle : String := "%Object.preventExtensions%"
 @[match_pattern] abbrev Object.sealHandle : String := "%Object.seal%"
 
+def Object.prototypeToStringHandle : String :=
+  IntrinsicName.prototypeMethod "Object.prototype" "toString"
+
 def Object.prototypeHasOwnPropertyHandle : String :=
   IntrinsicName.prototypeMethod "Object.prototype" "hasOwnProperty"
 

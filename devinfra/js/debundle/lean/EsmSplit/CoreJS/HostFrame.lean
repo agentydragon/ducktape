@@ -516,6 +516,32 @@ theorem reachFrame_collectionCall (r R cells A) (op : CollectionCall) (this : Va
       | cons v tail => exact safe v (by simp)
   · exact reachFrame_weakSetHas away this _ safeThis
 
+theorem functionTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    functionTag? (s.put r H C) name = functionTag? s name := by
+  simp [functionTag?, State.objAt_put, functionProto, objectProto, outside]
+
+theorem weakMapTag?_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (name : String) :
+    weakMapTag? (s.put r H C) name = weakMapTag? s name := by
+  simp only [weakMapTag?, functionTag?_put outside]
+
+theorem reachFrame_hasHostSymbol {r R cells A} (away : Away r R A) (root : A (.obj objectProto))
+    (name : String) (key : PropertyKey) :
+    ReachFrame G r R cells A (SafeVal A) (hasHostSymbol name key : M W Val) := by
+  have outside : 0 ≠ r := away.region (.obj objectProto) root
+  unfold hasHostSymbol
+  constructor
+  · intro s H C _ _
+    rw [functionTag?_put outside]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+    · exact hs
+
 /-- Reachable arguments keep their callable evidence when replacing
 an unrelated region, including the choice to leave a call to the world. -/
 theorem objectIdentityEligible_put {r R A} (away : Away r R A) (s : State W)
@@ -543,6 +569,28 @@ theorem reachFrame_objectIdentity {r R cells A} (away : Away r R A) (arg : Val)
     · exact ⟨safe, hs⟩
     · exact hs
 
+theorem weakMapToStringEligible_put {r : Nat} (outside : 0 ≠ r) (s : State W)
+    (H : Array Obj) (C : Array Binding) (this : Val) (args : List Val) :
+    weakMapToStringEligible (s.put r H C) this args = weakMapToStringEligible s this args := by
+  unfold weakMapToStringEligible
+  split
+  · rw [weakMapTag?_put outside]
+  · rfl
+
+theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val) (args : List Val) :
+    ReachFrame G r R cells A (SafeVal A) (weakMapToString this args : M W Val) := by
+  unfold weakMapToString
+  constructor
+  · intro s H C _ _
+    rw [weakMapToStringEligible_put outside]
+    split <;> rfl
+  · intro s _ _
+    split <;> exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+    · exact hs
+
 theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
@@ -558,12 +606,14 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       ⟨fun _ _ _ _ _ => rfl, fun s _ _ => Preserves.refl r R s, fun _ hs _ =>
         ⟨by simp [SafeVal, Val.nodes], hs⟩⟩
   · rw [ite_eq_right isThrowTypeError]
-    split
-    · unfold symbolCreate
+    by_cases isSymbol : name == IntrinsicName.symbol
+    · rw [ite_eq_left isSymbol]
+      unfold symbolCreate
       split
       · exact reachFrame_allocSymbol outside
       · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
           reachFrame_allocSymbol outside
+    rw [ite_eq_right isSymbol]
     split
     · exact reachFrame_symbolFor r R cells A _
     split
@@ -585,6 +635,8 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
+    split
+    · exact reachFrame_weakMapToString (away.region (.obj arrayProto) arrayRoot) this args
     split
     · apply reachFrame_objectCreate args _ outside
       cases args with

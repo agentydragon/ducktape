@@ -43,6 +43,19 @@ def objectIdentity (arg : Val) : M W Val := fun s =>
   if objectIdentityEligible s arg then .ok arg s
   else .unknown (.model "Object requires a known callable object") s
 
+/-- [Object.prototype.toString](https://tc39.es/ecma262/#sec-object.prototype.tostring)
+first computes a builtin tag, then reads @@toStringTag. Only use the measured
+Function tag when the current lookup cannot reach a descriptor or proxy. -/
+def weakMapToStringEligible (s : State W) (this : Val) (args : List Val) : Bool :=
+  match this, args with
+  | .host name, [] =>
+    (W.hostObject name).any (·.builtinFunctionTag) && weakMapTag? s name == some false
+  | _, _ => false
+
+def weakMapToString (this : Val) (args : List Val) : M W Val := fun s =>
+  if weakMapToStringEligible s this args then .ok (.str "[object Function]") s
+  else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
+
 def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
   if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
@@ -73,6 +86,7 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
   else if name == IntrinsicName.regExp then constructRegExp args
   else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
+  else if name == Object.prototypeToStringHandle then weakMapToString this args
   else if name == Object.createHandle then objectCreate args
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
@@ -94,6 +108,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     name.startsWith "get TypedArray.prototype." ||
     regexpWordReplaceEligible state name this args ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
+     else if name == Object.prototypeToStringHandle then weakMapToStringEligible state this args
      else (worldArgs name this args).isSome)
 
 /-- Construct the intrinsic Array or a supported collection as its own new

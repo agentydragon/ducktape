@@ -42,6 +42,53 @@ export function nativeSource(context, previous) {
   return { object, fn, objectProto, functionProto, receiver, method, deployment };
 }
 
+// Check the constructor, not WeakMap.prototype. Symbol.toStringTag is
+// inherited from neither of the two initial prototypes. Never invoke a getter.
+export function weakMapTag(context, previous) {
+  const native = nativeSource(context, previous?.native);
+  const root = vm.runInContext("this", context);
+  const ctor = Object.getOwnPropertyDescriptor(root, "WeakMap")?.value;
+  const symbol = Object.getOwnPropertyDescriptor(root, "Symbol")?.value;
+  if (previous) {
+    assert.equal(ctor, previous.ctor, "changed WeakMap");
+    assert.equal(symbol, previous.symbol, "changed Symbol");
+  }
+  const tag = Object.getOwnPropertyDescriptor(symbol, "toStringTag")?.value;
+  assert.equal(tag, Symbol.toStringTag);
+  const chain = [ctor, native.functionProto, native.objectProto];
+  for (const [index, owner] of chain.entries()) {
+    // Formatting a mismatched object in an assertion can read its tag.
+    assert.ok(Reflect.getPrototypeOf(owner) === (chain[index + 1] ?? null), "changed prototype chain");
+    assert.ok(Reflect.getOwnPropertyDescriptor(owner, tag) === undefined, "unexpected tag descriptor");
+  }
+  const tagLookup = { receiver: "%WeakMap%", key: "Symbol.toStringTag", prototype: "%Function.prototype%", own: false };
+  return { native, ctor, symbol, deployment: { ...native.deployment, tagLookup } };
+}
+
+// Read descriptors from the pristine realm, then verify the same identities
+// after evaluation. An own override or an accessor cannot stand in for call.
+export function toStringCall(context, previous) {
+  const tag = weakMapTag(context, previous?.tag);
+  const { objectProto, functionProto } = tag.native;
+  const method = Reflect.getOwnPropertyDescriptor(objectProto, "toString")?.value;
+  const call = Reflect.getOwnPropertyDescriptor(functionProto, "call")?.value;
+  assert.ok(typeof method === "function" && typeof call === "function", "expected data methods");
+  if (previous) {
+    assert.ok(method === previous.method, "changed Object.prototype.toString");
+    assert.ok(call === previous.call, "changed Function.prototype.call");
+  }
+  assert.ok(Reflect.getPrototypeOf(method) === functionProto, "changed method prototype");
+  assert.ok(Reflect.getOwnPropertyDescriptor(method, "call") === undefined, "own call property");
+  const inheritedCall = {
+    receiver: "Object.prototype.toString",
+    key: "call",
+    prototype: "%Function.prototype%",
+    own: false,
+    value: "Function.prototype.call",
+  };
+  return { tag, method, call, deployment: { ...tag.deployment, inheritedCall } };
+}
+
 // Evaluate only the entry. All other modules must be reached through its imports.
 export async function entryGraph(file, { observe } = {}) {
   const root = path.dirname(file);

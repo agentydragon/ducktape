@@ -293,7 +293,7 @@ theorem evalExpr_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env)
     exact frame steps value _ false hv (by cases superReceiver <;> first | exact hu | exact safe.this)
   | hasProp k o =>
     exact
-      (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away key base hb
+      (eval k).bind fun key _ => (eval o).bind fun base hb => reachFrame_hasProp away root key base hb
   | delete o k =>
     exact
       (eval o).bind fun base hb => (eval k).bind fun key _ => reachFrame_deleteProp away base key hb

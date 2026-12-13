@@ -141,7 +141,8 @@ private theorem hostAnswers_put {r R A} (away : Away r R A)
     | nil => simp [SafeVal, Val.nodes]
     | cons arg _ => exact safe arg (by simp)
   unfold hostAnswers
-  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplaceEligible_put away regexpRoot s H C name this args safe]
+  rw [objectIdentityEligible_put away s H C _ head, regexpWordReplaceEligible_put away regexpRoot s H C name this args safe,
+    weakMapToStringEligible_put (away.region (.obj regexpProto) regexpRoot)]
 
 private def hostWorldCall {W : World}
     (converse : Nat → List (Option Addr) → Told → M W Val) (name : String) (this : Val) (args : List Val) :
