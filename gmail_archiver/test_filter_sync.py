@@ -80,7 +80,7 @@ def test_archive_only_filter_to_create_request():
 
     request = normalized_to_create_request(normalized, label_name_to_id={})
 
-    assert request.model_dump(by_alias=True, exclude_none=True) == {
+    assert request.to_gmail() == {
         "criteria": {"from": "newsletter@example.com"},
         "action": {"addLabelIds": [], "removeLabelIds": ["INBOX"]},
     }

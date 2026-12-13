@@ -4,14 +4,14 @@ Label models and helpers live in `gmail_api.labels`.
 See: https://developers.google.com/gmail/api/reference/rest
 """
 
-from pydantic import BaseModel, ConfigDict, Field
-from pydantic.alias_generators import to_camel
+from pydantic import ConfigDict, Field
 
 from gmail_api.filters import FilterCriteria as ApiFilterCriteria
 from gmail_api.messages import MessagePartHeader
+from gmail_api.model import GmailModel
 
 
-class GmailMessageMinimal(BaseModel):
+class GmailMessageMinimal(GmailModel):
     """Metadata used by the archiver from messages fetched with format=raw.
 
     Gmail's Message resource also supplies threadId and snippet. The archiver
@@ -20,14 +20,12 @@ class GmailMessageMinimal(BaseModel):
     For metadata-only messages with headers, use GmailMessageWithHeaders.
     """
 
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
-
     id: str
     label_ids: list[str] = Field(default_factory=list)
     internal_date: str  # milliseconds since epoch as string
 
 
-class GmailMessagePayload(BaseModel):
+class GmailMessagePayload(GmailModel):
     """Payload section of Gmail message (format=metadata)."""
 
     headers: list[MessagePartHeader] = Field(default_factory=list)
@@ -67,17 +65,15 @@ class FilterCriteria(ApiFilterCriteria):
     model_config = ConfigDict(extra="forbid")
 
 
-class FilterAction(BaseModel):
+class FilterAction(GmailModel):
     """Gmail filter actions to perform on matching messages."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     add_label_ids: list[str] = Field(default_factory=list)
     remove_label_ids: list[str] = Field(default_factory=list)
     forward: str | None = None
 
 
-class GmailFilter(BaseModel):
+class GmailFilter(GmailModel):
     """Gmail filter resource."""
 
     id: str | None = None
@@ -85,7 +81,7 @@ class GmailFilter(BaseModel):
     action: FilterAction = Field(default_factory=FilterAction)
 
 
-class CreateFilterRequest(BaseModel):
+class CreateFilterRequest(GmailModel):
     """Request body for creating a filter."""
 
     criteria: FilterCriteria

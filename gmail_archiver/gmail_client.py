@@ -331,7 +331,7 @@ class GmailClient:
         if label_id := self.get_label_id(label_name):
             return label_id
 
-        body = CreateLabelRequest(name=label_name).model_dump(by_alias=True, exclude_none=True)
+        body = CreateLabelRequest(name=label_name).to_gmail()
         result = self.service.users().labels().create(userId="me", body=body).execute()
 
         self._label_cache = None
@@ -354,13 +354,7 @@ class GmailClient:
 
     def create_filter(self, filter_request: CreateFilterRequest) -> GmailFilter:
         """Create a Gmail filter."""
-        result = (
-            self.service.users()
-            .settings()
-            .filters()
-            .create(userId="me", body=filter_request.model_dump(by_alias=True, exclude_none=True))
-            .execute()
-        )
+        result = self.service.users().settings().filters().create(userId="me", body=filter_request.to_gmail()).execute()
         return GmailFilter.model_validate(result)
 
     def delete_filter(self, filter_id: str) -> None:
