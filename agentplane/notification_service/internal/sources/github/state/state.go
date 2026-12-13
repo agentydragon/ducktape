@@ -167,7 +167,23 @@ func (row *refreshRow) accessDestinations() []any {
 }
 
 func loadRefresh(ctx context.Context, q Querier, key RefreshKey) (refreshRow, error) {
+	return readRefresh(ctx, q, key, false)
+}
+
+// readRefresh can require a resource and its PR parent to exist in the same snapshot.
+func readRefresh(ctx context.Context, q Querier, key RefreshKey, requireResourceParent bool) (refreshRow, error) {
 	table, where, args := refreshWhere(key)
+	if requireResourceParent {
+		switch key.(type) {
+		case CommitRefreshKey, ReviewRefreshKey:
+			where += ` AND EXISTS (SELECT 1 FROM github_pull_request p
+				WHERE p.repository_id = ` + table + `.repository_id AND p.number::text = ` + table + `.subject_key`
+			if _, ok := key.(CommitRefreshKey); ok {
+				where += ` AND p.head_sha != ''`
+			}
+			where += `)`
+		}
+	}
 	var row refreshRow
 	var dests []any
 	var columns string
@@ -253,12 +269,33 @@ func utc(at time.Time) *time.Time {
 // refreshLease is how long a claim holds a row.
 const refreshLease = 30 * time.Second
 
+func (g *State) refreshFresh(key RefreshKey, row refreshRow, at time.Time) bool {
+	if _, ok := key.(AccessKey); ok {
+		return row.accessValid(at)
+	}
+	return !row.errorMessage.Valid && row.lastSuccessAt.Valid && row.lastSuccessAt.Time.Add(g.freshness).After(at) &&
+		(!row.nextAttempt.Valid || row.nextAttempt.Time.After(at))
+}
+
 // Acquire claims the row for a refresh, or returns a nil lease when the row is fresh and needs none. It fails
 // with *RefreshDeferredError, naming when to try again, while another claim is live or a failure's backoff has
 // not passed.
 func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, error) {
+	if resource, ok := key.(ResourceKey); ok {
+		if err := resource.validate(); err != nil {
+			return nil, err
+		}
+	}
+	row, err := readRefresh(ctx, g.db, key, true)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil && g.refreshFresh(key, row, now()) {
+		return nil, nil
+	}
+
 	var acquired *RefreshLease
-	err := g.runner.RunNamed(ctx, transaction.OperationRefreshAcquire, func(tx transaction.Tx) error {
+	err = g.runner.RunNamed(ctx, transaction.OperationRefreshAcquire, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -297,17 +334,11 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 			return err
 		}
 		at := now()
-		var installation *int64
-		var fresh bool
-		if _, ok := key.(AccessKey); ok {
-			installation = &row.installationGeneration
-			fresh = row.accessValid(at)
-		} else {
-			fresh = !row.errorMessage.Valid && row.lastSuccessAt.Valid && row.lastSuccessAt.Time.Add(g.freshness).After(at) &&
-				(!row.nextAttempt.Valid || row.nextAttempt.Time.After(at))
-		}
-		if fresh {
+		if g.refreshFresh(key, row, at) {
 			return nil
+		}
+		if row.nextAttempt.Valid && row.nextAttempt.Time.After(at) {
+			return deferRefreshBackoff(ctx, tx, key, row)
 		}
 		table, args := key.refresh()
 		held, err := table.Acquire(ctx, tx, args, refreshLease)
@@ -318,13 +349,12 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		if err != nil {
 			return err
 		}
-		// Returning the error rolls the acquisition back.
-		if row.nextAttempt.Valid && row.nextAttempt.Time.After(at) {
-			return &RefreshDeferredError{Until: row.nextAttempt.Time.UTC()}
-		}
 		acquired = &RefreshLease{
-			Key: key, held: held, Generation: row.generation, InstallationGeneration: installation,
+			Key: key, held: held, Generation: row.generation,
 			SubjectGeneration: commitGeneration, HeadSHA: commitHeadSHA,
+		}
+		if _, ok := key.(AccessKey); ok {
+			acquired.InstallationGeneration = &row.installationGeneration
 		}
 		if reviewGeneration != nil {
 			acquired.SubjectGeneration = reviewGeneration
@@ -332,6 +362,20 @@ func (g *State) Acquire(ctx context.Context, key RefreshKey) (*RefreshLease, err
 		return nil
 	})
 	return acquired, err
+}
+
+func deferRefreshBackoff(ctx context.Context, tx transaction.Tx, key RefreshKey, row refreshRow) error {
+	until := row.nextAttempt.Time
+	if row.claimUntil.Valid {
+		// A live lease takes precedence over backoff and is timed by the database clock.
+		table, where, args := refreshWhere(key)
+		query := fmt.Sprintf(`SELECT CASE WHEN claim_until > clock_timestamp() THEN claim_until ELSE $%d END
+			FROM %s WHERE %s`, len(args)+1, table, where)
+		if err := tx.QueryRowContext(ctx, query, append(args, until)...).Scan(&until); err != nil {
+			return err
+		}
+	}
+	return &RefreshDeferredError{Until: until.UTC()}
 }
 
 // Fence is the fence of an access that is valid now, or fails with *RefreshDeferredError, naming now, if it is

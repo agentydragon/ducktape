@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -145,6 +146,110 @@ func TestFreshRowsAreNotLeasedUntilTheyAreStale(t *testing.T) {
 		if lease, err := g.state.Acquire(t.Context(), key); err != nil || lease == nil {
 			t.Errorf("%s: lease = %v, %v, want one once stale", name, lease, err)
 		}
+	}
+}
+
+func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	subject := g.subject(t, 7)
+	base := g.validate(t, g.access())
+	checks := CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
+	reviews := ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
+	fences := []AccessFence{base}
+
+	for _, key := range []RefreshKey{checks, reviews} {
+		if lease, err := g.state.Acquire(ctx, key); err != nil || lease != nil {
+			t.Fatalf("%T without an observed PR: lease = %v, %v, want none", key, lease, err)
+		}
+	}
+	prLease, err := g.state.Acquire(ctx, subject)
+	if err != nil || prLease == nil {
+		t.Fatalf("subject lease = %v, %v", prLease, err)
+	}
+	pr := githubmodel.PullRequestObservation{
+		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
+		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable,
+	}
+	if err := g.state.CompleteSubject(ctx, *prLease, fences, SubjectObservation{PullRequest: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	checkLease, err := g.state.Acquire(ctx, checks)
+	if err != nil || checkLease == nil {
+		t.Fatalf("check lease = %v, %v", checkLease, err)
+	}
+	if err := g.state.CompleteCheckRuns(ctx, *checkLease, fences, nil); err != nil {
+		t.Fatal(err)
+	}
+	reviewLease, err := g.state.Acquire(ctx, reviews)
+	if err != nil || reviewLease == nil {
+		t.Fatalf("review lease = %v, %v", reviewLease, err)
+	}
+	if err := g.state.CompleteReviews(ctx, *reviewLease, fences, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	blocker, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, githubIngressLock); err != nil {
+		t.Fatal(err)
+	}
+	hitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	keys := []RefreshKey{g.access(), subject, checks, reviews}
+	for _, key := range keys {
+		if lease, err := g.state.Acquire(hitCtx, key); err != nil || lease != nil {
+			t.Fatalf("%T: lease = %v, %v while the GitHub lock is held, want a cache hit", key, lease, err)
+		}
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	g.invalidateInstallation(t)
+	for _, key := range keys {
+		if lease, err := g.state.Acquire(ctx, key); err != nil || lease == nil {
+			t.Errorf("%T: lease = %v, %v after invalidation, want a refresh", key, lease, err)
+		}
+	}
+}
+
+func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
+	g := newFixture(t)
+	ctx := t.Context()
+	key := g.access()
+	lease, err := g.state.Acquire(ctx, key)
+	if err != nil || lease == nil {
+		t.Fatalf("access lease = %v, %v", lease, err)
+	}
+	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() + interval '1 minute'`)
+	if deferred := requireDeferredAcquire(t, g, key); !deferred.Until.Equal(lease.held.Until) {
+		t.Fatalf("deferred until %v, want the live lease's end %v", deferred.Until, lease.held.Until)
+	}
+	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocker, err := g.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback()
+	if _, err := blocker.ExecContext(ctx, `SELECT 1 FROM github_repository_access FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	backoffCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	lease, err = g.state.Acquire(backoffCtx, key)
+	if lease != nil {
+		t.Fatalf("got lease %+v during backoff", lease)
+	}
+	if deferred := requireDeferred(t, err); !deferred.Until.Equal(until) {
+		t.Errorf("deferred until %v, want the backoff's end %v", deferred.Until, until)
 	}
 }
 

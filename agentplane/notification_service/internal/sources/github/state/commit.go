@@ -186,9 +186,6 @@ func observeGitHubCommitFact(ctx context.Context, tx transaction.Tx, appID, inst
 }
 
 func ensureGitHubCommitRefresh(ctx context.Context, tx transaction.Tx, key CommitRefreshKey) error {
-	if err := key.validate(); err != nil {
-		return err
-	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO github_commit_refresh
 		(app_id, installation_id, repository_id, subject_kind, subject_key, event, generation)
 		VALUES ($1, $2, $3, 'pull_request', $4, $5, 0) ON CONFLICT DO NOTHING`,
