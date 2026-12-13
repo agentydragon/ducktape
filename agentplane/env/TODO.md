@@ -19,6 +19,13 @@ notifications to and from the gRPC stream at the compatibility boundary. Check t
 exit and reconnect behavior survive translation and reject unsupported policies before launch.
 Plan for mixed client and server versions before retiring any protobuf fields.
 
+Test reconnect after output eviction. In a [replay probe](https://app.buildbuddy.io/invocation/001ce4f3-e309-4942-bdc5-a5a4f451408f),
+a process exited with code 7 either before or after the first byte of output. A descendant wrote
+a second byte after exit. With only the second byte retained, gRPC `ReadProcess` returned identical
+responses for both histories at every cursor from 0 through 4. Codex WebSocket replay reported
+`process/exited` at sequence 1 or 2, then output at 3 and close at 4. Preserve the original exit
+sequence across resume so an adapter can reproduce both histories.
+
 ## Reassess which environment variables the native executor should filter
 
 For each of the six names the [native executor](runtime/execution/README.md) strips even after
