@@ -82,23 +82,26 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 	store, _, _ := openStore(t)
 	createdAt := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
-	first, second := uuid.New(), uuid.New()
+	first, second, third := uuid.UUID{15: 4}, uuid.UUID{15: 2}, uuid.UUID{15: 3}
 	name := "Test Session"
 	row, err := store.Rename(t.Context(), first, &name)
 	if err != nil || row.Name == nil || *row.Name != name {
 		t.Fatalf("rename first write: %+v %v", row, err)
 	}
 	createdAt = createdAt.Add(time.Minute)
-	if err := store.OpenThread(t.Context(), second); err != nil {
-		t.Fatal(err)
+	// Two rows share the timestamp at a page boundary. The older row has a larger UUID.
+	for _, id := range []uuid.UUID{second, third} {
+		if err := store.OpenThread(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	page, err := store.ListPage(t.Context(), 1, nil)
-	if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != second || page.Next == nil {
-		t.Fatalf("first page: %+v %v", page, err)
-	}
-	page, err = store.ListPage(t.Context(), 1, page.Next)
-	if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != first || page.Next != nil {
-		t.Fatalf("second page: %+v %v", page, err)
+	var cursor *PageCursor
+	for i, want := range []uuid.UUID{third, second, first} {
+		page, err := store.ListPage(t.Context(), 1, cursor)
+		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != want || (page.Next == nil) != (want == first) {
+			t.Fatalf("page %d after %v: got %+v, %v, want %v", i, cursor, page, err, want)
+		}
+		cursor = page.Next
 	}
 }
 

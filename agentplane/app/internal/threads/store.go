@@ -86,23 +86,13 @@ func (s *Store) ListPage(ctx context.Context, limit int, after *PageCursor) (Pag
 	if limit < 1 || limit > MaxPage {
 		return Page{}, fmt.Errorf("thread page size must be between 1 and %d: %d", MaxPage, limit)
 	}
-	query := `
-		SELECT id, created_at, name
-		  FROM thread
-		 ORDER BY created_at DESC, id DESC
-		 LIMIT $1
-	`
+	query := `SELECT id, created_at, name FROM thread`
 	args := []any{limit + 1}
 	if after != nil {
-		query = `
-			SELECT id, created_at, name
-			  FROM thread
-			 WHERE (created_at, id) < ($1, $2)
-			 ORDER BY created_at DESC, id DESC
-			 LIMIT $3
-		`
-		args = []any{after.CreatedAt, after.ID, limit + 1}
+		query += ` WHERE (created_at, id) < ($2, $3)`
+		args = append(args, after.CreatedAt, after.ID)
 	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT $1`
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return Page{}, err

@@ -28,8 +28,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const threadMaxPageSize = 200
-
 // Store is the app-owned Thread metadata store.
 type Store interface {
 	NoticeStore
@@ -158,8 +156,8 @@ func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThr
 	if limit == 0 {
 		limit = 50
 	}
-	if limit < 1 || limit > threadMaxPageSize {
-		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", threadMaxPageSize)
+	if limit < 1 || limit > threadstore.MaxPage {
+		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", threadstore.MaxPage)
 	}
 	after, err := decodeThreadPageToken(request.GetPageToken())
 	if err != nil {
