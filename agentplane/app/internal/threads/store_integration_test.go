@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/migrations"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 )
 
@@ -32,29 +32,23 @@ func openStore(t *testing.T) (*Store, *sql.DB, string) {
 }
 
 func TestOpenRenameAndNotifications(t *testing.T) {
-	store, _, url := openStore(t)
-	hub, err := wakeups.Listen(t.Context(), url, UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
-	wakeup, unsubscribe, err := hub.Subscribe(UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(unsubscribe)
+	store, db, url := openStore(t)
+	observe := wakeups.Observe(t, db, url, UpdatesChannel)
 
 	createdAt := time.Date(2026, 10, 23, 18, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
 	id := uuid.New()
-	if err := store.OpenThread(t.Context(), id); err != nil {
-		t.Fatal(err)
+	open := func() {
+		if err := store.OpenThread(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	awaitWakeup(t, wakeup)
-	if err := store.OpenThread(t.Context(), id); err != nil {
-		t.Fatal(err)
+	if !observe(open)[UpdatesChannel] {
+		t.Fatal("opening a new thread did not notify subscribers")
 	}
-	assertQuiet(t, wakeup)
+	if observe(open)[UpdatesChannel] {
+		t.Fatal("reopening the thread notified subscribers")
+	}
 
 	thread, err := store.GetThread(t.Context(), id)
 	if err != nil {
@@ -68,13 +62,18 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 	}
 
 	name := "Operator title"
-	renamed, err := store.Rename(t.Context(), id, &name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitWakeup(t, wakeup)
-	if renamed.Name == nil || *renamed.Name != name {
-		t.Fatalf("unexpected renamed metadata: %+v", renamed)
+	changes := observe(func() {
+		renamed, err := store.Rename(t.Context(), id, &name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if renamed.Name == nil || *renamed.Name != name {
+			t.Fatalf("unexpected renamed metadata: %+v", renamed)
+		}
+	})
+	if !changes[UpdatesChannel] {
+		t.Fatal("renaming the thread did not notify subscribers")
 	}
 }
 
@@ -99,24 +98,6 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 	page, err = store.ListPage(t.Context(), 1, page.Next)
 	if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != first || page.Next != nil {
 		t.Fatalf("second page: %+v %v", page, err)
-	}
-}
-
-func awaitWakeup(t *testing.T, wakeup <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-wakeup:
-	case <-time.After(10 * time.Second):
-		t.Fatal("thread metadata write did not notify subscribers")
-	}
-}
-
-func assertQuiet(t *testing.T, wakeup <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-wakeup:
-		t.Fatal("thread metadata operation emitted an unexpected notification")
-	case <-time.After(100 * time.Millisecond):
 	}
 }
 

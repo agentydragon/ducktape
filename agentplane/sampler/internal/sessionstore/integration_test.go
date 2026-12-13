@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -29,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -39,31 +39,10 @@ func TestCommandAdmissionWakesOnlyItsConversation(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
 	target := openSessionForStore(t, store, "")
 	other := openSessionForStore(t, store, "")
-	hub, err := wakeups.Listen(t.Context(), dsn, TurnChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer hub.Close()
-	input, unsubscribe, err := hub.SubscribeKey(TurnChannel, target.ConversationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unsubscribe()
-	unrelated, unsubscribeOther, err := hub.SubscribeKey(TurnChannel, other.ConversationID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unsubscribeOther()
-	admitInput(t, store, target.ID, "steering", "next input")
-	select {
-	case <-input:
-	case <-time.After(5 * time.Second):
-		t.Fatal("command admission did not wake its conversation")
-	}
-	select {
-	case <-unrelated:
-		t.Fatal("command admission woke an unrelated conversation")
-	default:
+	observe := wakeups.ObserveKeys(t, store.DB(), dsn, TurnChannel, target.ConversationID, other.ConversationID)
+	woken := observe(func() { admitInput(t, store, target.ID, "steering", "next input") })
+	if !woken[target.ConversationID] || woken[other.ConversationID] {
+		t.Fatalf("command admission: target woke = %v, unrelated conversation woke = %v", woken[target.ConversationID], woken[other.ConversationID])
 	}
 }
 
