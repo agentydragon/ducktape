@@ -62,7 +62,7 @@ def templateArrayObject (values : List Val) (raw : Option Val) : Obj :=
   let length :=
     (PropertyKey.str "length", Property.data (.num (Float.ofNat values.length)) false false false)
   let extra := raw.toList.map fun v => (PropertyKey.str "raw", Property.data v false false false)
-  { proto := some arrayProto, array := true, frozen := true, props := items ++ [length] ++ extra }
+  { proto := some arrayProto, array := true, extensible := false, props := items ++ [length] ++ extra }
 
 /-- Array elisions increase length without defining the corresponding index. -/
 def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=

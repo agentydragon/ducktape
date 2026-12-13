@@ -55,7 +55,7 @@ structure OpenKeys (s : State w) (a c : Addr) (keys : List String) : Prop where
   cell : s.cellAt c = some ⟨some (.obj a), true⟩
   region : a.region ≠ 0
   receiver : ∃ o, s.objAt a = some o ∧ o.proto = some objectProto ∧
-    o.frozen = false ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
+    o.extensible = true ∧ o.array = false ∧ o.integerView = none ∧ o.proxy = none ∧ ∀ key ∈ keys, o.props.lookup (.str key) = none
   prototype : ∃ p, s.objAt objectProto = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧
     ∀ key ∈ keys, p.props.lookup (.str key) = none
 
