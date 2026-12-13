@@ -321,7 +321,9 @@ js_test(
     name = "footprint_oracle_test",
     size = "medium",
     data = [
+        "footprint_oracle_sweep.mjs",
         "oracle_harness.mjs",
+        ":coverage_audit",
         ":footprint_oracle",
         ":frontend",
         ":node_modules/acorn",

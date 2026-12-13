@@ -1,10 +1,12 @@
 // The footprint oracle: what its snapshot sees and does not see, what it refuses as input, how it compares with footprints,
 // and that it fails on a footprint that is wrong. None of it depends on the analysis being right or wrong today.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkProgram, compare, instrument, observe } from "./footprint_oracle.mjs";
+import { sweep } from "./footprint_oracle_sweep.mjs";
 
 /** What each unit of the program changed: `[changed, initialized]` per unit. */
 async function changes(source, options = {}) {
@@ -302,5 +304,24 @@ const seen = a.n;
     ["crash"]
   );
   rmSync(dir, { recursive: true, force: true });
+}
+// A sweep needs a real comparison even when its input list is nonempty.
+{
+  const options = { jobs: 1, runs: 1 };
+  const refused = { name: "await", source: "await null;" };
+  const valid = { name: "declaration", source: "const x = 1;" };
+  await assert.rejects(sweep("empty", [], options), /no units compared/);
+  await assert.rejects(sweep("unsupported", [refused], options), /no units compared/);
+  await assert.rejects(sweep("disabled", [valid], { ...options, jobs: 0 }), /positive integer/);
+  const mixed = await sweep("mixed", [refused, valid], options);
+  assert.equal(mixed.valid, 1);
+  assert.equal(mixed.units, 1);
+  assert.deepEqual(Object.values(mixed.invalid), [1]);
+
+  const cli = path.join(import.meta.dirname, "footprint_oracle_sweep.mjs");
+  const empty = spawnSync(process.execPath, [cli, "--only", "absent"], { encoding: "utf8" });
+  assert.ifError(empty.error);
+  assert.equal(empty.status, 1);
+  assert.match(empty.stderr, /no footprint generators selected/);
 }
 console.log("footprint oracle ok");
