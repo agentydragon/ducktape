@@ -30,6 +30,7 @@ go_test(
     name = "unit_test",
     srcs = [
         "session_client_test.go",
+        "session_dispatcher_test.go",
     ],
     embed = [":sessionclient"],
     deps = [
