@@ -214,11 +214,19 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 				return err
 			}
 			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
-			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
+			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil
 		}
 	})
 	return policyError(ctx, err)
+}
+
+// A retry can cross the rollout that stops storing the name list and UID map.
+// Only the ordered pins identify the granted sets, including any replacements.
+func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
+	a.PolicySets, a.PolicySetUIDs = nil, nil
+	b.PolicySets, b.PolicySetUIDs = nil, nil
+	return reflect.DeepEqual(a, b)
 }
