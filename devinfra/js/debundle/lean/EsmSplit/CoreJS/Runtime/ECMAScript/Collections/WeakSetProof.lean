@@ -33,7 +33,7 @@ theorem weakSet_construct_has (other : M W Val) (arg : Val) (rest : List Val)
   change constructWeakSet arg s = .ok (.obj a) u at made
   unfold constructWeakSet at made
   rw [M.bind_apply, snapshot] at made
-  change (alloc { collectionObject .weakSet with weakSetData := some keys } >>=
+  change (alloc { collectionObject .weakSet with kind := .weakSet keys } >>=
     fun b => pure (Val.obj b)) t = .ok (.obj a) u at made
   obtain ⟨b, v, allocated, result⟩ := bind_ok made
   change Res.ok (Val.obj b) v = Res.ok (.obj a) u at result

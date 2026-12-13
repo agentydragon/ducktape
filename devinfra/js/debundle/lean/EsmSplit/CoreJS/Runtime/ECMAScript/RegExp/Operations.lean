@@ -12,7 +12,7 @@ namespace CoreJS
 variable {W : World}
 
 def regexpObject (data : RegExpData) : Obj :=
-  { proto := some regexpProto, regexp := some data,
+  { proto := some regexpProto, kind := .regexp data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
 /-- Validate the source and flags before allocating the instance. Restrict the

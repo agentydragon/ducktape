@@ -805,7 +805,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .error .. => unknown "object spread inspects an engine error"
 
 def proxyObject (target handler : Addr) (callable : Bool) : Obj :=
-  { proto := none, props := [], proxy := some ⟨target, handler, callable⟩ }
+  { proto := none, props := [], kind := .proxy ⟨target, handler, callable⟩ }
 
 /-- A handler can itself be a Proxy. Check the address without reading any
 properties: GetMethod runs only when a trap is needed. -/
