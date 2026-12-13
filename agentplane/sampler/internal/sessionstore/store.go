@@ -295,6 +295,19 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 	return row, nil
 }
 
+// lockOwnerField reads a single conversation column under the lease fence.
+// Host setup runs outside the turn checkpoint and needs no transcript items.
+func lockOwnerField(ctx context.Context, tx *sql.Tx, owner Owner, column string, dest any) error {
+	held, err := owner.lease()
+	if err != nil {
+		return err
+	}
+	if err := ownership.FenceRow(ctx, tx, held, column).Scan(dest); err != nil {
+		return ownerReadError(err)
+	}
+	return nil
+}
+
 // lockOwnerHeader fences an owner while reading the mutable fields needed by header-only paths.
 // Provider and protocol stream events must not decode the retained transcript.
 func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
