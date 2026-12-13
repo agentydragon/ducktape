@@ -61,8 +61,8 @@ class Claim(ClaimId):
 
     cause_id: str
     obligation_type: str
-    from_account: AccountRef = Field(alias="from")
-    to_account: AccountRef = Field(alias="to")
+    from_account: AccountRef
+    to_account: AccountRef
     amount_due: int
 
 

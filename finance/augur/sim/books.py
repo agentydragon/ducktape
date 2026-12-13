@@ -21,6 +21,10 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, populate_by_name=True)
 
 
+class PaymentRecord(Record):
+    model_config = ConfigDict(alias_generator=lambda name: name.removesuffix("_account"))
+
+
 class AccountRef(Record):
     agent_id: AgentId
     account_id: AccountId

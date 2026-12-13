@@ -11,6 +11,7 @@ from finance.augur.sim.books import (
     Book,
     DistributionOutcome,
     JournalEntry,
+    PaymentRecord,
     Record,
     TaxAccrual,
     TaxPaymentOutcome,
@@ -123,28 +124,28 @@ class BondSeries(CashSeries):
     bond_id: BondId
 
 
-class PaymentTarget(Record):
-    to_account: AccountRef = Field(alias="to")
+class PaymentTarget(PaymentRecord):
+    to_account: AccountRef
     obligation_type: str
     label: str
     is_tax_payment: bool
 
 
-class Payment(Record):
+class Payment(PaymentRecord):
     month: int
     action_index: int
     cause_id: str
-    from_account: AccountRef = Field(alias="from")
+    from_account: AccountRef
     target: PaymentTarget | None
     receipt: PaymentReceipt
 
 
-class UnpaidClaim(Record):
+class UnpaidClaim(PaymentRecord):
     id: ClaimId
     cause_id: str
     obligation_type: str
-    from_account: AccountRef = Field(alias="from")
-    to_account: AccountRef = Field(alias="to")
+    from_account: AccountRef
+    to_account: AccountRef
     amount_due: int
 
 

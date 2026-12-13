@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 
 from pydantic import Field, PrivateAttr
 
-from finance.augur.sim.books import AccountRef, Record
+from finance.augur.sim.books import AccountRef, PaymentRecord, Record
 from finance.augur.sim.ids import AccountId, AgentId, AssetId, LotId, PortfolioId
 
 
-class ClaimId(Record):
+class ClaimId(PaymentRecord):
     month: int
     index: int
 
@@ -51,30 +51,30 @@ class Buy(Record):
     units: int
 
 
-class Transfer(Record):
+class Transfer(PaymentRecord):
     kind: Literal["Transfer"] = "Transfer"
     cause_id: str
-    from_account: AccountRef = Field(alias="from")
-    to_account: AccountRef = Field(alias="to")
+    from_account: AccountRef
+    to_account: AccountRef
     amount: int
 
 
-class PayClaim(Record):
+class PayClaim(PaymentRecord):
     kind: Literal["PayClaim"] = "PayClaim"
     request_id: int
     cause_id: str
     claim: ClaimId
-    from_account: AccountRef = Field(alias="from")
+    from_account: AccountRef
     amount: int
 
 
-class Consume(Record):
+class Consume(PaymentRecord):
     kind: Literal["Consume"] = "Consume"
     request_id: int
     cause_id: str
     component_id: str
-    from_account: AccountRef = Field(alias="from")
-    to_account: AccountRef = Field(alias="to")
+    from_account: AccountRef
+    to_account: AccountRef
     amount: int
 
 
