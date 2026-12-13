@@ -14,7 +14,6 @@ from gmail_archiver.cli.options import DryRunOption, TokenFileOption, confirm_ch
 from gmail_archiver.filter_planner import GmailFilterPlanner
 from gmail_archiver.filter_sync import (
     FilterDiff,
-    LabelMaps,
     NormalizedFilter,
     diff_filters,
     format_filter_for_display,
@@ -23,7 +22,7 @@ from gmail_archiver.filter_sync import (
     normalized_to_create_request,
 )
 from gmail_archiver.gmail_api_models import GmailFilter
-from gmail_archiver.gmail_client import GmailClient
+from gmail_archiver.gmail_client import GmailClient, LabelMaps
 from gmail_archiver.gmail_yaml_filters_models import FilterRule, FilterRuleSet, ForEachRule
 from gmail_archiver.inbox import GmailInbox
 from gmail_archiver.plan_display import display_plan, summarize_plan
@@ -49,8 +48,7 @@ def load_yaml_filters(filters_file: Path, console: Console) -> list[NormalizedFi
 
 def load_gmail_filters(client: GmailClient) -> tuple[list[NormalizedFilter], LabelMaps]:
     """Load and normalize filters from Gmail."""
-    labels = client.list_labels_full()
-    label_maps = LabelMaps.from_labels(labels)
+    label_maps = LabelMaps(client)
     api_filters = client.list_filters()
     normalized = [normalize_gmail_filter(f, label_maps.by_id) for f in api_filters]
     return normalized, label_maps
@@ -107,7 +105,7 @@ def download(
     client = get_client(token_file)
 
     console.print("Fetching labels and filters...")
-    label_maps = LabelMaps.from_labels(client.list_labels_full())
+    label_maps = LabelMaps(client)
     api_filters = client.list_filters()
 
     if not api_filters:
@@ -174,7 +172,7 @@ def diff(filters_file: FiltersFileArg, token_file: TokenFileOption = None):
 
 def _create_filter(client: GmailClient, rule: NormalizedFilter, label_maps: LabelMaps) -> None:
     for label_name in rule.add_labels:
-        label_maps.ensure_label(label_name, client.get_or_create_label)
+        label_maps.ensure_label(label_name)
 
     client.create_filter(normalized_to_create_request(rule, label_maps.by_name))
 
@@ -300,8 +298,7 @@ def apply(
         console.print("Use 'gmail-archiver filters list' to see available filters.")
         raise typer.Exit(code=1)
 
-    labels = client.list_labels_full()
-    label_maps = LabelMaps.from_labels(labels)
+    label_maps = LabelMaps(client)
 
     planner = GmailFilterPlanner(target_filter, additional_query=query)
     console.print(f"Filter: {planner.name}")
