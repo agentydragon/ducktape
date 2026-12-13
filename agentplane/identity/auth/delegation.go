@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
@@ -86,22 +87,12 @@ func validDelegation(envelope *delegationpb.Delegation) bool {
 		return true
 	case *delegationpb.Delegation_Session:
 		// History and LLM ingress key the Session by its canonical spelling, so only that is valid.
-		parsed, err := uuid.Parse(provenance.Session.GetSessionId())
-		return err == nil && parsed.String() == provenance.Session.GetSessionId()
+		return canonicaluuid.Valid(provenance.Session.GetSessionId())
 	case *delegationpb.Delegation_Connection:
-		if provenance.Connection == nil {
-			return false
-		}
 		// Connection identifiers are canonical UUIDs. They identify durable OAuth authority for
 		// audit attribution, but the receiver still relies on its method-scoped actor grant and the
 		// edge's live grant revalidation; neither identifier is authority on its own.
-		for _, id := range []string{provenance.Connection.GetConnectionId(), provenance.Connection.GetGrantId()} {
-			parsed, err := uuid.Parse(id)
-			if err != nil || parsed.String() != id {
-				return false
-			}
-		}
-		return true
+		return canonicaluuid.Valid(provenance.Connection.GetConnectionId()) && canonicaluuid.Valid(provenance.Connection.GetGrantId())
 	default:
 		return false
 	}

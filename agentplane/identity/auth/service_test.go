@@ -428,3 +428,29 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 		t.Fatalf("unreadable Identity = %v", err)
 	}
 }
+
+func TestDelegationUUIDSpellings(t *testing.T) {
+	const canonical = "018f4e32-6632-7e7f-83dd-7f90ccf84f68"
+	const alternate = "018F4E32-6632-7E7F-83DD-7F90CCF84F68"
+	envelope := &delegationpb.Delegation{
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "worker", Uid: "worker-uid"}},
+		Provenance:      &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{RequestId: alternate, ExecutionId: alternate}},
+	}
+	if _, err := auth.MarshalDelegation(envelope); err != nil {
+		t.Errorf("Action provenance accepts alternate UUID spelling: %v", err)
+	}
+	envelope.Provenance = &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: alternate}}
+	if _, err := auth.MarshalDelegation(envelope); !errors.Is(err, auth.ErrInvalidDelegation) {
+		t.Errorf("noncanonical Session ID: got %v, want invalid delegation", err)
+	}
+	for _, connection := range []*delegationpb.ConnectionProvenance{
+		nil,
+		{ConnectionId: alternate, GrantId: canonical},
+		{ConnectionId: canonical, GrantId: alternate},
+	} {
+		envelope.Provenance = &delegationpb.Delegation_Connection{Connection: connection}
+		if _, err := auth.MarshalDelegation(envelope); !errors.Is(err, auth.ErrInvalidDelegation) {
+			t.Errorf("connection %v: got %v, want invalid delegation", connection, err)
+		}
+	}
+}
