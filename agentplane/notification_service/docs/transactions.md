@@ -49,32 +49,33 @@ imports that adapter. Providers remain explicitly wired.
 
 ## Mailbox append, then checkpoint
 
-A source never writes entries to this service's database. It appends each event to the Session's
-mailbox through `internal/mailbox.Append`, then advances its checkpoint in a fenced transaction. The
-two cross databases, so the append goes first and the checkpoint second. A crash between them repeats
-the append, which is idempotent: the Dispatcher keys an entry by Session, provider and source event key,
-replays the stored entry for the same payload, and adds the subscription ID to it. A second matching
-subscription therefore adds only its subscription association.
+The Dispatcher and Notification Service use separate databases. A source appends events through
+`internal/mailbox.Append` before advancing its checkpoint. A crash between those steps repeats
+the append. The [Dispatcher](../../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+adds any new subscription IDs without duplicating the event.
 
-The checkpoint transaction rechecks the claim, the subscription version and the access and generation
-fences. If one has moved, the appended entries stay in the mailbox, the checkpoint does not advance and
-the subscription is scheduled again. GitHub's checkpoint is a set of delivered deliveries and
-observations (`github_subscription_delivery`, `github_subscription_observation`), not a position, so a
-fact committed later can still bring in the deliveries that waited for it.
+[GitHub recording](../internal/sources/github/publication/fanout/deliveries.go) has three steps.
+
+1. Prepare the page under the shared GitHub lock. Check the claim, subscription version, grant
+   validity and subject generation. A stale page discovered here sends nothing.
+2. Release the transaction and append to the Dispatcher. An append failure leaves the checkpoint
+   unchanged, even if earlier entries in the page reached the mailbox.
+3. In a new transaction, reacquire the lock and repeat the checks. If access lapsed, already
+   appended entries remain in the mailbox. Only a valid page advances the checkpoint. Recheck
+   time-sensitive conditions before commit so a late expiry rolls back the checkpoint and schedule.
+
+GitHub records individual deliveries and observations in `github_subscription_delivery` and
+`github_subscription_observation`. A later association can therefore make an older delivery
+eligible without replaying the rest of the page.
 
 ## Atomicity, ordering and wakeups
 
-Every combined GitHub fact and subscription write takes the GitHub ingress advisory lock
-first, then subscription rows in stable ID order. GitHub network calls finish before
-entering the callback. Source claims, subscription versions, access and generation
-fences, checkpoint, scheduling and wake publication share one transaction. Recheck
-fences after writes, before returning success; expiry rolls back the whole page,
-including facts, checkpoint and schedule changes and transactional notifications. Entries already
-appended to a mailbox are not rolled back.
+GitHub publication takes the shared GitHub lock before locking subscriptions in ID order.
+GitHub network calls run outside the transaction. Changed facts and their wakeups commit together.
 
-A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
-wakeups before commit. Quiet workers wait on committed notifications or a real due
-deadline; retry timers cover storage failures only.
+A partial page or a new subscription generation during processing makes the subscription due
+immediately. A drained page keeps its next repair or retry deadline, if any. Only a subscription
+without a deadline goes idle with `next_attempt` set to SQL NULL.
 
 ### GitHub wake selection
 
