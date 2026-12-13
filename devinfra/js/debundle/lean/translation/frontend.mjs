@@ -10,12 +10,20 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { annotateProgram, parseModule, resolveIdentifiers, topLevelStatements } from "../frontend/scope_metadata.mjs";
 
+// Only a located Acorn diagnostic is an input refusal. Scope analysis and annotation
+// run outside this boundary; even a SyntaxError there is an internal failure.
+export class UnsupportedSyntax extends SyntaxError {}
+
 function parse(code, file) {
-  try {
-    return parseModule(code, acorn.parse, eslintScope, { ecmaVersion: 2024, ignoreEval: true });
-  } catch (error) {
-    throw new Error(`${file}: ${error.message}`);
+  function parseSource(source, options) {
+    try {
+      return acorn.parse(source, options);
+    } catch (error) {
+      if (!(error instanceof SyntaxError && Number.isInteger(error.pos))) throw error;
+      throw new UnsupportedSyntax(`${file}: ${error.message}`, { cause: error });
+    }
   }
+  return parseModule(code, parseSource, eslintScope, { ecmaVersion: 2024, ignoreEval: true });
 }
 
 /** Independently enumerate the body units for the untrusted pairing and diagnostic tools. */
