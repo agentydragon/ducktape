@@ -74,7 +74,8 @@ export async function replaySemver(output) {
       assert.ok(range.set[0][0] instanceof api.Comparator);
       assert.ok(range.test(new api.SemVer("2.4.1")));
       return Object.keys(api).sort();
-    }
+    },
+    ["--placement-only"]
   );
   if (result.verdict.status === "accepted") {
     checkPlacement(bundle.outputFiles[0].text, Object.keys(bundle.metafile.inputs), result);

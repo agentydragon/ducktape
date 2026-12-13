@@ -210,7 +210,13 @@ bundle. Its consumers compare the split and unsplit public APIs on curves,
 symbols, arcs, links, and stacks. A drawing context also checks the receiver,
 arguments, and order of the calls made by a basis curve.
 
-The full CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
+The replay requires certified startup under the ECMAScript host promise.
+It checks all 52 moves at `all-outcomes`, normal reference execution of the
+151 units and the candidate's normal certificate. The reference realm
+supplies `Math.atan2`, `cos`, `sin` and `sqrt` by identity. Those member
+reads do not become stability assumptions for the move proof.
+
+The earlier CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
 on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
 read the bundle, checked the moves, and published all 53 modules to a fresh
 directory. To reproduce the split and keep the files, run:
