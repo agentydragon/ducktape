@@ -10,6 +10,7 @@ go_library(
         "migrations.go",
         "policies.go",
         "reference_backfill.go",
+        "set_references.go",
         "singleton.go",
         "store.go",
         "workload_registrations.go",
