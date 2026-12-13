@@ -330,6 +330,10 @@ latency with `github.apply_receipt`. The queue metrics share the prefix
 - Sum rates of `enqueued_total` and `applied_total` across replicas to compare committed
   arrivals and completions. Inline processing normally leaves both flat. An inline writer
   joins an existing backlog to preserve order. Duplicates and empty polls count toward neither.
+- `publication_seconds` measures each queued receipt once, from the database receipt timestamp
+  through the worker observing a successful publication commit. It includes retries and excludes
+  subsequent mailbox delivery. Aggregate bucket rates across replicas before computing percentiles.
+  Pair this with `oldest_seconds` since a stalled receipt contributes no latency sample until it succeeds.
 - Sum increases in `failures_total` across replicas to count failed worker attempts.
   Repeated failures can all refer to the same receipt.
 

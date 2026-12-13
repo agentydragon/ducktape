@@ -8,9 +8,10 @@ import (
 )
 
 type receiptMetrics struct {
-	enqueued metric.Int64Counter
-	applied  metric.Int64Counter
-	failures metric.Int64Counter
+	enqueued    metric.Int64Counter
+	applied     metric.Int64Counter
+	failures    metric.Int64Counter
+	publication metric.Float64Histogram
 }
 
 // RegisterReceiptMetrics runs before the webhook and worker start. Counters are
@@ -29,6 +30,13 @@ func (c *Coordinator) RegisterReceiptMetrics(meter metric.Meter) (metric.Registr
 	}
 	failures, err := meter.Int64Counter(prefix+"failures_total",
 		metric.WithDescription("Failed attempts to process the GitHub receipt queue, including retries"))
+	if err != nil {
+		return nil, err
+	}
+	publication, err := meter.Float64Histogram(prefix+"publication_seconds",
+		metric.WithUnit("s"),
+		metric.WithDescription("Time from stored GitHub receipt timestamp through successful queued publication, including retries"),
+		metric.WithExplicitBucketBoundaries(.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600))
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +74,6 @@ func (c *Coordinator) RegisterReceiptMetrics(meter metric.Meter) (metric.Registr
 	for _, counter := range []metric.Int64Counter{enqueued, applied, failures} {
 		counter.Add(context.Background(), 0)
 	}
-	c.receiptMetrics = &receiptMetrics{enqueued: enqueued, applied: applied, failures: failures}
+	c.receiptMetrics = &receiptMetrics{enqueued: enqueued, applied: applied, failures: failures, publication: publication}
 	return registration, nil
 }

@@ -528,10 +528,14 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	if created, err := g.coordinator.Receive(t.Context(), d, true); err != nil || !created {
 		t.Fatalf("receive = %v, %v", created, err)
 	}
+	postgres.Exec(t, g.db, "UPDATE github_delivery SET received_at = now() - interval '15 seconds' WHERE delivery_id = $1", d.DeliveryID)
 	if applied, err := g.coordinator.applyNext(t.Context()); err == nil || applied {
 		t.Fatalf("apply with a failing publication = %v, %v", applied, err)
 	}
 	failed := collect()
+	if _, observed := failed[queuePrefix+"publication_seconds_count"]; observed {
+		t.Fatal("rolled-back publication contributed a latency sample")
+	}
 	requireEqual(t, failed[queuePrefix+"failures_total"], float64(1))
 	requireEqual(t, failed[queuePrefix+"applied_total"], float64(0))
 	requireEqual(t, failed[queuePrefix+"depth"], float64(1))
@@ -545,6 +549,7 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 	postgres.Exec(t, g.db, "ALTER TABLE subscription DISABLE TRIGGER reject_mailbox_publication")
 	restarted := New(g.db, g.runner, g.Store, g.mailbox, g.coordinator.publication)
+	retryMetrics := observeReceiptQueue(t, restarted)
 	// A new worker must discover the rollback even though it missed the notification.
 	signals := testwakeups.ListenWakeups(t, g.databaseURL, wakeup.WorkChannel)
 	ctx, stop := context.WithCancel(t.Context())
@@ -565,6 +570,11 @@ func TestPublicationFailurePreservesQueuedReceiptAndRollsBackWake(t *testing.T) 
 	}
 	if created, err := restarted.Receive(t.Context(), d, true); err != nil || created {
 		t.Fatalf("redelivery after retry = %v, %v", created, err)
+	}
+	retried := retryMetrics()
+	requireEqual(t, retried[queuePrefix+"publication_seconds_count"], float64(1))
+	if elapsed := retried[queuePrefix+"publication_seconds_sum"]; elapsed < 15 {
+		t.Fatalf("retry lost the original receipt timestamp: latency = %v seconds", elapsed)
 	}
 }
 
