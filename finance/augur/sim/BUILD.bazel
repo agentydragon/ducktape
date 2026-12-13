@@ -1362,7 +1362,6 @@ py_test(
         ":ids",
         ":income",
         ":market_path",
-        ":money",
         ":property",
         ":property_tax",
         ":results",

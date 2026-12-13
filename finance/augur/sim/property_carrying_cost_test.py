@@ -12,17 +12,16 @@ from more_itertools import one
 from finance.augur.model.series import LocationId
 from finance.augur.policy.funding import ClaimPayer
 from finance.augur.sim.books import AccountRef
-from finance.augur.sim.fixed_point import rate_to_ppb, round_currency_amount
-from finance.augur.sim.ids import CHECKING, AgentId, LiabilityId, PropertyId
+from finance.augur.sim.fixed_point import round_currency_amount
+from finance.augur.sim.ids import AgentId, LiabilityId, PropertyId
 from finance.augur.sim.income import ORDINARY_INCOME
 from finance.augur.sim.market_path import MarketPath
-from finance.augur.sim.money import USD
-from finance.augur.sim.property import Housing, MortgageFinancing, Parcel, ScheduledPurchase
+from finance.augur.sim.property import Housing, ScheduledPurchase
 from finance.augur.sim.property_tax import PropertyTaxPolicy
 from finance.augur.sim.results import Rollout
 from finance.augur.sim.session import ActionSession
 from finance.augur.sim.testing.accounts import account
-from finance.augur.sim.testing.housing import financing
+from finance.augur.sim.testing.housing import financing, purchase
 from finance.augur.sim.testing.rollouts import book, cash
 from finance.augur.sim.testing.session import each, finish
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
@@ -40,36 +39,6 @@ def usd(quanta: Any) -> float:
 def cents(value: float) -> float:
     """A derived amount as the engine holds it: exact cents, half away from zero."""
     return float(round_currency_amount(Decimal(str(value)), quantum=QUANTUM))
-
-
-def purchase(
-    cause_id: str,
-    property_id: PropertyId,
-    parcel: Parcel,
-    market: LocationId,
-    *,
-    price: int,
-    down: int,
-    closing: int = 0,
-    mortgage: MortgageFinancing | None = None,
-) -> ScheduledPurchase:
-    return ScheduledPurchase(
-        month=0,
-        cause_id=cause_id,
-        property_id=property_id,
-        parcel=parcel,
-        market=market,
-        buyer_agent_id=ALICE,
-        buyer_account_id=CHECKING,
-        seller_agent_id=SELLER,
-        seller_account_id=CHECKING,
-        purchase_price=USD.quanta(price),
-        down_payment=USD.quanta(down),
-        buyer_closing_cost=USD.quanta(closing),
-        rented_fraction_ppb=0,
-        land_value_fraction_ppb=rate_to_ppb(Decimal("0.20")),
-        mortgage=mortgage,
-    )
 
 
 @dataclass(frozen=True)
@@ -110,10 +79,11 @@ def test_real_estate_purchase_mortgage_and_property_tax_numerics() -> None:
                 purchase(
                     "alice_buys_sf_home",
                     PropertyId("sf_home"),
-                    flat_parcel(Decimal("0.012")),
-                    LocationId("san_francisco"),
+                    parcel=flat_parcel(Decimal("0.012")),
+                    market=LocationId("san_francisco"),
+                    buyer=ALICE,
+                    seller=SELLER,
                     price=500_000,
-                    down=100_000,
                     closing=10_000,
                     mortgage=financing(LiabilityId("sf_home_mortgage"), BANK, principal=400_000),
                 ),

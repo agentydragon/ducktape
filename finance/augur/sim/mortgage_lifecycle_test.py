@@ -26,7 +26,7 @@ from finance.augur.sim.results import Rejected
 from finance.augur.sim.schedule import Once
 from finance.augur.sim.testing.accounts import account, ref
 from finance.augur.sim.testing.bills import biller
-from finance.augur.sim.testing.housing import financing
+from finance.augur.sim.testing.housing import financing, purchase
 from finance.augur.sim.testing.series import level_series
 from finance.augur.sim.testing.situs import flat_parcel, property_tax
 from finance.augur.sim.world import World
@@ -51,25 +51,19 @@ def home(
     buyer: AgentId,
     month: int,
     purchase_price: Decimal | int,
-    down_payment: Decimal | int,
     buyer_closing_cost: Decimal | int = 0,
     mortgage: MortgageFinancing | None,
 ) -> ScheduledPurchase:
-    return ScheduledPurchase(
+    return purchase(
+        f"{buyer}-buys-home",
+        PropertyId(f"{buyer}-home"),
         month=month,
-        cause_id=f"{buyer}-buys-home",
-        property_id=PropertyId(f"{buyer}-home"),
         parcel=HOME_PARCEL,
         market=LocationId("sf"),
-        buyer_agent_id=buyer,
-        buyer_account_id=CHECKING,
-        seller_agent_id=AgentId("seller"),
-        seller_account_id=CHECKING,
-        purchase_price=USD.quanta(purchase_price),
-        down_payment=USD.quanta(down_payment),
-        buyer_closing_cost=USD.quanta(buyer_closing_cost),
-        rented_fraction_ppb=0,
-        land_value_fraction_ppb=rate_to_ppb(Decimal("0.2")),
+        buyer=buyer,
+        seller=AgentId("seller"),
+        price=purchase_price,
+        closing=buyer_closing_cost,
         mortgage=mortgage,
     )
 
@@ -197,7 +191,6 @@ def test_financed_purchase_and_first_installment_match_contract() -> None:
                     buyer=ALICE,
                     month=0,
                     purchase_price=500_000,
-                    down_payment=100_000,
                     buyer_closing_cost=10_000,
                     mortgage=financing(LiabilityId(f"{ALICE}-loan"), AgentId("bank"), principal=400_000),
                 ),
@@ -234,7 +227,6 @@ def test_sale_pays_off_ledger_principal_before_the_sale_months_installment(
                 buyer=ALICE,
                 month=2,
                 purchase_price=1000,
-                down_payment=400 if financed else 1000,
                 mortgage=financing(
                     LiabilityId(f"{ALICE}-loan"), AgentId("bank"), principal=600, annual_rate=0, term_months=60
                 )
@@ -303,7 +295,6 @@ def test_paid_groups_update_entities_but_a_failed_year_end_does_not_reset_intere
                     buyer=buyer,
                     month=0,
                     purchase_price=500_000,
-                    down_payment=100_000,
                     buyer_closing_cost=10_000,
                     mortgage=financing(LiabilityId(f"{buyer}-loan"), AgentId("bank"), principal=400_000),
                 )
