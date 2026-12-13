@@ -25,32 +25,29 @@ function observeThrow(file) {
 }
 
 function check(entry, operations, out, status) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, operations, out], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, status, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
   assert.equal(existsSync(out), status === 0);
   return verdict;
 }
 
-test("the checked exchange preserves an effectful prefix, callback observation, and thrown live export", () => {
+test("strict startup refuses the throwing exchange while Node observes the original throw", () => {
   const entry = path.join(fixture, "entry.mjs");
-  const original = observeThrow(entry);
-  assert.deepEqual(original, { end: "throw", name: "Stopped", seen: 7, live: 8 });
+  assert.deepEqual(observeThrow(entry), { end: "throw", name: "Stopped", seen: 7, live: 8 });
 
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "exchanged-export-read-"));
   const out = path.join(root, "out");
-  const verdict = check(entry, path.join(fixture, "operations.json"), out, 0);
-  assert.ok(verdict.modules.includes("moved.mjs"), JSON.stringify(verdict.modules));
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(observeThrow(path.join(out, "entry.mjs")), original);
+  const verdict = check(entry, path.join(fixture, "operations.json"), out, 1);
+  assert.equal(verdict.reference.end, "threw");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.equal(existsSync(out), false);
 });
 
-test("the checker refuses moving an export ahead of a callback that reads it in its TDZ", () => {
+test("the checker refuses a TDZ near-miss in strict mode without publishing output", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "exchanged-export-read-refusal-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");
