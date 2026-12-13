@@ -1237,12 +1237,19 @@ can show a tool's output while omitting bytes needed to replay the exchange or c
 Consider **logical buckets by harness and purpose**. Keep a common Session cursor, authorization
 and read API. Allow Claude frames, Codex frames and sampler provider/tool evidence to use different
 encodings and lifetimes. Keep resumable state and rebuildable views separate from that evidence.
-These buckets could share a database. Within each store, prefer one lossless body with references
-from distinct observations. For example, can a sampled response's raw stream supply its parsed
-events and terminal audit while preserving partial reads, unknown fields and exact source links?
-Compare [storage representations](storage_representations.md) independently of who owns the bytes.
+These buckets could share a database. Within each store, prefer one lossless copy of each
+required body with references from distinct observations.
 
-The choice of a long-term owner changes which outages an old read can tolerate.
+**Proposed production policy for the central sampler.** Keep the native items and request
+settings needed to check and continue a thread, including opaque reasoning or compaction items.
+Keep effect outcomes and the source links needed for recovery and the Thread view. Treat raw
+HTTP exchanges as optional diagnostics. A Session must still resume, settle pending work and
+show its history if no HTTP capture ever existed. Review [off, time-limited and indefinite
+capture](storage_representations.md#make-raw-http-capture-optional) separately from the lifetime
+of the Session journal. Native harness protocol frames need their own review.
+
+For events we decide to retain and export, the choice of a long-term owner changes which
+outages an old read can tolerate. None of these options requires exporting debug bodies.
 
 - **Keep both copies.** The producer can serve old cursors and repopulate History independently
   while it retains the journal. Price the extra writes, backups and coordinated deletion.

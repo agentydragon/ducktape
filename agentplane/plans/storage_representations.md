@@ -115,8 +115,8 @@ storage code it would retire. Keeping the stopgap is an available outcome.
 ## Design work
 
 The [architecture review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-leaves long-term journal ownership open. Both experiments below work within one database at a time
-and preserve the events each service can read and export today.
+leaves long-term journal ownership open. The append experiment preserves today's event contract.
+Making HTTP capture optional changes that contract and needs a separate rollout.
 
 ### Avoid writing History events twice
 
@@ -138,21 +138,56 @@ and is outside the native delta kinds that History settles.
    filtered reads inside a block and the rebuilt Thread. Compare WAL per event, relation bytes,
    lock time and append latency on identical input before extending to other kinds.
 
+### Make raw HTTP capture optional
+
+**Keep raw capture off by default in production** under this proposal. For each provider, verify that the
+sampler can check the active context and construct the next call from native items, request
+settings and durable outcomes alone. Preserve opaque items, tool call IDs and results,
+compaction state and aggregate context usage. The [request recipe](../sampler/internal/sessionstore/provider_request.go)
+already reconstructs equivalent JSON from shared content. A reconstructed request is distinct
+from a recording of what crossed the transport.
+
+Give the deployment one typed capture policy. Pin its value on each new attempt so a restart
+or configuration change cannot turn a partial capture into an apparently complete exchange.
+Exclude credentials and authentication headers in every mode.
+
+| Mode                  | Behavior                                                                                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Off                   | Parse in memory. Never persist raw HTTP bodies, even on error. Record a bounded failure category, status and request ID where available.                  |
+| Retain for a duration | Store diagnostics with an absolute expiry measured from capture. Stop serving expired bytes and delete them in bounded batches, even for active Sessions. |
+| Retain all            | Keep captured exchanges until explicit purge or Session deletion.                                                                                         |
+
+Keep captured bytes outside the immutable export journal. Otherwise an expired exchange could
+still be readable from History or a retry of the same cursor could return different bytes.
+Link diagnostics to the attempt under the same Session authorization. Distinguish never
+captured, incomplete and expired in diagnostic reads. Define deletion lag, backup lifetime and
+restore behavior. Check error objects, tracing and proxy body logs for accidental extra copies.
+This policy is independent of provider-side `store` and of retiring exported journal entries.
+
+Inventory the parsed stream and terminal audits too. Retaining the same HTTP body through
+those paths defeats the policy. Keep only the fields or references required for continuation,
+effect recovery, progress, source links and the promised history view. Verify partial tool
+calls, encrypted reasoning, compaction, malformed streams and crash recovery with capture off
+and after expiry. Never replay an effect with an unknown outcome.
+
+Today's [evidence contract](../sampler/SPEC.md#evidence-and-continuation) promises received bytes,
+including incomplete SSE tails. Version the affected reads and export contract first. Deploy
+readers that understand absent diagnostics before changing writers. Keep old evidence readable
+and require a separate decision on any historical purge.
+
 ### Remove redundant response capture
 
 Trace [transport capture](../sampler/protocol/evidence.go),
 [provider evidence](../sampler/internal/sessionstore/provider_evidence.go), provider stream readers and the
 [final intent audit](../sampler/internal/sessionstore/intents.go). Decide which representation each
-consumer actually needs. Prefer one retained stream with references from the completed operation
-over another full `events` array. Keep final response content only where it supplies information
-that cannot be referenced or derived from retained items. A 2026-11-12 staging sample found 17
+consumer actually needs. Reference retained native items from the completed operation.
+Keep final response content only where it supplies information that cannot be referenced
+or derived from retained items. A 2026-11-12 staging sample found 17
 OpenAI responses retaining 370 KB of `instructions` and 151 KB of `tools`, which request profiles
 already represent.
 
-Separate optional raw transport diagnostics from data required for recovery or acknowledged
-history. Use existing typed configuration for capture/retention policy, considering per-Session
-capture when needed. Preserve malformed/partial-response diagnosis and the existing rule that
-failed evidence persistence stops processing. [RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
+Preserve the rule that failed persistence of required evidence stops processing.
+[RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
 commits ordered evidence and its derived observations together. An unknown provider outcome
 must not trigger replay.
 
@@ -170,22 +205,21 @@ compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
 and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
 
-Raw wire capture remains a separate policy decision because the SPEC promises received bytes,
-including incomplete SSE tails. The other response representations remain to be addressed.
-
-First test a lossless storage encoding for [wire bytes](../sampler/protocol/evidence.go).
+For historical or explicitly captured exchanges, test a lossless encoding for [wire bytes](../sampler/protocol/evidence.go).
 Recover the original bytes from canonical base64 wrappers before compressing a block. Restore
 the identical wrapper and frame on read. Keep unrecognized or fragmented wrappers verbatim.
 Version the encoding, bound both decoded sizes and deploy readers first. Measure each journal
 separately because History groups by kind and the sampler packs consecutive events.
 
-Then test retaining each response body once per owner. A successful Responses call can carry
-the same `usage.attribution.items` breakdown in the wire stream, parsed terminal event, sampling
+A successful Responses call can carry the same `usage.attribution.items` breakdown
+in the wire stream, parsed terminal event, sampling
 result boundary and `sampler_intent.result_json`. The [context budget](../sampler/providers/responses/responses.go)
-uses `usage.total_tokens`. Keep the counters and outcome fields needed for decisions. Check
-whether references into immutable evidence can reproduce each public representation exactly,
-including the parser's serialization, before replacing any copies. Verify incomplete streams,
-split UTF-8, malformed input, failure diagnostics and reads after a parser upgrade.
+uses `usage.total_tokens`. [Codex](https://github.com/openai/codex/blob/9596d6e4c133bab37753d10b1595fc7c8d772d38/codex-rs/core/src/client.rs#L3193-L3204)
+requests `x-codex-exclude: tools,usage.attribution` to omit echoed tools and detailed attribution.
+The pinned [CLIProxyAPI header builder](https://github.com/agentydragon/CLIProxyAPI/blob/4122f254516d2acfa56f044bfc45f6a1eb44ebfd/internal/runtime/executor/codex_executor_request.go#L513-L583)
+does not forward that header by default. Verify the upstream request and returned fields on
+each route, including that aggregate usage survives. A server that ignores exclusions must
+still work without storing the breakdown in each audit.
 
 `FollowEvents` and History export expose the result boundary records unchanged, so the new summary
 shape is an externally visible evidence-contract change even without a serving decoder for its
