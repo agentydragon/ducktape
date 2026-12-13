@@ -242,11 +242,13 @@ class PolicyClient:
         )
 
     async def ensure_standing_registration(
-        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, identity_name: str
+        self, owner: policy_service_pb2.StandingWorkloadRegistration, *, identity_name: str, identity_uid: str
     ) -> policy_service_pb2.PolicyResourceIdentity:
         response = await call_unary(
             self._service.EnsureStandingWorkloadRegistration,
-            policy_service_pb2.EnsureStandingWorkloadRegistrationRequest(owner=owner, identity_name=identity_name),
+            policy_service_pb2.EnsureStandingWorkloadRegistrationRequest(
+                owner=owner, identity_name=identity_name, identity_uid=identity_uid
+            ),
             timeout_s=self._timeout_s,
         )
         return response.registration

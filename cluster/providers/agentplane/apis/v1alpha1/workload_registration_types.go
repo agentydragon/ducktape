@@ -6,8 +6,8 @@ import (
 )
 
 type StandingWorkloadRegistrationParameters struct {
-	// IdentityName follows the live Identity of this name. Replacing the declared subject requires
-	// deleting this declaration, which revokes the old registration.
+	// IdentityName selects the Identity whose UID the provider resolves and pins. Replacing the
+	// declared subject requires deleting this declaration, which revokes the old registration.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="replace this declaration to change the subject"
 	IdentityName string `json:"identityName"`

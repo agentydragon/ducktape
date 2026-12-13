@@ -171,11 +171,11 @@ which denies the methods.
 references in order. The first nonempty group returns `FAILED_PRECONDITION` with
 `PreconditionFailure` details.
 
-| Blocking reference                                                          | Violation type                                      | Subject                                       |
-| --------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
-| Claim on this UID                                                           | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
-| Unrevoked workload registration naming the Identity with no UID or this UID | `WorkloadCredential`                                | `namespace/name`                              |
-| PolicyBinding referencing this UID that the Identity does not own           | `PolicyBinding`                                     | Binding name                                  |
+| Blocking reference                                                | Violation type                                      | Subject                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| Claim on this UID                                                 | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
+| Unrevoked workload registration pinned to this UID                | `WorkloadCredential`                                | `namespace/name`                              |
+| PolicyBinding referencing this UID that the Identity does not own | `PolicyBinding`                                     | Binding name                                  |
 
 `validate_only` checks the same references without changing the catalog or reserving the result.
 On success a real delete removes the Identity's own grants and tombstones the Identity together.
