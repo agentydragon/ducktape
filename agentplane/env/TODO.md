@@ -17,11 +17,8 @@ explicit overrides, trace who sets it, whether it can reach the executor, and wh
 would gain. Identify which restrictions Agentplane needs for isolation, which Codex clients rely on
 for compatibility, and which can go.
 
-Review the default case-insensitive `*KEY*`, `*SECRET*` and `*TOKEN*` filters separately. They apply
-only to inherited variables and callers can disable them. Check for harmless names they hide (such
-as `KEYBOARD_LAYOUT`) and credentials they miss (such as `DATABASE_PASSWORD`). Before changing either
-rule, test the intended child environment through both gRPC and the Codex WebSocket shim with
-inheritance, policy overrides and explicit values.
+Before removing a restriction, test the intended child environment through both gRPC and the
+Codex WebSocket shim with inheritance, policy overrides and explicit values.
 
 ## Resolve legacy Codex inputs without a client message ID
 
