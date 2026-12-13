@@ -643,6 +643,8 @@ js_test(
 js_test(
     name = "capture_group_test",
     data = [
+        "check_move.mjs",
+        "exchange_checks.mjs",
         "fixtures/prefix_and_crossed_capture/consumer.mjs",
         "fixtures/prefix_and_crossed_capture/entry.mjs",
         "fixtures/prefix_and_crossed_capture/operations.json",

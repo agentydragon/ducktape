@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { certifyMove, previewAfterRefusal, previewMove, refuseMove, stageMove, strictRefusal } from "./check_move.mjs";
+import { certifyWindow, windowFlags } from "./exchange_checks.mjs";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
 // A moved function may capture a binding declared after it. The checker
@@ -10,24 +11,10 @@ import { observeModule } from "../TestSupport/observe_module.mjs";
 // needs both to run without throwing from the states between them.
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
 
-function runSplit(entry, ops, out, expectedExit) {
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return { entry, out, verdict: JSON.parse(run.stdout) };
-}
+const globalWrite = { level: "up-to-stop", stop: "globalThis" };
+const weakerLayout = { level: "up-to-stop" };
 
-function split(input, units, expectedExit) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "capture-group-"));
-  const entry = path.join(root, "entry.mjs");
-  const ops = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, input);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
-  return runSplit(entry, ops, out, expectedExit);
-}
-
-for (const [label, input, units, expectedGuarantee = "up-to-stop"] of [
+for (const [label, input, units] of [
   [
     "a const capturer and its captured const ahead of an effect",
     `${effect} const first = () => second(); const second = () => "v"; console.log(first());`,
@@ -53,21 +40,36 @@ for (const [label, input, units, expectedGuarantee = "up-to-stop"] of [
     `${effect} var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
     [1, 3],
   ],
-  [
-    "a capturer that stays in order, gathered past an unrequested var",
-    `var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
-    [0, 2],
-    // The array and closure exchange exactly at each fuel bound.
-    "all-outcomes",
-  ],
 ]) {
   test(`move ${label}`, () => {
-    const { entry, out, verdict } = split(input, units, 0);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    assert.equal(verdict.guarantee, expectedGuarantee);
+    const { entry, operation, out } = stageMove(input, units);
+    const verdict = previewAfterRefusal([entry, operation, out], globalWrite);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
 }
+
+// The array and closure exchange exactly. Only logging the array itself
+// stops the window reference, so the primitive log can certify startup.
+const gathered = 'var first = () => second(); var middle = [1]; var second = () => "v";';
+
+test("move a capturer that stays in order, gathered past an unrequested var", () => {
+  const { entry, operation, out } = stageMove(`${gathered} console.log(first(), middle);`, [0, 2]);
+  const verdict = previewAfterRefusal([...windowFlags(out), entry, operation, out], {
+    level: "all-outcomes",
+    reason: "console.log requires primitive arguments",
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+});
+
+test("certify the gathered var pair when the log receives only primitives", () => {
+  const { entry, operation, out } = stageMove(`${gathered} console.log(first(), middle[0]);`, [0, 2]);
+  certifyWindow(entry, operation, out);
+  const original = observeModule(entry);
+  assert.deepEqual(original, { output: "v 1\n", exports: {} });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+});
 
 for (const [label, input, units, reason] of [
   [
@@ -87,9 +89,7 @@ for (const [label, input, units, reason] of [
   ],
 ]) {
   test(`refuse ${label}`, () => {
-    const { out, verdict } = split(input, units, 1);
-    assert.match(verdict.reason, reason);
-    assert.equal(existsSync(out), false);
+    assert.match(refuseMove(input, units).reason, reason);
   });
 }
 
@@ -108,11 +108,10 @@ for (const [label, observer, pivot, observation] of [
   ],
 ]) {
   test(`move the initializer captured by ${label} across an independent effect`, () => {
-    const { entry, out, verdict } = split(`${observer} ${effect} ${pivot} ${observation}`, [0, 2], 0);
-    assert.equal(verdict.guarantee, "up-to-stop");
+    const { entry, emitted } = previewMove(`${observer} ${effect} ${pivot} ${observation}`, [0, 2], globalWrite);
     const original = observeModule(entry);
     assert.match(original.output, /17/);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+    assert.deepEqual(observeModule(emitted), original);
   });
 }
 
@@ -125,13 +124,9 @@ for (const [label, effects] of [
   test(`refuse to advance initialization across ${label}`, () => {
     const observer = "class Reader { make() { return table; } }";
     const pivot = "const table = { value: 17 };";
-    const { verdict, out } = split(
-      [observer, ...effects, pivot, "export { Reader, table };"].join("\n"),
-      [0, effects.length + 1],
-      1
-    );
+    const input = [observer, ...effects, pivot, "export { Reader, table };"].join("\n");
+    const verdict = refuseMove(input, [0, effects.length + 1]);
     assert.match(verdict.reason, /moved region|TDZ/);
-    assert.equal(existsSync(out), false);
   });
 }
 
@@ -147,8 +142,8 @@ function dependentObservers(interaction) {
 }
 
 test("keep two deferred observers in order while advancing their captured initializer", () => {
-  const { entry, out, verdict } = split(dependentObservers('console.log("begin");'), [0, 1, 2, 4], 0);
-  assert.equal(verdict.guarantee, "up-to-stop");
+  const { entry, operation, out } = stageMove(dependentObservers('console.log("begin");'), [0, 1, 2, 4]);
+  previewAfterRefusal([...windowFlags(out), entry, operation, out], weakerLayout);
   const observed = observeModule(entry);
   assert.deepEqual(observed, { output: "begin\n11\n", exports: {} });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observed);
@@ -160,9 +155,9 @@ for (const [label, interaction] of [
   ["an escape through a property", "globalThis.reader = wrap;"],
 ]) {
   test(`refuse to advance the initializer across ${label}`, () => {
-    const { entry, out, verdict } = split(dependentObservers(interaction), [0, 1, 2, 4], 1);
+    const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 4]);
+    const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
-    assert.equal(existsSync(out), false);
     if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
   });
 }
@@ -173,8 +168,8 @@ const mixedCaptureOperations = path.join(mixedCaptureFixture, "operations.json")
 
 test("advance an initializer with deferred readers in the prefix and crossed window", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "nested-captures-"));
-  const { out, verdict } = runSplit(mixedCaptureEntry, mixedCaptureOperations, path.join(root, "out"), 0);
-  assert.equal(verdict.guarantee, "up-to-stop");
+  const out = path.join(root, "out");
+  previewAfterRefusal([...windowFlags(out), mixedCaptureEntry, mixedCaptureOperations, out], weakerLayout);
   const consumer = path.join(mixedCaptureFixture, "consumer.mjs");
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);
@@ -190,10 +185,44 @@ for (const [label, interaction] of [
   test(`refuse to advance an initializer across ${label}`, () => {
     const input = readFileSync(mixedCaptureEntry, "utf8").replace('console.log("middle");', interaction);
     const [{ units }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
-    const { entry, out, verdict } = split(input, units, 1);
+    const { entry, operation, out } = stageMove(input, units);
+    const verdict = strictRefusal([entry, operation, out]);
     assert.match(verdict.reason, /moved region/);
-    assert.equal(existsSync(out), false);
     if (interaction === "retained(4);")
       assert.deepEqual(observeModule(entry), { output: "begin\n", error: "TypeError" });
   });
 }
+
+function stageReaders(between) {
+  const source = `const read = () => value;
+    ${between}
+    const sample = () => value;
+    const value = 7;
+    export { read, sample };`;
+  return stageMove(source, between ? [2, 3] : [1, 2], "readers.mjs");
+}
+
+test("a deferred reader allows checked exchanges even when the group rotation only proves endings", () => {
+  const { entry, operation, out } = stageReaders("const keys = new WeakSet([]);");
+  const verdict = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered", level: "up-to-stop" }]);
+});
+
+test("certify both readers without the constructor crossing", async () => {
+  const { entry, operation, out } = stageReaders("");
+  certifyMove(entry, operation, out);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { read, sample } = await import(file);
+    assert.deepEqual([read(), sample()], [7, 7]);
+  }
+});
+
+test("refuse to advance the binding across a call to the retained reader", () => {
+  const { entry, operation, out } = stageReaders("read();");
+  const verdict = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  assert.equal(observeModule(entry).error, "ReferenceError");
+  assert.equal(verdict.refusal.operation, 1);
+});
