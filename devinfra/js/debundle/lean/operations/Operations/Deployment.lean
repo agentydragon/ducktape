@@ -221,8 +221,8 @@ private def parseExpandos (root : Option String) (json : Json) : Except String (
   for item in ← json.getArr? do
     checkFields "startup.expandos[]" ["owner", "key", "kind"] item
     let owner ← item.getObjValAs? String "owner"
-    unless owner == "document" || (owner == "root" && root.isSome) do
-      throw "an expando owner must be the document or the declared root"
+    unless owner == "window" || owner == "document" || (owner == "root" && root.isSome) do
+      throw "an expando owner must be the Window, the document or the declared root"
     let key ← item.getObjValAs? String "key"
     unless key.startsWith "_" && key != "__proto__" do
       throw "expected an application expando key beginning with _"
@@ -282,6 +282,17 @@ does not establish stability: the promise remains an explicit assumption. -/
 def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : HostPremises) :
     Except String Unit := do
   let w := deployment.world
+  -- A promise is a stable read; an expando changes when written.
+  let expando := fun owner key => deployment.startup.expandos.any fun e => e.owner == owner && e.key == key
+  for (ref, _) in facts.refs do
+    match ref with
+    | .property owner key =>
+      if expando owner key then throw s!"host promise contradicts deployment: {owner}.{key} is an expando"
+    | .binding name =>
+      if expando "window" name then throw s!"host promise contradicts deployment: {name} is a Window expando"
+    | .importMeta _ => pure ()
+  for (name, _) in facts.typeofBindings do
+    if expando "window" name then throw s!"host promise contradicts deployment: typeof {name} reads a Window expando"
   for (name, tag) in facts.typeofBindings do
     let conflict := s!"host promise contradicts deployment: typeof {name}"
     if let some (.ret (.str actual), _) := w.globalTypeof name w.init then
@@ -332,6 +343,13 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   let deployment : WindowDeployment := {json, startup := config, replay, checkStartup := startup.isSome, window}
   -- Check the composed world: profile, feature and DOM answers can mask
   -- startup data even when the two startup maps are disjoint.
+  -- A Window expando is also a global property: a fixed observation of the
+  -- same name would not see a write.
+  for e in config.expandos do
+    if e.owner == "window" && ((window.windowPresence.lookup e.key).isSome ||
+        config.undefinedGlobals.contains e.key || (config.readOnlyRefs.lookup (.property "window" e.key)).isSome ||
+        (config.readOnlyValues.lookup ("window", e.key)).isSome) then
+      throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
   let w := deployment.world
   for (name, present) in window.windowPresence do
     if !present then
