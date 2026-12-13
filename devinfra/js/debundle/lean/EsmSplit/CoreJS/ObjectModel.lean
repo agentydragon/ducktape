@@ -249,6 +249,9 @@ structure SuspendedStart where
 independent of it. -/
 inductive ObjKind where
   | ordinary
+  /-- CreateUnmappedArgumentsObject gives an ordinary object a [[ParameterMap]]
+  slot whose value is undefined. Its presence survives changes to properties. -/
+  | strictArguments
   /-- An array with its indexed properties and length stored in `props`. -/
   | array
   | integerView (view : IntegerView)
@@ -280,6 +283,10 @@ structure Obj where
   forInRevision : Option Nat := none
   /-- Revisions attached to a private `for-in` key table, in prototype-chain order. -/
   forInSnapshot : List Nat := []
+
+@[simp] def ObjKind.strictArguments? : ObjKind → Bool
+  | .strictArguments => true
+  | _ => false
 
 @[simp] def ObjKind.array? : ObjKind → Bool
   | .array => true
@@ -319,6 +326,7 @@ structure Obj where
 
 /-! Slot views of `Obj.kind`. They are reducible, so a structure update that keeps `kind` keeps them by `rfl`. -/
 
+abbrev Obj.strictArguments (o : Obj) : Bool := o.kind.strictArguments?
 abbrev Obj.array (o : Obj) : Bool := o.kind.array?
 abbrev Obj.integerView (o : Obj) : Option IntegerView := o.kind.integerView?
 abbrev Obj.regexp (o : Obj) : Option RegExpData := o.kind.regexp?
